@@ -5,7 +5,7 @@ from .models import Action, Assessment, Criterion, Judgment, Mode, ObjectiveStat
 from .mode_strategy import supports_easier_drop
 from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for, record_progress
-from .conversation import ACKNOWLEDGMENT, INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, fit_feedback_length
+from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, fit_feedback_length
 from .excerpts import source_excerpt, source_lines
 from .telemetry import event
 

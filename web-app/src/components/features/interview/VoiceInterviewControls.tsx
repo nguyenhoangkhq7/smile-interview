@@ -52,8 +52,11 @@ export function VoiceSettings({ room, onStop }: { room: VoiceInterviewRoom; onSt
 
 export function VoiceRecovery({ room }: { room: VoiceInterviewRoom }) {
   const { voice } = room;
-  if (!voice.error) return null;
-  return <div role="alert" className={styles.error}><AlertCircle size={17} /><div><p>{voice.error}</p><div className={styles.retryActions}>
+  const error = voice.recognitionError || voice.error;
+  if (!error) return null;
+  return <div role="alert" className={styles.error}><AlertCircle size={17} /><div><p>{error}</p>
+    {voice.retryAvailable && <p>Bản ghi còn trong tab này. Hãy giữ tab mở để thử lại.</p>}
+    <div className={styles.retryActions}>
     {voice.retryAvailable && <><Button size="sm" variant="outline" onClick={voice.retry}>Nhận diện lại bản ghi</Button><Button size="sm" variant="ghost" onClick={voice.discard}>Bỏ đoạn ghi lỗi</Button></>}
     {room.presenting && <><Button size="sm" variant="outline" disabled={room.busy} onClick={() => void (voice.enabled ? voice.replay() : voice.enable())}>Thử lại giọng đọc</Button><Button size="sm" variant="ghost" disabled={room.busy} onClick={room.continueConversation}>{room.phase === 'CLOSING' ? 'Xem kết quả' : 'Tiếp tục trò chuyện'}</Button></>}
   </div></div></div>;

@@ -41,6 +41,12 @@ log = logging.getLogger(__name__)
 OPENROUTER = "https://openrouter.ai/api/v1"
 MAX_AUDIO_BYTES = 1_500_000  # 45 seconds of 16 kHz, mono, signed 16-bit WAV
 DEFAULT_TTS_MODEL = "google/gemini-3.8-flash-lite-tts"
+PAYMENT_ERRORS = {
+    "openrouter_credits": "Tài khoản OpenRouter không đủ số dư cho giọng nói.",
+    "openrouter_key_limit": "Khóa OpenRouter đã chạm hạn mức chi tiêu. Hãy liên hệ quản trị viên.",
+    "openrouter_in_flight_budget": "OpenRouter đang giới hạn số yêu cầu giọng nói chạy đồng thời. Hãy chờ rồi thử lại.",
+}
+PAYMENT_ERROR_FALLBACK = "OpenRouter chưa chấp nhận yêu cầu giọng nói. Hãy kiểm tra số dư và hạn mức hoặc thử lại sau."
 
 
 class Transcription(BaseModel):
@@ -109,16 +115,33 @@ def headers() -> dict[str, str]:
             "Content-Type": "application/json", "X-Title": "Smile Interview"}
 
 
+def _payment_error_reason(response: httpx.Response) -> str:
+    try:
+        metadata = response.json().get("error", {}).get("metadata", {})
+        reason = metadata.get("limit_source")
+        if isinstance(reason, str) and reason in PAYMENT_ERRORS:
+            return reason
+        if metadata.get("reason") == "in_flight_budget_exhausted":
+            return "openrouter_in_flight_budget"
+    except (ValueError, AttributeError):
+        # An unparseable upstream error still maps to the public payment message.
+        return "unknown"
+    return "unknown"
+
+
 def check_provider(response: httpx.Response) -> None:
     if response.is_success:
         return
     # Never return upstream bodies: they may contain the input audio or credentials.
-    log.warning("OpenRouter voice request failed: status=%s", response.status_code)
-    if response.status_code == 429:
+    status = response.status_code
+    reason = _payment_error_reason(response) if status == 402 else "-"
+    log.warning("OpenRouter voice request failed: status=%s endpoint=%s reason=%s",
+                status, response.request.url.path, reason)
+    if status == 429:
         raise HTTPException(429, "Dịch vụ giọng nói đang quá tải. Hãy thử lại sau.")
-    if response.status_code == 402:
-        raise HTTPException(503, "Tài khoản OpenRouter không đủ số dư cho giọng nói.")
-    if response.status_code in (401, 403):
+    if status == 402:
+        raise HTTPException(503, PAYMENT_ERRORS.get(reason, PAYMENT_ERROR_FALLBACK))
+    if status in (401, 403):
         raise HTTPException(503, "Máy chủ chưa có quyền gọi model giọng nói OpenRouter.")
     raise HTTPException(502, "Model giọng nói không xử lý được yêu cầu. Hãy kiểm tra cấu hình model và giọng đọc.")
 

@@ -18,7 +18,7 @@ from .code_runner import CodeExecutionProvider, CodingSpec, default_code_runner,
 from .coding_verification import check_coding_answer, run_sample_code, sanitize_coding_spec
 from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
 from .models import (
-    Action, Blueprint, BlueprintRequest, ClarifyRequest, CodingCheckResult, ConversationRequest, InterviewConfig,
+    Action, Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, InterviewConfig,
     InterviewSkillContext, InterviewVerification, Judgment, Mode,
     NextQuestionRequest, ObjectiveState, Question, RunCodeRequest, RunCodeResponse, SessionCoaching, Snapshot,
     StartRequest, StoredQuestion, TransitionRequest, TransitionResult, Turn, TurnClarification,
@@ -33,7 +33,7 @@ from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, turn_introduction
 from .question_validation import (
-    add_missing_jd_framing, first_question, question_errors, validate_question,
+    add_missing_jd_framing, first_question, validate_question,
 )
 from .provider import AlignmentReview, AssessmentProvider, encode_context
 from .reporting import coaching_context, fallback_session_coaching, public_session
@@ -1001,7 +1001,6 @@ class EvidenceWorkflow:
             guidance_parts.append("Use a genuinely different case from the source questions, preserving the rubric. "
                                   "Set requires_code=true only if the task requires written code. "
                                   "In VOICE the candidate can type code and optionally explain it aloud.")
-            context["other_questions"] += [{"question": q, "truncated": False} for q in target.source_questions]
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         return context

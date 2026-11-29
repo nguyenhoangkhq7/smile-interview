@@ -13,10 +13,7 @@ from dspy.utils.exceptions import AdapterParseError
 from pydantic import BaseModel, Field
 
 from .dspy_modules import (
-    DiagnosticQuestionSignature,
-    EvidenceAssessment,
     EvidenceAssessmentSignature,
-    FollowUpQuestionSignature,
     InitialQuestionSignature,
     QuestionGeneratorModule,
     ReflectiveJudgeModule,
@@ -34,8 +31,8 @@ QUESTION_RETRY_TEMPERATURE = 0.55
 
 MAX_TOKENS_ALIGNMENT = 160
 MAX_TOKENS_DIALOGUE = 256
-MAX_TOKENS_QUESTION = 1024
-MAX_TOKENS_JUDGE = 1024
+MAX_TOKENS_QUESTION = 4096
+MAX_TOKENS_JUDGE = 4096
 MAX_TOKENS_COACHING = 4096
 MAX_TOKENS_BLUEPRINT = 2048
 MAX_TOKENS_VERIFICATION = 2048
@@ -334,9 +331,16 @@ class DSPyAssessmentProvider:
         self.structured_adapter = dspy.JSONAdapter()
         self.blueprint_lm = _copy_lm(self.lm, max_tokens=MAX_TOKENS_BLUEPRINT)
         self.verification_lm = _copy_lm(self.lm, max_tokens=MAX_TOKENS_VERIFICATION)
-        self.question_lm = _copy_lm(self.lm, max_tokens=MAX_TOKENS_QUESTION)
+        self.question_lm = _copy_lm(
+            self.lm,
+            max_tokens=MAX_TOKENS_QUESTION,
+            extra_body={"reasoning": {"effort": "none"}},
+        )
         self.question_retry_lm = _copy_lm(
-            self.lm, max_tokens=MAX_TOKENS_QUESTION, temperature=QUESTION_RETRY_TEMPERATURE,
+            self.lm,
+            max_tokens=MAX_TOKENS_QUESTION,
+            temperature=QUESTION_RETRY_TEMPERATURE,
+            extra_body={"reasoning": {"effort": "none"}},
         )
         self.judge_lm = _copy_lm(
             self.lm,

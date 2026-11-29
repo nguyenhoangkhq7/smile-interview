@@ -15,13 +15,13 @@ interface Options {
 }
 interface VoiceState {
   enabled: boolean; paused: boolean; listening: boolean; speaking: boolean;
-  loadingSpeech: boolean; transcribing: boolean; countdown: boolean; retryAvailable: boolean;
-  error: string; avatarReady: boolean;
+  loadingSpeech: boolean; transcribing: boolean; countdown: boolean;
+  error: string; recognitionError: string; avatarReady: boolean;
   captions: string; review: Review | null;
 }
 interface Review { segment: number; audio: string; text: string; alternative?: string; unavailable: boolean }
 const initial: VoiceState = { enabled: false, paused: false, listening: false, speaking: false,
-  loadingSpeech: false, transcribing: false, countdown: false, retryAvailable: false, error: '', avatarReady: false,
+  loadingSpeech: false, transcribing: false, countdown: false, error: '', recognitionError: '', avatarReady: false,
   captions: '', review: null };
 type Recording = { audio: string; turn: VoiceTurn; generation: number; segment: number; phase: 'preview' | 'final' };
 type Segment = { preview: string; text: string; resolved: boolean; review: Review | null };
@@ -147,7 +147,7 @@ class VoiceConversation {
       if (this.announcedTurn !== next?.turn_id) this.announcedTurn = '';
       // Reloading the introduction resumes listening without repeating the greeting.
       if (next && phase === 'SELF_INTRODUCTION') this.announcedTurn = next.turn_id;
-      this.emit({ retryAvailable: false, error: '', listening: false, captions: '', review: null });
+      this.emit({ recognitionError: '', error: '', listening: false, captions: '', review: null });
     }
     if (!next) return;
     if (options.suspended || options.busy) {
@@ -243,7 +243,7 @@ class VoiceConversation {
     else if (result.ended) { this.finishContext(); void this.drain(); }
     if (!this.paused && (this.failed || this.queue.filter(item => item.phase === 'final').length >= 4)) {
       this.pause(true);
-      this.emit({ error: 'Nhận diện chưa theo kịp. Bản ghi đã được giữ; hãy chờ xử lý rồi tiếp tục nghe.' });
+      if (!this.failed) this.emit({ error: 'Nhận diện chưa theo kịp. Bản ghi đã được giữ; hãy chờ xử lý rồi tiếp tục nghe.' });
     }
   }
 
@@ -337,7 +337,7 @@ class VoiceConversation {
         } catch (error) {
           if (recording.phase === 'final' && !abort.signal.aborted && recording.generation === this.generation) {
             this.failed = recording; this.cancelTimer();
-            this.emit({ retryAvailable: true, error: interviewError(error) });
+            this.emit({ recognitionError: interviewError(error) || 'Chưa nhận diện được lời nói. Hãy thử lại.' });
           }
           // Preview failures do not discard audio: the contextual final request still owns it.
         } finally {
@@ -356,14 +356,14 @@ class VoiceConversation {
   retry() {
     if (!this.failed || this.failed.generation !== this.generation) return;
     this.queue.unshift(this.failed); this.failed = null;
-    this.emit({ retryAvailable: false, error: '' }); void this.drain();
+    this.emit({ recognitionError: '', error: '' }); void this.drain();
   }
   discard() {
     if (this.failed) {
       // An explicit discard removes the failed segment; a preview can never stand in for it.
       this.segments[this.failed.segment] = { preview: '', text: '', resolved: true, review: null };
     }
-    this.failed = null; this.publishRecognition(); this.emit({ retryAvailable: false, error: '' }); void this.drain();
+    this.failed = null; this.publishRecognition(); this.emit({ recognitionError: '', error: '' }); void this.drain();
   }
   clearDraft() {
     this.generation++;
@@ -373,7 +373,7 @@ class VoiceConversation {
     this.segments = []; this.contextFrames = []; this.contextMs = 0; this.segment = 0;
     this.baseDraft = ''; this.draft = '';
     this.current().setAnswer('');
-    this.emit({ captions: '', retryAvailable: false, review: null, error: '', listening: false });
+    this.emit({ captions: '', recognitionError: '', review: null, error: '', listening: false });
   }
 
   private scheduleSubmit() {
@@ -440,7 +440,7 @@ export function useEvidenceVoice(options: Options) {
     try { return await latest.current.submit(response ?? latest.current.answer, code); }
     finally { engine.current?.afterSubmit(); }
   };
-  return { ...state, starting, automatic, silenceMs, enable, disable, submit,
+  return { ...state, retryAvailable: Boolean(state.recognitionError), starting, automatic, silenceMs, enable, disable, submit,
     pause: () => engine.current?.pause(!state.paused),
     replay: () => engine.current?.speak(), interrupt: () => engine.current?.cancelSpeech(),
     retry: () => engine.current?.retry(), discard: () => engine.current?.discard(),

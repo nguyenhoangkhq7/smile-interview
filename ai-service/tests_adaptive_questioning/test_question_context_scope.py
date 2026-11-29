@@ -142,3 +142,62 @@ def test_resumed_chain_keeps_contradictions_and_legacy_multicriterion_turns(audi
     assert "UNRELATED_ANSWER" not in json.dumps(context)
     assert "UNRELATED_EVIDENCE" not in json.dumps(context)
     assert snapshot.model_dump(mode="json") == before
+
+
+def test_build_question_inputs_deduplicates_progress_retries_and_clips_long_answers():
+    from adaptive_questioning.evidence.dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
+
+    long_answer = "A" * (MAX_GENERATOR_HISTORY_ANSWER_CHARS + 500)
+    raw = {
+        "action": "CLARIFY",
+        "objective": {"skill_id": "sql", "claim": "Tối ưu SQL", "target_depth": 3, "criteria": []},
+        "required_question_contract": {"mode": "DEBUGGING", "depth": 3, "criterion_ids": ["c1"]},
+        "criterion_progress": {
+            "turns_spent": 2,
+            "stagnant_turns": 1,
+            "observed_cases": ["3:sql-slow"],
+            "stop_reason": None,
+            "clarification_spent": True,
+            "unresolved_aspects": ["chưa nêu chi phí write"],
+        },
+        "history": [{"action": "INITIAL", "question_depth": 3, "question": "Q1?", "answer": long_answer}],
+        "rejected_draft": "Draft 2",
+        "rejected_drafts": ["Draft 1", "Draft 2"],
+    }
+    _, inputs = build_question_inputs(json.dumps(raw))
+    session_ctx = json.loads(inputs["session_context"])
+
+    assert session_ctx["criterion_progress"] == {
+        "clarification_spent": True,
+        "unresolved_aspects": ["chưa nêu chi phí write"],
+    }
+    assert "rejected_draft" not in session_ctx
+    assert session_ctx["rejected_drafts"] == ["Draft 1", "Draft 2"]
+    assert len(session_ctx["history"][0]["answer"]) == MAX_GENERATOR_HISTORY_ANSWER_CHARS + 1
+    assert session_ctx["history"][0]["answer"].endswith("…")
+
+
+def test_recheck_does_not_duplicate_source_questions_into_other_questions(audit):
+    from adaptive_questioning.evidence.models import ChecklistRef, RecheckTarget
+
+    provider, engine, _ = audit
+    started = start(engine, [task_skill()])
+    state = next(iter(started.snapshot.objectives.values()))
+    source_q = started.public.pending_turn.question
+    recheck_req = started.snapshot.model_copy(deep=True)
+    recheck_req.config.recheck = ChecklistRef(taskId=1, checklistItemId=1)
+    recheck_req.recheck_target = RecheckTarget(
+        objective_id=state.objective.objective_id,
+        criterion_id=state.objective.criteria[0].criterion_id,
+        rubric_fingerprint="fp",
+        source_questions=[source_q],
+        source_scopes=["prior-scope"],
+    )
+    recheck_req.turns = []
+    ctx = engine._question_context(recheck_req, Action.INITIAL)
+    assert ctx["recheck_sources"] == [source_q]
+    assert ctx["other_questions"] == []
+    _, inputs = build_question_inputs(encode_context(ctx))
+    session_ctx = json.loads(inputs["session_context"])
+    assert session_ctx["source_questions"] == [source_q]
+    assert "other_questions" not in session_ctx

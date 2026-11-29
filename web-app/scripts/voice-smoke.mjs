@@ -82,7 +82,7 @@ try {
       session = { ...session, state_version: session.state_version + 1,
         turns: [...session.turns, { ...session.pending_turn, answer: payload.candidate_response, feedback: 'Đã nhận.' }],
         pending_turn: { ...session.pending_turn, turn_id: `t${session.state_version + 1}`,
-          mode: session.state_version === 2 ? 'CODING' : 'TECHNICAL_EXPLANATION',
+          mode: 'TECHNICAL_EXPLANATION',
           question: session.state_version === 2 ? 'Giải thích cách tính tổng mảng và độ phức tạp.' : 'Nếu giao dịch lỗi thì sao?' } };
       return send(session);
     }
@@ -152,6 +152,11 @@ try {
   failRecognition = true;
   await feed();
   await page.waitForSelector('button::-p-text(Nhận diện lại bản ghi)');
+  await click('Nghe lại câu hỏi');
+  assert.match(await page.$eval('[role="alert"]', element => element.textContent), /Nhận diện đang lỗi thử nghiệm/);
+  await page.evaluate(() => window.__capture.onmessage({ data: new Float32Array(2048) }));
+  await page.waitForSelector('button[aria-label="Tiếp tục nghe"]');
+  assert.match(await page.$eval('[role="alert"]', element => element.textContent), /Nhận diện đang lỗi thử nghiệm/);
   assert.ok(!await page.$eval('[aria-label="Nội dung lời nói"]', element => element.textContent.includes('Em dùng transaction')), 'A failed new recording must not be presented as the previous submitted answer');
   await page.screenshot({ path: '.next/voice-room-recognition-error.png', fullPage: true });
   const failedAudio = transcriptions.at(-1).audio;
@@ -161,6 +166,7 @@ try {
   assert.equal(transcriptions.at(-1).audio, failedAudio, 'Recognition retry reuses the exact recording');
   assert.equal(answers.length, 1, 'Manual mode does not auto-grade the recovered recording');
   assert.ok(await page.$eval('[aria-label="Nội dung lời nói"]', element => element.textContent.includes('Em dùng transaction')), 'Recovered speech is shown as read-only captions');
+  await click('Tiếp tục nghe');
   await click('Tạm dừng micro');
   assert.equal(await page.evaluate(() => window.__voiceStream.getAudioTracks()[0].enabled), false);
   await page.click('button[aria-label="Tùy chỉnh cuộc trò chuyện"]');

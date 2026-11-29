@@ -815,3 +815,19 @@ def test_local_js_runner_supports_es_module_exports():
         )
         assert res.compile_error == "", (code, res)
         assert res.passed == 1 and res.total == 1, (code, res)
+
+
+def test_provider_uses_4096_caps_and_no_question_reasoning():
+    from adaptive_questioning.evidence.provider import MAX_TOKENS_JUDGE, MAX_TOKENS_QUESTION
+
+    lm = dspy.LM("openai/gpt-4o-mini", api_key="test-key")
+    provider = DSPyAssessmentProvider(lm=lm)
+
+    assert MAX_TOKENS_QUESTION == 4096
+    assert MAX_TOKENS_JUDGE == 4096
+    assert provider.question_lm.kwargs["max_tokens"] == 4096
+    assert provider.question_retry_lm.kwargs["max_tokens"] == 4096
+    assert provider.judge_lm.kwargs["max_tokens"] == 4096
+    assert provider.judge_deep_lm.kwargs["max_tokens"] == 4096
+    assert provider.question_lm.kwargs["extra_body"] == {"reasoning": {"effort": "none"}}
+    assert provider.question_retry_lm.kwargs["extra_body"] == {"reasoning": {"effort": "none"}}

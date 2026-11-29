@@ -70,10 +70,14 @@ const harness = handler => {
   let fail = true;
   const h = harness(({ phase }) => { if (fail) { fail = false; throw new Error('Provider offline'); } return accepted(phase); });
   h.feed(0.5); h.feed(1.2, 0); await settled();
-  assert.equal(h.state.retryAvailable, true);
+  assert.equal(h.state.recognitionError, 'Provider offline');
   assert.equal(h.engine.canSubmit(), false);
+  h.feed(0.1, 0);
+  assert.equal(h.state.paused, true, 'The microphone pauses with an unresolved recording');
+  assert.equal(h.state.recognitionError, 'Provider offline');
   h.engine.retry(); await settled();
   assert.equal(h.calls[0].audio, h.calls[1].audio, 'Retry sends the exact retained final recording');
+  assert.equal(h.state.recognitionError, '');
   assert.equal(h.options.answer, 'Em dùng PostgreSQL.'); h.engine.stop();
 }
 {
@@ -104,7 +108,7 @@ const harness = handler => {
   const h = harness(({ phase }) => { if (phase === 'preview') throw new Error('Preview offline'); return accepted(phase); });
   h.feed(4.5); await settled(); h.feed(1.2, 0); await settled();
   assert.equal(h.options.answer, 'Em dùng PostgreSQL.', 'Preview failure cannot lose the contextual audio');
-  assert.equal(h.state.retryAvailable, undefined); h.engine.stop();
+  assert.ok(!h.state.recognitionError, 'Preview failure does not require retry'); h.engine.stop();
 }
 {
   const h = harness(({ phase }) => accepted(phase));

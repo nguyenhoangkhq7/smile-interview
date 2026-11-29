@@ -19,6 +19,8 @@ from .question_validation import required_framing
 
 _DEFAULT_DIAGNOSTIC_ACTIONS = {"CLARIFY", "ASK_EASIER"}
 _DEFAULT_FOLLOWUP_ACTIONS = {"FOLLOW_UP", "PROBE_DEEPER", "VERIFY_CONTRADICTION"}
+MAX_GENERATOR_HISTORY_ANSWER_CHARS = 4000
+_PROGRESS_PROMPT_SKIP_KEYS = frozenset({"turns_spent", "stagnant_turns", "observed_cases", "stop_reason"})
 
 
 class EvidenceAssessment(BaseModel):
@@ -298,9 +300,15 @@ def _compact_progress(raw: Any) -> dict[str, Any] | None:
     compacted = {
         key: value
         for key, value in raw.items()
-        if value not in (None, False, 0, "", [], {})
+        if key not in _PROGRESS_PROMPT_SKIP_KEYS and value not in (None, False, 0, "", [], {})
     }
     return compacted or None
+
+
+def _clip_history_text(text: Any) -> Any:
+    if isinstance(text, str) and len(text) > MAX_GENERATOR_HISTORY_ANSWER_CHARS:
+        return text[:MAX_GENERATOR_HISTORY_ANSWER_CHARS] + "…"
+    return text
 
 
 def _compact_history(raw_history: Any) -> list[Any]:
@@ -320,8 +328,8 @@ def _compact_history(raw_history: Any) -> list[Any]:
             q_text = q
             scope = item.get("evidence_scope")
             req_code = None
-        submitted_code = item.get("submitted_code")
-        answer = item.get("answer")
+        submitted_code = _clip_history_text(item.get("submitted_code"))
+        answer = _clip_history_text(item.get("answer"))
         compact_item = _compact_nonempty({
             "action": item.get("action"),
             "question_depth": item.get("question_depth"),
@@ -438,6 +446,8 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "question_guidance": guidance or None,
         "required_source_framing": framing or None,
     }))
+    rejected_drafts = data.get("rejected_drafts")
+    rejected_draft = None if rejected_drafts else data.get("rejected_draft")
     session_context = _dump(_compact_nonempty({
         "candidate_background": data.get("candidate_background"),
         "candidate_introduction": data.get("candidate_introduction"),
@@ -451,8 +461,8 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "other_questions": _compact_other_questions(data.get("other_questions", [])),
         "covered_scopes": data.get("covered_scopes"),
         "source_scopes": data.get("source_scopes"),
-        "rejected_draft": data.get("rejected_draft"),
-        "rejected_drafts": data.get("rejected_drafts"),
+        "rejected_draft": rejected_draft,
+        "rejected_drafts": rejected_drafts,
         "validation_error": data.get("validation_error"),
     }))
     return action, {

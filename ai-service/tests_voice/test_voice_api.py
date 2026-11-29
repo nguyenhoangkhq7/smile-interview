@@ -85,6 +85,26 @@ def test_errors_are_actionable_and_do_not_leak_provider_body(client, monkeypatch
     assert "private-test-key" not in response.text
 
 
+@pytest.mark.parametrize("metadata,reason,detail", [
+    ({"limit_source": "openrouter_credits"}, "openrouter_credits", "không đủ số dư"),
+    ({"limit_source": "openrouter_key_limit"}, "openrouter_key_limit", "chạm hạn mức chi tiêu"),
+    ({"limit_source": "openrouter_in_flight_budget"}, "openrouter_in_flight_budget", "đồng thời"),
+    ({"reason": "in_flight_budget_exhausted"}, "openrouter_in_flight_budget", "đồng thời"),
+    ({"limit_source": "private-test-key"}, "unknown", "kiểm tra số dư và hạn mức"),
+    (None, "unknown", "kiểm tra số dư và hạn mức"),
+])
+def test_payment_errors_report_only_known_reasons(client, monkeypatch, caplog, metadata, reason, detail):
+    provider(monkeypatch, lambda _: httpx.Response(402, json={
+        "error": {"message": "private-test-key", "metadata": metadata},
+    }))
+    response = client.post("/api/v2/voice/transcribe", json={"audio": recording()})
+    assert response.status_code == 503
+    assert detail in response.json()["detail"]
+    assert f"endpoint=/api/v1/audio/transcriptions reason={reason}" in caplog.text
+    assert "private-test-key" not in response.text
+    assert "private-test-key" not in caplog.text
+
+
 def test_streaming_audio_and_markdown_question(client, monkeypatch):
     import json
     def handle(request):
@@ -104,10 +124,11 @@ def test_streaming_audio_and_markdown_question(client, monkeypatch):
 
 
 def test_tts_failure_is_json_before_stream_starts(client, monkeypatch):
-    provider(monkeypatch, lambda _: httpx.Response(402, json={"error": "private-test-key"}))
+    provider(monkeypatch, lambda _: httpx.Response(402, text="private-test-key"))
     response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
     assert response.status_code == 503
     assert response.headers["content-type"].startswith("application/json")
+    assert "kiểm tra số dư và hạn mức" in response.json()["detail"]
     assert "private-test-key" not in response.text
 
 
