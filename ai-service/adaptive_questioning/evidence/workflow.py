@@ -32,7 +32,9 @@ from .mode_strategy import judge_guidance_for, question_guidance_for
 from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, turn_introduction
-from .question_validation import first_question, question_errors, validate_question
+from .question_validation import (
+    add_missing_jd_framing, first_question, question_errors, validate_question,
+)
 from .provider import AlignmentReview, AssessmentProvider, encode_context
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
@@ -1251,21 +1253,29 @@ class EvidenceWorkflow:
             return None, errors, [], False
         except ValueError as exc:
             return None, [str(exc)], [], False
+        original = self._normalize_question_text(question.text)
         outcome = validate_question(question, context)
-        hard_errors, soft_errors = list(outcome.hard_errors), list(outcome.soft_errors)
-        if any(message.startswith("Ask exactly ONE response task") for message in soft_errors):
+        framed = add_missing_jd_framing(question, context, outcome)
+        if framed is not question:
+            framed_outcome = validate_question(framed, context)
+            if not framed_outcome.hard_errors:
+                question, outcome = framed, framed_outcome
+        if any(message.startswith("Ask exactly ONE response task") for message in outcome.soft_errors):
             first = first_question(question.text)
             if first:
                 candidate = question.model_copy(update={"text": first})
                 trimmed = validate_question(candidate, context)
                 if not trimmed.all_errors:
-                    question, hard_errors, soft_errors = candidate, [], []
+                    question, outcome = candidate, trimmed
+        if outcome.missing_code:
+            context["needs_problem_material"] = True
+        hard_errors, soft_errors = list(outcome.hard_errors), list(outcome.soft_errors)
         normalized = self._normalize_question_text(question.text)
         repeated = False
-        if normalized in prior_seen:
+        if normalized in prior_seen or original in prior_seen:
             hard_errors.append("The question repeats a prior turn; use a new focused question instead")
             repeated = True
-        elif rejected_seen and normalized in rejected_seen:
+        elif rejected_seen and (normalized in rejected_seen or original in rejected_seen):
             hard_errors.append("The draft repeats a previously rejected question; write a substantially revised question instead")
             repeated = True
         return question, hard_errors, soft_errors, repeated

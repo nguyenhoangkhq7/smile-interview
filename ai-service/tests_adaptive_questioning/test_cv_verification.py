@@ -5,6 +5,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 import dspy
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence import verification
 from adaptive_questioning.evidence.dspy_modules import build_question_inputs
@@ -13,6 +15,7 @@ from adaptive_questioning.evidence.models import (
     VerificationBatchDraft,
 )
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from scripts.verify_cv_verification import CV, JD, scenario
@@ -71,6 +74,23 @@ def request_with_quotes() -> StartRequest:
     request.skills[0].cv_evidence_spans.extend([CV_RESULT, "Thông tin CV chưa được xác minh."])
     request.verification_sources.cv.update({CV: SOURCE_CV, CV_RESULT: CV_RESULT})
     return request
+
+
+def test_mixed_interview_verifies_jd_skills_and_keeps_synthesized_behavioral_objective():
+    provider = VerificationProvider()
+    request = request_with_quotes()
+    request.config.include_behavioral_in_mixed = True
+    request.config.max_questions = 6
+    request.opening = InterviewOpening()
+
+    snapshot = EvidenceWorkflow(provider).start(request).snapshot
+
+    skill_id = request.skills[0].jd_skill_id
+    queued_skills = {snapshot.objectives[key].objective.skill_id for key in snapshot.queue}
+    assert queued_skills == {skill_id, "behavioral_competency"}
+    assert [item["skill_id"] for batch in provider.batches for item in batch] == [skill_id]
+    assert snapshot.verification.focus_by_criterion
+    assert snapshot.conversation.message is not None
 
 
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
@@ -300,7 +320,7 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     generic = ("Viết hàm Go `func DeduplicateIDs(ids []int) []int` để loại bỏ ID trùng, "
                "giữ thứ tự xuất hiện đầu tiên.")
     requires_go = f"JD yêu cầu kinh nghiệm Golang. {generic}"
-    drafts = [generic, requires_go]
+    drafts = [requires_go if go_is_alternative else generic]
     if go_is_alternative:
         drafts.append(f"JD chấp nhận kinh nghiệm Golang hoặc TypeScript. {generic}")
     provider = VerificationProvider()
@@ -331,12 +351,62 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     assert provider.batches == []
     assert provider.questions[0]["cv_evidence"] == []
     assert provider.questions[0]["verification_context"] == {"jd_excerpt": jd}
-    assert "link to a specific fact in the JD" in provider.questions[1]["validation_error"]
     if go_is_alternative:
-        assert "Preserve the alternatives" in provider.questions[2]["validation_error"]
-    grounded = drafts[-1]
+        assert "Preserve the alternatives" in provider.questions[1]["validation_error"]
+        grounded = drafts[-1]
+    else:
+        assert len(provider.questions) == 1
+        grounded = f'JD có ghi “{jd.rstrip(".")}”.\n\n{generic}'
     assert [review["question"] for review in provider.reviews] == [grounded]
     assert result.public.pending_turn.question == grounded
+
+
+@pytest.mark.parametrize(("interaction_mode", "invalid_material", "material"), [
+    ("TEXT", "```python\n# TODO\n```", "```python\ndef retry(order):\n    return create_order(order)\n```"),
+    ("VOICE", "```python\nreturn create_order(order)\n```",
+     "Máy chủ đã lưu đơn và phản hồi. Khi nhận lại cùng mã yêu cầu, máy chủ tạo thêm một đơn."),
+])
+def test_next_question_recovers_missing_material_with_saved_answer(monkeypatch, interaction_mode, invalid_material, material):
+    provider = VerificationProvider()
+    engine = EvidenceWorkflow(provider, prewarm_q1=True)
+    request = request_with_quotes()
+    request.config.interaction_mode = interaction_mode
+    initial = engine.start(request).snapshot
+    state = initial.objectives[initial.queue[0]]
+    contract = {"criterion_ids": [state.objective.criteria[1].criterion_id], "evidence_scope": "completed-order",
+                "mode": initial.pending_turn.mode, "depth": state.objective.target_depth}
+    broken = {**contract, "text": "Đoạn mã dưới đây xử lý lần gửi lại. Máy chủ nên trả kết quả nào?"}
+    task = {**contract, "text": "Máy chủ nên trả kết quả nào khi nhận lại yêu cầu đã xử lý?"}
+    lm = dspy.utils.DummyLM([
+        {"reasoning": "Kiểm tra xử lý yêu cầu trùng.", "question": broken},
+        {"material": invalid_material, "question": task},
+        {"material": material, "question": task},
+    ])
+    lm.adapter = dspy.JSONAdapter()
+    generator = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
+    monkeypatch.setattr(provider, "question", generator.question)
+    app = FastAPI()
+    app.include_router(router)
+    app.state.evidence_workflow = engine
+    reply = "Client gửi lại cùng mã yêu cầu để máy chủ đối chiếu."
+    with TestClient(app) as client:
+        submitted = client.post("/api/v2/interview/respond", json={
+            "snapshot": initial.model_dump(mode="json"), "turn_id": initial.pending_turn.turn_id,
+            "expected_state_version": initial.state_version, "candidate_response": reply, "defer_question": True,
+        })
+        assert submitted.status_code == 200
+        saved = submitted.json()["snapshot"]
+        response = client.post("/api/v2/interview/next-question", json={
+            "snapshot": saved, "expected_state_version": saved["state_version"],
+        })
+    assert response.status_code == 200
+    snapshot = Snapshot.model_validate(response.json()["snapshot"])
+    delivered = snapshot.pending_turn.question
+    assert material in delivered.text and JD.rstrip(".") in delivered.text
+    assert delivered.criterion_ids == contract["criterion_ids"]
+    assert snapshot.turns[0].answer == reply and len(provider.judgments) == 1
+    assert provider.reviews[-1]["question"] == delivered.text and len(provider.reviews) == 2
+    assert len(lm.history) == 3
 
 
 def test_question_for_prepared_focus_must_show_the_cv_connection(monkeypatch):

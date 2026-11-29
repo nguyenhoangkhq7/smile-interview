@@ -8,12 +8,15 @@ from .models import Question
 VOICE_MAX_WORDS = 90
 VOICE_SOFT_MAX_WORDS = 120
 VOICE_FRAMING_WORD_ALLOWANCE = 15
+MAX_QUOTED_JD_WORDS = 40
+_MISSING_JD_FRAMING = "Add a brief link to a specific fact in the JD excerpt before the task."
 
 
 @dataclass(frozen=True)
 class ValidationOutcome:
     hard_errors: list[str]
     soft_errors: list[str]
+    missing_code: bool = False
 
     @property
     def all_errors(self) -> list[str]:
@@ -65,16 +68,18 @@ _HARNESS_LEAK = re.compile(
 _EMPTY_CODE_LINE = re.compile(r"\s*(?:\.{3}|…|(?:#|//|--).*|\[?(?:todo|code here|đoạn mã)\]?)?\s*", re.IGNORECASE)
 
 
-def _missing_referenced_code(text: str) -> bool:
-    prose = _CODE_FENCE.sub("", text)
-    plain_text = _INLINE_CODE.sub("", prose)
-    if not _CODE_REFERENCE.search(plain_text):
-        return False
-    if any(
+def has_code_block(text: str) -> bool:
+    return any(
         not _EMPTY_CODE_LINE.fullmatch(line)
         for _, block in _CODE_FENCE.findall(text)
         for line in block.splitlines()
-    ):
+    )
+
+
+def _missing_referenced_code(text: str) -> bool:
+    prose = _CODE_FENCE.sub("", text)
+    plain_text = _INLINE_CODE.sub("", prose)
+    if not _CODE_REFERENCE.search(plain_text) or has_code_block(text):
         return False
     return not (
         _CODE_LINE.search(plain_text) or any(_CODE_LINE.search(code) for _, code in _INLINE_CODE.findall(prose))
@@ -144,7 +149,7 @@ def _grounding_errors(text: str, context: dict[str, object]) -> list[str]:
 def _jd_grounding_errors(jd_excerpt: str, framing: list[str], skill_id: str) -> list[str]:
     references = [(sentence, match) for sentence in framing if (match := _JD_REFERENCE.search(sentence))]
     if not references:
-        return ["Add a brief link to a specific fact in the JD excerpt before the task."]
+        return [_MISSING_JD_FRAMING]
     skill = rf"(?<!\w){re.escape(skill_id)}(?!\w)"
     alternative = rf"{skill}\s+{_JD_ALTERNATIVE}|{_JD_ALTERNATIVE}\s+{skill}"
     if skill_id and re.search(alternative, jd_excerpt, re.IGNORECASE) and any(
@@ -153,6 +158,20 @@ def _jd_grounding_errors(jd_excerpt: str, framing: list[str], skill_id: str) -> 
     ):
         return ["Preserve the alternatives in the JD, or introduce the selected skill as one option."]
     return []
+
+
+def add_missing_jd_framing(question: Question, context: dict[str, object], outcome: ValidationOutcome) -> Question:
+    if _MISSING_JD_FRAMING not in outcome.soft_errors or outcome.hard_errors:
+        return question
+    excerpt, _ = required_framing(context)
+    quote = " ".join(excerpt.split())
+    # Use a complete, short source excerpt so alternatives and qualifications stay together.
+    if len(quote.split()) > MAX_QUOTED_JD_WORDS or len(quote) > 300 or re.search(r"[`~<>?\[\]]|https?://", quote):
+        return question
+    text = f'JD có ghi “{quote.rstrip(".")}”.\n\n{question.text}'
+    if context.get("interaction_mode") == "VOICE" and len(text.split()) > voice_word_limits(context)[0]:
+        return question
+    return question.model_copy(update={"text": text})
 
 
 def voice_word_limits(context: dict[str, object] | None = None) -> tuple[int, int]:
@@ -226,16 +245,17 @@ def validate_question(question: Question, context: dict[str, object]) -> Validat
     hard_errors = _hard_contract_errors(question, context)
     soft_errors = _grounding_errors(question.text, context)
     voice_soft_limit, voice_hard_limit = voice_word_limits(context)
-    for code, message in question_form_errors(
+    form_errors = question_form_errors(
         question.text, context.get("interaction_mode"), voice_max_words=voice_soft_limit,
-    ).items():
+    )
+    for code, message in form_errors.items():
         if code == "MULTIPLE_TASKS" or (
             code == "LONG_VOICE_QUESTION" and len(question.text.split()) <= voice_hard_limit
         ):
             soft_errors.append(message)
         else:
             hard_errors.append(message)
-    return ValidationOutcome(hard_errors=hard_errors, soft_errors=soft_errors)
+    return ValidationOutcome(hard_errors=hard_errors, soft_errors=soft_errors, missing_code="MISSING_CODE" in form_errors)
 
 
 def question_errors(question: Question, context: dict[str, object]) -> list[str]:
