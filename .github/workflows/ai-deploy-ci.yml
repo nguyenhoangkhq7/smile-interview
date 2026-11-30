@@ -18,16 +18,21 @@ jobs:
           cp backend/.env.example backend/.env
           cp ai-service/.env.example ai-service/.env
           export BACKEND_IMAGE=backend:test AI_IMAGE=ai:test CODE_RUNNER_IMAGE=code-runner:test
+          export CODE_RUNNER_CONTROLLER_IMAGE=code-runner-controller:test
           docker compose --env-file .env.example -f deploy/docker-compose.staging.yml -f deploy/production/compose.yml config --format json |
             jq -e '
               [.services | to_entries[] | select(.value | has("build")) | .key] as $builds |
               if ($builds | length) > 0 then error("Production services still configured to build: " + ($builds | join(", ")))
-              elif .services["code-runner"].image != env.CODE_RUNNER_IMAGE then error("Production code-runner image is missing")
+              elif .services["code-runner"].image != env.CODE_RUNNER_CONTROLLER_IMAGE then error("Production sandbox controller image is missing")
+              elif .services["code-runner"].environment.CODE_RUNNER_JOB_IMAGE != env.CODE_RUNNER_IMAGE then error("Production sandbox job image is missing")
+              elif .services["code-runner"].network_mode != "none" then error("Sandbox controller must have no network")
+              elif .services["code-runner"].environment.CODE_RUNNER_EXECUTION_WORKERS != "2" then error("Sandbox must use two execution workers")
+              elif .services["ai-service"].environment.CODE_RUNNER_SOCKET != "/run/smile-sandbox/runner.sock" then error("AI must use the sandbox socket")
               elif .services["ai-service"].environment.GNN_REQUIRE_CHECKPOINT != "true" then error("Production must require the GNN checkpoint")
               else true end'
       - name: Test code-runner image
         run: |
-          docker build -t smile-code-runner:test code-runner
+          docker build --target standard -t smile-code-runner:test code-runner
           docker run --rm -e PYTHONPATH=/app -v "$PWD/code-runner/test_server.py:/tests/test_server.py:ro" smile-code-runner:test \
             sh -ec 'python -m venv --system-site-packages /tmp/testenv && /tmp/testenv/bin/pip install pytest==9.0.2 && /tmp/testenv/bin/python -m pytest -q -p no:cacheprovider /tests/test_server.py'
       - name: Check AI app imports and matching graph contracts
@@ -36,3 +41,26 @@ jobs:
           docker run --rm smile-ai:test python -c 'from app.main import app'
           docker run --rm -e PYTHONPATH=/app -v "$PWD/ai-service/matching_cv/tests:/tests:ro" smile-ai:test \
             sh -ec 'python -m venv --system-site-packages /tmp/testenv && /tmp/testenv/bin/pip install pytest==9.0.2 && /tmp/testenv/bin/python -m pytest -q -p no:cacheprovider /tests/test_semantic_importance_gnn_v4.py -k "not checkpoint"'
+      - name: Verify the six-language release sandbox on Docker
+        env:
+          BACKEND_IMAGE: backend:test
+          AI_IMAGE: smile-ai:test
+          CODE_RUNNER_IMAGE: code-runner:test
+          CODE_RUNNER_CONTROLLER_IMAGE: code-runner-controller:test
+        run: |
+          docker build --target compiled -t "$CODE_RUNNER_IMAGE" code-runner
+          docker build --target controller -t "$CODE_RUNNER_CONTROLLER_IMAGE" code-runner
+          compose=(docker compose --env-file .env.example -p sandbox-ci -f deploy/docker-compose.staging.yml -f deploy/production/compose.yml)
+          trap '"${compose[@]}" down --volumes' EXIT
+          "${compose[@]}" up -d --wait --no-build --no-deps code-runner
+          socket_volume=type=volume,source=sandbox-ci_code_runner_socket,target=/run/smile-sandbox,readonly
+          docker run --rm -i --network none --mount "$socket_volume" --entrypoint python "$AI_IMAGE" \
+            - --socket /run/smile-sandbox/runner.sock < scripts/check-local-isolated-sandbox.py
+          docker run --rm --network none --mount "$socket_volume" -e CODE_RUNNER_SOCKET=/run/smile-sandbox/runner.sock \
+            "$AI_IMAGE" python -c 'from adaptive_questioning.evidence.code_runner import default_code_runner; assert default_code_runner().execute(language="python", code="print(7)").stdout.strip() == "7"'
+          test -z "$(docker ps -aq --filter label=smile.sandbox.job=true)"
+      - name: Test language choices and reference verification
+        run: |
+          docker run --rm -e PYTHONPATH=/app -e LITELLM_LOCAL_MODEL_COST_MAP=True \
+            -v "$PWD/ai-service/tests_adaptive_questioning:/tests:ro" smile-ai:test \
+            sh -ec 'python -m venv --system-site-packages /tmp/testenv && /tmp/testenv/bin/pip install pytest==9.0.2 && /tmp/testenv/bin/python -m pytest -q -p no:cacheprovider /tests/test_code_runner.py /tests/test_coding_language_choice.py'

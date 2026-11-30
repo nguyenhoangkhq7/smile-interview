@@ -76,7 +76,8 @@ jobs:
         run: |
           docker build -t smile/backend:candidate backend
           docker build -t smile/ai-service:candidate ai-service
-          docker build -t smile/code-runner:candidate code-runner
+          docker build --target compiled -t smile/code-runner:candidate code-runner
+          docker build --target controller -t smile/code-runner-controller:candidate code-runner
       - name: Scan backend image
         if: ${{ !inputs.rollback_sha }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
@@ -101,6 +102,14 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
+      - name: Scan code-runner controller image
+        if: ${{ !inputs.rollback_sha }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: smile/code-runner-controller:candidate
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
       - name: Publish verified images by digest
         if: ${{ !inputs.rollback_sha }}
         run: |
@@ -108,7 +117,7 @@ jobs:
           registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
           tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          for svc in backend ai-service code-runner; do
+          for svc in backend ai-service code-runner code-runner-controller; do
             repo="smile/$svc"
             image_tag="$tag"
             case "$svc" in
@@ -118,6 +127,11 @@ jobs:
                 key=CODE_RUNNER_IMAGE
                 repo=smile/ai-service
                 image_tag="code-runner-$tag"
+                ;;
+              code-runner-controller)
+                key=CODE_RUNNER_CONTROLLER_IMAGE
+                repo=smile/ai-service
+                image_tag="code-runner-controller-$tag"
                 ;;
             esac
             docker tag "smile/$svc:candidate" "$registry/$repo:$image_tag"

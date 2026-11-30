@@ -2,6 +2,8 @@
 import re
 from typing import Literal
 
+from .code_runner import SupportedLanguage
+from .coding_language_policy import turn_coding_language
 from .models import (
     Assessment, Criterion, CriterionProgress, CriterionReport, Mode, ObjectiveReport,
     ObjectiveState, PendingTurn, PublicEvidence, PublicSession, PublicTurn,
@@ -427,7 +429,7 @@ def report(snapshot: Snapshot) -> Report:
     )
 
 
-def pending_turn(turn: Turn | None) -> PendingTurn | None:
+def pending_turn(turn: Turn | None, coding_language: SupportedLanguage | None = None) -> PendingTurn | None:
     if turn is None:
         return None
     public_spec = turn.question.coding_spec.to_public() if turn.question.coding_spec else None
@@ -436,6 +438,7 @@ def pending_turn(turn: Turn | None) -> PendingTurn | None:
         mode=turn.mode, question=turn.question.text,
         introduction=turn.introduction, requires_code=turn.question.requires_code,
         coding_spec=public_spec,
+        coding_language=coding_language,
         clarifications=list(turn.clarifications),
     )
 
@@ -463,15 +466,17 @@ def public_turn(
     )
 
 
-def public_session(snapshot: Snapshot) -> PublicSession:
+def public_session(snapshot: Snapshot, coding_language_options: list[SupportedLanguage] | None = None) -> PublicSession:
     is_practice = snapshot.config.session_purpose == "PRACTICE"
     max_fb_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
+    turn = snapshot.pending_turn
     return PublicSession(
         session_id=snapshot.session_id, state_version=snapshot.state_version,
         is_finished=snapshot.is_finished, deadline_at=snapshot.deadline_at,
         paused_remaining_seconds=snapshot.paused_remaining_seconds,
-        config=snapshot.config, pending_turn=pending_turn(snapshot.pending_turn),
+        config=snapshot.config, pending_turn=pending_turn(turn, turn_coding_language(snapshot, turn) if turn else None),
         awaiting_question=snapshot.next_question_action is not None,
+        coding_language_options=coding_language_options or [],
         turns=[
             public_turn(turn, max_feedback_length=max_fb_len, allow_sentence_trim=is_practice)
             for turn in snapshot.turns

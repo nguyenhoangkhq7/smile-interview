@@ -1,18 +1,19 @@
 """Verify generic Python/JavaScript/SQL code sandbox execution and dry-run isolation."""
 import json
 import shutil
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from adaptive_questioning.evidence.code_runner import (
-    CodingCaseResult, CodingSpec, CodingTestCase, ExecutionResult, LocalSubprocessCodeRunner,
+    CodingCaseResult, CodingSpec, CodingTestCase, ExecutionResult, HttpCodeRunner, LocalSubprocessCodeRunner,
 )
 from adaptive_questioning.evidence.coding_verification import (
     check_coding_answer, is_sandbox_environment_error, run_sample_code, sanitize_coding_spec,
 )
-from adaptive_questioning.evidence.models import Action, Mode, Question, TransitionRequest, Turn
+from adaptive_questioning.evidence.models import Action, Mode, Question, RunCodePreviewRequest, TransitionRequest, Turn
 from adaptive_questioning.evidence.routes import router
 from skill_gap.domain.models import JobTask
 from test_evidence_workflow import setup, skill, start
@@ -105,12 +106,80 @@ def test_run_code_endpoint_hides_hidden_tests_and_preserves_state_version(setup,
         assert body["passed"] == 1 and body["total"] == 1
         assert [r["name"] for r in body["results"]] == ["sample1"]
 
+        local_preview = client.post("/api/v2/interview/run-code/jobs", json={
+            "snapshot": started.snapshot.model_dump(mode="json"),
+            "turn_id": started.snapshot.pending_turn.turn_id,
+            "request_id": str(uuid4()), "code": "def double(n):\n    return n * 2\n",
+        })
+        assert local_preview.status_code == 202
+        assert local_preview.json()["status"] == "completed"
+        assert local_preview.json()["result"]["passed"] == 1
+
+        runner = HttpCodeRunner("http://code-runner:8090")
+        job_id = str(uuid4())
+        calls = []
+
+        def runner_response(method, path, **kwargs):
+            calls.append((method, path, kwargs))
+            return {"job_id": job_id, "status": "queued" if method == "POST" else "completed",
+                    "result": body if method == "GET" else None}
+
+        monkeypatch.setattr(runner, "_request", runner_response)
+        monkeypatch.setattr(engine, "code_runner", runner)
+        turn_id = started.snapshot.pending_turn.turn_id
+        accepted = client.post("/api/v2/interview/run-code/jobs", json={
+            "snapshot": started.snapshot.model_dump(mode="json"), "turn_id": turn_id,
+            "request_id": str(uuid4()), "code": "def double(n):\n    return n * 2\n",
+        })
+        assert accepted.status_code == 202 and accepted.json()["job_id"] == job_id
+        assert [case["name"] for case in calls[0][2]["json"]["cases"]] == ["sample1"]
+        result = client.post("/api/v2/interview/run-code/jobs/status", json={
+            "session_id": started.snapshot.session_id, "turn_id": turn_id, "job_id": job_id,
+        })
+        assert result.status_code == 200 and result.json()["result"]["passed"] == 1
+        assert calls[1][2]["params"]["scope"] == f"{started.snapshot.session_id}:{turn_id}"
+        monkeypatch.setattr(engine, "code_runner", None)
+
         wrong_turn = client.post("/api/v2/interview/run-code", json={
             "snapshot": started.snapshot.model_dump(mode="json"),
             "turn_id": "stale-turn-id",
             "code": "def double(n):\n    return n * 2\n",
         })
         assert wrong_turn.status_code == 422
+
+
+def test_compiled_preview_and_submission_share_scope_and_source(setup, monkeypatch):
+    _, engine, _ = setup
+    task = JobTask(description="Implement a Java function", evidence_spans=["Implement a Java function"], required_level=2)
+    started = start(engine, [skill("java", job_tasks=[task])], focused_question_mode="CODING")
+    snapshot = started.snapshot
+    turn = snapshot.pending_turn
+    assert turn is not None
+    turn.question.coding_spec = CodingSpec(language="java", sample_tests=[CodingTestCase(name="sample")],
+                                          hidden_tests=[CodingTestCase(name="hidden")])
+    code = "\npublic class Main { public static void main(String[] args) {} }\n"
+    calls = {}
+    runner = HttpCodeRunner("http://code-runner:8090")
+
+    def runner_response(method, path, **kwargs):
+        calls[path] = kwargs["json"]
+        if path == "/jobs":
+            return {"job_id": str(uuid4()), "status": "queued"}
+        return {"language": "java", "passed": 2, "total": 2}
+
+    monkeypatch.setattr(runner, "_request", runner_response)
+    monkeypatch.setattr(engine, "code_runner", runner)
+    engine.enqueue_code_preview(RunCodePreviewRequest(snapshot=snapshot, turn_id=turn.turn_id,
+                                                       request_id=uuid4(), code=code))
+    engine.respond(TransitionRequest(snapshot=snapshot, turn_id=turn.turn_id,
+                                     expected_state_version=snapshot.state_version,
+                                     candidate_response="", submitted_code=code, defer_question=True))
+
+    preview, submission = calls["/jobs"], calls["/execute"]
+    assert preview["scope"] == submission["scope"] == f"{snapshot.session_id}:{turn.turn_id}"
+    assert preview["code"] == submission["code"] == code
+    assert [case["name"] for case in preview["cases"]] == ["sample"]
+    assert [case["name"] for case in submission["cases"]] == ["sample", "hidden"]
 
 
 def test_python_local_runner_supports_dict_kwargs_and_bytes():

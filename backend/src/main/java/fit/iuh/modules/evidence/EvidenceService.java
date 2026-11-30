@@ -145,8 +145,10 @@ public class EvidenceService {
         if (!json.read(run.getPublicJson()).path("awaiting_question").asBoolean()) {
             throw EvidenceStore.conflict("Interview is not waiting for a question");
         }
-        var payload = Map.of("snapshot", json.read(run.getSnapshotJson()),
-                "expected_state_version", command.expectedVersion());
+        var payload = new java.util.HashMap<String, Object>();
+        payload.put("snapshot", json.read(run.getSnapshotJson()));
+        payload.put("expected_state_version", command.expectedVersion());
+        if (command.codingLanguage() != null) payload.put("coding_language", command.codingLanguage());
         JsonNode result = ai.compute("next-question", payload);
         return store.commit(new EvidenceStore.Commit(sessionId, run.getStateVersion(), command.requestId(),
                 hash, json.read(run.getConfigJson()), result));
@@ -171,6 +173,22 @@ public class EvidenceService {
     }
 
     public JsonNode runCode(String sessionId, User user, EvidenceDtos.RunCode request) {
+        return ai.runCode(runCodePayload(sessionId, user, request));
+    }
+
+    public JsonNode enqueueCodePreview(String sessionId, User user, EvidenceDtos.RunCodePreview request) {
+        var payload = runCodePayload(sessionId, user, request.execution());
+        payload.put("request_id", request.requestId().toString());
+        return ai.codePreview("run-code/jobs", payload);
+    }
+
+    public JsonNode codePreviewStatus(String sessionId, User user, java.util.UUID jobId, String turnId) {
+        owned(sessionId, user);
+        return ai.codePreview("run-code/jobs/status", Map.of("session_id", sessionId,
+                "turn_id", turnId, "job_id", jobId.toString()));
+    }
+
+    private Map<String, Object> runCodePayload(String sessionId, User user, EvidenceDtos.RunCode request) {
         owned(sessionId, user);
         InterviewRun run = run(sessionId);
         JsonNode visible = json.read(run.getPublicJson());
@@ -188,7 +206,7 @@ public class EvidenceService {
         if (request.language() != null && !request.language().isBlank()) {
             payload.put("language", request.language());
         }
-        return ai.runCode(payload);
+        return payload;
     }
 
     public JsonNode stop(String sessionId, User user, EvidenceDtos.Stop stop) {

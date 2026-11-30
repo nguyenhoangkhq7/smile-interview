@@ -9,9 +9,11 @@ from fastapi import APIRouter, HTTPException, Request
 from app.ai_runtime import active
 
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
+from .code_runner import CodeRunnerError, PreviewJob
 from .models import (
     Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, NextQuestionRequest, RunCodeRequest,
-    RunCodeResponse, Snapshot, StartRequest, TransitionRequest, TransitionResult,
+    RunCodePreviewRequest, RunCodePreviewStatusRequest, RunCodeResponse, Snapshot, StartRequest,
+    TransitionRequest, TransitionResult,
 )
 from .provider import DSPyAssessmentProvider
 from .policy_config import configured_policy
@@ -81,6 +83,10 @@ def execute(operation, payload):
         result = operation(payload)
         event("request.completed", operation=operation.__name__, elapsed_seconds=round(monotonic() - started, 2))
         return result
+    except CodeRunnerError as exc:
+        event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
+              elapsed_seconds=round(monotonic() - started, 2))
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     except (JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError) as exc:
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
               elapsed_seconds=round(monotonic() - started, 2))
@@ -126,6 +132,16 @@ def converse(payload: ConversationRequest, request: Request):
 @router.post("/run-code", response_model=RunCodeResponse)
 def run_code(payload: RunCodeRequest, request: Request):
     return execute(workflow(request).run_code, payload)
+
+
+@router.post("/run-code/jobs", response_model=PreviewJob, status_code=202)
+def enqueue_code_preview(payload: RunCodePreviewRequest, request: Request):
+    return execute(workflow(request).enqueue_code_preview, payload)
+
+
+@router.post("/run-code/jobs/status", response_model=PreviewJob)
+def code_preview_status(payload: RunCodePreviewStatusRequest, request: Request):
+    return execute(workflow(request).code_preview_status, payload)
 
 
 @router.post("/clarify", response_model=TransitionResult)

@@ -2,6 +2,7 @@
 from datetime import datetime
 from enum import Enum
 from typing import Literal, TypedDict
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -494,6 +495,7 @@ class TransitionRequest(BaseModel):
 class NextQuestionRequest(BaseModel):
     snapshot: Snapshot
     expected_state_version: int
+    coding_language: SupportedLanguage | None = None
 
 
 class RunCodeRequest(BaseModel):
@@ -501,6 +503,16 @@ class RunCodeRequest(BaseModel):
     turn_id: str
     code: str = Field(min_length=1, max_length=16000)
     language: SupportedLanguage | None = None
+
+
+class RunCodePreviewRequest(RunCodeRequest):
+    request_id: UUID
+
+
+class RunCodePreviewStatusRequest(BaseModel):
+    session_id: str
+    turn_id: str
+    job_id: UUID
 
 
 class RunCodeResponse(BaseModel):
@@ -570,6 +582,7 @@ class Report(BaseModel):
 class PendingTurn(BaseModel):
     requires_code: bool = False
     coding_spec: PublicCodingSpec | None = None
+    coding_language: SupportedLanguage | None = None
     clarifications: list[TurnClarification] = Field(default_factory=list)
     turn_id: str
     objective_id: str
@@ -602,6 +615,7 @@ class PublicSession(BaseModel):
     config: InterviewConfig
     pending_turn: PendingTurn | None
     awaiting_question: bool = False
+    coding_language_options: list[SupportedLanguage] = Field(default_factory=list)
     turns: list[PublicTurn]
     report: Report
     conversation: ConversationState | None = None

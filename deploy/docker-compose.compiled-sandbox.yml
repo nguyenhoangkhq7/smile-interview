@@ -1,0 +1,21 @@
+# Opt-in overlay for the root docker-compose.yml on a local development machine.
+services:
+  code-runner:
+    build:
+      target: compiled
+    mem_limit: 1g
+    environment:
+      CODE_RUNNER_COMPILED: "true"
+      CODE_RUNNER_WORK_DIR: /work
+    tmpfs:
+      - /work:rw,exec,nosuid,nodev,size=320m
+    networks: [code-execution]
+
+  ai-service:
+    environment:
+      CODE_RUNNER_COMPILED: "true"
+    networks: [default, code-execution]
+
+networks:
+  code-execution:
+    internal: true
