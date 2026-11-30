@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, CalendarDays, FileText, FolderOpen } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import type { SessionHistoryItem } from '@/services/historyService';
+import { historyScore, type SessionHistoryItem } from '@/services/historyService';
 import { attemptLabels, type AttemptStatus } from '@/services/applicationProfiles';
 import { cn } from '@/lib/utils';
 
@@ -14,10 +14,6 @@ const statusStyles: Record<AttemptStatus, string> = {
 };
 
 const dateFormat = new Intl.DateTimeFormat('vi-VN');
-function scoreLabel(item: SessionHistoryItem) {
-  if (item.status !== 'Completed' || item.overallScore == null) return 'Chưa có điểm';
-  return `Điểm ${item.overallScore}/${item.overallScore <= 10 ? 10 : 100}`;
-}
 
 export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
   const isFinished = ['Completed', 'Stopped early', 'Cancelled'].includes(item.status);
@@ -31,7 +27,7 @@ export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
           <time dateTime={item.date} className="inline-flex items-center gap-1 tabular-nums">
             <CalendarDays size={13} aria-hidden="true" />{Number.isNaN(date.getTime()) ? 'Chưa rõ ngày' : dateFormat.format(date)}
           </time>
-          <span>{scoreLabel(item)}</span>
+          <span>{historyScore(item)?.label ?? 'Chưa có điểm'}</span>
           {item.applicationProfileId && (
             <Link href={`/applications/${item.applicationProfileId}`}
               className="inline-flex min-w-0 max-w-full items-center gap-1 text-foreground/75 hover:underline">

@@ -7,11 +7,10 @@ import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.repository.ResumeRepository;
+import fit.iuh.modules.session.service.DocumentContentValidator;
+import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +34,7 @@ public class ResumeController {
     private final ResumeRepository resumeRepository;
     private final ApplicationProfileRepository applicationProfileRepository;
     private final S3StorageService s3StorageService;
+    private final DocumentContentValidator validator;
 
     @GetMapping
     public ResponseEntity<List<Resume>> getResumes(@AuthenticationPrincipal User currentUser) {
@@ -67,21 +67,13 @@ public class ResumeController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Resume> uploadResume(
             @AuthenticationPrincipal User currentUser,
-            @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "parsed_content", required = false) String parsedContent) {
+            @RequestParam("file") MultipartFile file) {
 
         User user = requireUser(currentUser);
         UUID userId = user.getId();
+        String parsedContent = validator.extractAndValidate(file, Kind.CV);
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "cv.pdf";
         String fileUrl;
-
-        if ((parsedContent == null || parsedContent.isBlank()) && fileName.toLowerCase().endsWith(".pdf")) {
-            try (PDDocument document = Loader.loadPDF(file.getBytes())) {
-                parsedContent = new PDFTextStripper().getText(document).trim();
-            } catch (Exception e) {
-                log.warn("[ResumeController] Could not extract text from {}: {}", fileName, e.getMessage());
-            }
-        }
 
         try {
             String s3Key = "resumes/" + userId + "/" + System.currentTimeMillis() + "_" + fileName;
@@ -120,7 +112,7 @@ public class ResumeController {
                 .userId(user.getId())
                 .fileName(fileName)
                 .fileUrl(null)
-                .rawText(rawText)
+                .rawText(validator.validateText(rawText, Kind.CV))
                 .createdAt(LocalDateTime.now())
                 .build();
 

@@ -2,36 +2,37 @@
 
 import type { RefObject } from 'react';
 import Link from 'next/link';
-import { GripVertical, Plus } from 'lucide-react';
+import { Check, ChevronDown, GripVertical, Plus } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { isCriterionRecommended, type ObjectiveSuggestion } from '@/services/studyPlans';
+import type { StudyGap } from './studyGaps';
+
+export type { StudyGap } from './studyGaps';
 
 export const studyGapDragType = 'application/x-smile-study-gap';
-
-export interface StudyGap {
-  skillId: string;
-  source?: { sessionId: string; attemptNumber: number } | null;
-  objective: ObjectiveSuggestion;
-}
 
 export interface StudyGapActions {
   source: RefObject<StudyGap | null>;
   disabled: boolean;
+  canDrag: boolean;
   add: (gap: StudyGap) => Promise<boolean>;
+  openTask: (taskId: number) => void;
 }
 
 export function StudyGapCard({ gap, actions }: {
   gap: StudyGap;
-  actions?: StudyGapActions;
+  actions: StudyGapActions;
 }) {
   const label = skillLabel(gap.skillId);
-  const draggable = Boolean(actions && !actions.disabled);
-  const recommended = gap.objective.criteria.filter(isCriterionRecommended);
+  const { objective, recommended, coveredIds, linkedTask, remaining } = gap;
+  const covered = recommended.length - remaining;
+  const isCovered = remaining === 0;
+  const draggable = !isCovered && actions.canDrag && !actions.disabled;
   return (
     <article draggable={draggable}
       onDragStart={(event) => {
-        if (!actions || actions.disabled) {
+        if (!draggable) {
           event.preventDefault();
           return;
         }
@@ -39,30 +40,49 @@ export function StudyGapCard({ gap, actions }: {
         event.dataTransfer.effectAllowed = 'copy';
         event.dataTransfer.setData(studyGapDragType, gap.skillId);
       }}
-      onDragEnd={() => { if (actions) actions.source.current = null; }}
-      className={cn('space-y-1.5 rounded-xl border border-(--practice-blue-strong) bg-(--practice-pale) p-3 text-xs wrap-anywhere shadow-xs',
+      onDragEnd={() => { actions.source.current = null; }}
+      className={cn('space-y-1.5 px-3 py-2.5 text-xs wrap-anywhere',
         draggable && 'cursor-grab active:cursor-grabbing')}>
-      <div className="flex items-start justify-between gap-2">
-        <p className="font-semibold">{label}</p>
-        {draggable && <GripVertical size={15} className="shrink-0 text-(--practice-muted)" aria-hidden="true" />}
+      <div className="flex items-center gap-2">
+        <p className="mr-auto font-semibold text-(--practice-muted)">{label}</p>
+        {isCovered ? (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-(--practice-green-bg) px-1.5 py-0.5 font-medium text-(--practice-green)">
+            <Check size={12} aria-hidden="true" /> Đã thêm đầu việc
+          </span>
+        ) : linkedTask && <span className="shrink-0 text-(--practice-muted)">Đã thêm {covered}/{recommended.length}</span>}
+        {draggable && <span title="Kéo vào cột Kanban"><GripVertical size={15} className="shrink-0 text-(--practice-muted)" aria-hidden="true" /></span>}
       </div>
-      <div className="space-y-1.5">
-        <p className="text-sm font-semibold">{gap.objective.claim}</p>
-        <p className="text-(--practice-muted)">{recommended.length} tiêu chí cần luyện · {gap.objective.criteria.length} tiêu chí của mục tiêu</p>
-        <ul className="list-disc space-y-1 pl-4 text-(--practice-muted)">
-          {recommended.map(c => <li key={c.criterionId}>{c.description}{c.kind === 'VERIFY' && ' · Cần kiểm chứng'}</li>)}
-        </ul>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {gap.source && <Link draggable={false} className="font-medium text-(--practice-primary) hover:underline"
-          href={`/interview/session/${encodeURIComponent(gap.source.sessionId)}/result`}>
-          Xem kết quả lượt {gap.source.attemptNumber}
-        </Link>}
-        {actions && <button type="button" draggable={false} disabled={actions.disabled}
-          onClick={() => void actions.add(gap)} aria-label={`Thêm đầu việc cho ${gap.objective.claim}`}
-          className="inline-flex items-center gap-1 rounded-md bg-card px-2 py-1 font-medium text-(--practice-primary) hover:underline disabled:opacity-50">
-          <Plus size={13} aria-hidden="true" /> Thêm đầu việc
-        </button>}
+      <p className={cn('text-sm leading-snug font-semibold', isCovered && 'text-(--practice-muted) line-through')}>
+        {objective.claim}
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <details className="group/gap basis-full text-(--practice-muted) sm:basis-auto [&[open]]:basis-full">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronDown size={13} aria-hidden="true" className="group-open/gap:rotate-180" />
+            {isCovered ? `${recommended.length} tiêu chí` : `${remaining} tiêu chí cần thêm`}
+          </summary>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed">
+            {recommended.map(criterion => <li key={criterion.criterionId}>
+              <span className={cn(coveredIds.has(criterion.criterionId) && 'line-through')}>{criterion.description}</span>
+              {coveredIds.has(criterion.criterionId) && <span className="sr-only"> · Đã thêm đầu việc</span>}
+            </li>)}
+          </ul>
+          {objective.source && <Link draggable={false} className="mt-1.5 inline-block font-medium text-(--practice-primary) hover:underline"
+            href={`/interview/session/${encodeURIComponent(objective.source.sessionId)}/result`}>
+            Xem kết quả lượt {objective.source.attemptNumber}
+          </Link>}
+        </details>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {linkedTask && <Button type="button" variant="ghost" size="xs" draggable={false}
+            aria-label={`Mở đầu việc ${linkedTask.title}`} onClick={() => actions.openTask(linkedTask.id)}>
+            Mở đầu việc
+          </Button>}
+          {!isCovered && <Button type="button" variant="outline" size="xs" draggable={false} disabled={actions.disabled}
+            onClick={() => void actions.add(gap)} aria-label={`Thêm đầu việc cho ${objective.claim}`}
+            className="text-(--practice-primary)">
+            <Plus size={13} aria-hidden="true" /> {linkedTask ? 'Thêm phần còn lại' : 'Thêm đầu việc'}
+          </Button>}
+        </div>
       </div>
     </article>
   );

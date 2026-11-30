@@ -1,5 +1,6 @@
 import axios from 'axios';
 import axiosClient, { API_BASE_URL } from '@/lib/axiosClient';
+import { summarizeReadiness, type ReadinessObjective } from '@/lib/interviewReadiness';
 import type {
   SkillGapResult,
   SkillGapReport,
@@ -32,6 +33,7 @@ export interface SessionHistoryItem {
   cvFileUrl?: string;
   jdFileUrl?: string;
   overallScore?: number;
+  readinessPercent?: number | null;
   status: import('./applicationProfiles').AttemptStatus;
   questions: QuestionFeedback[];
   overallFeedback?: string;
@@ -80,6 +82,7 @@ interface BackendSessionResponse {
   interviewType?: SessionHistoryItem['interviewType'];
   roleTitle?: string;
   overallScore?: number;
+  readinessObjectives?: ReadinessObjective[] | null;
   overallFeedback?: string;
   userRating?: number;
   userFeedbackText?: string;
@@ -113,6 +116,7 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     topicTag: t.topicTag || '',
     isDeepDive: Boolean(t.isDeepDive),
   }));
+  const readiness = sess.readinessObjectives && summarizeReadiness(sess.readinessObjectives).display;
 
   return {
     id: sess.id,
@@ -130,6 +134,7 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     resumeId: sess.resumeId ? String(sess.resumeId) : undefined,
     jdId: sess.jdId ? String(sess.jdId) : undefined,
     overallScore: sess.overallScore,
+    readinessPercent: readiness?.showPercent ? readiness.candidatePercent : null,
     status: sess.status || 'In progress',
     overallFeedback: sess.overallFeedback,
     userRating: sess.userRating,
@@ -140,6 +145,15 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     interviewReport: parseJsonSafe<HITLReportResponse>(sess.interviewReportJson),
     questions,
   };
+}
+
+export function historyScore(item: SessionHistoryItem) {
+  if (item.readinessPercent != null && (item.status === 'Completed' || item.status === 'Stopped early')) {
+    return { percent: item.readinessPercent, label: `Mức độ sẵn sàng ${item.readinessPercent}%` };
+  }
+  if (item.status !== 'Completed' || item.overallScore == null) return null;
+  const scale = item.overallScore <= 10 ? 10 : 100;
+  return { percent: item.overallScore * (100 / scale), label: `Điểm ${item.overallScore}/${scale}` };
 }
 
 export const historyService = {

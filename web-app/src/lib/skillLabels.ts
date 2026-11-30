@@ -3,10 +3,11 @@ import type { SkillGapResult } from '@/services/cvJdMatching';
 const labels: Record<string, string> = {
   'html css': 'HTML / CSS', html: 'HTML', css: 'CSS', javascript: 'JavaScript', typescript: 'TypeScript',
   sql: 'SQL', postgresql: 'PostgreSQL', 'postgresql jd': 'PostgreSQL', mysql: 'MySQL', java: 'Java', python: 'Python',
-  react: 'React', reactjs: 'React', nodejs: 'Node.js', git: 'Git', docker: 'Docker', 'docker jd': 'Docker',
+  react: 'React', reactjs: 'React', nodejs: 'Node.js', nextjs: 'Next.js', git: 'Git', docker: 'Docker', 'docker jd': 'Docker',
   'spring boot': 'Spring Boot', 'rest api': 'REST API', 'restful microservices': 'RESTful Microservices',
   'query performance': 'Query Performance', 'integration tests': 'Integration Tests', indexing: 'Indexing',
-  mongodb: 'MongoDB', aws: 'AWS', api: 'API', http: 'HTTP', https: 'HTTPS', ai: 'AI',
+  mongodb: 'MongoDB', aws: 'AWS', ec2: 'EC2', s3: 'S3', lambda: 'Lambda', 'aws lambda': 'AWS Lambda',
+  api: 'API', http: 'HTTP', https: 'HTTPS', ai: 'AI',
   cv: 'CV', jd: 'JD', sdk: 'SDK', ui: 'UI', ux: 'UX',
   rest: 'REST', restful: 'RESTful', 'node.js': 'Node.js', 'next.js': 'Next.js', nosql: 'NoSQL',
   ios: 'iOS', github: 'GitHub', graphql: 'GraphQL', grpc: 'gRPC', 'c++': 'C++', 'c#': 'C#', '.net': '.NET',
@@ -75,7 +76,7 @@ export function skillLabel(value: string, displayName?: string | null, evidenceS
   const restoredName = nameFromEvidence(value, evidenceSpans);
   if (restoredName) return formatSkillName(restoredName);
   if (name && !/[-_]/.test(name)) return formatSkillName(name);
-  return value.replace(/[-_]+/g, ' ');
+  return formatSkillName(value.replace(/[-_]+/g, ' ').trim());
 }
 
 export function jdSkillLabel(skill: Pick<SkillGapResult,

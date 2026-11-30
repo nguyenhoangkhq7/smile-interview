@@ -11,6 +11,7 @@ import styles from './profile.module.css';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { useAuthStore } from '@/store/authStore';
 import axiosClient from '@/lib/axiosClient';
+import { documentUploadError } from '@/services/cvJdMatching';
 import dynamic from 'next/dynamic';
 const PdfViewerModal = dynamic(() => import('@/components/common/PdfViewerModal'), { ssr: false });
 
@@ -25,7 +26,7 @@ function Toast({ toast }: { toast: ToastState }) {
   if (!toast) return null;
   const isSuccess = toast.type === 'success';
   return (
-    <div
+    <div role={isSuccess ? 'status' : 'alert'}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -125,6 +126,7 @@ export default function ProfilePage() {
     if (!files || files.length === 0) return;
 
     const file = files[0];
+    e.target.value = '';
     const maxSize = 2 * 1024 * 1024; // 2MB
 
     if (file.size > maxSize) {
@@ -228,7 +230,7 @@ export default function ProfilePage() {
       return;
     }
 
-    if (file.type !== 'application/pdf' && !file.name.endsWith('.pdf')) {
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
       setCvToast({ type: 'error', message: 'CV mặc định phải ở định dạng PDF (.pdf).' });
       return;
     }
@@ -254,8 +256,7 @@ export default function ProfilePage() {
         setCvToast({ type: 'success', message: 'Đã cập nhật CV mặc định thành công!' });
       }
     } catch (err) {
-      console.error('Error uploading default CV:', err);
-      setCvToast({ type: 'error', message: 'Tải CV lên thất bại. Vui lòng thử lại sau.' });
+      setCvToast({ type: 'error', message: documentUploadError(err)?.message || 'Tải CV lên thất bại. Vui lòng thử lại sau.' });
     } finally {
       setCvLoading(false);
       if (fileInputCvRef.current) fileInputCvRef.current.value = '';

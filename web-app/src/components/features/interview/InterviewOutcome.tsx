@@ -8,12 +8,14 @@ import { EvidenceSession, interviewError } from '@/services/evidenceInterview';
 import type { SessionHistoryItem } from '@/services/historyService';
 import { applicationProfiles } from '@/services/applicationProfiles';
 import { InterviewSubmissionStatus } from './InterviewSubmissionStatus';
+import { finishedRecheckHref } from '@/lib/studyRecheck';
 
 export function InterviewOutcome({ session, metadata }: { session: EvidenceSession; metadata: SessionHistoryItem | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const completedSkills = session.report.termination_reason === 'ALL_COMPATIBLE_SKILLS_MASTERED';
+  const returnHref = finishedRecheckHref(session, metadata?.applicationProfileId);
   async function newAttempt() {
     if (!metadata?.applicationProfileId || busy) return;
     setBusy(true); setError('');
@@ -35,7 +37,8 @@ export function InterviewOutcome({ session, metadata }: { session: EvidenceSessi
     {session.submission?.status === 'UNASSESSED' && <InterviewSubmissionStatus submission={session.submission} />}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex flex-wrap gap-3 border-t pt-5">
-      {metadata?.applicationProfileId ? <><Link className={buttonVariants({ variant: 'outline' })} href={`/applications/${metadata.applicationProfileId}#competency`}>Về hồ sơ ứng tuyển</Link>{session.is_finished && <Button disabled={busy} onClick={() => void newAttempt()}>{busy ? 'Đang tạo lượt…' : 'Phỏng vấn lượt mới'}</Button>}</>
+      {returnHref ? <Link className={buttonVariants({ variant: 'outline' })} href={returnHref}>Về checklist</Link>
+        : metadata?.applicationProfileId ? <><Link className={buttonVariants({ variant: 'outline' })} href={`/applications/${metadata.applicationProfileId}#competency`}>Về hồ sơ ứng tuyển</Link>{session.is_finished && <Button disabled={busy} onClick={() => void newAttempt()}>{busy ? 'Đang tạo lượt…' : 'Phỏng vấn lượt mới'}</Button>}</>
         : <Link className={buttonVariants({ variant: 'outline' })} href="/history">Về lịch sử</Link>}
     </div>
   </div>;

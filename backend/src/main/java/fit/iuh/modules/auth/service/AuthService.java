@@ -13,11 +13,10 @@ import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.auth.security.JwtService;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.repository.ResumeRepository;
+import fit.iuh.modules.session.service.DocumentContentValidator;
+import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.security.authentication.AccountStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -52,6 +51,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
+    private final DocumentContentValidator documentValidator;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -158,19 +158,8 @@ public class AuthService {
 
     @Transactional
     public Resume uploadAndSetDefaultResume(User user, MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("Resume file is empty");
-        }
-
+        String parsedContent = documentValidator.extractAndValidate(file, Kind.CV);
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "cv.pdf";
-        String parsedContent = null;
-        if (fileName.toLowerCase().endsWith(".pdf")) {
-            try (PDDocument document = Loader.loadPDF(file.getBytes())) {
-                parsedContent = new PDFTextStripper().getText(document).trim();
-            } catch (Exception e) {
-                log.warn("[AuthService] Could not extract text from {}: {}", fileName, e.getMessage());
-            }
-        }
 
         String fileUrl;
         try {

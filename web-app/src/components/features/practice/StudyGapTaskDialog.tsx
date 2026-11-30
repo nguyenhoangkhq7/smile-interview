@@ -33,15 +33,16 @@ function studyGoals(goal: string) {
     .replace(/\berror state\b/gi, 'trạng thái lỗi')).filter(Boolean);
 }
 
-export function StudyGapTaskDialog({ objective, status, disabled, onCreate, onClose }: {
+export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, onCreate, onClose }: {
   objective: ObjectiveSuggestion;
+  coveredIds: ReadonlySet<string>;
   status: StudyTaskStatus;
   disabled: boolean;
   onCreate: (task: NewStudyTask) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(`Ôn luyện: ${objective.claim}`.slice(0, 255));
-  const [items, setItems] = useState(() => objective.criteria.map(criterion => ({
+  const [items, setItems] = useState(() => objective.criteria.filter(criterion => !coveredIds.has(criterion.criterionId)).map(criterion => ({
     ...criterion, selected: isCriterionRecommended(criterion), content: criterion.description.slice(0, 500),
   })));
   const [notes, setNotes] = useState('');

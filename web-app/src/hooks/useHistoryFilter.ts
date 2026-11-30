@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { historyService, type SessionHistoryItem } from '@/services/historyService';
+import { historyScore, historyService, type SessionHistoryItem } from '@/services/historyService';
 import { attemptLabels, type AttemptStatus } from '@/services/applicationProfiles';
 import { useAuthStore } from '@/store/authStore';
 
@@ -21,8 +21,8 @@ function normalize(value: string) {
 
 function matchesScore(item: SessionHistoryItem, filter: HistoryCriteria['score']) {
   if (filter === 'all') return true;
-  if (item.status !== 'Completed' || item.overallScore == null) return filter === 'unscored';
-  const score = item.overallScore <= 10 ? item.overallScore * 10 : item.overallScore;
+  const score = historyScore(item)?.percent;
+  if (score == null) return filter === 'unscored';
   if (filter === 'high') return score > 80;
   if (filter === 'medium') return score >= 60 && score <= 80;
   return filter === 'low' && score < 60;

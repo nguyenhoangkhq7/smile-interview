@@ -5,6 +5,7 @@ import { CheckCircle2, Circle, Clock, ListChecks, Paperclip, RotateCcw, Tag, Tra
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { hasOpenVerificationCriteria } from '@/lib/studyRecheck';
 import { DeleteStudyTaskDialog } from './DeleteStudyTaskDialog';
 import { studyTaskStatuses, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate } from './studyPlan';
 
@@ -53,6 +54,7 @@ export function TaskModalSidebar({
   onClose,
 }: TaskModalSidebarProps) {
   const isDone = task.status === 'DONE';
+  const waitForChecklist = !isDone && hasOpenVerificationCriteria(task);
 
   return (
     <aside className="flex flex-col gap-5 rounded-xl border border-slate-200/70 dark:border-border/70 bg-slate-50/85 p-4">
@@ -70,7 +72,7 @@ export function TaskModalSidebar({
                 key={value}
                 type="button"
                 aria-pressed={active}
-                disabled={disabled}
+                disabled={disabled || (value === 'DONE' && waitForChecklist)}
                 onClick={() => {
                   if (!active) void onUpdate({ status: value });
                 }}
@@ -161,15 +163,18 @@ export function TaskModalSidebar({
       {/* Bottom Primary CTA */}
       <div className="mt-auto flex flex-col gap-2 border-t border-slate-200/70 dark:border-border/70 pt-4">
         {!isDone ? (
+          <>
           <Button
             type="button"
-            disabled={disabled}
+            disabled={disabled || waitForChecklist}
             onClick={() => void onUpdate({ status: 'DONE' })}
             className="h-10 w-full rounded-xl bg-(--practice-primary) text-sm font-bold text-white shadow-md shadow-(--practice-primary)/20 transition-all hover:bg-(--practice-primary-hover)"
           >
             <CheckCircle2 size={17} aria-hidden="true" />
             {task.gapNeedsConfirmation ? 'Xác nhận đã xử lý' : 'Chuyển sang Đã xong'}
           </Button>
+          {waitForChecklist && <p className="text-center text-xs text-muted-foreground">Hoàn thành các tiêu chí trong checklist để chuyển sang Đã xong.</p>}
+          </>
         ) : (
           <Button
             type="button"

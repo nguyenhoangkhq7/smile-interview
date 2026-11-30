@@ -1,5 +1,6 @@
 package fit.iuh.modules.session.dto;
 
+import fit.iuh.modules.evidence.InterviewReadinessEvidence;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.entity.SessionTurn;
 import lombok.AllArgsConstructor;
@@ -32,6 +33,7 @@ public class SessionResponse {
     private String interviewType;
     private String roleTitle;
     private Integer overallScore;
+    private List<InterviewReadinessEvidence> readinessObjectives;
     private String overallFeedback;
     private Integer userRating;
     private String userFeedbackText;

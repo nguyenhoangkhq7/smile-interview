@@ -75,11 +75,14 @@ export interface CriterionAttempt {
 export interface RecheckResult { checklistItemId: number; before: CriterionAttempt | null; after: CriterionAttempt }
 export const studyPlans = {
   async recheckPreview(profileId: string, taskId: number, itemId: number, signal?: AbortSignal) {
-    return (await axiosClient.get<{ description: string; before: CriterionAttempt | null }>(
+    return (await axiosClient.get<{ description: string; before: CriterionAttempt | null; goal?: string | null }>(
       `${taskPath(profileId, taskId)}/checklist/${itemId}/recheck`, { signal })).data;
   },
   async rechecks(profileId: string, taskId: number, signal: AbortSignal) {
     return (await axiosClient.get<RecheckResult[]>(`${taskPath(profileId, taskId)}/rechecks`, { signal })).data;
+  },
+  async confirmRecheck(profileId: string, taskId: number, itemId: number, sessionId: string) {
+    await axiosClient.post(`${taskPath(profileId, taskId)}/checklist/${itemId}/recheck/confirm`, { sessionId });
   },
   async get(profileId: string, signal?: AbortSignal) {
     return toPlanView((await axiosClient.get<PlanResponse>(planPath(profileId), { signal })).data);

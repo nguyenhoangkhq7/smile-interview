@@ -8,26 +8,20 @@ import { formatProfileDate } from '@/components/features/applications/applicatio
 import { Button } from '@/components/ui/button';
 import { exportEvidenceSessionMarkdown } from '@/lib/exportUtils';
 import { cn } from '@/lib/utils';
+import { finishedRecheckHref } from '@/lib/studyRecheck';
 import { applicationProfiles } from '@/services/applicationProfiles';
 import { interviewError, type EvidenceSession } from '@/services/evidenceInterview';
 import type { SessionHistoryItem } from '@/services/historyService';
 import { ResultCoachingSummary, ResultFeedback, ResultModeBreakdown, ResultQuestions, ResultSkills, ResultStudy, resultPanel } from './ResultBreakdown';
-import { assessmentLabels, buildResult, percent, resultReasons } from './resultData';
+import { assessmentLabels, buildResult, resultReasons } from './resultData';
 import { ResultNavigation } from './ResultNavigation';
 import { InterviewSubmissionStatus } from '../InterviewSubmissionStatus';
 
 function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResult>; reason: string | null }) {
   const totalSkills = data.skills.length;
-  const allConclusive = totalSkills > 0 && data.partialSkillCount === 0;
   const { weightedReadiness: wr, hiringSignal } = data;
-  const hasHiddenRisk = wr.inconclusiveWithRiskCount > 0;
-  const isLowCoverage = wr.interviewedTotal > 0 && wr.coveragePercent < 50;
-  const hasConclusiveWeighted = wr.hasCoreWeight && wr.percent !== null;
-  const displayPercent = hasHiddenRisk && wr.provisionalPercent !== null
-    ? wr.provisionalPercent
-    : hasConclusiveWeighted
-      ? wr.percent
-      : percent(data.assessedCount ? data.achievedCount / data.assessedCount : null);
+  const { allConclusive, hasHiddenRisk, isLowCoverage, hasConclusiveWeighted, showPercent,
+    candidatePercent: displayPercent } = data.readinessDisplay;
   const ringPercent = displayPercent !== null
     ? displayPercent
     : totalSkills > 0 ? Math.round((data.strongSkillCount / totalSkills) * 100) : 0;
@@ -45,7 +39,7 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
         <div className="grid size-24 shrink-0 place-items-center rounded-full"
           style={{ background: `conic-gradient(${ringColor} ${ringPercent}%, #e2e8f0 0)` }}>
           <div className="grid size-19 place-items-center rounded-full bg-white dark:bg-card text-center">
-            {(allConclusive || hasConclusiveWeighted || hasHiddenRisk) && !isLowCoverage ? (
+            {showPercent ? (
               <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-foreground">
                 {displayPercent === null ? '—' : `${displayPercent}%`}
               </span>
@@ -132,6 +126,7 @@ export function InterviewResultDashboard({
   const encodedProfile = profileId && encodeURIComponent(profileId);
   const studyHref = encodedProfile ? `/practice/${encodedProfile}` : '/practice';
   const backHref = encodedProfile ? `/applications/${encodedProfile}#competency` : '/history';
+  const returnHref = finishedRecheckHref(session, profileId);
 
   async function retryInterview() {
     if (!profileId || busy) return;
@@ -155,8 +150,7 @@ export function InterviewResultDashboard({
           <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#a02707] dark:text-orange-300 hover:underline">
             <ArrowLeft size={15} aria-hidden="true" /> {profileId ? 'Về hồ sơ ứng tuyển' : 'Quay lại lịch sử'}
           </Link>
-          {session.config.recheck && encodedProfile && <Link className="block font-medium text-brand-green"
-            href={`/practice/${encodedProfile}?task=${session.config.recheck.taskId}#checklist-${session.config.recheck.checklistItemId}`}>Về đầu việc</Link>}
+          {returnHref && <Link className="block font-medium text-brand-green" href={returnHref}>Về checklist</Link>}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h1 className="text-2xl font-extrabold tracking-tight wrap-anywhere sm:text-3xl">
               {metadata?.applicationProfileTitle || metadata?.roleTitle || 'Kết quả phỏng vấn'}

@@ -5,6 +5,7 @@ import { Lightbulb } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import styles from './practice.module.css';
 import type { StudyTask, StudyTaskUpdate } from './studyPlan';
 import { StudyTaskChecklist, type StudyTaskChecklistActions } from './StudyTaskChecklist';
 import { StudyTaskResources, type StudyTaskResourceActions } from './StudyTaskResources';
@@ -69,6 +70,7 @@ export function PracticeTaskInspector({
         showCloseButton={false}
         overlayClassName="bg-slate-900/55 backdrop-blur-xs duration-200"
         className={cn(
+          styles.taskDialog,
           'flex max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 shadow-2xl ring-1 ring-slate-900/5 duration-200 sm:max-w-5xl',
           className,
         )}

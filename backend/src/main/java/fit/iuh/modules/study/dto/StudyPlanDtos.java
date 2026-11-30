@@ -72,6 +72,8 @@ public final class StudyPlanDtos {
                                  @Size(max = 128) String sourceCriterionId,
                                  @Size(max = 128) String sourceSessionId, @Positive Integer sourceAttemptNumber) {}
 
+    public record RecheckConfirmation(@NotBlank @Size(max = 128) String sessionId) {}
+
     public record ResourceInput(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 2048) String url) {}
 
     public record Attachment(String fileName, byte[] fileData) {}

@@ -1,6 +1,9 @@
 import type {
   Assessment, EvidenceDepthRole, EvidenceSession, ObjectiveReport, PublicEvidence, SessionCoaching,
 } from '@/services/evidenceInterview';
+import { assessmentStatus, summarizeReadiness } from '@/lib/interviewReadiness';
+
+export { assessmentStatus };
 
 export const assessmentLabels: Record<Assessment, string> = {
   NOT_ASSESSED: 'Chưa hỏi trong lượt này',
@@ -64,17 +67,6 @@ export function looksLikeRawCode(text: string, mode?: string) {
 
 export function normalizeSameText(a: string, b: string) {
   return a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-}
-
-export function assessmentStatus(value: Assessment): keyof typeof skillStatuses {
-  switch (value) {
-    case 'DEMONSTRATED_AT_TARGET':
-    case 'DEMONSTRATED_ABOVE_TARGET': return 'strong';
-    case 'DEMONSTRATED_BELOW_TARGET':
-    case 'NOT_DEMONSTRATED': return 'weak';
-    case 'INSUFFICIENT_EVIDENCE': return 'partial';
-    default: return 'unchecked';
-  }
 }
 
 export function percent(value: number | null) {
@@ -265,54 +257,18 @@ export function buildResult({ report, turns }: EvidenceSession) {
     ? { total: required.length, checked: checked.length, passed: checked.filter(c => assessmentStatus(c.assessment) === 'strong').length }
     : null;
 
-  let weightedMet = 0, weightedTotal = 0, provisionalTotal = 0;
-  let coreTotal = 0, coreMet = 0, coreRiskCount = 0;
-  let conclusiveCount = 0, inconclusiveCount = 0, inconclusiveWithRiskCount = 0;
-  let hintedStrongCount = 0;
-  for (const objective of interviewedObjectives) {
-    const isCore = Boolean(objective.is_core || (objective.importance_weight ?? 0) >= 0.7);
-    const weight = isCore ? 2 : 1;
-    const status = assessmentStatus(objective.assessment);
-    const isHinted = needsIndependentCheck(objective);
-    if (status === 'strong' || status === 'weak') {
-      conclusiveCount++;
-      if (isCore) {
-        coreTotal++;
-        if (status === 'strong') coreMet++;
-      }
-      weightedTotal += weight;
-      provisionalTotal += weight;
-      if (status === 'strong') {
-        weightedMet += weight;
-        if (isHinted) hintedStrongCount++;
-      }
-    } else if (status === 'partial') {
-      inconclusiveCount++;
-      if (objectiveHasObservedRisk(objective)) {
-        inconclusiveWithRiskCount++;
-        provisionalTotal += weight;
-        if (isCore) coreRiskCount++;
-      }
-    }
-  }
-  const interviewedTotal = interviewedObjectives.length;
-  const coveragePercent = interviewedTotal > 0 ? Math.round((conclusiveCount / interviewedTotal) * 100) : 0;
-  const conclusivePercent = weightedTotal > 0 ? Math.round((weightedMet / weightedTotal) * 100) : null;
-  const provisionalPercent = provisionalTotal > 0 ? Math.round((weightedMet / provisionalTotal) * 100) : null;
-  const weightedReadiness = {
-    percent: conclusivePercent,
-    provisionalPercent,
-    coreTotal,
-    coreMet,
-    coreRiskCount,
-    conclusiveCount,
-    inconclusiveCount,
-    inconclusiveWithRiskCount,
-    interviewedTotal,
-    coveragePercent,
-    hintedStrongCount,
-    hasCoreWeight: interviewedObjectives.some(o => typeof o.is_core === 'boolean' || typeof o.importance_weight === 'number'),
-  };
+  const readiness = summarizeReadiness(interviewedObjectives.map(objective => ({
+    skillId: objective.skill_id,
+    assessment: objective.assessment,
+    isCore: objective.is_core,
+    importanceWeight: objective.importance_weight,
+    observedRisk: objectiveHasObservedRisk(objective),
+  })));
+  const hintedStrongCount = interviewedObjectives.filter(objective =>
+    assessmentStatus(objective.assessment) === 'strong' && needsIndependentCheck(objective)).length;
+  const { coreTotal, coreMet, coreRiskCount, conclusiveCount, inconclusiveWithRiskCount, coveragePercent,
+    provisionalPercent, percent: conclusivePercent } = readiness.weightedReadiness;
+  const weightedReadiness = { ...readiness.weightedReadiness, hintedStrongCount };
 
   const hasAbove = interviewedObjectives.some(o => o.assessment === 'DEMONSTRATED_ABOVE_TARGET');
   const coreFailed = coreTotal - coreMet;
@@ -404,6 +360,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
   return {
     coverage,
     weightedReadiness,
+    readinessDisplay: readiness.display,
     hiringSignal,
     modeBreakdown,
     skills,
@@ -412,8 +369,8 @@ export function buildResult({ report, turns }: EvidenceSession) {
     strongSkillCount: skills.filter(skill => skill.status === 'strong').length,
     weakSkillCount: skills.filter(skill => skill.status === 'weak').length,
     partialSkillCount: skills.filter(skill => skill.status === 'partial').length,
-    assessedCount: interviewedObjectives.filter(objective => ['strong', 'weak'].includes(assessmentStatus(objective.assessment))).length,
-    achievedCount: interviewedObjectives.filter(objective => assessmentStatus(objective.assessment) === 'strong').length,
+    assessedCount: readiness.assessedCount,
+    achievedCount: readiness.achievedCount,
     strengths: uniqueFindings(interviewedObjectives.flatMap(objective => objective.strengths)),
     weaknesses: uniqueFindings(interviewedObjectives.flatMap(objective => objective.weaknesses)),
     // Global recommendations also include untouched objectives in the plan.

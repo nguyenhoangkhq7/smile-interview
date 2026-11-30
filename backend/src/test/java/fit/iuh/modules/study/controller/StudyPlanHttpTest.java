@@ -19,6 +19,8 @@ import fit.iuh.modules.session.repository.SessionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -41,7 +43,7 @@ class StudyPlanHttpTest {
     private static final String OBJECTIVE = """
             {"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
              "rubric_fingerprint":"sql-v1","target_depth":3,
-             "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true}]}
+             "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","at_target":"Explain the plan and the chosen index","essential":true}]}
             """;
 
     @LocalServerPort int port;
@@ -180,7 +182,9 @@ class StudyPlanHttpTest {
                 "sourceSessionId", "unrelated-session")), 400);
     }
 
-    @Test void objectiveTaskPersistsCriterionOriginsAndRejectsForeignCriteria() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"ready", "checklist item remaining", "child task remaining"})
+    void confirmsCriterionAndClosesOnlyReadyStudyTask(String scenario) throws Exception {
         saveInterview(true);
         var gaps = body(send("GET", "/knowledge-gaps", owner, null), 200);
         assertThat(gaps.at("/objectiveSuggestions/0/objectiveId").asText()).isEqualTo("sql-task");
@@ -200,8 +204,19 @@ class StudyPlanHttpTest {
         assertThat(item.path("sourceCriterionId").asText()).isEqualTo("sql-c1");
         assertThat(item.path("sourceSessionId").asText()).isEqualTo(sessionId);
         var path = "/tasks/" + task.path("id").asLong() + "/checklist/" + item.path("id").asLong();
+        var confirmPath = path + "/recheck/confirm";
+        var taskPath = "/tasks/" + task.path("id").asLong();
+        if ("checklist item remaining".equals(scenario)) {
+            body(send("POST", taskPath + "/checklist", owner, Map.of("content", "Ôn lại ví dụ", "sortOrder", 1)), 201);
+        } else if ("child task remaining".equals(scenario)) {
+            body(send("POST", "/tasks", owner, Map.of("title", "Đầu việc con", "status", "TODO",
+                    "parentTaskId", task.path("id").asLong(), "sortOrder", 1)), 201);
+        }
+        body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "DONE")), 422);
+        body(send("POST", confirmPath, owner, Map.of("sessionId", sessionId)), 409);
         var preview = body(send("GET", path + "/recheck", owner, null), 200);
         assertThat(preview.path("description").asText()).isEqualTo("Inspect execution plan");
+        assertThat(preview.path("goal").asText()).isEqualTo("Explain the plan and the chosen index");
         assertThat(preview.at("/before/turns/0/answer").asText()).isEqualTo("I do not know");
         assertThat(send("GET", path + "/recheck", stranger, null).statusCode()).isEqualTo(403);
         body(send("PUT", "", owner, Map.of("title", "Plan", "targetCompletionPercent", 80, "sourceSessionId", sessionId)), 200);
@@ -226,8 +241,30 @@ class StudyPlanHttpTest {
         assertThat(comparison.at("/0/after/assessment").asText()).isEqualTo("DEMONSTRATED_AT_TARGET");
         assertThat(send("GET", resultsPath, stranger, null).statusCode()).isEqualTo(403);
         assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/isCompleted").asBoolean()).isFalse();
-        body(send("PUT", path, owner, Map.of("content", "Nội dung đã sửa", "isCompleted", true)), 200);
-        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/sourceCriterionId").asText()).isEqualTo("sql-c1");
+        assertThat(send("POST", confirmPath, stranger, Map.of("sessionId", later.id())).statusCode()).isEqualTo(403);
+        String passingReport = recheck.getPublicJson();
+        recheck.setPublicJson(passingReport.replace("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET"));
+        runs.save(recheck);
+        body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 422);
+        recheck.setPublicJson(passingReport);
+        runs.save(recheck);
+        body(send("PUT", path, owner, Map.of("content", "Nội dung đã sửa", "isCompleted", false)), 200);
+        var confirmed = body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 200);
+        assertThat(confirmed.path("content").asText()).isEqualTo("Nội dung đã sửa");
+        assertThat(confirmed.path("isCompleted").asBoolean()).isTrue();
+        var confirmedPlan = body(send("GET", "", owner, null), 200);
+        boolean ready = "ready".equals(scenario);
+        assertThat(confirmedPlan.at("/tasks/0/task/status").asText()).isEqualTo(ready ? "DONE" : "TODO");
+        assertThat(confirmedPlan.at("/tasks/0/task/completedAt").isTextual()).isEqualTo(ready);
+        assertThat(confirmedPlan.at("/progress/done").asInt()).isEqualTo(ready ? 1 : 0);
+        if (ready) {
+            body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "IN_PROGRESS")), 200);
+        }
+        assertThat(body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 200)
+                .path("completedAt").asText()).isEqualTo(confirmed.path("completedAt").asText());
+        var reloaded = body(send("GET", "", owner, null), 200);
+        assertThat(reloaded.at("/tasks/0/task/status").asText()).isEqualTo(ready ? "IN_PROGRESS" : "TODO");
+        assertThat(reloaded.at("/tasks/0/checklist/0/sourceCriterionId").asText()).isEqualTo("sql-c1");
         input.put("checklist", java.util.List.of(Map.of("content", "Invalid criterion", "sourceCriterionId", "foreign")));
         body(send("POST", "/tasks", owner, input), 400);
         input.put("checklist", java.util.List.of(Map.of("content", "Invalid source", "sourceCriterionId", "sql-c1", "sourceSessionId", "foreign")));
