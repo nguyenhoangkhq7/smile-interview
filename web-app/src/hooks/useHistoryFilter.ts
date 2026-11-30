@@ -1,26 +1,64 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { historyService, type SessionHistoryItem } from '@/services/historyService';
+import { useEffect, useMemo, useState } from 'react';
+import { historyScore, historyService, type SessionHistoryItem } from '@/services/historyService';
+import { attemptLabels, type AttemptStatus } from '@/services/applicationProfiles';
 import { useAuthStore } from '@/store/authStore';
 
-export type TimeFilter = 'all' | 'week' | 'month';
-export type ScoreFilter = 'all' | 'high' | 'medium' | 'low';
+export interface HistoryCriteria {
+  search: string;
+  status: 'all' | AttemptStatus;
+  time: 'all' | 'week' | 'month';
+  score: 'all' | 'high' | 'medium' | 'low' | 'unscored';
+}
 
-function normalizeScore(item: SessionHistoryItem): number {
-  if (item.overallScore !== undefined && item.overallScore !== null) {
-    return item.overallScore <= 10 ? item.overallScore * 10 : item.overallScore;
-  }
-  return 0;
+const initialCriteria: HistoryCriteria = { search: '', status: 'all', time: 'all', score: 'all' };
+const pageSize = 10;
+
+function normalize(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
+}
+
+function matchesScore(item: SessionHistoryItem, filter: HistoryCriteria['score']) {
+  if (filter === 'all') return true;
+  const score = historyScore(item)?.percent;
+  if (score == null) return filter === 'unscored';
+  if (filter === 'high') return score > 80;
+  if (filter === 'medium') return score >= 60 && score <= 80;
+  return filter === 'low' && score < 60;
+}
+
+function periodStart(filter: HistoryCriteria['time'], today: Date) {
+  const start = new Date(today);
+  start.setHours(0, 0, 0, 0);
+  if (filter === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+  if (filter === 'month') start.setDate(1);
+  return start.getTime();
+}
+
+export function filterSessions(items: SessionHistoryItem[], criteria: HistoryCriteria, today = new Date()) {
+  const words = normalize(criteria.search).split(/\s+/).filter(Boolean);
+  const start = periodStart(criteria.time, today);
+  return items.filter(item => {
+    if (criteria.status !== 'all' && item.status !== criteria.status) return false;
+    if (!matchesScore(item, criteria.score)) return false;
+    const date = new Date(item.date);
+    if (criteria.time !== 'all' && !(date.getTime() >= start && date <= today)) return false;
+    if (!words.length) return true;
+    const text = normalize([item.roleTitle, item.cvFilename, item.jdFilename, item.applicationProfileTitle,
+      attemptLabels[item.status], item.interviewType, date.toLocaleDateString('vi-VN'),
+      item.attemptNumber != null ? `Lượt ${item.attemptNumber}` : '',
+    ].join(' '));
+    return words.every(word => text.includes(word));
+  });
 }
 
 export function useHistoryFilter() {
   const token = useAuthStore((state) => state.token);
-  const [searchTerm, setSearchTerm]   = useState('');
-  const [timeFilter, setTimeFilter]   = useState<TimeFilter>('all');
-  const [scoreFilter, setScoreFilter] = useState<ScoreFilter>('all');
+  const [criteria, setCriteria] = useState(initialCriteria);
+  const [page, setPage] = useState(1);
   const [historyData, setHistoryData] = useState<SessionHistoryItem[]>([]);
-  const [loading, setLoading]         = useState(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -36,48 +74,25 @@ export function useHistoryFilter() {
     return () => { active = false; };
   }, [token, reloadKey]);
 
-  const retry = () => {
+  function retry() {
     setError(null);
     setLoading(true);
-    setReloadKey((key) => key + 1);
-  };
+    setReloadKey(key => key + 1);
+  }
 
-  const filtered = useMemo(() => {
-    return historyData.filter((item) => {
-      // Search
-      const title = [item.roleTitle, item.cvFilename, item.applicationProfileTitle].filter(Boolean).join(' ');
-      const matchSearch =
-        !searchTerm ||
-        title.toLowerCase().includes(searchTerm.toLowerCase());
-      if (!matchSearch) return false;
+  function updateCriteria(changes: Partial<HistoryCriteria>) {
+    setCriteria(previous => ({ ...previous, ...changes }));
+    setPage(1);
+  }
 
-      // Time
-      if (timeFilter !== 'all') {
-        const diffDays = Math.ceil(
-          Math.abs(Date.now() - new Date(item.date).getTime()) / 86_400_000
-        );
-        if (timeFilter === 'week' && diffDays > 7) return false;
-        if (timeFilter === 'month' && diffDays > 30) return false;
-      }
-
-      // Score
-      if (scoreFilter !== 'all') {
-        const score = normalizeScore(item);
-        if (scoreFilter === 'high'   && score < 80)               return false;
-        if (scoreFilter === 'medium' && (score < 60 || score > 80)) return false;
-        if (scoreFilter === 'low'    && score >= 60)              return false;
-      }
-
-      return true;
-    });
-  }, [historyData, searchTerm, timeFilter, scoreFilter]);
-
+  const results = useMemo(() => filterSessions(historyData, criteria), [historyData, criteria]);
+  const pages = Math.max(1, Math.ceil(results.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const offset = (currentPage - 1) * pageSize;
+  const hasCriteria = Boolean(criteria.search || criteria.status !== 'all' || criteria.time !== 'all' || criteria.score !== 'all');
   return {
-    filtered,
-    loading,
-    error, retry,
-    searchTerm, setSearchTerm,
-    timeFilter, setTimeFilter,
-    scoreFilter, setScoreFilter,
+    items: results.slice(offset, offset + pageSize), total: results.length, page: currentPage, pages,
+    criteria, updateCriteria, hasCriteria, reset: () => updateCriteria(initialCriteria),
+    setPage, loading, error, retry,
   };
 }

@@ -112,6 +112,7 @@ interface DropZoneProps {
   file: File | null;
   dragActive: boolean;
   error: string | null;
+  checking: boolean;
   accept: string;
   hint: string;
   icon: React.ReactNode;
@@ -124,7 +125,7 @@ interface DropZoneProps {
   onTrigger: () => void;
 }
 
-function DropZone({ zone, file, dragActive, error: _error, accept, hint, icon, inputRef, onDragOver, onDragLeave, onDrop, onFileChange, onClear, onTrigger }: DropZoneProps) {
+function DropZone({ zone, file, dragActive, error, checking, accept, hint, icon, inputRef, onDragOver, onDragLeave, onDrop, onFileChange, onClear, onTrigger }: DropZoneProps) {
   if (file) {
     return (
       <div className="flex items-center justify-between rounded-xl border border-brand-orange/30 bg-brand-orange/5 p-3.5">
@@ -135,7 +136,7 @@ function DropZone({ zone, file, dragActive, error: _error, accept, hint, icon, i
             <p className="text-xs text-muted-foreground">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
           </div>
         </div>
-        <button onClick={onClear} className="rounded-full p-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
+        <button type="button" onClick={onClear} aria-label={`Xóa tệp ${zone.toUpperCase()}`} className="rounded-full p-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
           <XIcon size={14} />
         </button>
       </div>
@@ -144,16 +145,18 @@ function DropZone({ zone, file, dragActive, error: _error, accept, hint, icon, i
 
   return (
     <div
-      className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${dragActive ? 'border-brand-orange bg-brand-orange/8' : 'border-border hover:border-brand-orange/50 hover:bg-accent/50'}`}
+      className={`relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${error ? 'border-destructive bg-destructive/5' : dragActive ? 'border-brand-orange bg-brand-orange/8' : 'border-border hover:border-brand-orange/50 hover:bg-accent/50'}`}
       onDragOver={(e) => onDragOver(e, zone)}
       onDragLeave={() => onDragLeave(zone)}
       onDrop={(e) => onDrop(e, zone)}
-      onClick={onTrigger}
     >
+      <button type="button" aria-label={`Chọn tệp ${zone.toUpperCase()}`}
+        aria-describedby={error ? `${zone}-document-error` : undefined} onClick={onTrigger}
+        className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring" />
       <span className="text-muted-foreground/50">{icon}</span>
-      <p className="text-sm text-muted-foreground">
-        Kéo thả hoặc <span className="font-semibold text-brand-orange">chọn tệp</span>
-      </p>
+      {checking ? <p role="status" className="text-sm text-muted-foreground">Đang kiểm tra nội dung {zone.toUpperCase()}…</p> : (
+        <p className="text-sm text-muted-foreground">Kéo thả hoặc <span className="font-semibold text-brand-orange">chọn tệp</span></p>
+      )}
       <p className="text-xs text-muted-foreground/70">{hint}</p>
       <input ref={inputRef} type="file" className="hidden" accept={accept} onChange={(e) => onFileChange(e, zone)} />
     </div>
@@ -169,6 +172,7 @@ interface UploadStepProps {
   jdTitle: string; setJdTitle: (v: string) => void;
   dragOverCv: boolean; dragOverJd: boolean;
   cvError: string | null; jdError: string | null;
+  cvChecking: boolean; jdChecking: boolean;
   savedResumes: DatabaseResume[]; savedJds: DatabaseJd[];
   selectedResumeId: string | null; setSelectedResumeId: (id: string | null) => void;
   selectedJdId: string | null; setSelectedJdId: (id: string | null) => void;
@@ -192,7 +196,7 @@ interface UploadStepProps {
 export function UploadStep({
   cvSource, setCvSource, jdSource, setJdSource,
   cvFile, jdFile, jdText, setJdText, jdTitle, setJdTitle,
-  dragOverCv, dragOverJd, cvError, jdError,
+  dragOverCv, dragOverJd, cvError, jdError, cvChecking, jdChecking,
   savedResumes, savedJds,
   selectedResumeId, setSelectedResumeId,
   selectedJdId, setSelectedJdId,
@@ -220,7 +224,7 @@ export function UploadStep({
           </div>
 
           {cvSource === 'upload' && (
-            <DropZone zone="cv" file={cvFile} dragActive={dragOverCv} error={cvError}
+            <DropZone zone="cv" file={cvFile} dragActive={dragOverCv} error={cvError} checking={cvChecking}
               accept=".pdf" hint="PDF • Tối đa 10MB"
               icon={<FolderOpen size={36} />}
               inputRef={fileInputCvRef}
@@ -256,7 +260,7 @@ export function UploadStep({
             );
           })()}
 
-          {cvError && <p className="flex items-center gap-1 text-xs text-destructive"><AlertTriangle size={12} /> {cvError}</p>}
+          {cvError && <p id="cv-document-error" role="alert" className="flex items-start gap-1 text-sm text-destructive"><AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />{cvError}</p>}
         </div>
 
         {/* ── JD Column ── */}
@@ -275,7 +279,7 @@ export function UploadStep({
 
           {jdSource === 'upload' && (
             <div className="space-y-3">
-              <DropZone zone="jd" file={jdFile} dragActive={dragOverJd} error={jdError}
+              <DropZone zone="jd" file={jdFile} dragActive={dragOverJd} error={jdError} checking={jdChecking}
                 accept=".pdf" hint="PDF • Tối đa 10MB"
                 icon={<Briefcase size={36} />}
                 inputRef={fileInputJdRef}
@@ -316,10 +320,13 @@ export function UploadStep({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">
+                <label htmlFor="jd-text-input" className="block text-xs font-medium text-foreground mb-1">
                   Nội dung chi tiết JD <span className="text-destructive">*</span>
                 </label>
                 <Textarea
+                  id="jd-text-input"
+                  aria-invalid={Boolean(jdError)}
+                  aria-describedby={jdError ? 'jd-document-error' : undefined}
                   value={jdText} onChange={(e) => setJdText(e.target.value)}
                   placeholder="Dán toàn bộ nội dung bản mô tả công việc (JD) vào đây..."
                   className="min-h-[160px] resize-none"
@@ -338,7 +345,7 @@ export function UploadStep({
             />
           )}
 
-          {jdError && <p className="flex items-center gap-1 text-xs text-destructive"><AlertTriangle size={12} /> {jdError}</p>}
+          {jdError && <p id="jd-document-error" role="alert" className="flex items-start gap-1 text-sm text-destructive"><AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />{jdError}</p>}
         </div>
       </div>
 

@@ -1,12 +1,16 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck, SlidersHorizontal } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { studyPlans } from '@/services/studyPlans';
 import { applicationProfiles } from '@/services/applicationProfiles';
 import { Input } from '@/components/ui/input';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { InterviewLimits, InterviewStartConfig, QuestionMode, SessionPurpose, defaultConfig, evidenceInterview, questionModes } from '@/services/evidenceInterview';
+import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
+import { recheckChecklistHref } from '@/lib/studyRecheck';
+import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
 export const modeLabels: Record<QuestionMode, string> = {
   CODING: 'Lập trình', DEBUGGING: 'Tìm và sửa lỗi', DESIGN: 'Thiết kế hệ thống',
@@ -105,17 +109,12 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
     ...defaultConfig, max_questions: 3, max_questions_per_objective: 3, duration_seconds: 300,
     interaction_mode: query.get('channel') === 'VOICE' ? 'VOICE' : 'TEXT', recheck: { taskId, checklistItemId },
   } : { ...defaultConfig, include_behavioral_in_mixed: true });
-  const [criterion, setCriterion] = useState('');
-  const [previewError, setPreviewError] = useState('');
-  useEffect(() => {
-    if (!recheck || !profileId) return;
-    const ac = new AbortController();
-    void studyPlans.recheckPreview(profileId, taskId, checklistItemId, ac.signal)
-      .then(result => setCriterion(result.description)).catch(() => {
-        if (!ac.signal.aborted) setPreviewError('Không thể tải tiêu chí. Hãy mở lại đầu việc để kiểm tra nguồn.');
-      });
-    return () => ac.abort();
-  }, [profileId, recheck, taskId, checklistItemId]);
+  const loadPreview = useCallback((signal: AbortSignal) => recheck && profileId
+    ? studyPlans.recheckPreview(profileId, taskId, checklistItemId, signal) : Promise.resolve(null),
+    [profileId, recheck, taskId, checklistItemId]);
+  const previewRequest = usePracticeRequest(loadPreview);
+  const preview = previewRequest.state.status === 'ready' ? previewRequest.state.data : null;
+  const checklistHref = recheck && profileId ? recheckChecklistHref(profileId, { taskId, checklistItemId }) : null;
   const [limits, setLimits] = useState<InterviewLimits>();
   const [ready, setReady] = useState(false);
   const [availableSkills, setAvailableSkills] = useState<FocusableSkill[]>([]);
@@ -210,16 +209,31 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
     <section aria-busy={busy} className="space-y-6 rounded-2xl border bg-card p-6 shadow-xs sm:p-8">
       <header className="space-y-1.5 border-b pb-5">
         <h1 className="text-2xl font-semibold tracking-tight">{recheck ? 'Kiểm chứng lại tiêu chí' : 'Chuẩn bị phỏng vấn'}</h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          {recheck ? `${previewError || criterion || 'Đang tải tiêu chí…'} · Tối đa ${config.max_questions} câu trong ${Math.floor(config.duration_seconds / 60)} phút.` : 'Câu hỏi được chọn theo JD và kỹ năng cần kiểm chứng. AI sẽ hỏi tiếp khi cần làm rõ trong thời lượng và số câu bạn chọn.'}
-        </p>
+        {recheck ? <p className="text-sm text-muted-foreground">Tối đa {config.max_questions} câu trong {Math.floor(config.duration_seconds / 60)} phút.</p>
+          : <p className="max-w-2xl text-sm leading-6 text-muted-foreground">Câu hỏi được chọn theo JD và kỹ năng cần kiểm chứng. AI sẽ hỏi tiếp khi cần làm rõ trong thời lượng và số câu bạn chọn.</p>}
       </header>
 
+      {recheck && (preview ? (
+        <div className="space-y-3">
+          <section className="rounded-lg border bg-muted/25 p-3">
+            <h2 className="text-xs font-semibold text-muted-foreground">Tiêu chí cần đạt</h2>
+            <p className="mt-1 text-sm font-semibold">{preview.description}</p>
+            {preview.goal?.trim() && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{preview.goal}</p>}
+          </section>
+          <RecheckAttemptEvidence attempt={preview.before} label="Trước khi ôn" empty="Chưa có câu trả lời cho tiêu chí này." />
+        </div>
+      ) : previewRequest.state.status === 'error' || !profileId ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          Không thể tải tiêu chí kiểm chứng.
+          {profileId && <Button type="button" size="sm" variant="outline" onClick={previewRequest.retry}>Thử lại</Button>}
+        </div>
+      ) : <p role="status" className="text-sm text-muted-foreground">Đang tải tiêu chí kiểm chứng…</p>)}
+
       <fieldset disabled={busy} className="space-y-3">
-        <legend className="text-sm font-semibold text-foreground">Hình thức phỏng vấn</legend>
+        <legend className="text-sm font-semibold text-foreground">{recheck ? 'Hình thức kiểm chứng' : 'Hình thức phỏng vấn'}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           {interactionOptions.map(({ value, title, description, icon: Icon }) => {
-            if (value === 'VOICE' && limits?.voiceEnabled === false) return null;
+            if (value === 'VOICE' && (recheck ? !limits?.voiceEnabled : limits?.voiceEnabled === false)) return null;
             const selected = config.interaction_mode === value;
             return (
               <label
@@ -479,13 +493,15 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
       </div>}
 
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
-        <p role={busy ? 'status' : undefined} className="flex items-center gap-2 text-sm text-muted-foreground">
+        {checklistHref ? <Link href={checklistHref} className={buttonVariants({ variant: 'outline' })}>Về checklist</Link>
+        : <p role={busy ? 'status' : undefined} className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock3 size={15} aria-hidden="true" className="shrink-0" />
           Lần phỏng vấn đầu tiên có thể mất vài phút để chuẩn bị câu hỏi.
-        </p>
-        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || invalidLimits || (recheck && !criterion)} onClick={() => onStart(config)}>
+        </p>}
+        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || invalidLimits || (recheck && !preview?.description)} onClick={() => onStart(recheck && !limits?.voiceEnabled
+          ? { ...config, interaction_mode: 'TEXT' } : config)}>
           {busy ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />}
-          {busy ? 'Đang chuẩn bị mục tiêu và câu hỏi…' : 'Bắt đầu phỏng vấn'}
+          {busy ? 'Đang chuẩn bị mục tiêu và câu hỏi…' : recheck ? 'Bắt đầu kiểm chứng' : 'Bắt đầu phỏng vấn'}
         </Button>
       </footer>
     </section>

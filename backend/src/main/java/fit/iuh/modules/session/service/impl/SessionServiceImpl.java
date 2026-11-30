@@ -1,5 +1,8 @@
 package fit.iuh.modules.session.service.impl;
 
+import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.InterviewReadinessEvidence;
+import fit.iuh.modules.evidence.InterviewRunRepository;
 import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
@@ -24,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,7 +42,8 @@ public class SessionServiceImpl implements SessionService {
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
     private final SessionTurnRepository sessionTurnRepository;
-    private final fit.iuh.modules.evidence.InterviewRunRepository evidenceRuns;
+    private final InterviewRunRepository evidenceRuns;
+    private final EvidenceJson evidenceJson;
 
     @Override
     @Transactional
@@ -150,10 +155,32 @@ public class SessionServiceImpl implements SessionService {
         if (userId == null) {
             return List.of();
         }
-        return sessionRepository.findByUserIdOrderByStartedAtDesc(userId)
-                .stream()
-                .map(session -> SessionResponse.from(session, sessionTurnRepository.findBySessionIdOrderByIdAsc(session.getId())))
+        var sessions = sessionRepository.findByUserIdOrderByStartedAtDesc(userId);
+        var readinessById = interviewReadiness(sessions);
+        return sessions.stream()
+                .map(session -> {
+                    var response = SessionResponse.from(session, sessionTurnRepository.findBySessionIdOrderByIdAsc(session.getId()));
+                    response.setReadinessObjectives(readinessById.get(session.getId()));
+                    return response;
+                })
                 .toList();
+    }
+
+    private Map<String, List<InterviewReadinessEvidence>> interviewReadiness(List<Session> sessions) {
+        var ids = sessions.stream().filter(session -> "Completed".equals(session.getStatus())
+                        || "Stopped early".equals(session.getStatus()))
+                .map(Session::getId).toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<String, List<InterviewReadinessEvidence>> reports = new HashMap<>();
+        for (var report : evidenceRuns.findPublicReports(ids)) {
+            try {
+                var json = evidenceJson.read(report.getPublicJson());
+                if (json != null) reports.put(report.getSessionId(), InterviewReadinessEvidence.from(json));
+            } catch (IllegalStateException cause) {
+                log.warn("Could not read readiness for session {}", report.getSessionId(), cause);
+            }
+        }
+        return reports;
     }
 
     @Override

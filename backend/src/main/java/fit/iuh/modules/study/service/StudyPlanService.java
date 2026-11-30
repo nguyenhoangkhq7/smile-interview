@@ -96,20 +96,27 @@ public class StudyPlanService {
     public record RecheckTurn(String question, String answer, String code, String transcript) {}
     public record CriterionAttempt(String sessionId, String assessment, List<RecheckTurn> turns) {}
     public record RecheckResult(long checklistItemId, CriterionAttempt before, CriterionAttempt after) {}
-    public record RecheckPreview(String description, CriterionAttempt before) {}
+    public record RecheckPreview(String description, CriterionAttempt before, String goal) {}
+    private record RecheckTarget(JsonNode payload, String goal) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RecheckPreview recheckPreview(UUID profileId, User user, ChecklistRef ref) {
-        var target = recheckTarget(profileId, user, ref);
+        var resolved = resolveRecheckTarget(profileId, user, ref);
+        var target = resolved.payload();
         String source = target.path("source_session_id").asText(null);
         var before = source == null ? null : runs.findById(source)
                 .map(run -> criterionAttempt(run, target.path("objective_id").asText(), target.path("criterion_id").asText()))
                 .orElse(null);
-        return new RecheckPreview(target.path("description").asText(), before);
+        return new RecheckPreview(target.path("description").asText(), before,
+                before != null && !before.turns().isEmpty() ? resolved.goal() : null);
     }
 
     @Transactional(readOnly = true)
     public JsonNode recheckTarget(UUID profileId, User user, ChecklistRef ref) {
+        return resolveRecheckTarget(profileId, user, ref).payload();
+    }
+
+    private RecheckTarget resolveRecheckTarget(UUID profileId, User user, ChecklistRef ref) {
         var profile = ownedProfile(profileId, user, false);
         var plan = requirePlan(profileId);
         var task = repository.tasks(plan.id()).stream().filter(t -> t.id() == ref.taskId()).findFirst()
@@ -147,7 +154,7 @@ public class StudyPlanService {
         target.put("rubric_fingerprint", definition.path("rubric_fingerprint").asText(json.hash(definition)));
         target.put("source_questions", questions);
         target.put("source_scopes", scopes);
-        return json.tree(target);
+        return new RecheckTarget(json.tree(target), criterion.path("at_target").asText(null));
     }
 
     private static boolean matchesCriterion(JsonNode turn, String objective, String criterion) {
@@ -159,7 +166,54 @@ public class StudyPlanService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RecheckResult> rechecks(UUID profileId, User user, long taskId) {
         var profile = ownedProfile(profileId, user, false);
-        if (!repository.hasTask(requirePlan(profileId).id(), taskId)) throw notFound("Không tìm thấy đầu việc");
+        return recheckResults(profile, requirePlan(profileId).id(), taskId);
+    }
+
+    public StudyTaskChecklistItem confirmRecheck(UUID profileId, User user, ChecklistRef ref, String sessionId) {
+        var profile = ownedProfile(profileId, user, true);
+        long planId = requirePlan(profileId).id();
+        var latest = recheckResults(profile, planId, ref.taskId()).stream()
+                .filter(result -> result.checklistItemId() == ref.checklistItemId())
+                .findFirst().map(RecheckResult::after).orElse(null);
+        if (latest == null || !sessionId.equals(latest.sessionId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Kết quả kiểm chứng đã thay đổi. Hãy kiểm tra kết quả mới nhất.");
+        }
+        if (latest.turns().isEmpty() || !hasPassed(latest.assessment())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Tiêu chí cần có kết quả đạt yêu cầu trước khi xác nhận.");
+        }
+        return completeVerifiedItem(planId, ref);
+    }
+
+    private StudyTaskChecklistItem completeVerifiedItem(long planId, ChecklistRef ref) {
+        var checklist = repository.checklist(planId).stream().filter(item -> item.taskId() == ref.taskId()).toList();
+        var current = checklist.stream()
+                .filter(item -> item.id() == ref.checklistItemId() && item.sourceCriterionId() != null)
+                .findFirst().orElseThrow(() -> notFound("Không tìm thấy mục checklist"));
+        if (current.isCompleted()) return current;
+
+        var completed = repository.completeChecklistItem(ref.taskId(), ref.checklistItemId())
+                .orElseThrow(() -> notFound("Không tìm thấy mục checklist"));
+        if (checklist.stream().noneMatch(item -> item.id() != current.id() && !item.isCompleted())) {
+            finishVerifiedTask(planId, ref.taskId());
+        }
+        return completed;
+    }
+
+    private void finishVerifiedTask(long planId, long taskId) {
+        var tasks = repository.tasks(planId);
+        if (tasks.stream().noneMatch(task -> task.id() == taskId && !"DONE".equals(task.status()))
+                || hasIncompleteChildren(tasks, taskId)) return;
+        int sortOrder = tasks.stream().filter(task -> "DONE".equals(task.status()))
+                .mapToInt(StudyTask::sortOrder).max().orElse(-1) + 1;
+        repository.moveTask(planId, taskId, "DONE", sortOrder);
+    }
+
+    private static boolean hasPassed(String assessment) {
+        return "DEMONSTRATED_AT_TARGET".equals(assessment) || "DEMONSTRATED_ABOVE_TARGET".equals(assessment);
+    }
+
+    private List<RecheckResult> recheckResults(ApplicationProfile profile, long planId, long taskId) {
+        if (!repository.hasTask(planId, taskId)) throw notFound("Không tìm thấy đầu việc");
         var attempts = interviewAttempts(profile, null);
         var byId = runs.findAllById(attempts.stream().map(Session::getId).toList()).stream()
                 .collect(Collectors.toMap(r -> r.getSessionId(), r -> r));
@@ -170,7 +224,7 @@ public class StudyPlanService {
             var config = json.read(run.getConfigJson()).path("recheck");
             if (config.path("taskId").asLong() != taskId) continue;
             var snapshot = json.read(run.getSnapshotJson());
-            if (!snapshot.path("is_finished").asBoolean()) continue;
+            if (!snapshot.path("is_finished").asBoolean() || !json.read(run.getPublicJson()).path("is_finished").asBoolean()) continue;
             var target = snapshot.path("recheck_target");
             String obj = target.path("objective_id").asText(), criterion = target.path("criterion_id").asText();
             var source = byId.get(target.path("source_session_id").asText(""));
@@ -219,6 +273,10 @@ public class StudyPlanService {
         }
         if (input.checklist() != null) for (var item : input.checklist())
             validateChecklistOrigin(profile, gapOrigin == null ? null : gapOrigin.objectiveId(), item);
+        if ("DONE".equals(input.status()) && input.checklist() != null && input.checklist().stream()
+                .anyMatch(item -> item.sourceCriterionId() != null && !Boolean.TRUE.equals(item.isCompleted()))) {
+            throw incompleteCriteria();
+        }
         if (input.resource() != null) validateUrl(input.resource().url());
         var plan = input.parentTaskId() == null ? ensurePlan(profile) : requirePlan(profileId);
         if (input.parentTaskId() != null && !repository.hasTask(plan.id(), input.parentTaskId())) {
@@ -236,7 +294,7 @@ public class StudyPlanService {
         var profile = ownedProfile(profileId, user, true);
         validateSkill(profile, input.skillId());
         long planId = requirePlan(profileId).id();
-        if ("DONE".equals(input.status())) requireChildrenComplete(repository.tasks(planId), taskId);
+        if ("DONE".equals(input.status())) requireTaskReady(planId, repository.tasks(planId), taskId);
         return repository.updateTask(planId, taskId, input)
                 .orElseThrow(() -> notFound("Study task not found"));
     }
@@ -246,7 +304,7 @@ public class StudyPlanService {
         long planId = requirePlan(profileId).id();
         var tasks = repository.tasks(planId);
         if (tasks.stream().noneMatch(task -> task.id() == taskId)) throw notFound("Study task not found");
-        if ("DONE".equals(status)) requireChildrenComplete(tasks, taskId);
+        if ("DONE".equals(status)) requireTaskReady(planId, tasks, taskId);
         if (parentTaskId != null) {
             var byId = tasks.stream().collect(Collectors.toMap(StudyTask::id, task -> task));
             if (!byId.containsKey(parentTaskId)) throw notFound("Parent study task not found");
@@ -267,7 +325,7 @@ public class StudyPlanService {
         var tasks = repository.tasks(planId);
         var moved = tasks.stream().filter(task -> task.id() == taskId).findFirst()
                 .orElseThrow(() -> notFound("Study task not found"));
-        if ("DONE".equals(input.status())) requireChildrenComplete(tasks, taskId);
+        if ("DONE".equals(input.status())) requireTaskReady(planId, tasks, taskId);
         var destination = new java.util.ArrayList<>(tasks.stream()
                 .filter(task -> task.id() != taskId && task.status().equals(input.status())).toList());
         int index = destination.size();
@@ -289,7 +347,27 @@ public class StudyPlanService {
         }
     }
 
+    private void requireTaskReady(long planId, List<StudyTask> tasks, long taskId) {
+        if (tasks.stream().anyMatch(task -> task.id() == taskId && !"DONE".equals(task.status()))
+                && repository.checklist(planId).stream().anyMatch(item ->
+                item.taskId() == taskId && item.sourceCriterionId() != null && !item.isCompleted())) {
+            throw incompleteCriteria();
+        }
+        requireChildrenComplete(tasks, taskId);
+    }
+
+    private static ResponseStatusException incompleteCriteria() {
+        return new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "Hoàn thành các tiêu chí trong checklist trước khi chuyển đầu việc sang Đã xong.");
+    }
+
     private void requireChildrenComplete(List<StudyTask> tasks, long taskId) {
+        if (hasIncompleteChildren(tasks, taskId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hoàn thành các đầu việc con trước khi đánh dấu đầu việc cha là đã xong.");
+        }
+    }
+
+    private boolean hasIncompleteChildren(List<StudyTask> tasks, long taskId) {
         var descendants = new LinkedHashSet<Long>();
         descendants.add(taskId);
         boolean expanded;
@@ -302,11 +380,8 @@ public class StudyPlanService {
             }
         } while (expanded);
 
-        boolean hasIncompleteChild = tasks.stream().anyMatch(task -> task.id() != taskId
+        return tasks.stream().anyMatch(task -> task.id() != taskId
                 && descendants.contains(task.id()) && !"DONE".equals(task.status()));
-        if (hasIncompleteChild) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hoàn thành các đầu việc con trước khi đánh dấu đầu việc cha là đã xong.");
-        }
     }
 
     public void deleteTask(UUID profileId, long taskId, User user) {

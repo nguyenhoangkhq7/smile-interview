@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { useEvidenceInterview } from '@/hooks/useEvidenceInterview';
 import { EvidenceTextInterview } from './EvidenceTextInterview';
@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { MarkdownContent } from '@/components/common/MarkdownContent';
 import { BrandLoading } from '@/components/common/BrandLoading';
+import { finishedRecheckHref, recheckChecklistHref } from '@/lib/studyRecheck';
 
 const VoiceInterview = dynamic(() => import('./EvidenceVoiceInterview').then(module => module.EvidenceVoiceInterview),
   { ssr: false, loading: () => <p className="p-6 text-sm">Đang chuẩn bị phòng phỏng vấn giọng nói…</p> });
@@ -36,12 +37,20 @@ function Transcript({ session, turns }: { session: EvidenceSession; turns: Evide
 
 export function EvidenceInterview() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const interview = useEvidenceInterview(id);
   const [confirmStop, setConfirmStop] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const { session, busy, error } = interview;
   const phase = conversationPhase(session);
   const conversationVisible = ['OPENING', 'SELF_INTRODUCTION', 'CLOSING'].includes(phase);
+  const profileId = interview.metadata?.applicationProfileId;
+  const recheck = session?.config.recheck;
+  const returnHref = !interview.loading && !conversationVisible && session?.session_id === id
+    ? finishedRecheckHref(session, profileId) : null;
+  useEffect(() => {
+    if (returnHref) router.replace(returnHref);
+  }, [returnHref, router]);
   const grading = session?.submission?.status === 'QUEUED' && !session.is_finished;
   const choosingCodingLanguage = Boolean(session?.awaiting_question && session.coding_language_options?.length);
   const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && !choosingCodingLanguage && (busy || !error));
@@ -57,12 +66,21 @@ export function EvidenceInterview() {
     <div className="flex gap-4"><Link className="text-brand-orange" href={`/interview/session/${id}/result`}>Xem kết quả đã lưu</Link>
       <Link className="text-brand-orange" href="/interview/new">Tạo lượt phỏng vấn mới</Link></div>
   </main>;
+  if (returnHref) return <main className="mx-auto max-w-3xl space-y-3 p-6">
+    <p role="status">Đang mở lại tiêu chí trong checklist…</p>
+    <Link className="text-brand-green underline" href={returnHref}>Về checklist</Link>
+  </main>;
   if (session?.is_finished && !conversationVisible && session.turns.length > 0) {
     return <InterviewResultDashboard session={session} metadata={interview.metadata} />;
   }
   return <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-5 sm:px-6">
-    {interview.metadata?.applicationProfileId && session?.config.interaction_mode !== 'VOICE' && <header className="space-y-2 border-b pb-5"><Link className="text-sm text-brand-orange" href={`/applications/${interview.metadata.applicationProfileId}`}>← Về hồ sơ ứng tuyển</Link><h2 className="text-xl font-semibold">{interview.metadata.applicationProfileTitle} · Lượt {interview.metadata.attemptNumber}</h2></header>}
-    {session?.awaiting_question && !choosingCodingLanguage && session.config.interaction_mode === 'VOICE' && !awaitingQuestion && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+    {profileId && session?.config.interaction_mode !== 'VOICE' && <header className="space-y-2 border-b pb-5">
+      <Link className="text-sm text-brand-orange" href={recheck ? recheckChecklistHref(profileId, recheck) : `/applications/${profileId}`}>
+        {recheck ? '← Về checklist' : '← Về hồ sơ ứng tuyển'}
+      </Link>
+      <h2 className="text-xl font-semibold">{interview.metadata?.applicationProfileTitle} · Lượt {interview.metadata?.attemptNumber}</h2>
+    </header>}
+    {session?.awaiting_question && session.config.interaction_mode === 'VOICE' && !awaitingQuestion && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
       <p role="status">{session.turns.length > 0 ? 'Đã lưu câu trả lời. ' : session.conversation?.introduction ? 'Đã lưu phần giới thiệu. ' : ''}
         {session.turns.length ? 'Câu tiếp theo đang chờ tải.' : 'Câu hỏi đầu tiên đang chờ tải.'}</p>
       <Button variant="outline" onClick={() => void interview.loadNextQuestion()}>Thử tải lại câu hỏi</Button>

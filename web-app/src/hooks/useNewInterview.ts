@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, type ChangeEvent, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import axiosClient from '@/lib/axiosClient';
-import { cvJdMatchingService, type AnalyzeWithReportResponse } from '@/services/cvJdMatching';
+import { cvJdMatchingService, documentUploadError, type AnalyzeWithReportResponse, type DocumentField } from '@/services/cvJdMatching';
 import { historyService } from '@/services/historyService';
 import { applicationProfiles } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
@@ -46,6 +46,8 @@ export function useNewInterview() {
 
   const [cvError, setCvError] = useState<string | null>(null);
   const [jdError, setJdError] = useState<string | null>(null);
+  const [cvChecking, setCvChecking] = useState(false);
+  const [jdChecking, setJdChecking] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -68,10 +70,15 @@ export function useNewInterview() {
   const fileInputCvRef = useRef<HTMLInputElement>(null);
   const fileInputJdRef = useRef<HTMLInputElement>(null);
   const analysisRequest = useRef<AbortController | null>(null);
+  const documentRequests = useRef<Partial<Record<DocumentField, AbortController>>>({});
   const initialSession = useRef<string | null>(null);
   const [acceptedJob, setAcceptedJob] = useState(false);
   const pendingJobKey = user?.id ? 'pending-analysis:' + user.id : null;
   useEffect(() => () => analysisRequest.current?.abort(), [token]);
+  useEffect(() => {
+    const requests = documentRequests.current;
+    return () => Object.values(requests).forEach(request => request.abort());
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -234,29 +241,32 @@ export function useNewInterview() {
     }
   }, [handleViewAssessment, token, pendingJobKey]);
 
-  const validateFile = useCallback((file: File, zone: 'cv' | 'jd'): boolean => {
-    const maxSize = 10 * 1024 * 1024;
-    if (zone === 'cv') {
-      if (file.type !== 'application/pdf' && !file.name.endsWith('.pdf')) {
-        setCvError('CV phải ở định dạng PDF (.pdf)');
-        return false;
+  const checkFile = useCallback(async (file: File, field: DocumentField) => {
+    const setFile = field === 'cv' ? setCvFile : setJdFile;
+    const setError = field === 'cv' ? setCvError : setJdError;
+    const setChecking = field === 'cv' ? setCvChecking : setJdChecking;
+    const label = field.toUpperCase();
+    documentRequests.current[field]?.abort();
+    setFile(null);
+    const formatError = file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)
+      ? `${label} phải ở định dạng PDF (.pdf).`
+      : file.size > 10 * 1024 * 1024 ? `Kích thước ${label} không được vượt quá 10 MB.` : null;
+    setError(formatError);
+    setChecking(!formatError);
+    if (formatError) return;
+
+    const request = new AbortController();
+    documentRequests.current[field] = request;
+    try {
+      await cvJdMatchingService.validateDocument(file, field, request.signal);
+      if (!request.signal.aborted) setFile(file);
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        setError(documentUploadError(cause)?.message || `Không thể kiểm tra tệp ${label}. Vui lòng chọn lại tệp để thử lại.`);
       }
-      setCvError(null);
-    } else {
-      const ext = file.name.split('.').pop()?.toLowerCase();
-      const allowed = ['application/pdf'];
-      if (!allowed.includes(file.type) && ext !== 'pdf') {
-        setJdError('JD phải ở định dạng PDF (.pdf)');
-        return false;
-      }
-      setJdError(null);
+    } finally {
+      if (!request.signal.aborted) setChecking(false);
     }
-    if (file.size > maxSize) {
-      if (zone === 'cv') setCvError('Kích thước CV không được vượt quá 10MB');
-      else setJdError('Kích thước JD không được vượt quá 10MB');
-      return false;
-    }
-    return true;
   }, []);
 
   const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>, zone: 'cv' | 'jd') => {
@@ -275,28 +285,34 @@ export function useNewInterview() {
       e.preventDefault();
       handleDragLeave(zone);
       const file = e.dataTransfer.files[0];
-      if (file && validateFile(file, zone)) {
-        if (zone === 'cv') setCvFile(file);
-        else setJdFile(file);
-      }
+      if (file) void checkFile(file, zone);
     },
-    [handleDragLeave, validateFile]
+    [handleDragLeave, checkFile]
   );
 
   const handleFileChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>, zone: 'cv' | 'jd') => {
       const file = e.target.files?.[0];
-      if (file && validateFile(file, zone)) {
-        if (zone === 'cv') setCvFile(file);
-        else setJdFile(file);
-      }
+      e.target.value = '';
+      if (file) void checkFile(file, zone);
     },
-    [validateFile]
+    [checkFile]
   );
 
   const triggerFileSelect = useCallback((zone: 'cv' | 'jd') => {
     if (zone === 'cv') fileInputCvRef.current?.click();
     else fileInputJdRef.current?.click();
+  }, []);
+
+  const cancelDocumentCheck = useCallback((field: DocumentField) => {
+    documentRequests.current[field]?.abort();
+    if (field === 'cv') {
+      setCvChecking(false);
+      setCvError(null);
+    } else {
+      setJdChecking(false);
+      setJdError(null);
+    }
   }, []);
 
   const handleResumeSession = useCallback(
@@ -352,6 +368,11 @@ export function useNewInterview() {
     setAnalysis(null);
     setCvFile(null);
     setJdFile(null);
+    Object.values(documentRequests.current).forEach(request => request.abort());
+    setCvChecking(false);
+    setJdChecking(false);
+    setCvError(null);
+    setJdError(null);
     setJdText('');
     setJdTitle('');
     setSelectedResumeId(null);
@@ -386,6 +407,7 @@ export function useNewInterview() {
   }, [analysis?.analysis_id, router, sessionId, profileTitle, company, roleTitle]);
 
   const handleUploadAndIngest = useCallback(async () => {
+    if (uploading || cvError || jdError) return;
     if (cvSource === 'upload' && !cvFile) return;
     if ((cvSource === 'saved' || cvSource === 'default') && !selectedResumeId) return;
     if (jdSource === 'upload' && !jdFile) return;
@@ -396,16 +418,6 @@ export function useNewInterview() {
     setApiError(null);
 
     const trimmedJdTitle = jdTitle.trim();
-    const displayCvName =
-      cvSource === 'upload' && cvFile
-        ? cvFile.name
-        : savedResumes.find((r) => r.id === selectedResumeId)?.file_name || 'Saved_CV.pdf';
-    const displayJdName =
-      jdSource === 'upload' && jdFile
-        ? (trimmedJdTitle ? `${trimmedJdTitle}.pdf` : jdFile.name)
-        : jdSource === 'text'
-        ? (trimmedJdTitle ? `${trimmedJdTitle}.txt` : 'JD_Pasted_Text.txt')
-        : savedJds.find((j) => j.id === selectedJdId)?.title || 'Saved_JD.pdf';
     const initialRole =
       trimmedJdTitle ||
       (jdSource === 'saved' && selectedJdId
@@ -419,23 +431,6 @@ export function useNewInterview() {
     setProfileTitle(initialRole);
 
     try {
-      await historyService.saveSession({
-        id: newSessionId,
-        date: new Date().toISOString(),
-        interviewType: 'Technical',
-        roleTitle: initialRole,
-        cvFilename: displayCvName,
-        jdFilename: displayJdName,
-        status: 'In progress',
-        questions: [],
-        resumeId: cvSource !== 'upload' ? selectedResumeId || undefined : undefined,
-        jdId: jdSource === 'saved' ? selectedJdId || undefined : undefined,
-      });
-
-      setUploading(false);
-      setUploadProgress(100);
-      setAnalyzing(true);
-
       await cvJdMatchingService.ingestCvJd(
         newSessionId,
         cvSource === 'upload' ? cvFile : null,
@@ -446,16 +441,20 @@ export function useNewInterview() {
         initialRole
       );
 
+      setUploadProgress(100);
+      setUploading(false);
+      setAnalyzing(true);
       setSessionId(newSessionId);
       setIngested(true);
 
       await handleRunAssessment(false, newSessionId);
-    } catch (err) {
-      const error = err as Error;
-      console.error('[useNewInterview] ingest error:', error);
-      setApiError(error.message || 'Không thể xử lý tài liệu. Vui lòng thử lại.');
-      setUploading(false);
+    } catch (cause) {
+      const error = documentUploadError(cause);
+      if (error?.field === 'cv') setCvError(error.message);
+      else if (error?.field === 'jd') setJdError(error.message);
+      else setApiError(interviewError(cause));
     } finally {
+      setUploading(false);
       setAnalyzing(false);
     }
   }, [
@@ -466,10 +465,12 @@ export function useNewInterview() {
     jdText,
     jdTitle,
     savedJds,
-    savedResumes,
     selectedJdId,
     selectedResumeId,
     handleRunAssessment,
+    uploading,
+    cvError,
+    jdError,
   ]);
 
   return {
@@ -503,6 +504,11 @@ export function useNewInterview() {
     fileInputJdRef,
     cvError,
     jdError,
+    cvChecking,
+    jdChecking,
+    setCvError,
+    setJdError,
+    cancelDocumentCheck,
     uploading,
     analyzing,
     acceptedJob,

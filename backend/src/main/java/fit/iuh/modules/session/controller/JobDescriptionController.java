@@ -7,6 +7,8 @@ import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
+import fit.iuh.modules.session.service.DocumentContentValidator;
+import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -32,6 +34,7 @@ public class JobDescriptionController {
     private final JobDescriptionRepository jobDescriptionRepository;
     private final ApplicationProfileRepository applicationProfileRepository;
     private final S3StorageService s3StorageService;
+    private final DocumentContentValidator validator;
 
     @GetMapping
     public ResponseEntity<List<JobDescription>> getJobDescriptions(@AuthenticationPrincipal User currentUser) {
@@ -64,11 +67,11 @@ public class JobDescriptionController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<JobDescription> uploadJobDescription(
             @AuthenticationPrincipal User currentUser,
-            @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "parsed_content", required = false) String parsedContent) {
+            @RequestParam("file") MultipartFile file) {
 
         User user = requireUser(currentUser);
         UUID userId = user.getId();
+        String parsedContent = validator.extractAndValidate(file, Kind.JD);
         String title = file.getOriginalFilename() != null ? file.getOriginalFilename() : "JD.pdf";
         String fileUrl;
 
@@ -109,7 +112,7 @@ public class JobDescriptionController {
                 .userId(user.getId())
                 .title(title)
                 .fileUrl(null)
-                .rawText(rawText)
+                .rawText(validator.validateText(rawText, Kind.JD))
                 .createdAt(LocalDateTime.now())
                 .build();
 

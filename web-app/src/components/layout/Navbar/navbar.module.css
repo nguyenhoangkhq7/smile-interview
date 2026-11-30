@@ -175,8 +175,8 @@
   top: calc(100% + 0.5rem);
   right: 0;
   z-index: 100;
-  width: 15rem;
-  padding: 0.375rem 0;
+  width: min(15.5rem, calc(100vw - 5.5rem));
+  padding: 0.35rem;
   border: 1px solid #eee9df;
   border-radius: 0.75rem;
   background: #fff;
@@ -189,15 +189,35 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-.dropdownHeader { margin-bottom: 0.25rem; padding: 0.6rem 1rem; border-bottom: 1px solid #f0eee8; }
+.dropdownHeader { margin-bottom: 0.3rem; padding: 0.55rem 0.65rem 0.7rem; border-bottom: 1px solid #f0eee8; }
 .dropdownName { color: #24392d; font-size: 0.78rem; font-weight: 700; }
 .dropdownEmail { overflow: hidden; color: #879189; font-size: 0.68rem; text-overflow: ellipsis; white-space: nowrap; }
-.dropdownItem { display: flex; align-items: center; gap: 0.6rem; padding: 0.56rem 1rem; color: #526057; font-size: 0.76rem; font-weight: 550; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; }
-.dropdownItem:hover { background: #f8f6f0; color: #173c2a; }
-.dropdownItemBlue { color: #52725c; }
-.dropdownItemGreen { color: #587060; }
+.dropdownItem, .logoutButton {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+.dropdownItem { color: var(--foreground); }
+.dropdownItem:is(:hover, :focus-visible, [aria-current="page"]) { background: var(--muted); }
+.itemIcon {
+  display: grid;
+  flex: 0 0 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  color: var(--brand-green, #436555);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.logoutButton .itemIcon { color: inherit; }
+.dropdownTrigger[aria-expanded="true"] .dropdownIconChevron { transform: rotate(180deg); }
 .dropdownDivider { margin: 0.25rem 0; border-top: 1px solid #f0eee8; }
-.logoutButton { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.56rem 1rem; border: 0; background: none; color: #a54236; font-family: inherit; font-size: 0.76rem; font-weight: 600; text-align: left; cursor: pointer; }
+.logoutButton { border: 0; background: none; color: #a54236; font-family: inherit; text-align: left; cursor: pointer; }
 .logoutButton:hover { background: #fdf5f2; }
 
 @media (max-width: 1120px) {
@@ -234,7 +254,7 @@
   :global(.dark) .header { border-color: var(--border); background: color-mix(in srgb, var(--card) 94%, transparent); }
   :global(.dark) :is(.logo, .navLink:hover, .btnLogin:hover, .dropdownName, .dropdownItem:hover) { color: var(--foreground); }
   :global(.dark) :is(.brandTagline, .navLink, .btnLogin, .dropdownEmail, .dropdownItem, .dropdownIconChevron) { color: var(--muted-foreground); }
-  :global(.dark) :is(.navLinkActive, .navLinkActive svg, .dropdownItemBlue, .dropdownItemGreen, .dropdownIconUser) { color: #a5d4bb; }
+  :global(.dark) :is(.navLinkActive, .navLinkActive svg, .itemIcon, .dropdownIconUser) { color: #a5d4bb; }
   :global(.dark) .navLinkActive::after { background: #a5d4bb; }
   :global(.dark) :is(.dropdownTrigger, .dropdownMenu) { border-color: var(--border); background: var(--popover); color: var(--foreground); }
   :global(.dark) :is(.dropdownHeader, .dropdownDivider) { border-color: var(--border); }

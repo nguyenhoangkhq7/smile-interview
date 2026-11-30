@@ -1,11 +1,14 @@
-import { IconClock } from '@/components/ui/icons';
+import { History, Search } from 'lucide-react';
 
-export function EmptyHistory() {
+export function EmptyHistory({ filtered }: { filtered: boolean }) {
+  const Icon = filtered ? Search : History;
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center text-muted-foreground">
-      <IconClock size={48} className="opacity-30" />
-      <p className="text-sm">Không có phiên phỏng vấn nào để hiển thị.</p>
-      <p className="text-xs opacity-70">Hãy tạo một phiên phỏng vấn mới để bắt đầu!</p>
+    <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+      <Icon size={24} aria-hidden="true" className="mb-1 text-muted-foreground" />
+      <p className="text-sm font-semibold">{filtered ? 'Không tìm thấy phiên phù hợp' : 'Chưa có phiên phỏng vấn'}</p>
+      <p className="text-sm text-muted-foreground">{filtered
+        ? 'Thử từ khóa khác hoặc xóa bộ lọc để xem lại danh sách.'
+        : 'Các phiên luyện tập của bạn sẽ xuất hiện ở đây.'}</p>
     </div>
   );
 }

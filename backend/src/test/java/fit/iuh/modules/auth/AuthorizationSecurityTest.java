@@ -232,7 +232,7 @@ class AuthorizationSecurityTest {
     void jsonCreationIgnoresUntrustedClientFileUrl() throws Exception {
         var createdResume = send("POST", "/api/v1/resumes", tokenB, Map.of(
                 "file_name", "pasted.txt",
-                "raw_text", "Pasted CV content",
+                "raw_text", "Jane Doe\nExperience\nBuilt backend APIs in Java\nSkills: Java and PostgreSQL",
                 "file_url", "https://evil.example.com/spoofed.pdf"
         ));
         assertThat(createdResume.statusCode()).isEqualTo(201);
@@ -241,7 +241,7 @@ class AuthorizationSecurityTest {
 
         var createdJd = send("POST", "/api/v1/job-descriptions", tokenB, Map.of(
                 "title", "Pasted JD",
-                "raw_text", "Pasted JD content",
+                "raw_text", "Backend Engineer\nResponsibilities: Build payment APIs\nRequirements: Java and PostgreSQL",
                 "file_url", "/uploads/resumes/cv-secret-a.pdf"
         ));
         assertThat(createdJd.statusCode()).isEqualTo(201);

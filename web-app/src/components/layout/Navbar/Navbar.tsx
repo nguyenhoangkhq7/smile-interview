@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { BookOpen, ChevronDown, History, UserRound } from 'lucide-react';
+import { BookOpen, BriefcaseBusiness, ChevronDown, History, LogOut, UserRound } from 'lucide-react';
 import styles from './navbar.module.css';
 import ThemePicker from '../ThemePicker/ThemePicker';
 import { useAuthStore } from '@/store/authStore';
@@ -31,21 +31,35 @@ const navLinks = [
     )
   },
   {
-    href: '/history',
-    label: 'Lịch sử phỏng vấn',
-    icon: <History size={16} strokeWidth={2.5} aria-hidden="true" />,
-  },
-  {
     href: '/practice',
     label: 'Ôn tập',
     icon: <BookOpen size={16} strokeWidth={2.5} aria-hidden="true" />,
   },
 ];
 
+const accountLinks = [
+  { href: '/profile', label: 'Hồ sơ cá nhân', icon: UserRound },
+  { href: '/applications', label: 'Hồ sơ ứng tuyển', icon: BriefcaseBusiness },
+  { href: '/history', label: 'Lịch sử phỏng vấn', icon: History },
+];
+
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountRef.current?.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [dropdownOpen]);
 
   // ── Auth state from Zustand store ──────────────────────────────
   const { user, isAuthenticated, logout } = useAuthStore();
@@ -98,11 +112,21 @@ export default function Navbar() {
           {isAuthenticated && user ? (
             <div className={styles.profileSection}>
               {/* Dropdown Menu Wrapper */}
-              <div className="relative">
+              <div className="relative" ref={accountRef}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setDropdownOpen(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && dropdownOpen) {
+                    setDropdownOpen(false);
+                    triggerRef.current?.focus();
+                  }
+                }}>
                 <button
                   type="button"
-                  onClick={() => setDropdownOpen(!dropdownOpen)}
-                  onBlur={() => setTimeout(() => setDropdownOpen(false), 200)}
+                  ref={triggerRef}
+                  aria-expanded={dropdownOpen}
+                  onClick={() => setDropdownOpen(open => !open)}
                   className={styles.dropdownTrigger}
                 >
                   <UserRound size={15} className={styles.dropdownIconUser} aria-hidden="true" />
@@ -123,24 +147,14 @@ export default function Navbar() {
                     {!isAdmin && (
                       <>
                         <div>
-                          <Link href="/profile" className={styles.dropdownItem}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={styles.dropdownItemBlue}>
-                              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                              <circle cx="12" cy="7" r="4" />
-                            </svg>
-                            Hồ sơ cá nhân
-                          </Link>
-
-                          <Link href="/applications" className={styles.dropdownItem}>
-                            Hồ sơ ứng tuyển
-                          </Link>
-                          <Link href="/history" className={styles.dropdownItem}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={styles.dropdownItemGreen}>
-                              <circle cx="12" cy="12" r="10" />
-                              <polyline points="12 6 12 12 16 14" />
-                            </svg>
-                            Lịch sử phỏng vấn
-                          </Link>
+                          {accountLinks.map(({ href, label, icon: Icon }) => (
+                            <Link key={href} href={href} className={styles.dropdownItem}
+                              aria-current={pathname === href ? 'page' : undefined}
+                              onClick={() => setDropdownOpen(false)}>
+                              <span className={styles.itemIcon}><Icon size={15} aria-hidden="true" /></span>
+                              {label}
+                            </Link>
+                          ))}
                         </div>
 
                         <div className={styles.dropdownDivider}></div>
@@ -154,11 +168,7 @@ export default function Navbar() {
                         onClick={handleLogout}
                         className={styles.logoutButton}
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                          <polyline points="16 17 21 12 16 7" />
-                          <line x1="21" y1="12" x2="9" y2="12" />
-                        </svg>
+                        <span className={styles.itemIcon}><LogOut size={15} aria-hidden="true" /></span>
                         Đăng xuất
                       </button>
                     </div>

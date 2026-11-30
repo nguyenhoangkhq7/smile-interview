@@ -50,6 +50,11 @@ export default function NewInterviewPage() {
     fileInputJdRef,
     cvError,
     jdError,
+    cvChecking,
+    jdChecking,
+    setCvError,
+    setJdError,
+    cancelDocumentCheck,
     uploading,
     analyzing,
     acceptedJob,
@@ -142,25 +147,42 @@ export default function NewInterviewPage() {
             <div className="bg-card border border-border rounded-2xl p-6 md:p-8 shadow-xl animate-fade-up">
               <UploadStep
                 cvSource={cvSource}
-                setCvSource={setCvSource}
+                setCvSource={(source) => {
+                  if (source !== cvSource) cancelDocumentCheck('cv');
+                  setCvSource(source);
+                }}
                 jdSource={jdSource}
-                setJdSource={setJdSource}
+                setJdSource={(source) => {
+                  if (source !== jdSource) cancelDocumentCheck('jd');
+                  setJdSource(source);
+                }}
                 cvFile={cvFile}
                 jdFile={jdFile}
                 jdText={jdText}
-                setJdText={setJdText}
+                setJdText={(value) => {
+                  setJdText(value);
+                  setJdError(null);
+                }}
                 jdTitle={jdTitle}
                 setJdTitle={setJdTitle}
                 dragOverCv={dragOverCv}
                 dragOverJd={dragOverJd}
                 cvError={cvError}
                 jdError={jdError}
+                cvChecking={cvChecking}
+                jdChecking={jdChecking}
                 savedResumes={savedResumes}
                 savedJds={savedJds}
                 selectedResumeId={selectedResumeId}
-                setSelectedResumeId={setSelectedResumeId}
+                setSelectedResumeId={(id) => {
+                  if (id !== selectedResumeId) setCvError(null);
+                  setSelectedResumeId(id);
+                }}
                 selectedJdId={selectedJdId}
-                setSelectedJdId={setSelectedJdId}
+                setSelectedJdId={(id) => {
+                  if (id !== selectedJdId) setJdError(null);
+                  setSelectedJdId(id);
+                }}
                 fileInputCvRef={fileInputCvRef}
                 fileInputJdRef={fileInputJdRef}
                 defaultResumeId={user?.defaultResumeId || null}
@@ -169,9 +191,13 @@ export default function NewInterviewPage() {
                 onDrop={handleDrop}
                 onFileChange={handleFileChange}
                 onTrigger={triggerFileSelect}
-                onClearCv={() => setCvFile(null)}
+                onClearCv={() => {
+                  setCvFile(null);
+                  setCvError(null);
+                }}
                 onClearJd={() => {
                   setJdFile(null);
+                  setJdError(null);
                   setJdTitle('');
                 }}
                 onViewPdf={(url, title) => {
@@ -181,6 +207,7 @@ export default function NewInterviewPage() {
                 }}
                 onSubmit={handleUploadAndIngest}
                 disabled={
+                  Boolean(cvError || jdError) || cvChecking || jdChecking ||
                   (cvSource === 'upload' && !cvFile) ||
                   ((cvSource === 'saved' || cvSource === 'default') && !selectedResumeId) ||
                   (jdSource === 'upload' && !jdFile) ||
