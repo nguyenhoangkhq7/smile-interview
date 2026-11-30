@@ -78,13 +78,13 @@ class EvidenceServiceTest {
         run.setConfigJson("{}");
         var graded = json.read("""
             {"snapshot":{"next_question_action":"INITIAL","turns":[{"answer":"answer"}]},
-             "public":{"state_version":2,"awaiting_question":true,"turns":[{"answer":"answer"}]}}
+             "public":{"state_version":2,"awaiting_question":true,"coding_language_options":["go"],"turns":[{"answer":"answer"}]}}
             """);
         run.setSnapshotJson(graded.path("snapshot").toString());
         run.setPublicJson(graded.path("public").toString());
         when(runs.findById("s")).thenReturn(Optional.of(run));
         when(store.commit(any())).thenAnswer(call -> call.<EvidenceStore.Commit>getArgument(0).result().path("public"));
-        var command = new EvidenceDtos.NextQuestion(UUID.randomUUID(), 2);
+        var command = new EvidenceDtos.NextQuestion(UUID.randomUUID(), 2, "go");
         var ready = json.read("""
             {"snapshot":{},"public":{"state_version":3,"pending_turn":{"turn_id":"turn-2"}}}
             """);
@@ -97,7 +97,8 @@ class EvidenceServiceTest {
         var hash = json.hash(java.util.Map.of("next-question", command));
         when(store.replay("s", command.requestId(), hash)).thenReturn(ready.path("public"));
         assertThat(service.nextQuestion("s", owner, command)).isEqualTo(ready.path("public"));
-        verify(ai, times(2)).compute(eq("next-question"), any());
+        verify(ai, times(2)).compute(eq("next-question"),
+                argThat(payload -> "go".equals(json.tree(payload).path("coding_language").asText())));
         verifyNoMoreInteractions(ai);
     }
 

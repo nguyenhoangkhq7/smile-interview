@@ -1,6 +1,8 @@
 """Mode-specific questioning strategies, pacing defaults, and adaptive routing helpers."""
 from __future__ import annotations
 
+import os
+
 from .models import Action, Mode
 
 _DEFAULT_SECONDS_BY_MODE: dict[Mode, int] = {
@@ -52,6 +54,15 @@ def question_guidance_for(
         parts.extend(_behavioral_guidance(action, has_history))
     elif mode == Mode.TECHNICAL_EXPLANATION:
         parts.extend(_technical_guidance(action, depth))
+    if mode in {Mode.CODING, Mode.DEBUGGING} and os.getenv("CODE_RUNNER_COMPILED") == "true":
+        parts.append(
+            "When relevant to the criterion, this sandbox supports standalone Java (java, Main.java with class Main, "
+            "Jackson), C++ (cpp, C++20, nlohmann/json) and Go (go, package main, github.com/google/uuid). "
+            "For these languages, coding_spec uses empty entry_point/setup_sql, starter_code for a full program, "
+            "plain stdin as input_data and exact stdout text as expected_output. Include sample and hidden tests "
+            "and a complete reference_solution. Describe the stdin/stdout format in the question. Use only the "
+            "standard library or the listed preinstalled library, with deterministic results and no network access."
+        )
     return parts
 
 

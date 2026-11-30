@@ -6,7 +6,9 @@ import fit.iuh.modules.auth.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import java.util.UUID;
 
 @RestController
 @RequestMapping(value = "/api/v2/sessions/{sessionId}/interview", produces = "application/json")
@@ -53,6 +55,18 @@ public class EvidenceController {
     public String runCode(@PathVariable String sessionId, @AuthenticationPrincipal User user,
                           @Valid @RequestBody EvidenceDtos.RunCode command) {
         return service.runCode(sessionId, user, command).toString();
+    }
+
+    @PostMapping("/run-code/jobs")
+    public ResponseEntity<String> enqueueCodePreview(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+                                                       @Valid @RequestBody EvidenceDtos.RunCodePreview command) {
+        return ResponseEntity.accepted().body(service.enqueueCodePreview(sessionId, user, command).toString());
+    }
+
+    @GetMapping("/run-code/jobs/{jobId}")
+    public String codePreviewStatus(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+                                    @PathVariable UUID jobId, @RequestParam("turn_id") String turnId) {
+        return service.codePreviewStatus(sessionId, user, jobId, turnId).toString();
     }
 
     @PostMapping("/clarify")

@@ -91,6 +91,7 @@ function VoiceCodeAnswer({ room }: { room: VoiceInterviewRoom }) {
         value={room.code}
         onChange={room.setCode}
         codingSpec={pending.coding_spec}
+        lockedLanguage={pending.coding_language}
         questionHint={`${turnSkillId(room.session, pending)} ${pending.question}`}
         disabled={room.busy}
         defaultAutocomplete={isPractice}

@@ -53,6 +53,7 @@ sudo sysctl --system
 6. Kiểm tra Compose, tải trước trọng số SBERT vào volume `sbert_cache` và khởi chạy. Chạy từ thư mục gốc repository. Backend chạy Flyway và chỉ báo healthy khi truy vấn được database.
    ```bash
    docker compose --env-file .env -f deploy/docker-compose.staging.yml config --quiet
+   docker build --target compiled -t smile-code-runner-job:staging code-runner
    docker compose --env-file .env -f deploy/docker-compose.staging.yml build
    docker compose --env-file .env -f deploy/docker-compose.staging.yml run --rm --no-deps ai-service \
      python -c "from matching_cv.app.core.config import settings; from matching_cv.app.core.model_loader import model_loader; model_loader.load_model(settings.STAGE3_MODEL_NAME, revision=settings.STAGE3_MODEL_REVISION)"
@@ -101,3 +102,58 @@ python scripts/staging-baseline-check.py --mode benchmark \
   --cv-file path/to/sample-cv.pdf --jd-file path/to/sample-jd.pdf \
   --analysis-concurrency 2
 ```
+
+## 6. Thử sandbox đa ngôn ngữ trên máy phát triển
+
+Từ thư mục gốc, khởi chạy cấu hình thử nghiệm với 1 vCPU, 1 GiB RAM và một tác vụ thực thi tại một thời điểm. Runner và máy phát tải chỉ kết nối qua mạng Docker nội bộ.
+
+```bash
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml up -d --build --wait code-runner
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml run --rm sandbox-benchmark --scenario preview --users 200 --arrival-window 0
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml run --rm sandbox-benchmark --scenario preview --users 200 --arrival-window 10
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml run --rm sandbox-benchmark --scenario submit --users 200 --arrival-window 10
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml run --rm sandbox-benchmark --scenario reuse --users 200 --arrival-window 10
+```
+
+Kịch bản `preview` dùng 200 phiên giả lập độc lập. Phân biệt số lượt hoàn tất, bị từ chối vì hàng đợi đầy và hết hạn chờ. Kịch bản `submit` mô phỏng hàng chờ bài nộp và giới hạn gửi đồng thời của bốn worker chấm hiện có. Các chương trình mẫu dùng Jackson, nlohmann/json và google/uuid. Hai kịch bản đo runner, hàng đợi thực thi và chính sách nhận lượt chạy thử bằng dữ liệu giả lập. Cần một bài kiểm thử bổ sung qua Spring Boot, PostgreSQL và AI Service để đo sức chứa toàn bộ luồng phỏng vấn.
+
+Hàng đợi Chạy thử cục bộ giữ tối đa 48 lượt đang chờ. Mỗi lượt có tối đa 55 giây để bắt đầu chạy. Nộp bài và kiểm tra lời giải mẫu có chỗ chờ riêng và được ưu tiên khi runner chọn tác vụ tiếp theo. Có thể tái lập cấu hình đo trước bằng cách đặt `LOCAL_SANDBOX_CPUS=0.5` và `LOCAL_SANDBOX_ASYNC_PREVIEWS=24` trước khi khởi chạy runner và máy phát tải.
+
+Để thử hai worker trên Docker Desktop với mã giả lập, dùng cấu hình sau trong PowerShell. Hai worker dùng chung hàng đợi ưu tiên và bộ nhớ đệm biên dịch. Mỗi worker xử lý một tác vụ trong container runner.
+
+```powershell
+$env:LOCAL_SANDBOX_EXECUTION_WORKERS = '2'
+$env:LOCAL_SANDBOX_CPUS = '2.0'
+$env:LOCAL_SANDBOX_ASYNC_PREVIEWS = '88'
+$env:LOCAL_SANDBOX_PIDS_LIMIT = '96'
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml up -d --build --wait code-runner
+docker compose -p smile-local-sandbox -f deploy/docker-compose.local-sandbox.yml run --rm --no-deps sandbox-benchmark --scenario preview --users 200 --arrival-window 0
+```
+
+Kịch bản `reuse` có tối đa bốn phiên giả lập hoạt động cùng lúc. Mỗi phiên chạy thử hai ca mẫu rồi nộp đúng mã đó cho cùng phiên và lượt. Bài kiểm thử yêu cầu cả năm ca khi nộp đạt và xác nhận runner lấy bản biên dịch từ bộ nhớ đệm. Bản biên dịch có hiệu lực tối đa 5 phút với tổng bộ nhớ đệm giới hạn 64 MiB. Mỗi tác vụ vẫn nhận bản sao trong thư mục tạm riêng. Image biên dịch sẵn bộ header C++ cho mã có thứ tự include tương thích và dùng cấu hình JVM khởi động nhanh cho Java.
+
+Để bật ba ngôn ngữ mới trong ứng dụng phát triển đầy đủ, ghép overlay vào Compose gốc.
+
+```bash
+docker compose -f docker-compose.yml -f deploy/docker-compose.compiled-sandbox.yml up -d --build code-runner ai-service backend web-app
+```
+
+Đề Java, C++ và Go dùng `stdin` và `stdout`, với thư viện đóng gói trong image. Thử nghiệm cục bộ chạy ba runtime trong container runner sẵn có, dùng tiến trình con và thư mục tạm riêng mỗi lượt. Cấu hình này dành cho dữ liệu thử nghiệm cục bộ. Trước khi mở cho ứng viên thật, cần kiểm chứng ranh giới cô lập từng tác vụ và giới hạn tài nguyên trên host triển khai.
+
+### Thử cô lập từng lượt trên Docker Desktop
+
+Mở PowerShell tại thư mục gốc, bật Docker Desktop ở chế độ Linux containers và dùng môi trường Python đã cài `code-runner/requirements.txt`.
+
+```powershell
+.\scripts\start-local-isolated-sandbox.ps1 -Python .\.venv\Scripts\python.exe
+.\.venv\Scripts\python.exe scripts/check-local-isolated-sandbox.py
+```
+
+Runner Windows lắng nghe tại `http://127.0.0.1:18090`. AI Service chạy trực tiếp trên cùng máy dùng `CODE_RUNNER_URL=http://127.0.0.1:18090` và `CODE_RUNNER_COMPILED=true`. Compose staging dùng controller Linux và image tác vụ `smile-code-runner-job:staging`. AI Service gọi controller qua Unix socket trong volume chỉ đọc. Kiểm tra sau khi khởi động Compose staging bằng lệnh sau.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.staging.yml exec -T ai-service \
+  python - --socket /run/smile-sandbox/runner.sock < scripts/check-local-isolated-sandbox.py
+```
+
+Hai worker lấy tác vụ từ hàng đợi ưu tiên Nộp bài. Mỗi lượt tạo một container Docker với mạng `none`, phân vùng tiến trình riêng, filesystem gốc chỉ đọc và thư mục tạm riêng trong RAM. Container không được gắn Docker socket hay thư mục host. Tiến trình biên dịch và tiến trình chạy mã dùng tài khoản không đặc quyền. Mỗi lượt có tối đa 1 vCPU, 512 MiB RAM, 64 tiến trình hoặc luồng và 16 MiB mỗi tệp. Bộ đếm 55 giây thực thi bắt đầu khi tiến trình điều phối trong container khởi động. Runner tự dọn container sau mỗi lượt. Cache biên dịch do runner quản lý và được sao chép vào lượt mới khi cùng phiên, cùng câu hỏi và cùng mã.

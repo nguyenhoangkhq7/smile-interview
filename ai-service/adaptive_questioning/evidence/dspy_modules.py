@@ -51,8 +51,9 @@ class InitialQuestionSignature(dspy.Signature):
       question.text clean Vietnamese describing only the task and table/columns or signature (NEVER
       paste raw "-- Setup", "-- Entry Point", INSERT test rows, "Expected Output:", or JSON test
       arrays into question.text—put those strictly in coding_spec); leave coding_spec=None for
-      external frameworks/services not in the sandbox (Spring Boot, Java, Go, C#, Kafka, React DOM,
-      PostgreSQL/MySQL-specific DDL or EXPLAIN).
+      external frameworks/services not in the sandbox (Spring Boot, C#, Kafka, React DOM,
+      PostgreSQL/MySQL-specific DDL or EXPLAIN). Standalone compiled programs are eligible only when
+      question_guidance explicitly lists them. Follow its stdin/stdout rules for those programs.
     - DEBUGGING: always provide the buggy code/query/log AND explicit intended behavior inline so
       the defect is unambiguously diagnosable.
     - DESIGN: frame one concrete architectural decision with explicit scale/latency/consistency
@@ -121,7 +122,8 @@ class FollowUpQuestionSignature(dspy.Signature):
     CREATE TABLE DDL, entry_point="", INSERT seed input_data, JSON row arrays—and a concise verified
     reference_solution); keep question.text clean Vietnamese (NEVER paste "-- Setup", "-- Entry Point",
     INSERT test rows, or "Expected Output:" into question.text—put them strictly in coding_spec);
-    leave coding_spec=None for unsupported external frameworks/services.
+    leave coding_spec=None for unsupported external frameworks/services. Standalone compiled programs
+    are eligible only when question_guidance explicitly lists them and defines their stdin/stdout contract.
     When question_contract.required_source_framing is present (e.g. FOLLOW_UP on a new criterion),
     weave ONE concise natural lead-in per listed source from verification_context/cv_evidence
     (keep on retries): JD ("JD"/"Mô tả công việc"/"Vị trí này" with a jd_excerpt fact preserving

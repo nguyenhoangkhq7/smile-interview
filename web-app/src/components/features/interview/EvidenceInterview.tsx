@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { useEvidenceInterview } from '@/hooks/useEvidenceInterview';
 import { EvidenceTextInterview } from './EvidenceTextInterview';
+import { CodingLanguagePicker } from './CodingLanguagePicker';
 import { InterviewSubmissionStatus } from './InterviewSubmissionStatus';
 import { EvidenceSession, EvidenceTurn, conversationPhase, turnSkillId } from '@/services/evidenceInterview';
 import { IntroductionHistory } from './InterviewConversation';
@@ -51,7 +52,8 @@ export function EvidenceInterview() {
     if (returnHref) router.replace(returnHref);
   }, [returnHref, router]);
   const grading = session?.submission?.status === 'QUEUED' && !session.is_finished;
-  const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && (busy || !error));
+  const choosingCodingLanguage = Boolean(session?.awaiting_question && session.coding_language_options?.length);
+  const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && !choosingCodingLanguage && (busy || !error));
   const processingLabel = grading ? 'Đang chấm câu trả lời…'
     : awaitingQuestion ? (session?.turns.length ? 'Đang chuẩn bị câu hỏi tiếp theo…' : 'Đang chuẩn bị câu hỏi đầu tiên…')
       : null;
@@ -90,6 +92,10 @@ export function EvidenceInterview() {
       stop={() => setConfirmStop(true)} />}
     {session && <>
       {session.is_finished && !conversationVisible ? <InterviewOutcome session={session} metadata={interview.metadata} />
+        : choosingCodingLanguage
+          ? <CodingLanguagePicker key={session.state_version} options={session.coding_language_options ?? []}
+              busy={busy} error={error} onSelect={language => void interview.loadNextQuestion(language)}
+              onStop={() => setConfirmStop(true)} />
         : session.config.interaction_mode === 'VOICE'
           ? <VoiceInterview interview={interview} suspended={confirmStop || Boolean(error) || Boolean(session.submission && !session.is_finished)} onStop={() => setConfirmStop(true)} />
           : (!session.submission || grading || conversationVisible) && <EvidenceTextInterview interview={interview} onHistory={() => setHistoryOpen(true)} onStop={() => setConfirmStop(true)} />}

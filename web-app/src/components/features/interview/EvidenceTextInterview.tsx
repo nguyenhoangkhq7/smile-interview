@@ -175,6 +175,7 @@ export function EvidenceTextInterview({ interview, onHistory, onStop }: {
             value={activeCode}
             onChange={setActiveCode}
             codingSpec={pendingTurn.coding_spec}
+            lockedLanguage={pendingTurn.coding_language}
             questionHint={`${turnSkillId(session, pendingTurn)} ${pendingTurn.question}`}
             disabled={busy}
             readOnly={readOnlyAnswer}

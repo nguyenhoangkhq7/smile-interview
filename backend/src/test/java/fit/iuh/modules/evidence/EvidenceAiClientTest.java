@@ -62,6 +62,34 @@ class EvidenceAiClientTest {
         } finally { server.stop(0); }
     }
 
+    @Test void codePreviewPassesTheJobAndPreservesBackpressure() throws Exception {
+        var mapper = new ObjectMapper();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v2/interview/run-code/jobs", exchange -> {
+            var request = mapper.readTree(exchange.getRequestBody());
+            boolean busy = request.path("code").asText().equals("busy");
+            byte[] body = mapper.writeValueAsBytes(busy ? Map.of("detail", "Sandbox đang bận")
+                    : Map.of("job_id", "test-job", "status", "queued"));
+            exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(busy ? 429 : 202, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            AppProperties properties = new AppProperties();
+            properties.getAi().getFastapi().setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            var client = new EvidenceAiClient(properties, new EvidenceJson(mapper));
+            assertThat(client.codePreview("run-code/jobs", Map.of("code", "package main")).path("job_id").asText())
+                    .isEqualTo("test-job");
+            assertThatThrownBy(() -> client.codePreview("run-code/jobs", Map.of("code", "busy")))
+                    .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class, ex -> {
+                        assertThat(ex.getStatusCode().value()).isEqualTo(429);
+                        assertThat(ex.getReason()).isEqualTo("Sandbox đang bận");
+                    });
+        } finally { server.stop(0); }
+    }
+
     @Test void invalidJudgeOutputIsPresentedAsRetriableServiceFailure() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         String message = "AI chưa thể chấm câu trả lời một cách hợp lệ. Vui lòng thử gửi lại.";

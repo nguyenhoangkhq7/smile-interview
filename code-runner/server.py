@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 import json
 import math
 import os
 import re
+import signal
 import shutil
 import sqlite3
 import subprocess
@@ -14,7 +16,15 @@ import tempfile
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from compilation_cache import CacheKey, CompilationCache, cache_key, pack_artifact, unpack_artifact
+from compiled import COMPILED_LANGUAGES, COMPILE_TIMEOUT, CompiledLanguage, Program, prepare
+from execution_queue import DEFAULT_ASYNC_PREVIEWS, ExecutionQueue, Job, JobExpired, Purpose, QueueBusy
+from isolated_execution import IsolationUnavailable, JobLimitExceeded, docker_job
+from job_privileges import candidate_process_options, give_to_candidate
 from pydantic import BaseModel, Field
 
 from sandbox_shims import active_shims
@@ -30,6 +40,8 @@ _SQL_LINE_COMMENT = re.compile(r"--[^\n]*")
 _SQL_BLOCK_COMMENT = re.compile(r"/\*[\s\S]*?\*/")
 
 app = FastAPI(title="Smile Code Runner", version="1.0.0")
+Language = Literal["python", "javascript", "sql", "java", "cpp", "go"]
+EXECUTION_LIMIT_SECONDS = 55
 
 
 class TestCaseInput(BaseModel):
@@ -39,12 +51,14 @@ class TestCaseInput(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    language: Literal["python", "javascript", "sql"]
+    language: Language
     code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
     entry_point: str = Field(default="", max_length=80)
     setup_sql: str = Field(default="", max_length=8000)
     cases: list[TestCaseInput] = Field(default_factory=list, max_length=10)
     timeout_seconds: float = Field(default=DEFAULT_TIMEOUT_SECONDS, gt=0.1, le=MAX_TIMEOUT_SECONDS)
+    purpose: Purpose = "preview"
+    scope: str | None = Field(default=None, min_length=3, max_length=256)
 
 
 class CaseResult(BaseModel):
@@ -57,12 +71,33 @@ class CaseResult(BaseModel):
 
 
 class ExecuteResponse(BaseModel):
-    language: Literal["python", "javascript", "sql"]
+    language: Language
     passed: int = 0
     total: int = 0
     compile_error: str = ""
     stdout: str = ""
     results: list[CaseResult] = Field(default_factory=list)
+    compile_cache_hit: bool | None = None
+    compile_ms: int | None = None
+
+
+class PreviewRequest(ExecuteRequest):
+    scope: str = Field(min_length=3, max_length=256)
+    request_id: UUID
+
+
+class PreviewResult(BaseModel):
+    job_id: UUID
+    status: Literal["queued", "running", "completed", "expired", "failed"]
+    result: ExecuteResponse | None = None
+
+
+EXECUTION_WORKERS = int(os.getenv("CODE_RUNNER_EXECUTION_WORKERS", "1"))
+execution_queue = ExecutionQueue[ExecuteResponse](
+    async_preview_capacity=int(os.getenv("CODE_RUNNER_ASYNC_PREVIEWS", str(DEFAULT_ASYNC_PREVIEWS))),
+    worker_count=EXECUTION_WORKERS,
+)
+compilation_cache = CompilationCache()
 
 
 def _clip(text: str) -> str:
@@ -126,26 +161,37 @@ def _sandbox_env() -> dict[str, str]:
     return env
 
 
-def _run_subprocess(cmd: list[str], cwd: str, stdin_text: str, timeout: float) -> tuple[int, str, str, int]:
+def _run_subprocess(cmd: list[str], cwd: str, stdin_text: str, timeout: float,
+                    env: dict[str, str] | None = None) -> tuple[int, str, str, int]:
     started = perf_counter()
+    with tempfile.TemporaryFile(dir=cwd) as stdout, tempfile.TemporaryFile(dir=cwd) as stderr:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
+                              cwd=cwd, env=_sandbox_env() | (env or {}),
+                              start_new_session=os.name != "nt", **candidate_process_options()) as process:
+            try:
+                process.communicate(input=stdin_text.encode("utf-8"), timeout=timeout)
+            except subprocess.TimeoutExpired:
+                return -1, "", f"Hết thời gian thực thi ({timeout:.1f}s).", int((perf_counter() - started) * 1000)
+            finally:
+                _stop_process_group(process)
+            elapsed = int((perf_counter() - started) * 1000)
+            return process.returncode, _read_output(stdout), _read_output(stderr), elapsed
+
+
+def _read_output(stream) -> str:
+    stream.seek(0)
+    return _clip(stream.read(4 * (MAX_OUTPUT_CHARS + 1)).decode("utf-8", errors="replace"))
+
+
+def _stop_process_group(process: subprocess.Popen) -> None:
+    if os.name == "nt":
+        if process.poll() is None:
+            process.kill()
+        return
     try:
-        completed = subprocess.run(
-            cmd,
-            input=stdin_text,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            cwd=cwd,
-            env=_sandbox_env(),
-            timeout=timeout,
-            check=False,
-        )
-        elapsed = int((perf_counter() - started) * 1000)
-        return completed.returncode, _clip(completed.stdout), _clip(completed.stderr), elapsed
-    except subprocess.TimeoutExpired:
-        elapsed = int((perf_counter() - started) * 1000)
-        return -1, "", f"Hết thời gian thực thi ({timeout:.1f}s).", elapsed
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def _python_harness(entry_point: str, tmpdir: str) -> str:
@@ -181,16 +227,26 @@ def _python_free_runner(sol_path: str, tmpdir: str) -> str:
     )
 
 
-def _node_harness(entry_point: str) -> str:
+def _node_harness(entry_point: str, solution: Path, local_entry: str) -> str:
+    is_esm = solution.suffix == ".mjs"
+    load = "await import" if is_esm else "require"
     return (
         "const fs = require('fs');\n"
-        "const mod = require('./solution.js');\n"
+        "(async () => {\n"
+        f"const mod = {load}('./{solution.name}');\n"
         f"const name = {json.dumps(entry_point)};\n"
+        f"const localEntry = {json.dumps(local_entry)};\n"
+        f"const defaultExport = {'mod.default' if is_esm else 'undefined'};\n"
         "let fn = typeof mod === 'function' ? mod : (mod && mod[name]);\n"
-        "if (typeof fn !== 'function' && mod && typeof mod === 'object') {\n"
-        "  const fns = Object.keys(mod).filter(k => typeof mod[k] === 'function');\n"
-        "  if (fns.length === 1) fn = mod[fns[0]];\n"
+        "if (typeof fn !== 'function' && typeof defaultExport === 'function') fn = defaultExport;\n"
+        "if (typeof fn !== 'function' && defaultExport) fn = defaultExport[name];\n"
+        "if (typeof fn !== 'function' && localEntry && mod) fn = mod[localEntry];\n"
+        "function onlyFunction(value) {\n"
+        "  if (!value || typeof value !== 'object') return undefined;\n"
+        "  const fns = Object.values(value).filter(item => typeof item === 'function');\n"
+        "  return fns.length === 1 ? fns[0] : undefined;\n"
         "}\n"
+        "if (typeof fn !== 'function') fn = onlyFunction(mod) ?? onlyFunction(defaultExport);\n"
         "if (typeof fn !== 'function') {\n"
         "  process.stderr.write('Không tìm thấy hàm ' + name);\n"
         "  process.exit(2);\n"
@@ -286,7 +342,6 @@ def _node_harness(entry_point: str) -> str:
         "const meta = parseParams(fn);\n"
         "const totalParams = meta.names.length;\n"
         "const paramSet = new Set(meta.names.filter(Boolean));\n"
-        "(async () => {\n"
         "  let out;\n"
         "  if (totalParams === 0 && !meta.hasRest) {\n"
         "    out = await fn();\n"
@@ -320,6 +375,7 @@ def _node_harness(entry_point: str) -> str:
 
 def _execute_python(req: ExecuteRequest) -> ExecuteResponse:
     with tempfile.TemporaryDirectory(prefix="smile-py-") as tmpdir:
+        give_to_candidate(Path(tmpdir))
         sol_path = os.path.join(tmpdir, "solution.py")
         with open(sol_path, "w", encoding="utf-8") as handle:
             handle.write(req.code)
@@ -347,51 +403,48 @@ def _execute_python(req: ExecuteRequest) -> ExecuteResponse:
         return ExecuteResponse(language="python", passed=passed, total=len(results), results=results)
 
 
-_JS_EXPORT_DEFAULT_FN = re.compile(r"(?m)^(\s*)export\s+default\s+(?=(?:async\s+)?function\b|class\b)")
-_JS_EXPORT_DEFAULT_EXPR = re.compile(r"(?m)^(\s*)export\s+default\s+")
-_JS_EXPORT_DECL = re.compile(r"(?m)^(\s*)export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)")
-_JS_EXPORT_NAMED = re.compile(r"(?m)^(\s*)export\s*\{([^}]+)\}\s*;?")
+_JS_RESERVED_WORDS = frozenset((
+    "await break case catch class const continue debugger default delete do else enum export extends "
+    "false finally for function if implements import in instanceof interface let new null package "
+    "private protected public return static super switch this throw true try typeof var void while with yield"
+).split())
 
 
-def _normalize_js_exports(source: str, entry_point: str) -> str:
-    """Convert common top-level ES module export syntax so Node CommonJS sandbox runs modern JS smoothly."""
-    exported_names: list[str] = []
-    out = source
-    for match in re.finditer(r"(?m)^\s*export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][\w$]*)", out):
-        exported_names.append(match.group(1))
-    out = _JS_EXPORT_DECL.sub(r"\1", out)
-    if _JS_EXPORT_DEFAULT_FN.search(out):
-        default_name = re.search(r"(?m)^\s*export\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)", source)
-        if default_name:
-            out = _JS_EXPORT_DEFAULT_FN.sub(r"\1", out, count=1)
-            out += f"\n;module.exports = {default_name.group(1)};\n"
-        else:
-            out = _JS_EXPORT_DEFAULT_EXPR.sub(r"\1module.exports = ", out, count=1)
-    elif _JS_EXPORT_DEFAULT_EXPR.search(out):
-        out = _JS_EXPORT_DEFAULT_EXPR.sub(r"\1module.exports = ", out, count=1)
+def _javascript_source(request: ExecuteRequest, suffix: str) -> tuple[str, str]:
+    """Expose an unexported entry point without changing how explicit exports are resolved."""
+    source, name = request.code, request.entry_point
+    if not request.cases or not name.replace("$", "_").isidentifier() or name in _JS_RESERVED_WORDS:
+        return source, ""
+    if suffix == ".cjs" and "module.exports" in source:
+        return source, ""
+    binding = f"__smile_entry_{uuid4().hex}"
+    if suffix == ".mjs":
+        return source + f"\n;export const {binding} = typeof {name} === 'function' ? {name} : undefined;\n", binding
+    return source + f"\n;if (typeof {name} === 'function') module.exports.{binding} = {name};\n", binding
 
-    def _replace_named(m: re.Match[str]) -> str:
-        raw_items = [part.strip() for part in m.group(2).split(",") if part.strip()]
-        pairs = []
-        for item in raw_items:
-            if " as " in item:
-                src_name, alias = (p.strip() for p in item.split(" as ", 1))
-                pairs.append(f"{alias}: {src_name}")
-            else:
-                pairs.append(item)
-        return f"{m.group(1)}Object.assign(module.exports, {{ {', '.join(pairs)} }});"
 
-    out = _JS_EXPORT_NAMED.sub(_replace_named, out)
-    if "module.exports" not in out:
-        exports: list[str] = []
-        if exported_names:
-            unique_names = list(dict.fromkeys(exported_names))
-            exports.append(f"Object.assign(module.exports, {{ {', '.join(unique_names)} }});")
-        if entry_point and entry_point not in exported_names:
-            exports.append(f"if (typeof {entry_point} === 'function') Object.assign(module.exports, {{ {entry_point} }});")
-        if exports:
-            out = f"{out}\n;{' '.join(exports)}\n"
-    return out
+def _prepare_javascript(request: ExecuteRequest, node: str, workspace: Path) -> tuple[Path, str, str]:
+    # Let Node choose the module format by parsing each explicit suffix.
+    for suffix in (".cjs", ".mjs"):
+        path = workspace / f"solution{suffix}"
+        source, local_entry = _javascript_source(request, suffix)
+        path.write_text(source, encoding="utf-8")
+        status, _, error, _ = _run_subprocess([node, "--check", str(path)], str(workspace), "", request.timeout_seconds)
+        if status == 0:
+            return path, local_entry, ""
+        if status < 0:
+            break
+        path.unlink()
+    return path, "", error or "Lỗi cú pháp JavaScript"
+
+
+def _javascript_command(node: str, solution: Path) -> list[str]:
+    if solution.suffix == ".cjs":
+        return [node]
+    # Older answers may combine require with ES exports.
+    preloader = solution.with_name("require.cjs")
+    preloader.write_text("globalThis.require = require('node:module').createRequire(__filename);\n", encoding="utf-8")
+    return [node, "--require", str(preloader)]
 
 
 def _execute_javascript(req: ExecuteRequest) -> ExecuteResponse:
@@ -399,39 +452,42 @@ def _execute_javascript(req: ExecuteRequest) -> ExecuteResponse:
     if not node_bin:
         return ExecuteResponse(language="javascript", total=len(req.cases), compile_error="Node.js runtime không khả dụng.")
     with tempfile.TemporaryDirectory(prefix="smile-js-") as tmpdir:
-        sol_path = os.path.join(tmpdir, "solution.js")
-        source = _normalize_js_exports(req.code, req.entry_point)
-        with open(sol_path, "w", encoding="utf-8") as handle:
-            handle.write(source)
-        check = _run_subprocess([node_bin, "--check", sol_path], tmpdir, "", req.timeout_seconds)
-        if check[0] != 0:
-            return ExecuteResponse(language="javascript", total=len(req.cases), compile_error=check[2] or "Lỗi cú pháp JavaScript")
+        workspace = Path(tmpdir)
+        give_to_candidate(workspace)
+        solution, local_entry, error = _prepare_javascript(req, node_bin, workspace)
+        if error:
+            return ExecuteResponse(language="javascript", total=len(req.cases), compile_error=error)
+        command = _javascript_command(node_bin, solution)
         if not req.cases:
-            rc, out, err, _ = _run_subprocess([node_bin, sol_path], tmpdir, "", req.timeout_seconds)
+            rc, out, err, _ = _run_subprocess([*command, str(solution)], tmpdir, "", req.timeout_seconds)
             return ExecuteResponse(language="javascript", compile_error=err if rc != 0 else "", stdout=out)
+        executable = solution
         if req.entry_point:
-            harness_path = os.path.join(tmpdir, "harness.js")
-            with open(harness_path, "w", encoding="utf-8") as handle:
-                handle.write(_node_harness(req.entry_point))
-            cmd = [node_bin, harness_path]
-        else:
-            cmd = [node_bin, sol_path]
-        results = _run_cases(cmd, tmpdir, req.cases, req.timeout_seconds)
-        passed = sum(1 for item in results if item.passed)
-        return ExecuteResponse(language="javascript", passed=passed, total=len(results), results=results)
+            executable = workspace / "harness.cjs"
+            executable.write_text(_node_harness(req.entry_point, solution, local_entry), encoding="utf-8")
+        results = _run_cases([*command, str(executable)], tmpdir, req.cases, req.timeout_seconds)
+        return ExecuteResponse(language="javascript", passed=sum(item.passed for item in results),
+                               total=len(results), results=results)
 
 
-def _run_cases(cmd: list[str], cwd: str, cases: list[TestCaseInput], timeout: float) -> list[CaseResult]:
+def _run_cases(cmd: list[str], cwd: str, cases: list[TestCaseInput], timeout: float,
+               *, compare=_normalize_compare, env: dict[str, str] | None = None,
+               total_timeout: float | None = None) -> list[CaseResult]:
     results: list[CaseResult] = []
+    started = perf_counter()
     for case in cases:
-        rc, out, err, elapsed = _run_subprocess(cmd, cwd, case.input_data, timeout)
+        remaining = timeout if total_timeout is None else min(timeout, total_timeout - (perf_counter() - started))
+        if remaining <= 0:
+            results.append(CaseResult(name=case.name, passed=False, error="Đã hết thời gian chạy bộ test."))
+            continue
+        rc, out, err, elapsed = _run_subprocess(cmd, cwd, case.input_data, remaining, env)
         if rc != 0:
             results.append(CaseResult(
                 name=case.name, passed=False, actual_output=out.strip(),
                 expected_output=case.expected_output.strip(), error=err.strip() or f"Exit code {rc}", elapsed_ms=elapsed,
             ))
         else:
-            ok = _normalize_compare(out, case.expected_output)
+            ok = compare(out, case.expected_output)
             results.append(CaseResult(
                 name=case.name, passed=ok, actual_output=out.strip(),
                 expected_output=case.expected_output.strip(), elapsed_ms=elapsed,
@@ -492,14 +548,16 @@ def _split_sql_statements(sql_text: str) -> list[str]:
     return statements
 
 
-def _run_sql_once(setup_sql: str, extra_sql: str, candidate_sql: str) -> tuple[str, str]:
+def _run_sql_once(setup_sql: str, extra_sql: str, candidate_sql: str, timeout: float) -> tuple[str, str]:
     if _FORBIDDEN_SQL.search(candidate_sql):
         return "", "Câu lệnh SQL chứa từ khóa không được phép trong sandbox."
     statements = _split_sql_statements(candidate_sql)
     if not statements:
         return "", "Câu lệnh SQL đang trống."
+    deadline = perf_counter() + timeout
     conn = sqlite3.connect(":memory:")
     try:
+        conn.set_progress_handler(lambda: int(perf_counter() >= deadline), 1000)
         if setup_sql.strip():
             conn.executescript(setup_sql)
         if extra_sql.strip():
@@ -511,6 +569,8 @@ def _run_sql_once(setup_sql: str, extra_sql: str, candidate_sql: str) -> tuple[s
                 last_rows = [list(row) for row in cursor.fetchall()]
         return _clip(json.dumps(last_rows, ensure_ascii=False)), ""
     except sqlite3.Error as exc:
+        if perf_counter() >= deadline:
+            return "", f"Hết thời gian thực thi ({timeout:.1f}s)."
         return "", str(exc)
     finally:
         conn.close()
@@ -518,14 +578,14 @@ def _run_sql_once(setup_sql: str, extra_sql: str, candidate_sql: str) -> tuple[s
 
 def _execute_sql(req: ExecuteRequest) -> ExecuteResponse:
     if not req.cases:
-        out, err = _run_sql_once(req.setup_sql, "", req.code)
+        out, err = _run_sql_once(req.setup_sql, "", req.code, req.timeout_seconds)
         return ExecuteResponse(language="sql", compile_error=err, stdout=out)
     cleaned_sql = _SQL_LINE_COMMENT.sub("", _SQL_BLOCK_COMMENT.sub("", req.code))
     unordered_rows = not bool(_SQL_ORDER_BY.search(cleaned_sql))
     results: list[CaseResult] = []
     for case in req.cases:
         started = perf_counter()
-        out, err = _run_sql_once(req.setup_sql, case.input_data, req.code)
+        out, err = _run_sql_once(req.setup_sql, case.input_data, req.code, req.timeout_seconds)
         elapsed = int((perf_counter() - started) * 1000)
         ok = (not err) and _normalize_compare(out, case.expected_output, unordered_rows=unordered_rows)
         results.append(CaseResult(
@@ -538,13 +598,159 @@ def _execute_sql(req: ExecuteRequest) -> ExecuteResponse:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "languages": ["python", "javascript", "sql"], "shims": active_shims()}
+    languages = ["python", "javascript", "sql"]
+    if os.getenv("CODE_RUNNER_COMPILED") == "true":
+        languages.extend(COMPILED_LANGUAGES)
+    return {"status": "ok", "languages": languages, "shims": active_shims(),
+            "execution_mode": os.getenv("CODE_RUNNER_ISOLATION", "local"),
+            "execution_workers": EXECUTION_WORKERS}
 
 
 @app.post("/execute", response_model=ExecuteResponse)
 def execute(request: ExecuteRequest) -> ExecuteResponse:
+    _require_runtime(request)
+    try:
+        job = execution_queue.enqueue(lambda: _execute(request), request.purpose)
+        return job.result.result(timeout=EXECUTION_LIMIT_SECONDS + 40)
+    except (QueueBusy, JobExpired, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Sandbox đang bận, vui lòng thử lại.") from exc
+    except IsolationUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/jobs", response_model=PreviewResult, status_code=202)
+async def enqueue_preview(request: PreviewRequest) -> PreviewResult:
+    _require_runtime(request)
+    def run() -> ExecuteResponse:
+        return _execute(request)
+
+    try:
+        job = execution_queue.enqueue(run, "async_preview", scope=request.scope, request_id=request.request_id)
+    except QueueBusy as exc:
+        raise HTTPException(status_code=429, detail="Sandbox đang bận, vui lòng thử lại.",
+                            headers={"Retry-After": "3"}) from exc
+    return _preview_result(job)
+
+
+@app.get("/jobs/{job_id}", response_model=PreviewResult)
+async def read_preview(job_id: UUID, scope: str) -> PreviewResult:
+    job = execution_queue.get(job_id, scope)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Kết quả chạy thử đã hết hạn.")
+    return _preview_result(job)
+
+
+def _preview_result(job: Job[ExecuteResponse]) -> PreviewResult:
+    if not job.result.done():
+        return PreviewResult(job_id=job.id, status="running" if job.result.running() else "queued")
+    try:
+        return PreviewResult(job_id=job.id, status="completed", result=job.result.result())
+    except JobExpired:
+        return PreviewResult(job_id=job.id, status="expired")
+    except (OSError, RuntimeError, TimeoutError):
+        return PreviewResult(job_id=job.id, status="failed")
+
+
+def _require_runtime(request: ExecuteRequest) -> None:
+    if request.language in COMPILED_LANGUAGES and os.getenv("CODE_RUNNER_COMPILED") != "true":
+        raise HTTPException(status_code=503, detail="Ngôn ngữ này chưa được bật trong sandbox.")
+
+
+def _execute(request: ExecuteRequest) -> ExecuteResponse:
+    mode = os.getenv("CODE_RUNNER_ISOLATION", "local")
+    if mode == "docker":
+        return _execute_isolated(request)
+    if mode != "local":
+        raise IsolationUnavailable("Cấu hình cô lập của sandbox không hợp lệ.")
+    return _execute_inline(request)
+
+
+def request_cache_key(request: ExecuteRequest) -> CacheKey | None:
+    if request.language in COMPILED_LANGUAGES and request.scope and request.purpose in {"preview", "submission"}:
+        return cache_key(request.scope, request.language, request.code)
+    return None
+
+
+def _execute_isolated(request: ExecuteRequest) -> ExecuteResponse:
+    key = request_cache_key(request)
+    artifact = compilation_cache.get(key) if key else None
+    try:
+        reply = docker_job({"request": request.model_dump(mode="json"), "artifact": pack_artifact(artifact)})
+        result = ExecuteResponse.model_validate(reply["result"])
+        if result.language != request.language:
+            raise ValueError("Mismatched sandbox result language")
+        if key and not artifact and request.purpose == "preview":
+            updated = unpack_artifact(reply.get("artifact", []))
+            if updated is not None:
+                compilation_cache.put(key, updated)
+        return result
+    except JobLimitExceeded as exc:
+        return ExecuteResponse(language=request.language, total=len(request.cases), compile_error=str(exc))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise IsolationUnavailable("Kết quả sandbox không hợp lệ.") from exc
+
+
+def _execute_inline(request: ExecuteRequest) -> ExecuteResponse:
     if request.language == "python":
         return _execute_python(request)
     if request.language == "javascript":
         return _execute_javascript(request)
-    return _execute_sql(request)
+    if request.language == "sql":
+        return _execute_sql(request)
+    return _execute_compiled(request, request.language)
+
+
+def _same_stdout(actual: str, expected: str) -> bool:
+    return actual.strip() == expected.strip()
+
+
+def _execute_compiled(request: ExecuteRequest, language: CompiledLanguage) -> ExecuteResponse:
+    work_dir = os.environ.get("CODE_RUNNER_WORK_DIR")
+    with tempfile.TemporaryDirectory(prefix=f"smile-{language}-", dir=work_dir) as path:
+        workspace = Path(path)
+        give_to_candidate(workspace)
+        program = prepare(language, request.code, workspace)
+        build = _compile_program(request, program)
+        outcome = _compiled_result(request, program, build.error)
+        outcome.compile_cache_hit = build.cache_hit
+        outcome.compile_ms = build.elapsed_ms
+        return outcome
+
+
+@dataclass(frozen=True)
+class CompileResult:
+    cache_hit: bool
+    elapsed_ms: int
+    error: str = ""
+
+
+def _compile_program(request: ExecuteRequest, program: Program) -> CompileResult:
+    key = request_cache_key(request)
+    if key is not None and compilation_cache.restore(key, program.artifacts):
+        return CompileResult(True, 0)
+    started = perf_counter()
+    program.prepare_build()
+    try:
+        rc, out, err, _ = _run_subprocess(program.build, str(program.artifacts.parent), "", COMPILE_TIMEOUT, program.env)
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Compiler for {request.language} is unavailable") from exc
+    elapsed = round((perf_counter() - started) * 1000)
+    if rc:
+        return CompileResult(False, elapsed, err or out or "Biên dịch thất bại.")
+    if key is not None and request.purpose == "preview":
+        # Snapshot compiler output before the candidate program can modify its workspace.
+        compilation_cache.remember(key, program.artifacts)
+    return CompileResult(False, elapsed)
+
+
+def _compiled_result(request: ExecuteRequest, program: Program, error: str) -> ExecuteResponse:
+    if error:
+        return ExecuteResponse(language=request.language, total=len(request.cases), compile_error=error)
+    path = str(program.artifacts.parent)
+    if not request.cases:
+        rc, out, err, _ = _run_subprocess(program.run, path, "", request.timeout_seconds, program.env)
+        return ExecuteResponse(language=request.language, compile_error=err if rc else "", stdout=out)
+    results = _run_cases(program.run, path, request.cases, request.timeout_seconds,
+                         compare=_same_stdout, env=program.env, total_timeout=30)
+    return ExecuteResponse(language=request.language, passed=sum(case.passed for case in results),
+                           total=len(results), results=results)
