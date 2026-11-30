@@ -200,4 +200,48 @@ def test_recheck_does_not_duplicate_source_questions_into_other_questions(audit)
     _, inputs = build_question_inputs(encode_context(ctx))
     session_ctx = json.loads(inputs["session_context"])
     assert session_ctx["source_questions"] == [source_q]
+    assert session_ctx["covered_scopes"] == ["prior-scope"]
     assert "other_questions" not in session_ctx
+
+
+def test_recheck_reports_distinct_scope_collision_and_near_source_errors(audit):
+    from adaptive_questioning.evidence.models import ChecklistRef, Question, RecheckTarget
+    from adaptive_questioning.evidence.question_validation import validate_question
+
+    provider, engine, _ = audit
+    started = start(engine, [task_skill()])
+    state = next(iter(started.snapshot.objectives.values()))
+    source_q = started.public.pending_turn.question
+    recheck_req = started.snapshot.model_copy(deep=True)
+    recheck_req.config.recheck = ChecklistRef(taskId=1, checklistItemId=1)
+    recheck_req.recheck_target = RecheckTarget(
+        objective_id=state.objective.objective_id,
+        criterion_id=state.objective.criteria[0].criterion_id,
+        rubric_fingerprint="fp",
+        source_questions=[source_q],
+        source_scopes=["xq07-nextjs-data-fetching"],
+    )
+    recheck_req.turns = []
+    ctx = engine._question_context(recheck_req, Action.INITIAL)
+    contract = ctx["required_question_contract"]
+
+    reused_scope_q = Question(
+        text="Hãy thiết kế cơ chế cache phía server cho trang giỏ hàng Next.js mà không lộ token sang client?",
+        criterion_ids=contract["criterion_ids"],
+        mode=contract["mode"],
+        depth=contract["depth"],
+        evidence_scope="xq07-nextjs-data-fetching",
+    )
+    outcome = validate_question(reused_scope_q, ctx)
+    assert any("xq07-nextjs-data-fetching" in err and "source_scopes" in err for err in outcome.hard_errors)
+    assert not any("Use a new concrete scenario" in err for err in outcome.hard_errors)
+
+    near_source_q = Question(
+        text=source_q,
+        criterion_ids=contract["criterion_ids"],
+        mode=contract["mode"],
+        depth=contract["depth"],
+        evidence_scope="new-distinct-scope",
+    )
+    near_outcome = validate_question(near_source_q, ctx)
+    assert "Use a new concrete scenario distinct from the earlier attempt." in near_outcome.hard_errors

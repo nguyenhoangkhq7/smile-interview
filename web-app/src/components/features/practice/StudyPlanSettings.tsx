@@ -72,7 +72,7 @@ export function StudyPlanSettings({ plan, attempts, disabled, onSave, onClose }:
               </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-(--practice-blue) pt-4">
               <Button type="button" variant="outline" className="h-10 rounded-full px-5" onClick={onClose}>Hủy</Button>
-              <Button type="submit" className="h-10 rounded-full bg-(--practice-primary) px-5 text-white hover:bg-(--practice-primary-hover)">Lưu kế hoạch</Button>
+              <Button type="submit" className="h-10 rounded-full bg-(--practice-primary) px-5 text-primary-foreground hover:bg-(--practice-primary-hover)">Lưu kế hoạch</Button>
             </div>
           </fieldset>
         </form>

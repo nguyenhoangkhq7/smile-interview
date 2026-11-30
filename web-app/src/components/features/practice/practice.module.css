@@ -3,14 +3,14 @@
 .taskDialog {
   --practice-ink: light-dark(#141c24, var(--foreground));
   --practice-muted: light-dark(#526071, var(--muted-foreground));
-  --practice-primary: #b02700;
-  --practice-primary-hover: #8a1d00;
-  --practice-orange: light-dark(#ffdad2, #502b22);
-  --practice-pale: light-dark(#edf4ff, #1c2a40);
-  --practice-blue: light-dark(#e5edf9, #243651);
-  --practice-blue-strong: light-dark(#dbe3ef, #35465f);
-  --practice-green: light-dark(#146535, #a7f3d0);
-  --practice-green-bg: light-dark(#a9f3ba, #1d4939);
+  --practice-primary: light-dark(#b02700, var(--primary));
+  --practice-primary-hover: light-dark(#8a1d00, var(--brand-orange-hover));
+  --practice-orange: light-dark(#ffdad2, var(--accent));
+  --practice-pale: light-dark(#edf4ff, var(--secondary));
+  --practice-blue: light-dark(#e5edf9, var(--muted));
+  --practice-blue-strong: light-dark(#dbe3ef, var(--border));
+  --practice-green: light-dark(#146535, var(--brand-green));
+  --practice-green-bg: light-dark(#a9f3ba, var(--brand-green-light));
 }
 
 .surface {

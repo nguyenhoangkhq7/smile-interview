@@ -82,7 +82,7 @@ export function ResultNavigation({ studyHref, hasNavbar = false }: { studyHref: 
             className={cn(control, 'cursor-pointer bg-[#e4edf8] dark:bg-secondary text-slate-800 dark:text-foreground hover:bg-[#d7e4f4] dark:hover:bg-secondary')}>
             <Printer size={14} aria-hidden="true" /> <span className="sr-only sm:not-sr-only">In</span>
           </button>
-          <Link href={studyHref} title="Lập kế hoạch" className={cn(control, 'bg-[#b02700] text-white hover:bg-[#8c2100]')}>
+          <Link href={studyHref} title="Lập kế hoạch" className={cn(control, 'bg-[#b02700] text-white hover:bg-[#8c2100] dark:bg-primary dark:text-primary-foreground dark:hover:bg-brand-orange-hover')}>
             <NotebookPen size={14} aria-hidden="true" /> <span className="sr-only sm:not-sr-only">Kế hoạch ôn tập</span>
           </Link>
         </div>

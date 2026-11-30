@@ -97,7 +97,7 @@ function SessionCard({ session, onResume, onViewAssessment }: SessionCardProps) 
           <Button
             size="sm"
             onClick={() => onResume(session.sessionId)}
-            className="w-full bg-brand-orange text-white hover:bg-brand-orange-hover text-xs h-9 shadow-sm"
+            className="w-full bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover text-xs h-9 shadow-sm"
           >
             <Sparkles size={13} className="mr-1.5" />
             Tiến hành Đánh giá
@@ -109,7 +109,7 @@ function SessionCard({ session, onResume, onViewAssessment }: SessionCardProps) 
           <Button
             size="sm"
             onClick={() => onViewAssessment(session.sessionId)}
-            className="w-full bg-brand-orange text-white hover:bg-brand-orange-hover text-xs h-9 shadow-sm"
+            className="w-full bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover text-xs h-9 shadow-sm"
           >
             <Sparkles size={13} className="mr-1.5" />
             Xem đánh giá & Bắt đầu phỏng vấn
@@ -133,7 +133,7 @@ function SessionCard({ session, onResume, onViewAssessment }: SessionCardProps) 
             <Button
               size="sm"
               onClick={() => onResume(session.sessionId)}
-              className="bg-emerald-600 text-white hover:bg-emerald-700 text-xs h-9 shadow-sm"
+              className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-brand-green dark:text-background dark:hover:bg-brand-green/85 text-xs h-9 shadow-sm"
             >
               <Play size={13} fill="currentColor" className="mr-1.5" />
               Tiếp tục Phỏng vấn
@@ -174,7 +174,7 @@ export function ActiveSessionsPanel({
       {!isExpanded ? (
         <button
           onClick={() => setIsExpanded(true)}
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-brand-orange px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-orange/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-brand-orange/35 transition-all"
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-brand-orange px-5 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-brand-orange/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-brand-orange/35 transition-all"
         >
           <MessageCircle size={18} />
           <span>Phiên đang thực hiện ({sessions.length})</span>

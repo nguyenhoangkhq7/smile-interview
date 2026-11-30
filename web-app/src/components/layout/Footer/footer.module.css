@@ -73,7 +73,7 @@ a.contactLink:hover { color: #244f3b; }
   :global(.dark) .footer::before { background: var(--border); }
   :global(.dark) :is(.brand, .columnTitle) { color: var(--foreground); }
   :global(.dark) :is(.tagline, .description, .link, .contactIntro, .contactLink, .bottom, .backToTop) { color: var(--muted-foreground); }
-  :global(.dark) :is(.link:hover, a.contactLink:hover, .contactLink svg, .backToTop:hover) { color: #a5d4bb; }
+  :global(.dark) :is(.link:hover, a.contactLink:hover, .contactLink svg, .backToTop:hover) { color: var(--brand-green); }
   :global(.dark) .bottom { border-color: var(--border); }
 }
 

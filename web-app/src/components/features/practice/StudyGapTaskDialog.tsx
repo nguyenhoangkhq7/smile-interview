@@ -7,9 +7,11 @@ import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
 import { isCriterionRecommended, type ObjectiveSuggestion, type CriterionSuggestion } from '@/services/studyPlans';
 import type { NewStudyTask, StudyTaskStatus } from './studyPlan';
+import styles from './practice.module.css';
 
 const labels: Record<CriterionSuggestion['kind'], string> = {
   REVIEW: 'Cần ôn', VERIFY: 'Cần thử lại', REINFORCE: 'Củng cố thêm', UNASSESSED: 'Chưa đánh giá', MET: 'Đã đạt',
@@ -74,7 +76,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, on
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !disabled) onClose(); }}>
-    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl">
+    <DialogContent className={cn(styles.taskDialog, 'flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl')}>
       <div className="space-y-1 border-b px-5 py-4 pr-12">
         <DialogTitle>Tạo đầu việc ôn tập</DialogTitle>
         <DialogDescription>{skillLabel(objective.skillId)}</DialogDescription>
