@@ -6,12 +6,12 @@ import dspy
 import pytest
 
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
-from adaptive_questioning.evidence.models import Action, Mode, Question
+from adaptive_questioning.evidence.models import Action, JobTask, Mode, Question
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, _judge_reasoning_effort
 from adaptive_questioning.evidence.question_validation import (
     VOICE_MAX_WORDS, VOICE_SOFT_MAX_WORDS, validate_question,
 )
-from test_evidence_workflow import answer, setup, start
+from test_evidence_workflow import answer, setup, skill, start
 
 
 def test_validate_question_splits_hard_and_soft_errors():
@@ -227,3 +227,15 @@ def test_prewarmed_next_failure_surfaces_once_and_allows_fresh_manual_retry(setu
     ))
     assert retried.snapshot.pending_turn is not None
     assert q_calls == 4
+
+
+def test_voice_coding_rejection_raises_clear_mode_guidance(setup, monkeypatch):
+    provider, engine, _ = setup
+    monkeypatch.setattr(
+        provider,
+        "review_question",
+        lambda _: {"verdict": "WRONG_SKILL", "reason": "Yêu cầu mô tả bằng lời (VOICE) không thể đáp ứng tiêu chí CODING."},
+    )
+    task = JobTask(description="Implement AWS EC2 CLI provisioning helper", evidence_spans=["Implement AWS EC2 CLI"], required_level=2)
+    with pytest.raises(QuestionUnavailableError, match=r"Giọng nói \(VOICE\).*Văn bản \(TEXT\)"):
+        start(engine, [skill("aws", job_tasks=[task])], interaction_mode="VOICE", focused_question_mode=Mode.CODING)

@@ -17,7 +17,7 @@ export function ChecklistRecheckResult({ result, expanded, completed, disabled, 
   const passed = passedRecheck(status) && result.after.turns.length > 0;
   const inconclusive = status === 'NOT_ASSESSED' || status === 'INSUFFICIENT_EVIDENCE';
   const StatusIcon = passed ? CircleCheck : inconclusive ? CircleHelp : CircleAlert;
-  const statusTone = passed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
+  const statusTone = passed ? 'bg-emerald-100 text-emerald-800 dark:bg-brand-green-light dark:text-brand-green'
     : inconclusive ? 'bg-muted text-muted-foreground'
       : 'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200';
   return (
@@ -32,12 +32,12 @@ export function ChecklistRecheckResult({ result, expanded, completed, disabled, 
             <p className="text-sm leading-snug font-semibold wrap-anywhere">{assessmentLabels[status]}</p>
           </div>
         </div>
-        {passed && completed && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300">
+        {passed && completed && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">
           <Check size={12} aria-hidden="true" /> Đã hoàn thành tiêu chí
         </span>}
         {passed && !completed && onConfirm && (
           <Button type="button" size="sm" disabled={disabled} onClick={onConfirm}
-            className="h-auto min-h-8 max-w-full bg-emerald-700 py-1.5 whitespace-normal text-white hover:bg-emerald-800">
+            className="h-auto min-h-8 max-w-full bg-emerald-700 py-1.5 whitespace-normal text-white hover:bg-emerald-800 dark:bg-brand-green dark:text-background dark:hover:bg-brand-green/85">
             <Check aria-hidden="true" /> Xác nhận hoàn thành tiêu chí
           </Button>
         )}

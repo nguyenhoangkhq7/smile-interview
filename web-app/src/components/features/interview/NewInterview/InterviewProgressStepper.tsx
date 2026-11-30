@@ -97,7 +97,7 @@ export function InterviewProgressStepper({
                   <div
                     className={`relative flex size-12 sm:size-13 items-center justify-center rounded-2xl border-2 transition-all duration-300 shadow-md ${
                       step.isCurrent
-                        ? 'border-brand-orange bg-brand-orange text-white ring-4 ring-brand-orange/20 scale-105 shadow-brand-orange/25'
+                        ? 'border-brand-orange bg-brand-orange text-primary-foreground ring-4 ring-brand-orange/20 scale-105 shadow-brand-orange/25'
                         : step.isCompleted
                         ? 'border-emerald-500 bg-emerald-500 text-white shadow-emerald-500/20'
                         : 'border-border bg-background text-muted-foreground'

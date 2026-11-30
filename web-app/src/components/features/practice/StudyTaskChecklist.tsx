@@ -120,7 +120,7 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef, profile
             </span>
           )}
           {allDone && (
-            <span className={cn(styles.checklistAllDoneBadge, 'inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800')}>
+            <span className={cn(styles.checklistAllDoneBadge, 'inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-brand-green-light dark:text-brand-green')}>
               <CheckCircle2 size={12} aria-hidden="true" />
               Hoàn thành xuất sắc
             </span>
@@ -128,7 +128,7 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef, profile
         </div>
         <div className="flex items-center gap-2">
           {items.length > 0 && (
-            <span className={cn('text-xs font-bold tabular-nums transition-colors duration-300', allDone ? 'text-emerald-700' : 'text-(--practice-primary)')}>
+            <span className={cn('text-xs font-bold tabular-nums transition-colors duration-300', allDone ? 'text-emerald-700 dark:text-brand-green' : 'text-(--practice-primary)')}>
               {formatStudyPercent(percent)}
             </span>
           )}
@@ -211,7 +211,7 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef, profile
                         styles.checklistCheckbox,
                         'mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border shadow-2xs',
                         item.isCompleted
-                          ? 'scale-105 border-(--practice-primary) bg-(--practice-primary) text-white'
+                          ? 'scale-105 border-(--practice-primary) bg-(--practice-primary) text-primary-foreground'
                           : 'border-slate-300 dark:border-border bg-white dark:bg-card text-transparent hover:border-(--practice-primary)',
                       )}
                     >

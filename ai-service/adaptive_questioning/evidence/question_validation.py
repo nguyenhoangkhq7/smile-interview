@@ -226,8 +226,14 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
         near_source = any(SequenceMatcher(None, words, re.findall(r"\w+", source.casefold()), autojunk=False).ratio() >= 0.87
                           for source in context["recheck_sources"])
         scope = " ".join(question.evidence_scope.casefold().split())
-        if near_source or scope in {" ".join(s.casefold().split()) for s in context["source_scopes"] if s}:
+        source_scopes = {" ".join(s.casefold().split()) for s in context["source_scopes"] if s}
+        if near_source:
             errors.append("Use a new concrete scenario distinct from the earlier attempt.")
+        if scope in source_scopes:
+            errors.append(
+                f"evidence_scope '{question.evidence_scope}' is already used in source_scopes; "
+                "choose a distinct concrete evidence_scope for the new scenario."
+            )
     if question.mode != contract["mode"]:
         errors.append("mode must equal required_question_contract.mode exactly")
     if question.depth != contract["depth"]:

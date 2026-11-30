@@ -112,8 +112,8 @@ export function TaskModalHeader({
           className={cn(
             'mt-1 grid size-7 shrink-0 place-items-center rounded-full transition-all duration-200 focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50',
             isDone
-              ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-              : 'bg-slate-100 dark:bg-muted text-slate-400 dark:text-muted-foreground hover:bg-emerald-50 hover:text-emerald-600',
+              ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-brand-green-light dark:text-brand-green dark:hover:bg-brand-green/20'
+              : 'bg-slate-100 dark:bg-muted text-slate-400 dark:text-muted-foreground hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-brand-green-light dark:hover:text-brand-green',
           )}
         >
           {isDone ? <CheckCircle2 size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />}
@@ -149,7 +149,7 @@ export function TaskModalHeader({
               {currentStatus?.label}
             </span>
             {task.gapNeedsConfirmation && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">
                 <Sparkles size={12} aria-hidden="true" />
                 Kỹ năng đã cải thiện · chờ xác nhận
               </span>

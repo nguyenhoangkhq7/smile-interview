@@ -44,7 +44,7 @@ export function HeroSection() {
               <div className="absolute inset-0 bg-gradient-to-t from-[#113426]/25 via-transparent to-transparent" />
             </div>
           </Parallax>
-          <div className="relative -mt-16 ml-5 mr-3 rounded-lg border border-white/80 bg-white dark:bg-card p-4 shadow-xl sm:absolute sm:-bottom-7 sm:-left-10 sm:mt-0 sm:ml-0 sm:mr-0 sm:w-[calc(100%+2.5rem)] sm:p-5">
+          <div className="relative -mt-16 ml-5 mr-3 rounded-lg border border-white/80 bg-white dark:border-border dark:bg-card p-4 shadow-xl sm:absolute sm:-bottom-7 sm:-left-10 sm:mt-0 sm:ml-0 sm:mr-0 sm:w-[calc(100%+2.5rem)] sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wide text-[#607066] dark:text-muted-foreground">
               <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-[#4c6450]" />Phiên thử nghiệm trực tiếp</span>
               <span className="rounded-full bg-[#e6f0e4] dark:bg-emerald-950/70 px-2.5 py-1 text-[#436555] dark:text-emerald-300">Tiến độ: 3/5 câu hỏi</span>

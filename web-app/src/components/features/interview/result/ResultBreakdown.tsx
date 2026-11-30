@@ -110,19 +110,19 @@ export function ResultFeedback({ data }: { data: ResultData }) {
 
   return (
     <div id="feedback" className="grid items-start gap-3 md:grid-cols-2">
-      <div className="space-y-2 rounded-xl border border-emerald-200/60 bg-emerald-50/70 p-4 text-emerald-950">
-        <h2 className="flex items-center gap-1.5 text-sm font-bold"><CircleCheck size={16} className="text-emerald-700" /> Điểm làm tốt</h2>
+      <div className="space-y-2 rounded-xl border border-emerald-200/60 bg-emerald-50/70 p-4 text-emerald-950 dark:border-brand-green/25 dark:bg-brand-green-light dark:text-brand-green">
+        <h2 className="flex items-center gap-1.5 text-sm font-bold"><CircleCheck size={16} className="text-emerald-700 dark:text-brand-green" /> Điểm làm tốt</h2>
         <FindingList items={mergedStrengths} preview={3} empty="Chưa có đủ dữ kiện để ghi nhận điểm mạnh nổi bật." />
       </div>
       <div className={cn(
         'space-y-2 rounded-xl border p-4',
-        mergedWeaknesses.length ? 'border-orange-200/70 bg-orange-50/70 text-orange-950'
-          : attentionItems.length ? 'border-amber-200/70 bg-amber-50/60 text-amber-950'
-            : 'border-slate-200/80 dark:border-border/80 bg-slate-50/80 text-slate-700 dark:text-foreground',
+        mergedWeaknesses.length ? 'border-orange-200/70 bg-orange-50/70 text-orange-950 dark:border-brand-orange/25 dark:bg-accent dark:text-accent-foreground'
+          : attentionItems.length ? 'border-amber-200/70 bg-amber-50/60 text-amber-950 dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-200'
+            : 'border-slate-200/80 dark:border-border/80 bg-slate-50/80 text-slate-700 dark:bg-secondary dark:text-foreground',
       )}>
         <h2 className="flex items-center gap-1.5 text-sm font-bold">
-          {mergedWeaknesses.length ? <TriangleAlert size={16} className="text-orange-700" />
-            : attentionItems.length ? <Clock3 size={16} className="text-amber-700" />
+          {mergedWeaknesses.length ? <TriangleAlert size={16} className="text-orange-700 dark:text-accent-foreground" />
+            : attentionItems.length ? <Clock3 size={16} className="text-amber-700 dark:text-amber-200" />
               : <MessageSquare size={16} className="text-slate-600 dark:text-muted-foreground" />}
           {mergedWeaknesses.length ? 'Cần cải thiện' : 'Lưu ý đánh giá'}
         </h2>
@@ -394,7 +394,7 @@ export function ResultQuestions({ questions }: { questions: ResultData['question
                 </span>
                 <ChevronDown size={17} className="shrink-0 text-slate-500 dark:text-muted-foreground group-open:rotate-180" />
               </summary>
-              <div className="space-y-3 border-t border-slate-100 dark:border-border bg-slate-50/60 p-4 text-sm wrap-anywhere">
+              <div className="space-y-3 border-t border-slate-100 dark:border-border bg-slate-50/60 p-4 dark:bg-secondary/70 text-sm wrap-anywhere">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-slate-500 dark:text-muted-foreground uppercase">Câu hỏi</p>
@@ -497,7 +497,7 @@ export function ResultQuestions({ questions }: { questions: ResultData['question
                     </details>
                   )}
                 </div>) : hasEvaluation ? (
-                  <div className="space-y-1.5 rounded-lg border border-sky-200/60 bg-sky-50/70 p-3 text-slate-800 dark:text-foreground">
+                  <div className="space-y-1.5 rounded-lg border border-sky-200/60 bg-sky-50/70 p-3 text-slate-800 dark:border-sky-300/25 dark:bg-sky-300/10 dark:text-foreground">
                     <p className="text-xs font-semibold text-sky-900 uppercase">Đánh giá từ AI</p>
                     {turn.feedback && <MarkdownContent content={turn.feedback} />}
                     {rationales.map(rationale => (
@@ -568,7 +568,7 @@ export function ResultStudy({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={studyHref} className={cn(buttonVariants(), 'rounded-full bg-[#b02700] text-white hover:bg-[#8c2100]')}>
+          <Link href={studyHref} className={cn(buttonVariants(), 'rounded-full bg-[#b02700] text-white hover:bg-[#8c2100] dark:bg-primary dark:text-primary-foreground dark:hover:bg-brand-orange-hover')}>
             <BookOpen aria-hidden="true" /> Mở kế hoạch ôn tập
           </Link>
           {profileId && onRetry ? (

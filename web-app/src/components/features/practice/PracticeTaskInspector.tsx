@@ -101,7 +101,7 @@ export function PracticeTaskInspector({
                     role="status"
                     className="flex items-start gap-3 rounded-xl bg-(--practice-orange)/45 p-3.5 text-sm text-foreground"
                   >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--practice-primary) text-white shadow-xs">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--practice-primary) text-primary-foreground shadow-xs">
                       <Lightbulb size={16} aria-hidden="true" />
                     </span>
                     <div className="space-y-0.5">

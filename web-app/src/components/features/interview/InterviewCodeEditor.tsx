@@ -310,7 +310,7 @@ export function InterviewCodeEditor({
             <Button
               type="button"
               size="sm"
-              className="h-7 bg-brand-green px-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-brand-green/90"
+              className="h-7 bg-brand-green px-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-brand-green/90 dark:text-background"
               disabled={disabled || running || !value.trim()}
               onClick={() => void handleRun()}
             >

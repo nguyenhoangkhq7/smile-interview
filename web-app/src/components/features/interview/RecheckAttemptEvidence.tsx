@@ -28,7 +28,7 @@ export function RecheckAttemptEvidence({ attempt, label, empty }: {
         </ol>
       ) : <p className="px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">{empty}</p>}
       {attempt && <div className="mt-auto border-t px-3 py-2">
-        <Link className="inline-flex items-center gap-1 text-xs font-medium text-brand-green hover:underline dark:text-emerald-300"
+        <Link className="inline-flex items-center gap-1 text-xs font-medium text-brand-green hover:underline"
           href={`/interview/session/${encodeURIComponent(attempt.sessionId)}/result`}>
           Xem báo cáo lượt này <ArrowUpRight size={12} aria-hidden="true" />
         </Link>

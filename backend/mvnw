@@ -191,35 +191,85 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
-if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
-  verbose "Found wget ... using wget"
-  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
-elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
-  verbose "Found curl ... using curl"
-  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
-elif set_java_home; then
-  verbose "Falling back to use Java to download"
-  javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
-  targetZip="$TMP_DOWNLOAD_DIR/$distributionUrlName"
-  cat >"$javaSource" <<-END
-	public class Downloader extends java.net.Authenticator
-	{
-	  protected java.net.PasswordAuthentication getPasswordAuthentication()
-	  {
-	    return new java.net.PasswordAuthentication( System.getenv( "MVNW_USERNAME" ), System.getenv( "MVNW_PASSWORD" ).toCharArray() );
-	  }
-	  public static void main( String[] args ) throws Exception
-	  {
-	    setDefault( new Downloader() );
-	    java.nio.file.Files.copy( java.net.URI.create( args[0] ).toURL().openStream(), java.nio.file.Paths.get( args[1] ).toAbsolutePath().normalize() );
-	  }
-	}
-	END
-  # For Cygwin/MinGW, switch paths to Windows format before running javac and java
-  verbose " - Compiling Downloader.java ..."
-  "$(native_path "$JAVACCMD")" "$(native_path "$javaSource")" || die "Failed to compile Downloader.java"
-  verbose " - Running Downloader.java ..."
-  "$(native_path "$JAVACMD")" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
+download_file() {
+  _url="$1"
+  _dest="$2"
+  if [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
+    verbose "Found curl ... using curl"
+    if curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} --show-error -f -L --retry 3 --retry-delay 2 --connect-timeout 15 -A "Mozilla/5.0 (compatible; MavenWrapper)" -o "$_dest" "$_url"; then
+      return 0
+    fi
+    echo "[mvnw] Warning: curl failed to fetch $_url" >&2
+  fi
+  if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
+    verbose "Found wget ... using wget"
+    if wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} --tries=3 --timeout=15 --user-agent="Mozilla/5.0 (compatible; MavenWrapper)" "$_url" -O "$_dest"; then
+      return 0
+    fi
+    echo "[mvnw] Warning: wget failed to fetch $_url" >&2
+  fi
+  if set_java_home; then
+    verbose "Falling back to use Java to download"
+    _javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
+    cat >"$_javaSource" <<'END'
+public class Downloader extends java.net.Authenticator
+{
+  protected java.net.PasswordAuthentication getPasswordAuthentication()
+  {
+    return new java.net.PasswordAuthentication( System.getenv( "MVNW_USERNAME" ), System.getenv( "MVNW_PASSWORD" ).toCharArray() );
+  }
+  public static void main( String[] args ) throws Exception
+  {
+    setDefault( new Downloader() );
+    java.net.URLConnection conn = java.net.URI.create( args[0] ).toURL().openConnection();
+    conn.setConnectTimeout( 15000 );
+    conn.setReadTimeout( 30000 );
+    conn.setRequestProperty( "User-Agent", "Mozilla/5.0 (compatible; MavenWrapper)" );
+    try ( java.io.InputStream in = conn.getInputStream() )
+    {
+      java.nio.file.Files.copy( in, java.nio.file.Paths.get( args[1] ).toAbsolutePath().normalize(), java.nio.file.StandardCopyOption.REPLACE_EXISTING );
+    }
+  }
+}
+END
+    # For Cygwin/MinGW, switch paths to Windows format before running javac and java
+    verbose " - Compiling Downloader.java ..."
+    if "$(native_path "$JAVACCMD")" "$(native_path "$_javaSource")"; then
+      verbose " - Running Downloader.java ..."
+      if "$(native_path "$JAVACMD")" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$_url" "$(native_path "$_dest")"; then
+        return 0
+      fi
+    fi
+    echo "[mvnw] Warning: Java downloader failed to fetch $_url" >&2
+  fi
+  return 1
+}
+
+download_success=false
+if download_file "$distributionUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName"; then
+  download_success=true
+else
+  # Fallback to official Apache archive mirror if Maven Central is unreachable or rate-limited
+  case "$distributionUrl" in
+    https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/*)
+      _mavenVersion="${distributionUrl#https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/}"
+      _mavenVersion="${_mavenVersion%%/*}"
+      _archiveUrl="https://archive.apache.org/dist/maven/maven-3/${_mavenVersion}/binaries/${distributionUrlName}"
+      echo "[mvnw] Retrying download from Apache archive: $_archiveUrl" >&2
+      if download_file "$_archiveUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName"; then
+        download_success=true
+      fi
+      ;;
+  esac
+fi
+
+if [ "$download_success" = false ]; then
+  clean || :
+  if command -v mvn >/dev/null; then
+    echo "[mvnw] Warning: Failed to download Maven wrapper ($distributionUrl). Falling back to system 'mvn'..." >&2
+    exec mvn "$@"
+  fi
+  die "Failed to fetch $distributionUrl using curl, wget, or Java"
 fi
 
 # If specified, validate the SHA-256 sum of the Maven distribution zip file

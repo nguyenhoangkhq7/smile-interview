@@ -117,7 +117,7 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, selectedT
             {task.status === 'DONE' ? <CircleCheck size={13} className="shrink-0" style={{ color: tone.color }} aria-hidden="true" />
               : <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.color }} aria-hidden="true" />}
             {task.skillId && <span className="min-w-0 rounded-md bg-(--practice-pale) px-1.5 py-0.5 text-[11px] font-medium wrap-anywhere">{skillLabel(task.skillId)}</span>}
-            {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Đã cải thiện</span>}
+            {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">Đã cải thiện</span>}
           </span>
         </span>
         <span title={task.title} className={cn('line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere', selectedTaskId === task.id && 'text-(--practice-primary)')}>{task.title}</span>
@@ -333,7 +333,7 @@ export function StudyKanban({ tasks, selectedTaskId, disabled, hasActiveFilters,
             className={cn(
               styles.kanbanColumn,
               'flex h-[68dvh] min-h-[26rem] min-w-0 flex-col gap-2 rounded-2xl border p-2.5 shadow-2xs transition-colors',
-              (isTarget || isSaving) ? 'border-(--practice-primary) bg-(--practice-orange)/35' : 'border-slate-100 dark:border-border bg-slate-50/70',
+              (isTarget || isSaving) ? 'border-(--practice-primary) bg-(--practice-orange)/35' : 'border-slate-100 dark:border-border bg-slate-50/70 dark:bg-secondary',
             )}>
             <div className="flex shrink-0 items-center justify-between gap-1 rounded-lg px-1.5 py-1"
               onDragOver={(event) => { if (!disabled && draggingId != null) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}

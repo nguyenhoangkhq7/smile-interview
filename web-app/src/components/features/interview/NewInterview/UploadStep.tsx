@@ -216,7 +216,7 @@ export function UploadStep({
             {(['upload', 'saved', ...(defaultResumeId ? ['default'] : [])] as CvSource[]).map((src) => (
               <button key={src} type="button"
                 onClick={() => { setCvSource(src); if (src === 'default') setSelectedResumeId(defaultResumeId); }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${cvSource === src ? 'bg-brand-orange text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${cvSource === src ? 'bg-brand-orange text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
               >
                 {src === 'upload' ? 'Tải CV mới' : src === 'saved' ? 'CV đã lưu' : 'CV mặc định'}
               </button>
@@ -270,7 +270,7 @@ export function UploadStep({
             {(['upload', 'text', 'saved'] as JdSource[]).map((src) => (
               <button key={src} type="button"
                 onClick={() => setJdSource(src)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${jdSource === src ? 'bg-brand-orange text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${jdSource === src ? 'bg-brand-orange text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
               >
                 {src === 'upload' ? 'Tải tệp JD' : src === 'text' ? 'Dán văn bản' : 'JD đã lưu'}
               </button>
@@ -354,7 +354,7 @@ export function UploadStep({
         <Link href="/" className={cn(buttonVariants({ variant: 'outline' }))}>
           Hủy bỏ
         </Link>
-        <Button onClick={onSubmit} disabled={disabled} className="bg-brand-orange text-white hover:bg-brand-orange-hover">
+        <Button onClick={onSubmit} disabled={disabled} className="bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover">
           Tải lên CV &amp; JD
         </Button>
       </div>
