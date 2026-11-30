@@ -199,7 +199,7 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
           Thêm tài liệu hoặc tệp đính kèm
         </summary>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <form onSubmit={(event) => void saveLink(event)} className="space-y-2 rounded-lg bg-slate-50 p-2.5">
+          <form onSubmit={(event) => void saveLink(event)} className="space-y-2 rounded-lg bg-slate-50 p-2.5 dark:bg-secondary">
             <fieldset disabled={disabled} className="space-y-2">
               <p className="text-[11px] font-bold tracking-wide text-(--practice-muted) uppercase">Liên kết ngoài</p>
               <Input name="title" aria-label="Tên tài liệu" maxLength={255} placeholder="Tên tài liệu (tùy chọn)" className="h-8 text-xs" />
@@ -207,7 +207,7 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
               <Button type="submit" size="sm" variant="outline" className="w-full text-xs">Thêm đường dẫn</Button>
             </fieldset>
           </form>
-          <form onSubmit={uploadFile} className="space-y-2 rounded-lg bg-slate-50 p-2.5">
+          <form onSubmit={uploadFile} className="space-y-2 rounded-lg bg-slate-50 p-2.5 dark:bg-secondary">
             <fieldset disabled={disabled} className="space-y-2">
               <p className="flex items-center gap-1 text-[11px] font-bold tracking-wide text-(--practice-muted) uppercase">
                 <FileUp size={12} aria-hidden="true" /> Tệp đính kèm (≤ 10MB)

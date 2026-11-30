@@ -126,7 +126,7 @@ function ProgressSummary({ progress }: { progress: StudyProgress }) {
   };
 
   return (
-    <div className="flex shrink-0 flex-col justify-center gap-1.5 rounded-2xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 px-3.5 py-2 shadow-2xs w-[min(48vw,16.5rem)] sm:w-[17rem]">
+    <div className="flex shrink-0 flex-col justify-center gap-1.5 rounded-2xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary px-3.5 py-2 shadow-2xs w-[min(48vw,16.5rem)] sm:w-[17rem]">
       {/* Tầng 1: Phần trăm và số lượng nằm cùng một hàng */}
       <div className="flex items-baseline justify-between gap-2">
         <span className={cn('text-base sm:text-lg font-black leading-none tabular-nums tracking-tight', textColorByLevel[level])}>
@@ -525,7 +525,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           <summary
             aria-label="Lỗ hổng kiến thức"
             title={`Lỗ hổng kiến thức (${gapCount} mục cần thêm đầu việc)`}
-            className="flex flex-col items-center justify-center size-10 cursor-pointer list-none rounded-xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 hover:bg-slate-100/90 dark:hover:bg-muted/90 transition-all text-slate-700 dark:text-foreground hover:border-slate-300 dark:hover:border-border focus-visible:outline-2 focus-visible:outline-(--practice-primary) [&::-webkit-details-marker]:hidden"
+            className="flex flex-col items-center justify-center size-10 cursor-pointer list-none rounded-xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary hover:bg-slate-100/90 dark:hover:bg-muted/90 transition-all text-slate-700 dark:text-foreground hover:border-slate-300 dark:hover:border-border focus-visible:outline-2 focus-visible:outline-(--practice-primary) [&::-webkit-details-marker]:hidden"
           >
             <Radar size={15} className={cn(gapCount > 0 && "text-(--practice-primary)")} aria-hidden="true" />
             <span
@@ -584,7 +584,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           size="icon-sm"
           aria-label="Cài đặt kế hoạch"
           title="Cài đặt"
-          className="order-1 size-10 rounded-xl border-slate-200/80 dark:border-border/80 bg-slate-50/70 hover:bg-slate-100 dark:hover:bg-muted text-slate-700 dark:text-foreground sm:order-none transition-colors"
+          className="order-1 size-10 rounded-xl border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary hover:bg-slate-100 dark:hover:bg-muted text-slate-700 dark:text-foreground sm:order-none transition-colors"
           disabled={disabled}
           onClick={() => setSettingsOpen(true)}
         >

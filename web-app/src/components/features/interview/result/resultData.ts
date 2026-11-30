@@ -30,10 +30,10 @@ export const resultReasons: Record<string, string> = {
 };
 
 export const skillStatuses = {
-  strong: { label: 'Đạt yêu cầu', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/70', bar: 'bg-emerald-600' },
-  weak: { label: 'Cần cải thiện', tone: 'bg-orange-50 text-orange-900 border-orange-200/70', bar: 'bg-orange-600' },
-  partial: { label: 'Chưa đủ cơ sở', tone: 'bg-amber-50 text-amber-900 border-amber-200/70', bar: 'bg-amber-500' },
-  unchecked: { label: 'Chưa kiểm tra', tone: 'bg-slate-100 text-slate-700 border-slate-200/70', bar: 'bg-slate-400' },
+  strong: { label: 'Đạt yêu cầu', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/70 dark:border-brand-green/25 dark:bg-brand-green-light dark:text-brand-green', bar: 'bg-emerald-600' },
+  weak: { label: 'Cần cải thiện', tone: 'bg-orange-50 text-orange-900 border-orange-200/70 dark:border-brand-orange/25 dark:bg-accent dark:text-accent-foreground', bar: 'bg-orange-600' },
+  partial: { label: 'Chưa đủ cơ sở', tone: 'bg-amber-50 text-amber-900 border-amber-200/70 dark:border-amber-300/25 dark:bg-amber-300/12 dark:text-amber-200', bar: 'bg-amber-500' },
+  unchecked: { label: 'Chưa kiểm tra', tone: 'bg-slate-100 text-slate-700 border-slate-200/70 dark:border-border dark:bg-muted dark:text-muted-foreground', bar: 'bg-slate-400' },
 } as const;
 
 export function isBoilerplateClaim(claim: string, skillId: string) {
@@ -138,21 +138,21 @@ export function questionBadge(item: {
       return {
         key: 'diagnostic' as const,
         label: 'Đạt nền tảng (chẩn đoán)',
-        tone: 'bg-teal-50 text-teal-800 border-teal-200/70',
+        tone: 'bg-teal-50 text-teal-800 border-teal-200/70 dark:border-teal-300/25 dark:bg-teal-300/12 dark:text-teal-200',
       };
     }
     if (item.depthRole === 'EXTENSION' && item.evidence.some(ev => ev.performance === 'ABOVE')) {
       return {
         key: 'extension' as const,
         label: item.usedHint ? 'Vượt yêu cầu (có gợi ý)' : 'Vượt yêu cầu (mở rộng)',
-        tone: 'bg-emerald-100/90 text-emerald-900 border-emerald-300/80',
+        tone: 'bg-emerald-100/90 text-emerald-900 border-emerald-300/80 dark:border-brand-green/25 dark:bg-brand-green-light dark:text-brand-green',
       };
     }
     if (item.usedHint) {
       return {
         key: 'strong' as const,
         label: 'Đạt yêu cầu (có gợi ý)',
-        tone: 'bg-teal-50 text-teal-800 border-teal-200/70',
+        tone: 'bg-teal-50 text-teal-800 border-teal-200/70 dark:border-teal-300/25 dark:bg-teal-300/12 dark:text-teal-200',
       };
     }
     return { key: 'strong' as const, label: 'Đạt yêu cầu', tone: skillStatuses.strong.tone };
@@ -161,7 +161,7 @@ export function questionBadge(item: {
     return { key: 'weak' as const, label: 'Cần cải thiện', tone: skillStatuses.weak.tone };
   }
   if (item.clarifiedLater) {
-    return { key: 'clarified' as const, label: 'Hỏi làm rõ tiếp', tone: 'bg-sky-50 text-sky-800 border-sky-200/70' };
+    return { key: 'clarified' as const, label: 'Hỏi làm rõ tiếp', tone: 'bg-sky-50 text-sky-800 border-sky-200/70 dark:border-sky-300/25 dark:bg-sky-300/12 dark:text-sky-200' };
   }
   return { key: 'partial' as const, label: 'Chưa kết luận', tone: skillStatuses.partial.tone };
 }

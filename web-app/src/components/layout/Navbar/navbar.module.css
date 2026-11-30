@@ -210,7 +210,7 @@
   flex: 0 0 1.75rem;
   height: 1.75rem;
   place-items: center;
-  color: var(--brand-green, #436555);
+  color: #436555;
   border-radius: 0.45rem;
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
@@ -254,12 +254,12 @@
   :global(.dark) .header { border-color: var(--border); background: color-mix(in srgb, var(--card) 94%, transparent); }
   :global(.dark) :is(.logo, .navLink:hover, .btnLogin:hover, .dropdownName, .dropdownItem:hover) { color: var(--foreground); }
   :global(.dark) :is(.brandTagline, .navLink, .btnLogin, .dropdownEmail, .dropdownItem, .dropdownIconChevron) { color: var(--muted-foreground); }
-  :global(.dark) :is(.navLinkActive, .navLinkActive svg, .itemIcon, .dropdownIconUser) { color: #a5d4bb; }
-  :global(.dark) .navLinkActive::after { background: #a5d4bb; }
+  :global(.dark) :is(.navLinkActive, .navLinkActive svg, .itemIcon, .dropdownIconUser) { color: var(--brand-green); }
+  :global(.dark) .navLinkActive::after { background: var(--brand-green); }
   :global(.dark) :is(.dropdownTrigger, .dropdownMenu) { border-color: var(--border); background: var(--popover); color: var(--foreground); }
   :global(.dark) :is(.dropdownHeader, .dropdownDivider) { border-color: var(--border); }
   :global(.dark) :is(.dropdownTrigger:hover, .dropdownItem:hover, .logoutButton:hover) { background: var(--muted); }
-  :global(.dark) .logoutButton { color: #f6a8a0; }
+  :global(.dark) .logoutButton { color: var(--destructive); }
 }
 
 @media (max-width: 520px) {

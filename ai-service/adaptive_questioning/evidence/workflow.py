@@ -1063,17 +1063,20 @@ class EvidenceWorkflow:
                                   "and agreed assumptions in case_notes; ask only about the current criterion.")
         if state.practice_step == "TRANSFER":
             context["recheck_sources"] = [t.question.text for t in history_turns]
-            context["source_scopes"] = [t.question.evidence_scope for t in history_turns]
+            self._apply_source_scopes(
+                context, [t.question.evidence_scope for t in history_turns], covered_scopes,
+            )
             guidance_parts = question_guidance_for(mode=turn_mode, action=Action.INITIAL,
                                                    interaction_mode=snapshot.config.interaction_mode,
                                                    depth=contract["depth"], has_history=False)
             guidance_parts.append("Ask a fresh independent problem testing the same criterion and depth. "
-                                  "Change the concrete case and do not reveal the previous solution or hint.")
+                                  "Change the concrete case and evidence_scope, and do not reveal the previous solution or hint.")
         if snapshot.recheck_target:
             target = snapshot.recheck_target
             context["recheck_sources"] = target.source_questions
-            context["source_scopes"] = target.source_scopes
-            guidance_parts.append("Use a genuinely different case from the source questions, preserving the rubric. "
+            self._apply_source_scopes(context, target.source_scopes, covered_scopes)
+            guidance_parts.append("Use a genuinely different concrete case and a new evidence_scope distinct from "
+                                  "source_scopes/covered_scopes, preserving the rubric. "
                                   "Set requires_code=true only if the task requires written code. "
                                   "In VOICE the candidate can type code and optionally explain it aloud.")
         if turn_mode in (Mode.CODING, Mode.DEBUGGING):
@@ -1096,6 +1099,17 @@ class EvidenceWorkflow:
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         return context
+
+    @staticmethod
+    def _apply_source_scopes(
+        context: dict[str, object],
+        source_scopes: list[str],
+        covered_scopes: list[str],
+    ) -> None:
+        context["source_scopes"] = source_scopes
+        merged = list(dict.fromkeys([*(s.strip() for s in source_scopes if s.strip()), *covered_scopes]))
+        if merged:
+            context["covered_scopes"] = merged[:MAX_COVERED_SCOPES]
 
     @staticmethod
     def _case_notes(snapshot: Snapshot, state: ObjectiveState, targets: list[str]) -> list[dict]:
@@ -1263,6 +1277,19 @@ class EvidenceWorkflow:
             event("question.generated", attempts=GENERATION_ATTEMPTS,
                   gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
             return self._finalize_coding_spec(fallback, context)
+        contract_mode = context.get("required_question_contract", {}).get("mode") if isinstance(
+            context.get("required_question_contract"), dict,
+        ) else None
+        if (
+            snapshot.config.interaction_mode == "VOICE"
+            and contract_mode in {Mode.CODING.value, Mode.DEBUGGING.value}
+            and last_verdict in {"WRONG_SKILL", "UNANSWERABLE"}
+        ):
+            raise QuestionUnavailableError(
+                "AI chưa tạo được câu hỏi phù hợp ở chế độ Giọng nói (VOICE) vì tiêu chí này yêu cầu "
+                "viết mã hoặc lệnh thực hành. Dữ liệu đã lưu được giữ nguyên; vui lòng chuyển sang "
+                "hình thức Văn bản (TEXT) hoặc thử lại."
+            )
         raise QuestionUnavailableError("AI chưa tạo được câu hỏi phù hợp. Dữ liệu đã lưu được giữ nguyên; vui lòng thử lại.")
 
     def _finalize_coding_spec(self, question: Question, context: dict[str, object]) -> Question:

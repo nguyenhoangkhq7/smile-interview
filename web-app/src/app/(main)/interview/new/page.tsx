@@ -253,7 +253,7 @@ export default function NewInterviewPage() {
                 </Button>
                 <Button
                   onClick={() => handleRunAssessment(false)}
-                  className="bg-brand-orange text-white hover:bg-brand-orange-hover"
+                  className="bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover"
                 >
                   Phân tích kỹ năng
                 </Button>

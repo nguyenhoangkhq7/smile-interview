@@ -26,18 +26,18 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
     ? displayPercent
     : totalSkills > 0 ? Math.round((data.strongSkillCount / totalSkills) * 100) : 0;
   const ringColor = hasHiddenRisk || isLowCoverage || hiringSignal.key === 'BORDERLINE'
-    ? '#d97706'
+    ? 'light-dark(#d97706, #e7bc72)'
     : hiringSignal.key === 'NEEDS_PREP'
-      ? '#ea580c'
+      ? 'light-dark(#ea580c, var(--brand-orange))'
       : hiringSignal.key === 'INCOMPLETE'
-        ? '#64748b'
-        : '#059669';
+        ? 'light-dark(#64748b, var(--muted-foreground))'
+        : 'light-dark(#059669, var(--brand-green))';
 
   return (
-    <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200/70 dark:border-border/70 bg-slate-50/70 p-4">
+    <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200/70 dark:border-border/70 bg-slate-50/70 p-4 dark:bg-secondary">
       <div className="flex items-center gap-4">
         <div className="grid size-24 shrink-0 place-items-center rounded-full"
-          style={{ background: `conic-gradient(${ringColor} ${ringPercent}%, #e2e8f0 0)` }}>
+          style={{ background: `conic-gradient(${ringColor} ${ringPercent}%, light-dark(#e2e8f0, var(--border)) 0)` }}>
           <div className="grid size-19 place-items-center rounded-full bg-white dark:bg-card text-center">
             {showPercent ? (
               <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-foreground">
@@ -85,16 +85,16 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
             {data.coverage.checked > 0 && ` · Đạt ${data.coverage.passed}/${data.coverage.checked}`}
           </p>}
           <div className="flex flex-wrap gap-1.5 text-xs">
-            <span className="rounded-full bg-emerald-100/80 px-2.5 py-0.5 font-semibold text-emerald-900">
+            <span className="rounded-full bg-emerald-100/80 px-2.5 py-0.5 font-semibold text-emerald-900 dark:bg-brand-green-light dark:text-brand-green">
               Đạt: {data.strongSkillCount}
             </span>
             {data.weakSkillCount > 0 && (
-              <span className="rounded-full bg-orange-100/80 px-2.5 py-0.5 font-semibold text-orange-900">
+              <span className="rounded-full bg-orange-100/80 px-2.5 py-0.5 font-semibold text-orange-900 dark:bg-accent dark:text-accent-foreground">
                 Cần cải thiện: {data.weakSkillCount}
               </span>
             )}
             {data.partialSkillCount > 0 && (
-              <span className="rounded-full bg-amber-100/80 px-2.5 py-0.5 font-semibold text-amber-900">
+              <span className="rounded-full bg-amber-100/80 px-2.5 py-0.5 font-semibold text-amber-900 dark:bg-amber-300/12 dark:text-amber-200">
                 Chưa đủ cơ sở: {data.partialSkillCount}
               </span>
             )}
