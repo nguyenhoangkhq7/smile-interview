@@ -31,7 +31,11 @@ export interface InterviewConfig extends InterviewStartConfig {
 export const defaultConfig: InterviewStartConfig = {
   interaction_mode: 'TEXT', focused_question_mode: null, max_questions: 10, duration_seconds: 900,
 };
-export type CodingLanguage = 'python' | 'javascript' | 'sql';
+export type CodingLanguage = 'python' | 'javascript' | 'sql' | 'java' | 'cpp' | 'go';
+export const codingLanguageLabels: Record<CodingLanguage, string> = {
+  python: 'Python', javascript: 'JavaScript', sql: 'SQL', java: 'Java', cpp: 'C++', go: 'Go',
+};
+export const compiledCodingLanguages: readonly CodingLanguage[] = ['java', 'cpp', 'go'];
 export interface CodingTestCase {
   name: string;
   input_data: string;
@@ -61,7 +65,32 @@ export interface RunCodeResult {
   results: CodingCaseResult[];
   environment_notice?: string;
 }
+
+interface CodePreviewJob {
+  job_id: string;
+  status: 'queued' | 'running' | 'completed' | 'expired' | 'failed';
+  result?: RunCodeResult | null;
+}
+
+// Allow 55 seconds in the runner queue, up to 55 seconds to execute, and a final poll.
+const CODE_PREVIEW_TIMEOUT_MS = 115_000;
+
+function waitForCodePreview(delay: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, delay);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
 export interface PendingTurn {
+  coding_language?: CodingLanguage | null;
   turn_id: string; objective_id: string; mode: QuestionMode;
   question: string; introduction?: string; requires_code?: boolean;
   coding_spec?: PublicCodingSpec | null;
@@ -131,6 +160,7 @@ export interface EvidenceSession {
   schema_version: 2; session_id: string; state_version: number; is_finished: boolean;
   deadline_at: string; config: InterviewConfig; pending_turn: PendingTurn | null;
   awaiting_question?: boolean;
+  coding_language_options?: CodingLanguage[];
   turns: EvidenceTurn[]; report: EvidenceReport;
   conversation?: ConversationState | null;
 }
@@ -166,6 +196,7 @@ export interface AnswerRequest {
 }
 export interface NextQuestionRequest {
   request_id: string; expected_state_version: number;
+  coding_language?: CodingLanguage;
 }
 export interface ClarifyRequest {
   request_id: string; turn_id: string; expected_state_version: number;
@@ -229,8 +260,23 @@ export const evidenceInterview = {
   async converse(id: string, request: ConversationRequest): Promise<EvidenceSession> {
     return (await axiosClient.post<EvidenceSession>(endpoint(id, 'conversation'), request)).data;
   },
-  async runCode(id: string, payload: { turn_id: string; code: string; language?: CodingLanguage }): Promise<RunCodeResult> {
-    return (await axiosClient.post<RunCodeResult>(endpoint(id, 'run-code'), payload)).data;
+  async runCode(id: string, payload: { turn_id: string; code: string; language?: CodingLanguage }, signal?: AbortSignal): Promise<RunCodeResult> {
+    const path = endpoint(id, 'run-code/jobs');
+    const { data } = await axiosClient.post<CodePreviewJob>(path, {
+      request_id: crypto.randomUUID(), execution: payload,
+    }, { signal });
+    let job = data;
+    let delay = 600;
+    const deadline = Date.now() + CODE_PREVIEW_TIMEOUT_MS;
+    while ((job.status === 'queued' || job.status === 'running') && Date.now() < deadline) {
+      await waitForCodePreview(delay + Math.random() * 250, signal);
+      job = (await axiosClient.get<CodePreviewJob>(`${path}/${job.job_id}`, {
+        params: { turn_id: payload.turn_id }, signal,
+      })).data;
+      delay = Math.min(2_500, delay * 1.4);
+    }
+    if (job.status === 'completed' && job.result) return job.result;
+    throw new Error('Sandbox chưa trả kết quả chạy thử. Vui lòng thử lại.');
   },
   async clarify(id: string, request: ClarifyRequest): Promise<EvidenceSession> {
     return (await axiosClient.post<EvidenceSession>(endpoint(id, 'clarify'), request)).data;

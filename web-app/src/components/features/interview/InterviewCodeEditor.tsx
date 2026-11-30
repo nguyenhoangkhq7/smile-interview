@@ -1,10 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import axios from 'axios';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
-import { python } from '@codemirror/lang-python';
-import { javascript } from '@codemirror/lang-javascript';
-import { sql } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useTheme } from 'next-themes';
 import {
@@ -24,10 +22,11 @@ import {
   type CodingLanguage,
   type PublicCodingSpec,
   type RunCodeResult,
+  compiledCodingLanguages,
   evidenceInterview,
   interviewError,
 } from '@/services/evidenceInterview';
-import { createSandboxAutocomplete } from './codeCompletions';
+import { createSandboxAutocomplete, createSandboxLanguage } from './codeCompletions';
 
 const languageOptions: { value: CodingLanguage; label: string; shortHint: string }[] = [
   {
@@ -45,6 +44,9 @@ const languageOptions: { value: CodingLanguage; label: string; shortHint: string
     label: 'SQL',
     shortHint: 'SQLite trong bộ nhớ · Hỗ trợ SELECT, JOIN, CTE, Window Functions',
   },
+  { value: 'java', label: 'Java', shortHint: 'Main.java · Thư viện chuẩn và Jackson' },
+  { value: 'cpp', label: 'C++', shortHint: 'C++20 · Thư viện chuẩn và nlohmann/json' },
+  { value: 'go', label: 'Go', shortHint: 'package main · Thư viện chuẩn và google/uuid' },
 ];
 
 const editorChromeTheme = EditorView.theme({
@@ -109,6 +111,7 @@ interface InterviewCodeEditorProps {
   value: string;
   onChange: (next: string) => void;
   codingSpec?: PublicCodingSpec | null;
+  lockedLanguage?: CodingLanguage | null;
   questionHint?: string;
   disabled?: boolean;
   readOnly?: boolean;
@@ -122,6 +125,7 @@ export function InterviewCodeEditor({
   value,
   onChange,
   codingSpec,
+  lockedLanguage,
   questionHint = '',
   disabled = false,
   readOnly = false,
@@ -130,47 +134,53 @@ export function InterviewCodeEditor({
 }: InterviewCodeEditorProps) {
   const { resolvedTheme } = useTheme();
   const nonSandboxLabel = detectNonSandboxLanguage(codingSpec, questionHint);
-  const [language, setLanguage] = useState<CodingLanguage>(() => inferLanguage(codingSpec, questionHint));
+  const questionLanguage = codingSpec?.language ?? lockedLanguage;
+  const [language, setLanguage] = useState<CodingLanguage>(() => questionLanguage ?? inferLanguage(codingSpec, questionHint));
   const [sandboxOverride, setSandboxOverride] = useState(false);
   const [autocompleteOn, setAutocompleteOn] = useState(defaultAutocomplete);
   const [showSamples, setShowSamples] = useState(false);
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<RunCodeResult | null>(null);
   const [runError, setRunError] = useState('');
+  const activeRun = useRef<AbortController | null>(null);
+  useEffect(() => () => activeRun.current?.abort(), [turnId]);
 
   const langMeta = languageOptions.find(opt => opt.value === language) ?? languageOptions[0];
   const sampleCount = codingSpec?.sample_tests?.length ?? 0;
   const isSemanticOnly = Boolean(nonSandboxLabel) && !sandboxOverride;
+  const setupSql = codingSpec?.setup_sql ?? '';
 
   const extensions = useMemo(() => {
-    const langExt = language === 'javascript'
-      ? javascript({ jsx: isSemanticOnly, typescript: isSemanticOnly })
-      : language === 'sql'
-        ? sql()
-        : python();
-    const list = [langExt, EditorView.lineWrapping, editorChromeTheme];
-    if (autocompleteOn && !readOnly && !disabled) {
-      list.push(createSandboxAutocomplete(language));
+    const list = [createSandboxLanguage(language, isSemanticOnly), EditorView.lineWrapping, editorChromeTheme];
+    if (autocompleteOn && !readOnly && !disabled && !isSemanticOnly) {
+      list.push(createSandboxAutocomplete(language, setupSql));
     }
     return list;
-  }, [language, isSemanticOnly, autocompleteOn, readOnly, disabled]);
+  }, [language, setupSql, isSemanticOnly, autocompleteOn, readOnly, disabled]);
 
   async function handleRun() {
     if (!value.trim() || running || disabled) return;
     setRunning(true);
     setRunError('');
+    const controller = new AbortController();
+    activeRun.current = controller;
     try {
       const outcome = await evidenceInterview.runCode(sessionId, {
         turn_id: turnId,
         code: value,
         language,
-      });
-      setRunResult(outcome);
+      }, controller.signal);
+      if (!controller.signal.aborted) setRunResult(outcome);
     } catch (cause) {
-      setRunError(interviewError(cause));
+      if (controller.signal.aborted) return;
+      const busyError = axios.isAxiosError(cause) && cause.response?.status === 429;
+      setRunError(busyError ? 'Hàng đợi chạy thử đang đầy. Vui lòng thử lại sau.' : interviewError(cause));
       setRunResult(null);
     } finally {
-      setRunning(false);
+      if (activeRun.current === controller) {
+        activeRun.current = null;
+        setRunning(false);
+      }
     }
   }
 
@@ -185,16 +195,16 @@ export function InterviewCodeEditor({
       {/* Single-row IDE toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-2.5 py-1.5 text-xs">
         <div className="flex min-w-0 items-center gap-2">
-          {!isSemanticOnly && (
+          {(!isSemanticOnly || questionLanguage) && (
             <div className="relative shrink-0">
               <select
                 aria-label="Ngôn ngữ lập trình"
                 className="h-7 appearance-none rounded-md border border-border/80 bg-background pr-6 pl-2.5 text-xs font-semibold text-foreground outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 value={language}
-                disabled={disabled || readOnly || Boolean(codingSpec?.language)}
+                disabled={disabled || readOnly || Boolean(questionLanguage)}
                 onChange={e => { setLanguage(e.target.value as CodingLanguage); setSandboxOverride(true); }}
               >
-                {languageOptions.map(opt => (
+                {languageOptions.filter(opt => questionLanguage === opt.value || !compiledCodingLanguages.includes(opt.value)).map(opt => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
@@ -234,7 +244,7 @@ export function InterviewCodeEditor({
           ) : isSemanticOnly ? (
             <span
               className="inline-flex min-w-0 items-center gap-1 truncate rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
-              title={`Sandbox chỉ chạy Python/JS/SQL. Với ${nonSandboxLabel}, bạn viết code tự do và bấm Gửi câu trả lời để AI chấm ngữ nghĩa.`}
+              title={`Lượt này chấm ngữ nghĩa cho ${nonSandboxLabel}. Bạn có thể viết code rồi gửi câu trả lời.`}
             >
               <span className="truncate">{nonSandboxLabel} · Chấm ngữ nghĩa</span>
               <Info size={12} aria-hidden="true" className="hidden shrink-0 opacity-75 sm:inline" />
@@ -253,7 +263,7 @@ export function InterviewCodeEditor({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {!readOnly && isSemanticOnly && (
+          {!readOnly && isSemanticOnly && !questionLanguage && (
             <button
               type="button"
               disabled={disabled}
@@ -269,7 +279,8 @@ export function InterviewCodeEditor({
               type="button"
               aria-pressed={autocompleteOn}
               disabled={disabled}
-              title={autocompleteOn ? 'Tắt gợi ý cú pháp & thư viện' : 'Bật gợi ý cú pháp & thư viện'}
+              aria-label="Gợi ý mã"
+              title={autocompleteOn ? 'Tắt gợi ý mã · Ctrl+Space để mở danh sách' : 'Bật gợi ý mã'}
               onClick={() => setAutocompleteOn(prev => !prev)}
               className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                 autocompleteOn

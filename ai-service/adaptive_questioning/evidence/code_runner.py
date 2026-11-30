@@ -14,13 +14,15 @@ import sys
 import tempfile
 from time import perf_counter
 from typing import Literal, Protocol
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-SupportedLanguage = Literal["python", "javascript", "sql"]
+SupportedLanguage = Literal["python", "javascript", "sql", "java", "cpp", "go"]
+COMPILED_LANGUAGES = frozenset({"java", "cpp", "go"})
 DEFAULT_TIMEOUT_SECONDS = 3.0
 MAX_OUTPUT_CHARS = 8192
 _FORBIDDEN_SQL = re.compile(r"\b(?:ATTACH|DETACH|PRAGMA|VACUUM|LOAD_EXTENSION)\b", re.IGNORECASE)
@@ -36,12 +38,12 @@ class CodingTestCase(BaseModel):
     input_data: str = Field(
         default="",
         max_length=4000,
-        description="For python/javascript: JSON args array/object; for sql: INSERT statements seeding test rows for this case.",
+        description="Python/JavaScript JSON args, SQL seed INSERT statements, or plain stdin for Java/C++/Go.",
     )
     expected_output: str = Field(
         default="",
         max_length=4000,
-        description="Valid JSON expected output (for sql: JSON 2D array of result rows, e.g. [[1, \"An\"]]).",
+        description="Expected JSON result for Python/JavaScript/SQL, or expected stdout text for Java/C++/Go.",
     )
 
 
@@ -50,7 +52,7 @@ class PublicCodingSpec(BaseModel):
     entry_point: str = Field(
         default="",
         max_length=80,
-        description="Function name for python/javascript; empty string '' for sql.",
+        description="Function name for Python/JavaScript; empty string for SQL or standard-input programs.",
     )
     starter_code: str = Field(
         default="",
@@ -98,6 +100,18 @@ class ExecutionResult(BaseModel):
     environment_notice: str = ""
 
 
+class PreviewJob(BaseModel):
+    job_id: UUID
+    status: Literal["queued", "running", "completed", "expired", "failed"]
+    result: ExecutionResult | None = None
+
+
+class CodeRunnerError(RuntimeError):
+    def __init__(self, status: int = 503):
+        super().__init__("Sandbox đang bận hoặc tạm thời không khả dụng. Vui lòng thử lại.")
+        self.status = status
+
+
 class CodeExecutionProvider(Protocol):
     def execute(
         self,
@@ -124,12 +138,13 @@ def extract_code_snippet(raw: str) -> str:
 
 
 class HttpCodeRunner:
-    """Calls the dedicated isolated code-runner microservice over the internal Docker network."""
+    """Calls the dedicated runner through a Unix socket or a development HTTP endpoint."""
 
-    def __init__(self, base_url: str, api_key: str = "", timeout: float = 12.0):
+    def __init__(self, base_url: str, api_key: str = "", timeout: float = 95.0, *, socket_path: str = ""):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
+        self.socket_path = socket_path
 
     def execute(
         self,
@@ -140,9 +155,18 @@ class HttpCodeRunner:
         setup_sql: str = "",
         cases: list[CodingTestCase] | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        purpose: Literal["submission", "reference", "preview"] = "preview",
+        scope: str | None = None,
     ) -> ExecutionResult:
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        payload = {
+        payload = self._execution_payload(language, code, entry_point, setup_sql, cases, timeout_seconds)
+        payload["purpose"] = purpose
+        if scope:
+            payload["scope"] = scope
+        return ExecutionResult.model_validate(self._request("POST", "/execute", json=payload, timeout=self.timeout))
+
+    @staticmethod
+    def _execution_payload(language, code, entry_point, setup_sql, cases, timeout_seconds) -> dict:
+        return {
             "language": language,
             "code": code,
             "entry_point": entry_point,
@@ -150,11 +174,31 @@ class HttpCodeRunner:
             "cases": [c.model_dump(mode="json") for c in (cases or [])],
             "timeout_seconds": timeout_seconds,
         }
-        response = httpx.post(
-            f"{self.base_url}/execute", json=payload, headers=headers, timeout=self.timeout,
-        )
-        response.raise_for_status()
-        return ExecutionResult.model_validate(response.json())
+
+    def enqueue_preview(self, scope: str, request_id: UUID, **execution) -> PreviewJob:
+        payload = self._execution_payload(**execution, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
+        payload.update(scope=scope, request_id=str(request_id))
+        return PreviewJob.model_validate(self._request("POST", "/jobs", json=payload))
+
+    def read_preview(self, scope: str, job_id: UUID) -> PreviewJob:
+        return PreviewJob.model_validate(self._request("GET", f"/jobs/{job_id}", params={"scope": scope}))
+
+    def _request(self, method: str, path: str, *, timeout: float = 5.0, **kwargs):
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        try:
+            url = f"{self.base_url}{path}"
+            if self.socket_path:
+                with httpx.Client(transport=httpx.HTTPTransport(uds=self.socket_path), trust_env=False) as client:
+                    response = client.request(method, url, headers=headers, timeout=timeout, **kwargs)
+            else:
+                response = httpx.request(method, url, headers=headers, timeout=timeout, **kwargs)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as error:
+            status = error.response.status_code
+            raise CodeRunnerError(status if status in {404, 429} else 503) from error
+        except (httpx.RequestError, ValueError) as error:
+            raise CodeRunnerError() from error
 
 
 def _values_equal(a: object, b: object) -> bool:
@@ -551,6 +595,8 @@ class LocalSubprocessCodeRunner:
             return self._execute_sql(code, setup_sql, test_cases)
         if language == "javascript":
             return self._execute_js(code, entry_point, test_cases, timeout_seconds)
+        if language in COMPILED_LANGUAGES:
+            raise CodeRunnerError()
         return self._execute_python(code, entry_point, test_cases, timeout_seconds)
 
     def _execute_python(
@@ -664,6 +710,11 @@ class LocalSubprocessCodeRunner:
 
 def default_code_runner() -> CodeExecutionProvider:
     url = os.environ.get("CODE_RUNNER_URL", "").strip()
-    if url:
-        return HttpCodeRunner(url, api_key=os.environ.get("CODE_RUNNER_API_KEY", "").strip())
+    socket_path = os.environ.get("CODE_RUNNER_SOCKET", "").strip()
+    if socket_path or url:
+        return HttpCodeRunner(
+            "http://code-runner" if socket_path else url,
+            api_key=os.environ.get("CODE_RUNNER_API_KEY", "").strip(),
+            socket_path=socket_path,
+        )
     return LocalSubprocessCodeRunner()

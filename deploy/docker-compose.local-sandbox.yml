@@ -1,0 +1,42 @@
+services:
+  code-runner:
+    build:
+      context: ../code-runner
+      target: compiled
+    image: smile-local-sandbox-runner:local
+    environment:
+      CODE_RUNNER_COMPILED: "true"
+      CODE_RUNNER_WORK_DIR: /work
+      CODE_RUNNER_ASYNC_PREVIEWS: "${LOCAL_SANDBOX_ASYNC_PREVIEWS:-48}"
+      CODE_RUNNER_EXECUTION_WORKERS: "${LOCAL_SANDBOX_EXECUTION_WORKERS:-1}"
+    cpus: "${LOCAL_SANDBOX_CPUS:-1.0}"
+    mem_limit: 1g
+    pids_limit: "${LOCAL_SANDBOX_PIDS_LIMIT:-64}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=48m
+      - /work:rw,exec,nosuid,nodev,size=320m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [sandbox]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  sandbox-benchmark:
+    image: smile-local-sandbox-runner:local
+    profiles: [benchmark]
+    entrypoint: [python, /benchmark/benchmark-local-sandbox.py, --url, "http://code-runner:8090"]
+    volumes:
+      - ../scripts/benchmark-local-sandbox.py:/benchmark/benchmark-local-sandbox.py:ro
+    depends_on:
+      code-runner:
+        condition: service_healthy
+    networks: [sandbox]
+
+networks:
+  sandbox:
+    internal: true

@@ -16,6 +16,7 @@ from .models import (
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode,
 )
 from .depth import DEPTH_DEFINITIONS, ground_depth
+from .coding_language_policy import is_algorithm_skill
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
 from .provider import AssessmentProvider, encode_context
@@ -252,6 +253,9 @@ class BlueprintBuilder:
             objective.extension_depth = None
         ground_depth(objective, requirement, self.policy)
         self._validate_modes(objective, requirement)
+        if (not requirement["has_task"] and is_algorithm_skill(objective.skill_id, objective.claim)
+                and not any(item.mode == Mode.CODING for item in objective.suitable_modes)):
+            objective.suitable_modes.append(SuitableMode(mode=Mode.CODING))
         self._ground_criteria(objective)
 
     def _validate_modes(self, objective: Objective, requirement: GroundedRequirement) -> None:
@@ -543,6 +547,8 @@ def select_mode(objective: Objective, config: InterviewConfig, usage: Counter[Mo
     essential = {i for i, criterion in enumerate(objective.criteria) if criterion.essential}
     task_modes = {Mode(mode) for mode, pattern in MODE_PATTERNS.items()
                   if re.search(pattern, objective.claim, re.IGNORECASE)}
+    if is_algorithm_skill(objective.claim):
+        task_modes = {Mode.CODING}
     ranked = sorted(enumerate(objective.suitable_modes), key=lambda entry: (
         -int(entry[1].mode in task_modes),
         -len(essential & set(entry[1].criterion_indices or essential)), usage[entry[1].mode], entry[0],

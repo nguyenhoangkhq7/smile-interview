@@ -3,9 +3,11 @@ x-logging: &app-logging
 
 services:
   code-runner:
+    image: ${CODE_RUNNER_CONTROLLER_IMAGE:-smile-code-runner-controller:staging}
     build:
       context: ../code-runner
       dockerfile: Dockerfile
+      target: controller
     restart: unless-stopped
     logging: *app-logging
     mem_limit: 384m
@@ -18,10 +20,28 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    expose:
-      - "8090"
-    networks:
-      - internal
+    cap_add:
+      - CHOWN
+    network_mode: none
+    environment:
+      CODE_RUNNER_ISOLATION: docker
+      CODE_RUNNER_COMPILED: "true"
+      CODE_RUNNER_EXECUTION_WORKERS: "2"
+      CODE_RUNNER_ASYNC_PREVIEWS: "48"
+      CODE_RUNNER_JOB_IMAGE: ${CODE_RUNNER_IMAGE:-smile-code-runner-job:staging}
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - code_runner_socket:/run/smile-sandbox
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/smile-sandbox/runner.sock')"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
 
   ai-service:
     build:
@@ -41,7 +61,8 @@ services:
       GNN_REQUIRE_CHECKPOINT: ${GNN_REQUIRE_CHECKPOINT:-true}
       AI_RUNTIME_BACKEND_URL: http://backend:8081
       AI_RUNTIME_KEY_FILE: /run/smile-ai/ai-runtime.key
-      CODE_RUNNER_URL: ${CODE_RUNNER_URL:-http://code-runner:8090}
+      CODE_RUNNER_SOCKET: /run/smile-sandbox/runner.sock
+      CODE_RUNNER_COMPILED: "true"
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "2"
@@ -49,6 +70,7 @@ services:
     expose:
       - "8000"
     volumes:
+      - code_runner_socket:/run/smile-sandbox:ro
       - ai_runtime_key:/run/smile-ai:ro
       - sbert_cache:/app/.cache/huggingface
       - type: bind
@@ -59,6 +81,9 @@ services:
           create_host_path: false
     networks:
       - internal
+    depends_on:
+      code-runner:
+        condition: service_healthy
 
   backend:
     build:
@@ -115,6 +140,7 @@ services:
       - internal
 
 volumes:
+  code_runner_socket:
   ai_runtime_key:
   backend_uploads:
   sbert_cache:

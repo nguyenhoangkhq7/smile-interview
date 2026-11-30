@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 import logging
+import os
 import re
 import sqlite3
 import sys
 
 from .code_runner import (
+    COMPILED_LANGUAGES, CodeRunnerError, HttpCodeRunner,
     CodeExecutionProvider,
     CodingCaseResult,
     CodingSpec,
@@ -19,6 +23,7 @@ from .code_runner import (
     extract_code_snippet,
 )
 from .models import CodingCheckResult, Judgment, Mode, Observation, Question, Turn
+from .reference_verification_cache import ReferenceVerificationCache
 from .telemetry import event
 
 logger = logging.getLogger(__name__)
@@ -138,6 +143,13 @@ def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "") -> bool:
 
 
 def _validate_static_coding_spec(spec: CodingSpec, all_cases: list[CodingTestCase]) -> str:
+    if spec.language in COMPILED_LANGUAGES:
+        if os.getenv("CODE_RUNNER_COMPILED") != "true":
+            return "compiled_language_disabled"
+        if spec.entry_point or spec.setup_sql or not spec.starter_code.strip():
+            return "invalid_compiled_program_contract"
+        if not spec.sample_tests or not spec.hidden_tests:
+            return "missing_compiled_program_tests"
     if not all_cases or any(not case.expected_output.strip() for case in all_cases):
         return "invalid_or_empty_test_cases"
     if spec.language == "python":
@@ -170,11 +182,14 @@ def _verify_reference_solution(
     spec: CodingSpec,
     all_cases: list[CodingTestCase],
     runner: CodeExecutionProvider | None,
+    *,
+    strict: bool = False,
+    reference_cache: ReferenceVerificationCache | None = None,
 ) -> str:
     """When reference_solution is provided, verify it passes every sample and hidden test."""
     cleaned = extract_code_snippet(spec.reference_solution).strip()
     if not cleaned:
-        return ""
+        return "missing_reference_solution" if spec.language in COMPILED_LANGUAGES else ""
     if spec.language == "python":
         disallowed = sorted(
             mod for mod in _extract_python_imports(cleaned)
@@ -190,39 +205,55 @@ def _verify_reference_solution(
         if disallowed:
             return f"unsupported_reference_js_imports:{','.join(disallowed[:3])}"
     active_runner = runner or default_code_runner()
-    try:
+    execution = {
+        "language": spec.language,
+        "code": cleaned,
+        "entry_point": spec.entry_point,
+        "setup_sql": spec.setup_sql,
+        "cases": all_cases,
+        "timeout_seconds": ORACLE_TIMEOUT_SECONDS,
+    }
+
+    def verify() -> str:
         outcome = active_runner.execute(
-            language=spec.language,
-            code=cleaned,
-            entry_point=spec.entry_point,
-            setup_sql=spec.setup_sql,
-            cases=all_cases,
-            timeout_seconds=ORACLE_TIMEOUT_SECONDS,
+            **execution,
+            **({"purpose": "reference"} if isinstance(active_runner, HttpCodeRunner) else {}),
         )
+        if outcome.language != spec.language or (
+            outcome.passed < len(all_cases) and is_sandbox_environment_error(outcome)
+        ):
+            raise CodeRunnerError()
+        if outcome.compile_error:
+            return "reference_solution_compile_error"
+        if outcome.passed != len(all_cases) or outcome.total not in (0, len(all_cases)):
+            return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}"
+        return ""
+
+    try:
+        if reference_cache is not None and isinstance(active_runner, HttpCodeRunner):
+            payload = execution | {"cases": [case.model_dump(mode="json") for case in all_cases]}
+            key = sha256(json.dumps(
+                [active_runner.base_url, active_runner.socket_path, active_runner.api_key, payload],
+                sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")).digest()
+            return reference_cache.get_or_verify(key, verify, language=spec.language)
+        return verify()
     except Exception as exc:
         logger.warning(
             "Reference solution oracle runner error (language=%s, %s): %s",
             spec.language, type(exc).__name__, exc,
         )
+        if strict or spec.language in COMPILED_LANGUAGES:
+            raise CodeRunnerError() from exc
         return ""
-    total = outcome.total or len(all_cases)
-    if outcome.passed < total and is_sandbox_environment_error(outcome):
-        logger.warning(
-            "Reference solution oracle hit sandbox environment limit (language=%s); keeping spec.",
-            spec.language,
-        )
-        return ""
-    if outcome.compile_error:
-        return "reference_solution_compile_error"
-    if outcome.passed < total:
-        return f"reference_solution_failed_tests:{outcome.passed}/{total}"
-    return ""
 
 
 def sanitize_coding_spec(
     question: Question,
     *,
     runner: CodeExecutionProvider | None = None,
+    strict_reference: bool = False,
+    reference_cache: ReferenceVerificationCache | None = None,
 ) -> Question:
     """Strip coding_spec when starter_code, tests, setup_sql, or reference_solution cannot pass in sandbox."""
     spec = question.coding_spec
@@ -231,7 +262,9 @@ def sanitize_coding_spec(
     all_cases = [*spec.sample_tests, *spec.hidden_tests]
     reason = _validate_static_coding_spec(spec, all_cases)
     if not reason:
-        reason = _verify_reference_solution(spec, all_cases, runner)
+        reason = _verify_reference_solution(
+            spec, all_cases, runner, strict=strict_reference, reference_cache=reference_cache,
+        )
     if not reason:
         return question
     logger.info("Stripping non-runnable coding_spec (%s) for language=%s", reason, spec.language)
@@ -346,6 +379,8 @@ def check_coding_answer(
     turn: Turn,
     interaction_mode: str,
     runner: CodeExecutionProvider | None = None,
+    *,
+    scope: str | None = None,
 ) -> CodingCheck | None:
     """Execute generic test cases from Turn.question.coding_spec via the configured sandbox runner."""
     spec: CodingSpec | None = turn.question.coding_spec
@@ -359,8 +394,10 @@ def check_coding_answer(
     if not all_cases:
         return None
     raw_source = turn.submitted_code if turn.submitted_code else (turn.answer or "")
-    code = extract_code_snippet(raw_source).strip()
-    if not code:
+    code = extract_code_snippet(raw_source)
+    if spec.language not in COMPILED_LANGUAGES:
+        code = code.strip()
+    if not code.strip():
         return None
     active_runner = runner or default_code_runner()
     try:
@@ -370,12 +407,17 @@ def check_coding_answer(
             entry_point=spec.entry_point,
             setup_sql=spec.setup_sql,
             cases=all_cases,
+            **({"purpose": "submission", "scope": scope} if isinstance(active_runner, HttpCodeRunner) else {}),
         )
     except Exception as exc:
         logger.warning("Code runner execution failed for turn %s (%s): %s", turn.turn_id, type(exc).__name__, exc)
+        if spec.language in COMPILED_LANGUAGES:
+            raise CodeRunnerError() from exc
         return None
     total = outcome.total or len(all_cases)
     if outcome.passed < total and is_sandbox_environment_error(outcome):
+        if spec.language in COMPILED_LANGUAGES:
+            raise CodeRunnerError()
         logger.warning(
             "Code runner hit sandbox environment limit for turn %s (language=%s); delegating to semantic judge.",
             turn.turn_id,
@@ -406,25 +448,34 @@ def run_sample_code(
     spec: CodingSpec | None,
     language_override: SupportedLanguage | None = None,
     runner: CodeExecutionProvider | None = None,
+    scope: str | None = None,
 ) -> ExecutionResult:
     """Dry-run candidate code against public sample_tests only (or free-run if no sample tests exist)."""
     active_runner = runner or default_code_runner()
+    execution = preview_execution(code, spec, language_override)
+    result = active_runner.execute(**execution, **({"scope": scope} if isinstance(active_runner, HttpCodeRunner) else {}))
+    return with_preview_notice(result, execution["setup_sql"], execution["cases"])
+
+
+def preview_execution(code: str, spec: CodingSpec | None, language_override: SupportedLanguage | None) -> dict:
+    if spec and language_override not in (None, spec.language):
+        raise ValueError("Hãy chạy thử bằng ngôn ngữ đã chỉ định trong đề.")
     language: SupportedLanguage = language_override or (spec.language if spec else "python")
-    entry_point = spec.entry_point if (spec and spec.language == language) else ""
-    setup_sql = spec.setup_sql if (spec and spec.language == language) else ""
-    cases = list(spec.sample_tests) if (spec and spec.language == language) else []
-    cleaned = extract_code_snippet(code)
-    result = active_runner.execute(
-        language=language,
-        code=cleaned,
-        entry_point=entry_point,
-        setup_sql=setup_sql,
-        cases=cases,
-    )
+    match = spec if spec and spec.language == language else None
+    return {
+        "language": language,
+        "code": extract_code_snippet(code),
+        "entry_point": match.entry_point if match else "",
+        "setup_sql": match.setup_sql if match else "",
+        "cases": list(match.sample_tests) if match else [],
+    }
+
+
+def with_preview_notice(result: ExecutionResult, setup_sql: str, cases: list) -> ExecutionResult:
     if is_sandbox_environment_error(result):
         return result.model_copy(update={"environment_notice": SANDBOX_ENV_NOTICE})
     if (
-        language == "sql"
+        result.language == "sql"
         and not setup_sql.strip()
         and not cases
         and _SQL_MISSING_TABLE_RE.search(result.compile_error or "")

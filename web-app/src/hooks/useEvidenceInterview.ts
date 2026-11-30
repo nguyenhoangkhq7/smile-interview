@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { historyService, SessionHistoryItem } from '@/services/historyService';
-import { AnswerRequest, ClarifyKind, ConversationAction, ConversationRequest, EvidenceSession, InterviewStartConfig, NextQuestionRequest, conversationPhase, evidenceInterview, interviewError } from '@/services/evidenceInterview';
+import { AnswerRequest, ClarifyKind, CodingLanguage, ConversationAction, ConversationRequest, EvidenceSession, InterviewStartConfig, NextQuestionRequest, conversationPhase, evidenceInterview, interviewError } from '@/services/evidenceInterview';
 
 const EXPIRY_RETRY_DELAY_MS = 5000;
 
@@ -124,11 +124,14 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     return next;
   });
 
-  const loadNextQuestion = useCallback(() => run(async () => {
+  const loadNextQuestion = useCallback((codingLanguage?: CodingLanguage) => run(async () => {
     if (!session?.awaiting_question) throw new Error('Phiên không có câu hỏi đang chờ.');
     const version = session.state_version;
-    if (questionRetry.current?.expected_state_version !== version) {
-      questionRetry.current = { request_id: crypto.randomUUID(), expected_state_version: version };
+    if (questionRetry.current?.expected_state_version !== version || questionRetry.current.coding_language !== codingLanguage) {
+      questionRetry.current = {
+        request_id: crypto.randomUUID(), expected_state_version: version,
+        ...(codingLanguage ? { coding_language: codingLanguage } : {}),
+      };
     }
     try {
       const next = await evidenceInterview.nextQuestion(id, questionRetry.current);
@@ -144,7 +147,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   }), [id, run, session]);
 
   useEffect(() => {
-    if (!session?.awaiting_question || loading || busy || readOnly || inFlight.current) return;
+    if (!session?.awaiting_question || session.coding_language_options?.length || loading || busy || readOnly || inFlight.current) return;
     const key = `${id}:${session.state_version}`;
     if (automaticQuestion.current === key || (session.paused_remaining_seconds == null && Date.parse(session.deadline_at) <= Date.now())) return;
     automaticQuestion.current = key;

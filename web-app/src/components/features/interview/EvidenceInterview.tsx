@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { useEvidenceInterview } from '@/hooks/useEvidenceInterview';
 import { EvidenceTextInterview } from './EvidenceTextInterview';
+import { CodingLanguagePicker } from './CodingLanguagePicker';
 import { InterviewSubmissionStatus } from './InterviewSubmissionStatus';
 import { EvidenceSession, EvidenceTurn, conversationPhase, turnSkillId } from '@/services/evidenceInterview';
 import { IntroductionHistory } from './InterviewConversation';
@@ -42,7 +43,8 @@ export function EvidenceInterview() {
   const phase = conversationPhase(session);
   const conversationVisible = ['OPENING', 'SELF_INTRODUCTION', 'CLOSING'].includes(phase);
   const grading = session?.submission?.status === 'QUEUED' && !session.is_finished;
-  const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && (busy || !error));
+  const choosingCodingLanguage = Boolean(session?.awaiting_question && session.coding_language_options?.length);
+  const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && !choosingCodingLanguage && (busy || !error));
   const processingLabel = grading ? 'Đang chấm câu trả lời…'
     : awaitingQuestion ? (session?.turns.length ? 'Đang chuẩn bị câu hỏi tiếp theo…' : 'Đang chuẩn bị câu hỏi đầu tiên…')
       : null;
@@ -60,7 +62,7 @@ export function EvidenceInterview() {
   }
   return <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-5 sm:px-6">
     {interview.metadata?.applicationProfileId && session?.config.interaction_mode !== 'VOICE' && <header className="space-y-2 border-b pb-5"><Link className="text-sm text-brand-orange" href={`/applications/${interview.metadata.applicationProfileId}`}>← Về hồ sơ ứng tuyển</Link><h2 className="text-xl font-semibold">{interview.metadata.applicationProfileTitle} · Lượt {interview.metadata.attemptNumber}</h2></header>}
-    {session?.awaiting_question && session.config.interaction_mode === 'VOICE' && !awaitingQuestion && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+    {session?.awaiting_question && !choosingCodingLanguage && session.config.interaction_mode === 'VOICE' && !awaitingQuestion && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
       <p role="status">{session.turns.length > 0 ? 'Đã lưu câu trả lời. ' : session.conversation?.introduction ? 'Đã lưu phần giới thiệu. ' : ''}
         {session.turns.length ? 'Câu tiếp theo đang chờ tải.' : 'Câu hỏi đầu tiên đang chờ tải.'}</p>
       <Button variant="outline" onClick={() => void interview.loadNextQuestion()}>Thử tải lại câu hỏi</Button>
@@ -72,6 +74,10 @@ export function EvidenceInterview() {
       stop={() => setConfirmStop(true)} />}
     {session && <>
       {session.is_finished && !conversationVisible ? <InterviewOutcome session={session} metadata={interview.metadata} />
+        : choosingCodingLanguage
+          ? <CodingLanguagePicker key={session.state_version} options={session.coding_language_options ?? []}
+              busy={busy} error={error} onSelect={language => void interview.loadNextQuestion(language)}
+              onStop={() => setConfirmStop(true)} />
         : session.config.interaction_mode === 'VOICE'
           ? <VoiceInterview interview={interview} suspended={confirmStop || Boolean(error) || Boolean(session.submission && !session.is_finished)} onStop={() => setConfirmStop(true)} />
           : (!session.submission || grading || conversationVisible) && <EvidenceTextInterview interview={interview} onHistory={() => setHistoryOpen(true)} onStop={() => setConfirmStop(true)} />}

@@ -92,7 +92,14 @@ public final class EvidenceDtos {
 
     public record NextQuestion(
             @JsonProperty("request_id") @NotNull UUID requestId,
-            @JsonProperty("expected_state_version") @Min(1) long expectedVersion) {}
+            @JsonProperty("expected_state_version") @Min(1) long expectedVersion,
+            @JsonProperty("coding_language") @Pattern(regexp = "python|javascript|sql|java|cpp|go")
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String codingLanguage) {
+        public NextQuestion(UUID requestId, long expectedVersion) {
+            this(requestId, expectedVersion, null);
+        }
+    }
 
     public record Conversation(
             @JsonProperty("request_id") @NotNull UUID requestId,
@@ -104,7 +111,11 @@ public final class EvidenceDtos {
     public record RunCode(
             @JsonProperty("turn_id") @NotBlank String turnId,
             @NotBlank @Size(max = 16000) String code,
-            @Pattern(regexp = "python|javascript|sql") String language) {}
+            @Pattern(regexp = "python|javascript|sql|java|cpp|go") String language) {}
+
+    public record RunCodePreview(
+            @JsonProperty("request_id") @NotNull UUID requestId,
+            @jakarta.validation.Valid @NotNull RunCode execution) {}
 
     public record Clarify(
             @JsonProperty("request_id") @NotNull UUID requestId,

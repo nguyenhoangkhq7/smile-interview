@@ -14,13 +14,17 @@ from pydantic import ValidationError
 from .assessment import (TERMINAL, apply_judgment, criterion_action, criterion_resolved, eligible_criteria,
                          eligible_secondary_criteria, mode_for_criterion, next_action,
                          sanitize_secondary_observations, standalone_inability, validate_judgment)
-from .code_runner import CodeExecutionProvider, CodingSpec, default_code_runner, extract_code_snippet
-from .coding_verification import check_coding_answer, run_sample_code, sanitize_coding_spec
+from .code_runner import (CodeExecutionProvider, CodeRunnerError, CodingSpec, HttpCodeRunner,
+                          PreviewJob, SupportedLanguage, default_code_runner, extract_code_snippet)
+from .coding_language_policy import available_coding_languages, is_algorithm_skill, required_language, turn_coding_language
+from .coding_verification import (check_coding_answer, preview_execution, run_sample_code,
+                                  sanitize_coding_spec, with_preview_notice)
 from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
 from .models import (
     Action, Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, InterviewConfig,
     InterviewSkillContext, InterviewVerification, Judgment, Mode,
-    NextQuestionRequest, ObjectiveState, Question, RunCodeRequest, RunCodeResponse, SessionCoaching, Snapshot,
+    NextQuestionRequest, ObjectiveState, Question, RunCodePreviewRequest, RunCodePreviewStatusRequest,
+    RunCodeRequest, RunCodeResponse, SessionCoaching, Snapshot,
     StartRequest, StoredQuestion, TransitionRequest, TransitionResult, Turn, TurnClarification,
 )
 from . import lifecycle
@@ -38,6 +42,7 @@ from .question_validation import (
 from .provider import AlignmentReview, AssessmentProvider, encode_context
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
+from .reference_verification_cache import ReferenceVerificationCache
 from .telemetry import event
 from .verification import prepare_verification
 
@@ -117,6 +122,7 @@ class EvidenceWorkflow:
         self.preparation_cache = preparation_cache
         self.prewarm_q1 = prewarm_q1
         self.code_runner = code_runner
+        self._reference_verifications = ReferenceVerificationCache()
         self._prewarm_lock = Lock()
         self._prewarm_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="turn-prewarm")
         self._prewarmed_q1: OrderedDict[str, _PrewarmedQuestion] = OrderedDict()
@@ -213,12 +219,15 @@ class EvidenceWorkflow:
             event("preparation.ready", phase=snapshot.conversation.phase)
         else:
             snapshot.paused_remaining_seconds = snapshot.config.duration_seconds
-            self._ask(snapshot, Action.INITIAL)
-            self._resume_clock(snapshot)
+            if self._coding_language_options(snapshot, Action.INITIAL):
+                snapshot.next_question_action = Action.INITIAL
+            else:
+                self._ask(snapshot, Action.INITIAL)
+                self._resume_clock(snapshot)
         return self._result(snapshot)
 
     def _schedule_q1_prewarm(self, snapshot: Snapshot) -> None:
-        if not snapshot.queue:
+        if not snapshot.queue or self._coding_language_options(snapshot, Action.INITIAL):
             return
         copy = snapshot.model_copy(deep=True)
         # Ensure prewarm has a generous deadline while the candidate reads/writes their intro.
@@ -262,7 +271,7 @@ class EvidenceWorkflow:
 
     def _schedule_next_prewarm(self, snapshot: Snapshot) -> None:
         action = snapshot.next_question_action
-        if action is None or snapshot.is_finished or not snapshot.queue:
+        if action is None or snapshot.is_finished or not snapshot.queue or self._coding_language_options(snapshot):
             return
         copy = snapshot.model_copy(deep=True)
         # Keep the same session deadline with a small buffer for in-flight AI wait compensation.
@@ -455,20 +464,46 @@ class EvidenceWorkflow:
         if (snapshot.is_finished or snapshot.pending_turn is not None or snapshot.next_question_action is None
                 or (snapshot.conversation and snapshot.conversation.phase != "INTERVIEW")):
             raise ValueError("Interview is not waiting for a question")
+        options = self._coding_language_options(snapshot)
+        if options and request.coding_language is not None and request.coding_language not in options:
+            raise ValueError("Hãy chọn một ngôn ngữ được hỗ trợ để nhận đề thuật toán.")
+        if not options and request.coding_language is not None:
+            raise ValueError("Ngôn ngữ của câu hỏi này được xác định theo đề.")
         if snapshot.paused_remaining_seconds is None:
             snapshot.paused_remaining_seconds = max(0.0, self._remaining(snapshot))
-        self._deliver_question(snapshot)
+        # Older persisted views may reach next-question before displaying the options.
+        self._deliver_question(snapshot, request.coding_language)
         return self._result(snapshot)
 
-    def _deliver_question(self, snapshot: Snapshot) -> None:
+    @classmethod
+    def _coding_language_options(cls, snapshot: Snapshot, action: Action | None = None) -> list[SupportedLanguage]:
+        action = action or snapshot.next_question_action
+        if action in (None, Action.CLARIFY) or not snapshot.queue or snapshot.is_finished or snapshot.pending_turn:
+            return []
+        state = snapshot.objectives[snapshot.queue[0]].model_copy()
+        if state.practice_step == "RETRY" or state.selected_mode is None:
+            return []
+        skill_id = state.objective.skill_id
+        skill_name = next((skill.jd_skill_name for skill in snapshot.skills if skill.jd_skill_id == skill_id), "")
+        if not is_algorithm_skill(skill_id, skill_name) or required_language(skill_id, skill_name, state.objective.claim):
+            return []
+        allow_switch = snapshot.config.mode == "MIXED"
+        targets = cls._targets(state, allow_mode_switch=allow_switch)
+        if targets and mode_for_criterion(state, targets[0], allow_mode_switch=allow_switch) == Mode.CODING:
+            return available_coding_languages()
+        return []
+
+    def _deliver_question(self, snapshot: Snapshot, coding_language: SupportedLanguage | None = None) -> None:
         action = snapshot.next_question_action
         assert action is not None
+        if coding_language is None and self._coding_language_options(snapshot):
+            return
         has_intro = bool(snapshot.conversation and snapshot.conversation.introduction.strip())
-        prewarmed, finished_reason = self._consume_prewarmed_next(snapshot)
+        prewarmed, finished_reason = self._consume_prewarmed_next(snapshot) if coding_language is None else (None, None)
         if finished_reason is not None:
             self._finish(snapshot, finished_reason)
             return
-        if prewarmed is None and not snapshot.turns and action == Action.INITIAL and not has_intro:
+        if coding_language is None and prewarmed is None and not snapshot.turns and action == Action.INITIAL and not has_intro:
             prewarmed = self._consume_prewarmed_q1(snapshot)
         if prewarmed is not None:
             if self._remaining(snapshot) <= 0:
@@ -480,7 +515,7 @@ class EvidenceWorkflow:
             snapshot.pending_turn = prewarmed
             event("question.prewarm_hit", turn_id=prewarmed.turn_id, mode=prewarmed.mode.value)
         else:
-            self._ask(snapshot, action)
+            self._ask(snapshot, action, coding_language)
         snapshot.next_question_action = None
         self._resume_clock(snapshot)
         if snapshot.pending_turn and snapshot.conversation and not snapshot.turns:
@@ -576,7 +611,7 @@ class EvidenceWorkflow:
             return f"Gợi ý hướng tiếp cận: hãy bám sát ràng buộc chính của đề và phân tích từng bước cho tiêu chí \"{focus}\" trước khi kết luận."
         return "Bạn có thể giả định đầu vào hợp lệ theo mô tả đề bài, đồng thời nêu rõ giả định của mình với các ca biên (dữ liệu rỗng, tải cao hoặc giá trị trùng lặp)."
 
-    def run_code(self, request: RunCodeRequest) -> RunCodeResponse:
+    def _preview_spec(self, request: RunCodeRequest) -> tuple[CodingSpec | None, SupportedLanguage | None]:
         snapshot = request.snapshot
         if snapshot.is_finished or snapshot.pending_turn is None:
             raise ValueError("Phiên phỏng vấn không có câu hỏi đang mở để chạy thử mã nguồn")
@@ -584,15 +619,46 @@ class EvidenceWorkflow:
             raise ValueError("Mã lượt không khớp với câu hỏi hiện tại")
         if self._remaining(snapshot) <= 0:
             raise ValueError("Phiên phỏng vấn đã hết thời gian")
+        locked_language = turn_coding_language(snapshot, snapshot.pending_turn)
+        if locked_language and request.language not in (None, locked_language):
+            raise ValueError("Hãy chạy thử bằng ngôn ngữ đã chỉ định trong đề.")
+        return snapshot.pending_turn.question.coding_spec, locked_language or request.language
+
+    def run_code(self, request: RunCodeRequest) -> RunCodeResponse:
+        spec, language = self._preview_spec(request)
         outcome = run_sample_code(
             code=request.code,
-            spec=snapshot.pending_turn.question.coding_spec,
-            language_override=request.language,
+            spec=spec,
+            language_override=language,
             runner=self.code_runner or default_code_runner(),
+            scope=f"{request.snapshot.session_id}:{request.turn_id}",
         )
         event("coding.dry_run", turn_id=request.turn_id, language=outcome.language,
               passed=outcome.passed, total=outcome.total)
         return RunCodeResponse.model_validate(outcome.model_dump())
+
+    def enqueue_code_preview(self, request: RunCodePreviewRequest) -> PreviewJob:
+        spec, language = self._preview_spec(request)
+        runner = self.code_runner or default_code_runner()
+        if not isinstance(runner, HttpCodeRunner):
+            result = run_sample_code(code=request.code, spec=spec, language_override=language, runner=runner)
+            return PreviewJob(job_id=request.request_id, status="completed", result=result)
+        execution = preview_execution(request.code, spec, language)
+        scope = f"{request.snapshot.session_id}:{request.turn_id}"
+        return runner.enqueue_preview(scope, request.request_id, **execution)
+
+    def code_preview_status(self, request: RunCodePreviewStatusRequest) -> PreviewJob:
+        scope = f"{request.session_id}:{request.turn_id}"
+        job = self._preview_runner().read_preview(scope, request.job_id)
+        if job.result:
+            job.result = with_preview_notice(job.result, "", job.result.results)
+        return job
+
+    def _preview_runner(self) -> HttpCodeRunner:
+        runner = self.code_runner or default_code_runner()
+        if not isinstance(runner, HttpCodeRunner):
+            raise CodeRunnerError()
+        return runner
 
     def _judge(self, snapshot: Snapshot, turn: Turn) -> Judgment:
         admission = standalone_inability(turn)
@@ -603,6 +669,7 @@ class EvidenceWorkflow:
             coding_turn,
             "TEXT" if turn.submitted_code else snapshot.config.interaction_mode,
             runner=self.code_runner,
+            scope=f"{snapshot.session_id}:{turn.turn_id}",
         )
         if coding_check is not None:
             turn.coding_checks = coding_check.to_result()
@@ -642,6 +709,12 @@ class EvidenceWorkflow:
         }
         if coding_check is not None:
             context["coding_checks"] = coding_check.to_judge_payload()
+        language = turn_coding_language(snapshot, turn)
+        if language and turn.submitted_code:
+            context["mode_assessment_guidance"] += (
+                f" The required implementation language is {language}. Code in a different language "
+                "does not demonstrate the implementation criterion for this exercise."
+            )
         if turn.clarifications:
             context["turn_clarifications"] = [c.model_dump(mode="json") for c in turn.clarifications]
         secondary = eligible_secondary_criteria(
@@ -815,7 +888,7 @@ class EvidenceWorkflow:
             return "CRITERION_BUDGET"
         return "NO_INDEPENDENT_CRITERIA_IN_MODE"
 
-    def _ask(self, snapshot: Snapshot, action: Action) -> None:
+    def _ask(self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None = None) -> None:
         event("question.started", action=action.value, answered=len(snapshot.turns))
         if self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
@@ -831,7 +904,7 @@ class EvidenceWorkflow:
             previous = snapshot.turns[-1]
             question = Question(**previous.question.model_dump(), depth=previous.question_depth, mode=previous.mode)
         else:
-            context = self._question_context(snapshot, action)
+            context = self._question_context(snapshot, action, coding_language)
             question = self._generate_valid_question(context, snapshot)
         if question is None or self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
@@ -908,7 +981,9 @@ class EvidenceWorkflow:
             "answer": turn.answer,
         }
 
-    def _question_context(self, snapshot: Snapshot, action: Action) -> dict[str, object]:
+    def _question_context(
+        self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None = None,
+    ) -> dict[str, object]:
         state = snapshot.objectives[snapshot.queue[0]]
         skill = next(s for s in snapshot.skills if s.jd_skill_id == state.objective.skill_id)
         allow_mode_switch = snapshot.config.mode == "MIXED"
@@ -1001,6 +1076,23 @@ class EvidenceWorkflow:
             guidance_parts.append("Use a genuinely different case from the source questions, preserving the rubric. "
                                   "Set requires_code=true only if the task requires written code. "
                                   "In VOICE the candidate can type code and optionally explain it aloud.")
+        if turn_mode in (Mode.CODING, Mode.DEBUGGING):
+            previous_spec = history_turns[-1].question.coding_spec if action == Action.CLARIFY and history_turns else None
+            language = coding_language or (previous_spec.language if previous_spec else required_language(
+                skill.jd_skill_id, skill.jd_skill_name, state.objective.claim,
+            ))
+            if language:
+                context["coding_language"] = language
+                contract["coding_language"] = language
+                guidance_parts.append(f"Keep the exercise in {language}. Any coding_spec must use language={language}.")
+        if coding_language:
+            context["require_coding_spec"] = True
+            guidance_parts.append(
+                "The candidate selected this language for an algorithm/data structures exercise. "
+                "Ask one executable problem evaluating the algorithm. Supply a starter without the solution, "
+                "sample and hidden cases, and a complete reference_solution. "
+                "For SQL, phrase it as an equivalent data-processing task executable in SQLite and supply setup_sql."
+            )
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         return context
@@ -1125,7 +1217,7 @@ class EvidenceWorkflow:
                 if verdict == "ALIGNED":
                     event("question.generated", attempts=attempt + 1,
                           gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
-                    return sanitize_coding_spec(question, runner=self.code_runner)
+                    return self._finalize_coding_spec(question, context)
                 failure = verdict
                 last_verdict = verdict
                 if verdict not in _HARD_ALIGNMENT_VERDICTS and question is not None:
@@ -1136,7 +1228,7 @@ class EvidenceWorkflow:
                         if fallback_q is not None:
                             event("question.generated", attempts=attempt + 1,
                                   gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
-                            return sanitize_coding_spec(fallback_q, runner=self.code_runner)
+                            return self._finalize_coding_spec(fallback_q, context)
                 context["rejected_draft"] = question.text
                 rejected_drafts.append(question.text)
                 if len(rejected_drafts) > 1:
@@ -1170,8 +1262,13 @@ class EvidenceWorkflow:
         if fallback is not None:
             event("question.generated", attempts=GENERATION_ATTEMPTS,
                   gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
-            return sanitize_coding_spec(fallback, runner=self.code_runner)
+            return self._finalize_coding_spec(fallback, context)
         raise QuestionUnavailableError("AI chưa tạo được câu hỏi phù hợp. Dữ liệu đã lưu được giữ nguyên; vui lòng thử lại.")
+
+    def _finalize_coding_spec(self, question: Question, context: dict[str, object]) -> Question:
+        if context.get("require_coding_spec"):
+            return question
+        return sanitize_coding_spec(question, runner=self.code_runner, reference_cache=self._reference_verifications)
 
     @staticmethod
     def _fall_back_to_jd(context: dict[str, object]) -> bool:
@@ -1277,7 +1374,29 @@ class EvidenceWorkflow:
         elif rejected_seen and (normalized in rejected_seen or original in rejected_seen):
             hard_errors.append("The draft repeats a previously rejected question; write a substantially revised question instead")
             repeated = True
+        if not hard_errors:
+            coding_error = self._question_coding_error(question, context)
+            if coding_error:
+                hard_errors.append(coding_error)
         return question, hard_errors, soft_errors, repeated
+
+    def _question_coding_error(self, question: Question, context: dict[str, object]) -> str:
+        language = context.get("coding_language")
+        spec = question.coding_spec
+        if language and spec is not None and spec.language != language:
+            return f"Use coding_spec.language={language}, as specified by the question contract."
+        if not context.get("require_coding_spec"):
+            return ""
+        if spec is None or not spec.starter_code.strip() or not spec.reference_solution.strip() or not (
+            spec.sample_tests and spec.hidden_tests
+        ):
+            return f"Provide a {language} starter, sample and hidden tests, and reference solution."
+        verified = sanitize_coding_spec(
+            question, runner=self.code_runner, strict_reference=True, reference_cache=self._reference_verifications,
+        )
+        if verified.coding_spec is None:
+            return f"Provide a valid {language} coding spec with a reference solution that passes all tests."
+        return ""
 
     @staticmethod
     def _prompt_objective(state: ObjectiveState, target_ids: list[str]) -> dict[str, object]:
@@ -1403,7 +1522,7 @@ class EvidenceWorkflow:
             event("dialogue.fallback", stage=stage, error_type=type(exc).__name__)
             return None
 
-    @staticmethod
-    def _result(snapshot: Snapshot) -> TransitionResult:
+    @classmethod
+    def _result(cls, snapshot: Snapshot) -> TransitionResult:
         snapshot.state_version += 1
-        return TransitionResult(snapshot=snapshot, public=public_session(snapshot))
+        return TransitionResult(snapshot=snapshot, public=public_session(snapshot, cls._coding_language_options(snapshot)))
