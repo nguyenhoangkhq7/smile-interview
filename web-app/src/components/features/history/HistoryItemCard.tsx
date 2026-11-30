@@ -1,88 +1,62 @@
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
+import { ArrowRight, CalendarDays, FileText, FolderOpen } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { IconClock } from '@/components/ui/icons';
 import type { SessionHistoryItem } from '@/services/historyService';
+import { attemptLabels, type AttemptStatus } from '@/services/applicationProfiles';
 import { cn } from '@/lib/utils';
-import { attemptLabels } from '@/services/applicationProfiles';
 
-interface HistoryItemCardProps {
-  item: SessionHistoryItem;
+const statusStyles: Record<AttemptStatus, string> = {
+  'Not started': 'bg-muted text-muted-foreground',
+  'In progress': 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+  Completed: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  'Stopped early': 'bg-muted text-muted-foreground',
+  Cancelled: 'bg-muted text-muted-foreground',
+};
+
+const dateFormat = new Intl.DateTimeFormat('vi-VN');
+function scoreLabel(item: SessionHistoryItem) {
+  if (item.status !== 'Completed' || item.overallScore == null) return 'Chưa có điểm';
+  return `Điểm ${item.overallScore}/${item.overallScore <= 10 ? 10 : 100}`;
 }
 
-function formatDate(dateStr: string): string {
-  try {
-    return new Date(dateStr).toLocaleDateString('vi-VN', {
-      year: 'numeric', month: 'numeric', day: 'numeric',
-    });
-  } catch {
-    return dateStr;
-  }
-}
-
-function formatScore(item: SessionHistoryItem): string {
-  if (item.status === 'Completed' && item.overallScore != null) {
-    return item.overallScore <= 10
-      ? `${item.overallScore}/10`
-      : `${item.overallScore}`;
-  }
-  return 'N/A';
-}
-
-export function HistoryItemCard({ item }: HistoryItemCardProps) {
-  const isCompleted = ['Completed', 'Stopped early', 'Cancelled'].includes(item.status);
-  const actionLink  = isCompleted
-    ? `/interview/session/${item.id}/result`
-    : `/interview/session/${item.id}`;
-
+export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
+  const isFinished = ['Completed', 'Stopped early', 'Cancelled'].includes(item.status);
+  const sessionUrl = `/interview/session/${item.id}`;
+  const date = new Date(item.date);
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-sm transition-all hover:border-brand-orange/30 hover:shadow-md sm:flex-row sm:items-center sm:justify-between">
-      {/* Content */}
-      <div className="flex-1 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-foreground">
-            {item.roleTitle || item.cvFilename || 'Không rõ vị trí'}
-          </span>
-          <Badge variant={isCompleted ? 'default' : 'secondary'} className={isCompleted
-            ? 'bg-brand-green/15 text-brand-green hover:bg-brand-green/25'
-            : 'bg-brand-orange/10 text-brand-orange hover:bg-brand-orange/20'
-          }>
-            {attemptLabels[item.status]}
-          </Badge>
-        </div>
-
-        {item.applicationProfileId && <Link className="text-sm text-brand-orange" href={`/applications/${item.applicationProfileId}`}>{item.applicationProfileTitle} · Lượt {item.attemptNumber}</Link>}
-
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-          <span><span className="font-medium text-foreground">Điểm:</span> {formatScore(item)}</span>
-          <span><span className="font-medium text-foreground">Ngày:</span> {formatDate(item.date)}</span>
+    <li className="grid gap-2.5 px-4 py-3 transition-colors hover:bg-muted/30 md:grid-cols-[minmax(0,1fr)_10.5rem_auto] md:items-center">
+      <div className="min-w-0">
+        <h3 className="text-sm leading-snug font-semibold wrap-anywhere">{item.roleTitle || item.cvFilename || 'Không rõ vị trí'}</h3>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <time dateTime={item.date} className="inline-flex items-center gap-1 tabular-nums">
+            <CalendarDays size={13} aria-hidden="true" />{Number.isNaN(date.getTime()) ? 'Chưa rõ ngày' : dateFormat.format(date)}
+          </time>
+          <span>{scoreLabel(item)}</span>
+          {item.applicationProfileId && (
+            <Link href={`/applications/${item.applicationProfileId}`}
+              className="inline-flex min-w-0 max-w-full items-center gap-1 text-foreground/75 hover:underline">
+              <FolderOpen size={13} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{item.applicationProfileTitle || 'Hồ sơ ứng tuyển'}{item.attemptNumber != null && ` · Lượt ${item.attemptNumber}`}</span>
+            </Link>
+          )}
         </div>
       </div>
-
-      {/* Actions */}
-      <div className="flex shrink-0 flex-wrap gap-2">
-        {!isCompleted && item.skillGapResults && (
-          <Link
-            href={`/interview/new?sessionId=${item.id}`}
-            className={cn(
-              buttonVariants({ variant: 'outline', size: 'sm' }),
-              "border-brand-green/30 text-brand-green hover:bg-brand-green/5"
-            )}
-          >
+      <span className={cn('inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-1 text-xs leading-none font-medium', statusStyles[item.status])}>
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{attemptLabels[item.status]}
+      </span>
+      <div className="flex flex-wrap items-center gap-2 md:min-w-51 md:justify-end">
+        {!isFinished && item.skillGapResults && (
+          <Link href={`/interview/new?sessionId=${item.id}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
             Xem kết quả CV
           </Link>
         )}
-        <Link
-          href={actionLink}
-          className={cn(
-            buttonVariants({ size: 'sm' }),
-            "bg-brand-orange text-white hover:bg-brand-orange-hover flex items-center gap-1.5"
-          )}
-        >
-          <IconClock size={13} />
-          {isCompleted ? 'Xem báo cáo' : 'Tiếp tục'}
+        <Link href={isFinished ? `${sessionUrl}/result` : sessionUrl}
+          className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}>
+          {isFinished ? <FileText size={14} aria-hidden="true" /> : null}
+          {isFinished ? 'Xem báo cáo' : 'Tiếp tục'}
+          {!isFinished ? <ArrowRight size={14} aria-hidden="true" /> : null}
         </Link>
       </div>
-    </div>
+    </li>
   );
 }
