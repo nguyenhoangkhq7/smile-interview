@@ -1,5 +1,15 @@
+import { isAxiosError } from 'axios';
 import axiosClient from '@/lib/axiosClient';
+import type { EligibilityReport } from './eligibility';
 import { useAuthStore } from '@/store/authStore';
+
+export type DocumentField = 'cv' | 'jd';
+
+export function documentUploadError(error: unknown) {
+  if (!isAxiosError<{ field?: DocumentField; message?: string }>(error) || error.response?.status !== 422) return null;
+  const { field, message } = error.response.data ?? {};
+  return (field === 'cv' || field === 'jd') && message ? { field, message } : null;
+}
 
 export type SemanticAlignment = 'MATCH' | 'PARTIAL' | 'MISSING';
 
@@ -27,7 +37,16 @@ export interface SkillGapResult {
   job_tasks?: JobTask[];
 }
 
+export interface ExtractedCvSkill {
+  skill_id: string;
+  skill_name?: string | null;
+  type: 'explicit' | 'implicit';
+  evidence_spans: string[];
+}
+
 export interface SkillGapReport {
+  eligibility?: EligibilityReport | null;
+  cv_skills?: ExtractedCvSkill[] | null;
   matching_score?: number | null;
   degraded: boolean;
 }
@@ -119,6 +138,13 @@ interface AnalysisJob {
 }
 
 export const cvJdMatchingService = {
+  async validateDocument(file: File, field: DocumentField, signal: AbortSignal): Promise<void> {
+    const form = new FormData();
+    form.append('kind', field.toUpperCase());
+    form.append('file', file);
+    await axiosClient.postForm('/api/v1/documents/validate', form, { signal, timeout: 30_000 });
+  },
+
   async ingestCvJd(
     sessionId: string,
     cvFile: File | null,
@@ -172,3 +198,4 @@ export const cvJdMatchingService = {
   },
 
 };
+

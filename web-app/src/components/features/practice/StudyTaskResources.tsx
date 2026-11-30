@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, type FormEvent, type RefObject } from 'react';
-import { BookOpen, Download, ExternalLink, FileUp, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, Eye, FileText, FileUp, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getStudyReferenceUrl, type StudyResource } from './studyPlan';
+import { StudyAttachmentPreview, type StudyAttachmentPreviewSource } from './StudyAttachmentPreview';
 
 export interface StudyTaskResourceActions {
   add: (title: string, url: string) => Promise<boolean>;
@@ -23,6 +24,8 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
   const [error, setError] = useState<string>();
   const [downloading, setDownloading] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [chosenFile, setChosenFile] = useState<File>();
+  const [preview, setPreview] = useState<StudyAttachmentPreviewSource>();
 
   async function saveLink(event: FormEvent<HTMLFormElement>, item?: StudyResource) {
     event.preventDefault();
@@ -55,25 +58,39 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
       return;
     }
     setError(undefined);
-    if (await actions.upload(file)) form.reset();
-    else setError('Không tải lên được tệp.');
+    if (await actions.upload(file)) {
+      form.reset();
+      setChosenFile(undefined);
+    } else setError('Không tải lên được tệp.');
   }
 
-  async function download(item: StudyResource) {
+  async function download(item: StudyResource, blob?: Blob) {
+    if (downloading !== null) return false;
     setError(undefined);
     setDownloading(item.id);
     try {
-      const url = URL.createObjectURL(await actions.download(item));
+      const url = URL.createObjectURL(blob ?? await actions.download(item));
       const link = document.createElement('a');
       link.href = url;
       link.download = item.fileName ?? item.title;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
     } catch {
       setError('Không tải xuống được tài liệu.');
+      return false;
     } finally {
       setDownloading(null);
     }
+  }
+
+  function viewAttachment(item: StudyResource) {
+    let request: Promise<Blob> | undefined;
+    setPreview({
+      name: item.fileName ?? item.title,
+      load: () => request ??= actions.download(item),
+      download: blob => download(item, blob),
+    });
   }
 
   return (
@@ -127,24 +144,25 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
                     <ExternalLink size={14} className="shrink-0 text-(--practice-muted) group-hover:text-(--practice-primary)" aria-hidden="true" />
                   </a>
                 ) : item.fileName ? (
-                  <button
-                    type="button"
-                    disabled={downloading !== null}
-                    onClick={() => void download(item)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-200/70 dark:bg-muted/70 text-(--practice-primary)">
-                      <Download size={15} aria-hidden="true" />
+                      <FileText size={15} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold text-foreground">{item.title}</span>
                       <span className="block truncate text-[11px] text-(--practice-muted)">{item.fileName}</span>
                     </span>
-                  </button>
+                  </div>
                 ) : (
                   <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
                 )}
                 <div className="flex shrink-0 gap-0.5">
+                  {item.fileName && !reference && <>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Xem trước ${item.title}`}
+                      onClick={() => viewAttachment(item)}><Eye aria-hidden="true" /></Button>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Tải xuống ${item.title}`}
+                      disabled={downloading !== null} onClick={() => void download(item)}><Download aria-hidden="true" /></Button>
+                  </>}
                   {reference && (
                     <Button
                       type="button"
@@ -194,13 +212,22 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
               <p className="flex items-center gap-1 text-[11px] font-bold tracking-wide text-(--practice-muted) uppercase">
                 <FileUp size={12} aria-hidden="true" /> Tệp đính kèm (≤ 10MB)
               </p>
-              <Input name="file" aria-label="Tệp ôn tập" type="file" required className="h-8 text-xs" />
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Input name="file" aria-label="Tệp ôn tập" type="file" required className="h-8 min-w-0 text-xs"
+                  onChange={event => setChosenFile(event.target.files?.[0])} />
+                {chosenFile && <Button type="button" variant="ghost" size="icon-sm"
+                  aria-label={`Xem trước ${chosenFile.name}`}
+                  onClick={() => setPreview({ name: chosenFile.name, load: () => Promise.resolve(chosenFile) })}>
+                  <Eye aria-hidden="true" />
+                </Button>}
+              </div>
               <Button type="submit" size="sm" variant="outline" className="w-full text-xs">Tải tệp lên</Button>
             </fieldset>
           </form>
         </div>
       </details>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {preview && <StudyAttachmentPreview source={preview} onClose={() => setPreview(undefined)} />}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 package fit.iuh.modules.study.controller;
 
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.evidence.EvidenceDtos.ChecklistRef;
 import fit.iuh.modules.study.dto.StudyPlanDtos.*;
 import fit.iuh.modules.study.entity.StudyTask;
 import fit.iuh.modules.study.entity.StudyTaskChecklistItem;
@@ -52,6 +53,24 @@ public class StudyPlanController {
     @GetMapping(PLAN + "/knowledge-gaps")
     public KnowledgeGaps gaps(@PathVariable UUID profileId, @AuthenticationPrincipal User user) {
         return service.gaps(profileId, user);
+    }
+
+    @GetMapping(PLAN + "/tasks/{taskId}/checklist/{itemId}/recheck")
+    public StudyPlanService.RecheckPreview recheckPreview(@PathVariable UUID profileId, @PathVariable long taskId,
+            @PathVariable long itemId, @AuthenticationPrincipal User user) {
+        return service.recheckPreview(profileId, user, new ChecklistRef(taskId, itemId));
+    }
+
+    @PostMapping(PLAN + "/tasks/{taskId}/checklist/{itemId}/recheck/confirm")
+    public StudyTaskChecklistItem confirmRecheck(@PathVariable UUID profileId, @PathVariable long taskId,
+            @PathVariable long itemId, @AuthenticationPrincipal User user, @Valid @RequestBody RecheckConfirmation input) {
+        return service.confirmRecheck(profileId, user, new ChecklistRef(taskId, itemId), input.sessionId());
+    }
+
+    @GetMapping(PLAN + "/tasks/{taskId}/rechecks")
+    public List<StudyPlanService.RecheckResult> rechecks(@PathVariable UUID profileId, @PathVariable long taskId,
+            @AuthenticationPrincipal User user) {
+        return service.rechecks(profileId, user, taskId);
     }
 
     @PostMapping(PLAN + "/tasks")

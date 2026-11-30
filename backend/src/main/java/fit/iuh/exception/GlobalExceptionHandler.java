@@ -23,6 +23,12 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(DocumentValidationException.class)
+    public ResponseEntity<java.util.Map<String, String>> handleDocumentValidation(DocumentValidationException ex) {
+        return ResponseEntity.unprocessableEntity().body(java.util.Map.of(
+                "field", ex.getField(), "errorCode", ex.getErrorCode(), "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     public ResponseEntity<java.util.Map<String, String>> handleStatus(org.springframework.web.server.ResponseStatusException ex) {
         return ResponseEntity.status(ex.getStatusCode()).body(java.util.Map.of("message", ex.getReason() == null ? "Request failed" : ex.getReason()));

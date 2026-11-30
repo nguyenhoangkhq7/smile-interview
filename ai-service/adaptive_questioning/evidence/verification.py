@@ -54,8 +54,8 @@ def _collect_candidates(
         jd_spans = _verified_spans(objective.jd_evidence_spans, sources.jd)
         if jd_spans:
             verification.jd_by_objective[objective.objective_id] = jd_spans[0]
-        skill = skills[objective.skill_id]
-        if len(candidates) >= request.config.max_questions or skill.semantic_alignment == "MISSING":
+        skill = skills.get(objective.skill_id)
+        if skill is None or skill.semantic_alignment == "MISSING" or len(candidates) >= request.config.max_questions:
             continue
         cv_spans = _verified_spans(skill.cv_evidence_spans, sources.cv)
         if state.selected_mode is None and request.config.focused_question_mode is not None:

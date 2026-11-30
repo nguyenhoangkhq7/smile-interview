@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { usePracticeKnowledgeGaps } from '@/hooks/usePracticeProfiles';
 import { useStudyPlan } from '@/hooks/useStudyPlan';
 import { cn } from '@/lib/utils';
+import { hasOpenVerificationCriteria } from '@/lib/studyRecheck';
 import type { ApplicationProfile } from '@/services/applicationProfiles';
 import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type StudyPlanDetails, type StudyPlanView } from '@/services/studyPlans';
 import {
@@ -27,11 +28,11 @@ import { Dialog } from '@/components/ui/dialog';
 import { StudyKanban } from './StudyKanban';
 import { StudyGapCard, type StudyGap, type StudyGapActions } from './StudyGapCard';
 import { StudyGapTaskDialog } from './StudyGapTaskDialog';
+import { buildStudyGaps } from './studyGaps';
 import styles from './practice.module.css';
 
 const panelStyle = 'flex min-w-0 flex-col rounded-2xl border border-slate-100 dark:border-border bg-card p-4 shadow-xs sm:p-5';
 const workspacePanelStyle = cn(panelStyle, 'min-h-0 gap-4');
-const workspaceScrollStyle = 'min-h-0 flex-1 xl:overflow-y-auto';
 const mutedText = 'text-sm leading-6 text-(--practice-muted)';
 type StudyProgress = PlanProgress & { targetCompletionPercent: number };
 type PlanView = 'kanban' | 'mind-map';
@@ -142,21 +143,11 @@ function ProgressSummary({ progress }: { progress: StudyProgress }) {
   );
 }
 
-function ObjectiveGaps({ suggestions, actions }: { suggestions: ObjectiveSuggestion[]; actions?: StudyGapActions }) {
-  const visible = suggestions.filter(objective => objective.criteria.some(isCriterionRecommended));
-  if (!visible.length) return <p className={mutedText}>Không có lỗ hổng kiến thức nào cần luyện tập.</p>;
-  return <div className="space-y-3">
-    <p className="text-xs leading-5 text-(--practice-muted)">Chọn mục tiêu để xem và chỉnh checklist. Tiêu chí chưa đánh giá không được xem là điểm yếu.</p>
-    {visible.map(objective => <StudyGapCard key={objective.objectiveId}
-      gap={{ skillId: objective.skillId, source: objective.source, objective }} actions={actions} />)}
-  </div>;
-}
-
-function KnowledgeGaps({ profile, request, compact = false, actions }: {
+function KnowledgeGaps({ profile, request, items, actions }: {
   profile: ApplicationProfile;
   request: ReturnType<typeof usePracticeKnowledgeGaps>;
-  compact?: boolean;
-  actions?: StudyGapActions;
+  items: readonly StudyGap[];
+  actions: StudyGapActions;
 }) {
   const hasResult = profile.attempts.some((attempt) => finishedAttempt(attempt) && attempt.answeredCount > 0);
   const attempt = activeAttempt(profile.attempts);
@@ -167,44 +158,34 @@ function KnowledgeGaps({ profile, request, compact = false, actions }: {
     : attempt ? 'Phỏng vấn thử ngay' : 'Mở hồ sơ để phỏng vấn';
   const { state, retry } = request;
   const data = state.status === 'ready' ? state.data : null;
+  const sorted = [...items].sort((left, right) => Number(right.remaining > 0) - Number(left.remaining > 0));
 
   return (
-    <section className={workspacePanelStyle}>
-      <PanelHeading icon={Radar} title="Lỗ hổng kiến thức" subtitle="Kỹ năng cần cải thiện" />
-      <div className={cn(workspaceScrollStyle, 'flex flex-col')}>
-        {state.status === 'loading' ? <p role="status" className={mutedText}>Đang tải kết quả kiểm chứng…</p> :
+    <section aria-label="Lỗ hổng kiến thức">
+      <h2 className="flex items-center gap-2 border-b px-3 py-2.5 text-sm font-bold">
+        <Radar size={16} aria-hidden="true" className="shrink-0 text-(--practice-primary)" />
+        Lỗ hổng kiến thức
+      </h2>
+      <div className="max-h-[min(58dvh,28rem)] overflow-y-auto overscroll-contain">
+        {state.status === 'loading' ? <p role="status" className={cn(mutedText, 'p-3')}>Đang tải lỗ hổng kiến thức…</p> :
           state.status === 'error' ? (
-            <div role="alert" className="space-y-2">
-              <p className={mutedText}>Không tải được kết quả kiểm chứng.</p>
+            <div role="alert" className="space-y-2 p-3">
+              <p className={mutedText}>Không tải được lỗ hổng kiến thức.</p>
               <Button type="button" variant="outline" size="sm" onClick={retry}>Thử lại</Button>
             </div>
           ) : data && data.completedAttempts > 0 ? (
-            <div className="space-y-3">
-              {actions && <p className="text-xs text-(--practice-muted)">Bấm thêm hoặc kéo thẻ vào cột để chuẩn bị đầu việc.</p>}
-              <ObjectiveGaps suggestions={data.objectiveSuggestions} actions={actions} />
-              {data.notAssessedSkillIds.length > 0 && <p className={mutedText}>{data.notAssessedSkillIds.length} kỹ năng chưa đánh giá.</p>}
-            </div>
+            sorted.length ? <ul className="divide-y">
+              {sorted.map(gap => <li key={gap.objective.objectiveId}><StudyGapCard gap={gap} actions={actions} /></li>)}
+            </ul> : <p className={cn(mutedText, 'p-3')}>Chưa ghi nhận lỗ hổng cần ôn thêm.</p>
           ) : (
-        <div className={cn('my-auto flex flex-col items-center gap-3 py-7 text-center',
-          compact && 'items-start py-0 text-left sm:flex-row sm:items-center sm:justify-between')}>
-          {!compact && (
-            <span className="grid size-12 place-items-center rounded-xl bg-(--practice-pale) text-(--practice-primary)">
-              <Radar size={24} aria-hidden="true" />
-            </span>
+            <div className="space-y-2.5 p-3">
+              <p className={mutedText}>{hasResult ? 'Chưa có lỗ hổng cho phiên đánh giá đã chọn.'
+                : 'Hoàn thành một lượt phỏng vấn để nhận đánh giá theo kỹ năng.'}</p>
+              <Link href={href} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {action} <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
           )}
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold">Chưa có kết quả kiểm chứng</h3>
-            <p className={mutedText}>
-              {hasResult
-                ? 'Bạn có thể xem các kỹ năng cần cải thiện trong phần đánh giá của hồ sơ ứng tuyển.'
-                : 'Hoàn thành một lượt phỏng vấn AI để nhận đánh giá theo kỹ năng.'}
-            </p>
-          </div>
-          <Link href={href} className={cn(buttonVariants({ variant: 'secondary' }), 'h-auto min-h-9 flex-wrap whitespace-normal rounded-full bg-(--practice-pale) px-3 py-1.5 text-xs hover:bg-(--practice-blue)')}>
-            {action} <ArrowRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
-        )}
       </div>
     </section>
   );
@@ -259,8 +240,9 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   profile: ApplicationProfile;
   initialPlan: StudyPlanView;
 }) {
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-  const [gapDraft, setGapDraft] = useState<{ objective: ObjectiveSuggestion; status: StudyTaskStatus } | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(() =>
+    typeof window === 'undefined' ? null : Number(new URLSearchParams(window.location.search).get('task')) || null);
+  const [gapDraft, setGapDraft] = useState<{ objective: ObjectiveSuggestion; coveredIds: ReadonlySet<string>; status: StudyTaskStatus } | null>(null);
   const gapSource = useRef<StudyGap | null>(null);
   const gapsDetailsRef = useRef<HTMLDetailsElement>(null);
   const [view, setView] = useState<PlanView>('kanban');
@@ -290,7 +272,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     ? profile.attempts.find((attempt) => attempt.id === plan.sourceSessionId && attempt.status === 'Completed')?.number ?? 0
     : profile.attempts.filter((attempt) => attempt.status === 'Completed').reduce((latest, attempt) => Math.max(latest, attempt.number), 0);
   const notAssessedSkillIds = new Set(knowledgeGapData?.notAssessedSkillIds ?? []);
-  const gapCount = recommendedObjectives.length;
+  const studyGaps = buildStudyGaps(recommendedObjectives, storedTasks);
+  const gapCount = studyGaps.filter(gap => gap.remaining > 0).length;
   const tasks = storedTasks.map((task) => ({
     ...task,
     gapNeedsConfirmation: task.gapSourceObjectiveId ? Boolean(
@@ -424,13 +407,27 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   }
 
   function createTaskFromGap(gap: StudyGap, status: StudyTaskStatus) {
+    if (disabled || gap.remaining === 0) return Promise.resolve(false);
+    if (status === 'DONE') {
+      toast.error('Hãy thêm đầu việc vào Cần ôn hoặc Đang ôn để hoàn thành các tiêu chí trước.');
+      return Promise.resolve(false);
+    }
     if (gapsDetailsRef.current) gapsDetailsRef.current.open = false;
-    setGapDraft({ objective: gap.objective, status });
+    setGapDraft({ objective: gap.objective, coveredIds: gap.coveredIds, status });
     return Promise.resolve(true);
+  }
+
+  function openGapTask(taskId: number) {
+    if (gapsDetailsRef.current) gapsDetailsRef.current.open = false;
+    setSelectedTaskId(taskId);
   }
 
   function guardParentDone(task: StudyTask, nextStatus?: StudyTaskStatus): boolean {
     if (nextStatus !== 'DONE') return true;
+    if (task.status !== 'DONE' && hasOpenVerificationCriteria(task)) {
+      toast.error('Hoàn thành các tiêu chí trong checklist trước khi chuyển đầu việc sang Đã xong.');
+      return false;
+    }
     const incomplete = findIncompleteDescendants(storedTasks, task.id);
     if (incomplete.length === 0) return true;
     toast.error('Hoàn thành các đầu việc con trước khi đánh dấu đầu việc cha là đã xong.');
@@ -483,12 +480,20 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     return Boolean(result);
   }
 
-  const inspector = selectedTask && <PracticeTaskInspector key={selectedTask.id} task={selectedTask}
+  const inspector = selectedTask && <PracticeTaskInspector key={selectedTask.id} task={selectedTask} profileId={profile.id}
     disabled={disabled} skillIds={skillIds} onUpdate={(update) => updateTask(selectedTask, update)}
     onDelete={() => deleteTask(selectedTask)}
     checklist={{
       add: async (content, sortOrder) => Boolean(await save(() => studyPlans.addChecklist(profile.id, selectedTask.id, content, sortOrder))),
       update: async (item) => Boolean(await save(() => studyPlans.updateChecklist(profile.id, selectedTask.id, item))),
+      confirm: async (itemId, sessionId) => {
+        const confirmed = await save(async () => {
+          await studyPlans.confirmRecheck(profile.id, selectedTask.id, itemId, sessionId);
+          return true;
+        });
+        if (confirmed) gaps.retry();
+        return Boolean(confirmed);
+      },
       remove: (item) => save(() => studyPlans.deleteChecklist(profile.id, selectedTask.id, item.id)),
     }}
     resources={{
@@ -516,10 +521,10 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           </Link>
         </div>
         <ProgressSummary progress={progress} />
-        <details ref={gapsDetailsRef} className="relative order-3 sm:order-none group">
+        <details ref={gapsDetailsRef} className="order-3 sm:relative sm:order-none">
           <summary
             aria-label="Lỗ hổng kiến thức"
-            title={`Lỗ hổng kiến thức (${gapCount} nội dung)`}
+            title={`Lỗ hổng kiến thức (${gapCount} mục cần thêm đầu việc)`}
             className="flex flex-col items-center justify-center size-10 cursor-pointer list-none rounded-xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 hover:bg-slate-100/90 dark:hover:bg-muted/90 transition-all text-slate-700 dark:text-foreground hover:border-slate-300 dark:hover:border-border focus-visible:outline-2 focus-visible:outline-(--practice-primary) [&::-webkit-details-marker]:hidden"
           >
             <Radar size={15} className={cn(gapCount > 0 && "text-(--practice-primary)")} aria-hidden="true" />
@@ -532,12 +537,12 @@ export function PracticePlanBoard({ profile, initialPlan }: {
               {gaps.state.status === 'loading' ? '·' : gapCount}
             </span>
           </summary>
-          <div className="absolute right-0 top-12 z-50 max-h-[65vh] w-[min(90vw,24rem)] overflow-y-auto rounded-2xl border border-slate-200 dark:border-border bg-card p-3 shadow-xl">
+          <div className="absolute inset-x-1 top-full z-50 mt-2 overflow-hidden rounded-xl border bg-card shadow-xl sm:right-0 sm:left-auto sm:w-[min(90vw,24rem)]">
             <KnowledgeGaps
               profile={profile}
               request={gaps}
-              compact
-              actions={{ source: gapSource, disabled, add: (gap) => createTaskFromGap(gap, 'TODO') }}
+              items={studyGaps}
+              actions={{ source: gapSource, disabled, canDrag: !isMindMap, add: (gap) => createTaskFromGap(gap, 'TODO'), openTask: openGapTask }}
             />
           </div>
         </details>
@@ -711,7 +716,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       )}
       {inspector}
       {gapDraft && <StudyGapTaskDialog key={gapDraft.objective.objectiveId} objective={gapDraft.objective}
-        status={gapDraft.status} disabled={disabled} onCreate={createTask} onClose={() => setGapDraft(null)} />}
+        coveredIds={gapDraft.coveredIds} status={gapDraft.status} disabled={disabled}
+        onCreate={createTask} onClose={() => setGapDraft(null)} />}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
           <StudyPlanSettings plan={plan} attempts={profile.attempts} disabled={disabled} onSave={updatePlan} onClose={() => setSettingsOpen(false)} />
       </Dialog>

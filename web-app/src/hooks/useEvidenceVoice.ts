@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { EvidenceSession, conversationPhase, voiceTurn, interviewError } from '@/services/evidenceInterview';
+import { EvidenceSession, conversationPhase, isCodeTurn, voiceTurn, interviewError } from '@/services/evidenceInterview';
 import { interviewVoice, VoiceTurn, type RecognitionResult } from '@/services/interviewVoice';
 import { encodeWav, VoiceDetector } from '@/lib/voiceAudio';
 import { SimliAvatar } from '@/lib/simliAvatar';
@@ -10,18 +10,18 @@ interface Options {
   id: string; session: EvidenceSession | null; answer: string; busy: boolean; suspended: boolean;
   setAnswer: (text: string) => void;
   videoRef: RefObject<HTMLVideoElement | null>; audioRef: RefObject<HTMLAudioElement | null>;
-  submit: (text: string) => Promise<EvidenceSession | null | undefined>;
+  submit: (text: string, code?: string) => Promise<EvidenceSession | null | undefined>;
   nextConversation?: () => Promise<EvidenceSession | null | undefined>;
 }
 interface VoiceState {
   enabled: boolean; paused: boolean; listening: boolean; speaking: boolean;
-  loadingSpeech: boolean; transcribing: boolean; countdown: boolean; retryAvailable: boolean;
-  error: string; avatarReady: boolean;
+  loadingSpeech: boolean; transcribing: boolean; countdown: boolean;
+  error: string; recognitionError: string; avatarReady: boolean;
   captions: string; review: Review | null;
 }
 interface Review { segment: number; audio: string; text: string; alternative?: string; unavailable: boolean }
 const initial: VoiceState = { enabled: false, paused: false, listening: false, speaking: false,
-  loadingSpeech: false, transcribing: false, countdown: false, retryAvailable: false, error: '', avatarReady: false,
+  loadingSpeech: false, transcribing: false, countdown: false, error: '', recognitionError: '', avatarReady: false,
   captions: '', review: null };
 type Recording = { audio: string; turn: VoiceTurn; generation: number; segment: number; phase: 'preview' | 'final' };
 type Segment = { preview: string; text: string; resolved: boolean; review: Review | null };
@@ -124,12 +124,22 @@ class VoiceConversation {
     const phase = conversationPhase(session);
     if (phase === 'CLOSING' && this.paused) { this.paused = false; this.emit({ paused: false }); }
     const next = voiceTurn(session);
-    if (!session || session.session_id !== options.id || (!next && !session.awaiting_question)) {
+    if (!session || session.session_id !== options.id || (!next && !session.awaiting_question && !session.submission)) {
       this.stop(); this.update(initial); return;
     }
     const acceptingSpeech = next !== null && (phase === 'SELF_INTRODUCTION' || phase === 'INTERVIEW');
     this.microphone?.getAudioTracks().forEach(track => { track.enabled = acceptingSpeech && !this.paused; });
-    if (this.turn?.turn_id !== next?.turn_id || this.turn?.expected_state_version !== next?.expected_state_version) {
+    const sameTurnVersionBump = Boolean(
+      this.turn && next
+      && this.turn.turn_id === next.turn_id
+      && this.turn.expected_state_version !== next.expected_state_version,
+    );
+    if (sameTurnVersionBump && next) {
+      // Clarify/Hint bumps state_version on the same turn; preserve in-progress spoken draft and segments.
+      this.turn = next;
+      for (const item of this.queue) item.turn = next;
+      if (this.failed) this.failed.turn = next;
+    } else if (this.turn?.turn_id !== next?.turn_id || this.turn?.expected_state_version !== next?.expected_state_version) {
       this.generation++; this.cancelTimer(); this.cancelSpeech(); this.recognitionAbort?.abort();
       this.queue = []; this.failed = null; this.detector.reset(); this.submitting = false;
       this.segments = []; this.contextFrames = []; this.contextMs = 0; this.segment = 0; this.baseDraft = options.answer;
@@ -137,7 +147,7 @@ class VoiceConversation {
       if (this.announcedTurn !== next?.turn_id) this.announcedTurn = '';
       // Reloading the introduction resumes listening without repeating the greeting.
       if (next && phase === 'SELF_INTRODUCTION') this.announcedTurn = next.turn_id;
-      this.emit({ retryAvailable: false, error: '', listening: false, captions: '', review: null });
+      this.emit({ recognitionError: '', error: '', listening: false, captions: '', review: null });
     }
     if (!next) return;
     if (options.suspended || options.busy) {
@@ -233,7 +243,7 @@ class VoiceConversation {
     else if (result.ended) { this.finishContext(); void this.drain(); }
     if (!this.paused && (this.failed || this.queue.filter(item => item.phase === 'final').length >= 4)) {
       this.pause(true);
-      this.emit({ error: 'Nhận diện chưa theo kịp. Bản ghi đã được giữ; hãy chờ xử lý rồi tiếp tục nghe.' });
+      if (!this.failed) this.emit({ error: 'Nhận diện chưa theo kịp. Bản ghi đã được giữ; hãy chờ xử lý rồi tiếp tục nghe.' });
     }
   }
 
@@ -327,7 +337,7 @@ class VoiceConversation {
         } catch (error) {
           if (recording.phase === 'final' && !abort.signal.aborted && recording.generation === this.generation) {
             this.failed = recording; this.cancelTimer();
-            this.emit({ retryAvailable: true, error: interviewError(error) });
+            this.emit({ recognitionError: interviewError(error) || 'Chưa nhận diện được lời nói. Hãy thử lại.' });
           }
           // Preview failures do not discard audio: the contextual final request still owns it.
         } finally {
@@ -346,34 +356,44 @@ class VoiceConversation {
   retry() {
     if (!this.failed || this.failed.generation !== this.generation) return;
     this.queue.unshift(this.failed); this.failed = null;
-    this.emit({ retryAvailable: false, error: '' }); void this.drain();
+    this.emit({ recognitionError: '', error: '' }); void this.drain();
   }
   discard() {
     if (this.failed) {
       // An explicit discard removes the failed segment; a preview can never stand in for it.
       this.segments[this.failed.segment] = { preview: '', text: '', resolved: true, review: null };
     }
-    this.failed = null; this.publishRecognition(); this.emit({ retryAvailable: false, error: '' }); void this.drain();
+    this.failed = null; this.publishRecognition(); this.emit({ recognitionError: '', error: '' }); void this.drain();
+  }
+  clearDraft() {
+    this.generation++;
+    this.cancelTimer();
+    this.recognitionAbort?.abort();
+    this.queue = []; this.failed = null; this.detector.reset();
+    this.segments = []; this.contextFrames = []; this.contextMs = 0; this.segment = 0;
+    this.baseDraft = ''; this.draft = '';
+    this.current().setAnswer('');
+    this.emit({ captions: '', recognitionError: '', review: null, error: '', listening: false });
   }
 
   private scheduleSubmit() {
     this.cancelTimer();
     const options = this.current();
-    if (!this.auto || this.paused || options.suspended || options.busy || this.submitting || this.detector.active
+    if (isCodeTurn(options.session?.pending_turn) || !this.auto || this.paused || options.suspended || options.busy || this.submitting || this.detector.active
       || !this.canSubmit() || this.playing || this.speechAbort || !this.draft.trim()) return;
     const generation = this.generation;
     this.emit({ countdown: true });
     this.timer = setTimeout(async () => {
       this.timer = null; this.emit({ countdown: false });
       const latest = this.current();
-      if (this.closed || this.paused || latest.suspended || latest.busy || this.detector.active
+      if (isCodeTurn(latest.session?.pending_turn) || this.closed || this.paused || latest.suspended || latest.busy || this.detector.active
         || !this.canSubmit() || generation !== this.generation) return;
       this.beforeSubmit();
       const next = await latest.submit(this.draft);
       this.submitting = false;
       // No automatic retry of paid grading; leave the exact draft/request ID for a manual retry.
       if (!next) this.emit({ error: 'Chưa gửi được câu trả lời. Nội dung vẫn được giữ; hãy bấm Gửi để thử lại.' });
-    }, 500);
+    }, 1800);
   }
 
   stop() {
@@ -414,16 +434,17 @@ export function useEvidenceVoice(options: Options) {
       setState({ ...initial, error: interviewError(error) });
     } finally { setStarting(false); }
   };
-  const submit = async (response?: string) => {
+  const submit = async (response?: string, code?: string) => {
     if (engine.current && !engine.current.canSubmit()) return;
     engine.current?.beforeSubmit();
-    try { return await latest.current.submit(response ?? latest.current.answer); }
+    try { return await latest.current.submit(response ?? latest.current.answer, code); }
     finally { engine.current?.afterSubmit(); }
   };
-  return { ...state, starting, automatic, silenceMs, enable, disable, submit,
+  return { ...state, retryAvailable: Boolean(state.recognitionError), starting, automatic, silenceMs, enable, disable, submit,
     pause: () => engine.current?.pause(!state.paused),
     replay: () => engine.current?.speak(), interrupt: () => engine.current?.cancelSpeech(),
     retry: () => engine.current?.retry(), discard: () => engine.current?.discard(),
+    clearDraft: () => engine.current?.clearDraft(),
     confirmReview: (segment: number, alternative: boolean) => engine.current?.confirmReview(segment, alternative),
     rejectReview: (segment: number) => { setAutomatic(false); engine.current?.rejectReview(segment); },
     cancelAuto: () => engine.current?.cancelTimer(),

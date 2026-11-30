@@ -15,7 +15,14 @@ export function VoiceToolbar({ room }: { room: VoiceInterviewRoom }) {
         <Button variant="ghost" size="icon" disabled={room.presenting} aria-pressed={voice.paused} aria-label={voice.paused ? 'Tiếp tục nghe' : 'Tạm dừng micro'} title={voice.paused ? 'Tiếp tục nghe' : 'Tạm dừng micro'} onClick={voice.pause}>{voice.paused ? <Play size={18} /> : <MicOff size={18} />}</Button>
         <Button variant="ghost" size="icon" disabled={room.busy || voice.paused || room.session?.awaiting_question} aria-label="Nghe lại câu hỏi" title="Nghe lại câu hỏi" onClick={() => void voice.replay()}><RotateCcw size={18} /></Button>
         {(voice.speaking || voice.loadingSpeech) && <Button variant="ghost" size="icon" onClick={room.interrupt} aria-label="Dừng giọng đọc" title="Dừng giọng đọc"><VolumeX size={18} /></Button>}
-        {!room.presenting && room.interview.answer.trim() && <Button disabled={room.cannotSubmit} onClick={() => void voice.submit()}><Check size={16} />Tôi đã trả lời xong</Button>}
+        {!room.presenting && !room.session?.pending_turn?.requires_code && (room.interview.answer.trim() || (room.hasCodeEditor && room.code.trim())) && (
+          <Button
+            disabled={room.cannotSubmit}
+            onClick={() => void voice.submit(room.interview.answer, room.hasCodeEditor && room.code.trim() ? room.code : undefined)}
+          >
+            <Check size={16} />Tôi đã trả lời xong
+          </Button>
+        )}
       </>}
       {room.phase === 'CLOSING' && !voice.enabled && <Button variant="ghost" disabled={room.busy} onClick={room.continueConversation}>Xem kết quả</Button>}
       <Button variant="ghost" size="icon" aria-label="Tùy chỉnh cuộc trò chuyện" title="Tùy chỉnh cuộc trò chuyện" onClick={() => room.setSettingsOpen(true)}><SlidersHorizontal size={18} /></Button>
@@ -45,8 +52,11 @@ export function VoiceSettings({ room, onStop }: { room: VoiceInterviewRoom; onSt
 
 export function VoiceRecovery({ room }: { room: VoiceInterviewRoom }) {
   const { voice } = room;
-  if (!voice.error) return null;
-  return <div role="alert" className={styles.error}><AlertCircle size={17} /><div><p>{voice.error}</p><div className={styles.retryActions}>
+  const error = voice.recognitionError || voice.error;
+  if (!error) return null;
+  return <div role="alert" className={styles.error}><AlertCircle size={17} /><div><p>{error}</p>
+    {voice.retryAvailable && <p>Bản ghi còn trong tab này. Hãy giữ tab mở để thử lại.</p>}
+    <div className={styles.retryActions}>
     {voice.retryAvailable && <><Button size="sm" variant="outline" onClick={voice.retry}>Nhận diện lại bản ghi</Button><Button size="sm" variant="ghost" onClick={voice.discard}>Bỏ đoạn ghi lỗi</Button></>}
     {room.presenting && <><Button size="sm" variant="outline" disabled={room.busy} onClick={() => void (voice.enabled ? voice.replay() : voice.enable())}>Thử lại giọng đọc</Button><Button size="sm" variant="ghost" disabled={room.busy} onClick={room.continueConversation}>{room.phase === 'CLOSING' ? 'Xem kết quả' : 'Tiếp tục trò chuyện'}</Button></>}
   </div></div></div>;

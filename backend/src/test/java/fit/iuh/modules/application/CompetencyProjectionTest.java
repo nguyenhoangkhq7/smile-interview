@@ -121,6 +121,11 @@ class CompetencyProjectionTest {
         var first = attempt(1, Map.of("sql", BELOW), "A");
         var second = attempt(2, Map.of("sql", AT), "B");
         assertThat(sql(view(first, second)).assessment()).isEqualTo(VERIFY);
+        assertThat(sql(view(first, second)).objectives().getFirst().criteria().getFirst().trend()).isEqualTo("IMPROVING");
+        var unknown = attempt(3, Map.of("sql", INSUFFICIENT), "query C");
+        var unconfirmed = sql(view(first, second, unknown)).objectives().getFirst().criteria().getFirst();
+        assertThat(unconfirmed.assessment()).isEqualTo(VERIFY);
+        assertThat(unconfirmed.trend()).isNull();
         var repeated = attempt(3, Map.of("sql", AT), " B  ");
         assertThat(sql(view(first, second, repeated)).assessment()).isEqualTo(VERIFY);
         var confirmation = attempt(4, Map.of("sql", AT), "C");
@@ -132,7 +137,9 @@ class CompetencyProjectionTest {
         var second = attempt(2, Map.of("sql", BELOW), "B");
         var third = attempt(3, Map.of("sql", BELOW), "C");
         assertThat(sql(view(first, second)).assessment()).isEqualTo(VERIFY);
+        assertThat(sql(view(first, second)).objectives().getFirst().criteria().getFirst().trend()).isEqualTo("DECLINING");
         assertThat(sql(view(first, second, third)).assessment()).isEqualTo(BELOW);
+        assertThat(sql(view(first, second, third)).objectives().getFirst().criteria().getFirst().trend()).isNull();
     }
 
     @Test void easierUnmeasuredAndUngroundedEvidenceCannotReplaceVerifiedAbility() {
@@ -244,5 +251,75 @@ class CompetencyProjectionTest {
         View result = view(currentRun);
         assertThat(result.incompatibleAssessments()).isZero();
         assertThat(sql(result).assessment()).isEqualTo(AT);
+    }
+
+    @Test void practiceSessionsAreIsolatedAndTimelineTracksWeightedProgression() {
+        profile.setSkillGapJson("[{\"jd_skill_id\":\"sql\",\"semantic_alignment\":\"MISSING\",\"importance_weight\":0.9},"
+                + "{\"jd_skill_id\":\"java\",\"semantic_alignment\":\"MATCH\",\"importance_weight\":0.4}]");
+        var practice = attempt(1, Map.of("sql", AT), "P1");
+        practice.snapshot().putObject("config").put("session_purpose", "PRACTICE");
+        var assess1 = attempt(2, Map.of("java", AT), "A1");
+        var assess2 = attempt(3, Map.of("sql", AT), "A2");
+
+        View result = view(practice, assess1, assess2);
+        assertThat(result.practiceAttempts()).isEqualTo(1);
+        assertThat(result.completedAttempts()).isEqualTo(2);
+        assertThat(result.timeline()).hasSize(2);
+        assertThat(result.timeline().get(0).weightedReadinessPercent()).isEqualTo(33);
+        assertThat(result.timeline().get(1).weightedReadinessPercent()).isEqualTo(100);
+        assertThat(result.timeline().get(1).essentialCriteriaMet()).isEqualTo(2);
+    }
+
+    @Test void l4DesignStretchProbeGrantsAboveTargetAndImprovingVerificationShowsProgressExplanation() {
+        var blueprint = (ObjectNode) json.read(profile.getBlueprintJson());
+        ObjectNode sqlDef = (ObjectNode) blueprint.path("objectives").get(0);
+        sqlDef.put("target_depth", 4).put("extension_depth", 4);
+        profile.setBlueprintJson(blueprint.toString());
+
+        var l4Run = attempt(1, Map.of("sql", ABOVE), "design-core");
+        state(l4Run).set("objective", sqlDef.deepCopy());
+        ((ObjectNode) state(l4Run).path("evidence_history").get(0)).put("question_depth", 4).put("performance", "AT_TARGET");
+        ((ObjectNode) state(l4Run).path("criterion_results").path("sql-c1")).put("question_depth", 4).put("performance", "AT_TARGET");
+        ObjectNode stretch = ((ObjectNode) state(l4Run).path("evidence_history").get(0)).deepCopy()
+                .put("turn_id", "l4-stretch").put("question_depth", 4).put("performance", "ABOVE").put("is_extension", true);
+        ((ArrayNode) state(l4Run).path("evidence_history")).add(stretch);
+        ObjectNode stretchTurn = ((ObjectNode) l4Run.snapshot().path("turns").get(0)).deepCopy()
+                .put("turn_id", "l4-stretch").put("action", "PROBE_DEEPER");
+        ((ArrayNode) l4Run.snapshot().path("turns")).add(stretchTurn);
+        assertThat(sql(view(l4Run)).assessment()).isEqualTo(ABOVE);
+
+        var firstFail = attempt(1, Map.of("java", BELOW), "java-A");
+        var secondPass = attempt(2, Map.of("java", AT), "java-B");
+        var javaObj = view(firstFail, secondPass).skills().getLast().objectives().getFirst();
+        assertThat(javaObj.assessment()).isEqualTo(VERIFY);
+        assertThat(javaObj.explanation()).contains("đang tiến bộ");
+    }
+
+    @Test void explicitInabilityPreservesNotDemonstratedInCompetencyProjection() {
+        var unable = attempt(1, Map.of("sql", NOT_DEMONSTRATED), "query-inability");
+        var sqlState = state(unable);
+        var ev = (ObjectNode) sqlState.path("evidence_history").get(0);
+        ev.put("observation", "NO_EVIDENCE")
+                .put("performance", "UNDETERMINED")
+                .put("explicit_inability", true)
+                .put("response_excerpt", "Em không biết.")
+                .put("rationale", "Ứng viên cho biết chưa trả lời được câu hỏi này.");
+        sqlState.putObject("criterion_results");
+        ((ObjectNode) unable.snapshot().path("turns").get(0)).put("answer", "Em không biết.");
+
+        View projected = view(unable);
+        assertThat(sql(projected).assessment()).isEqualTo(BELOW);
+        var objective = sql(projected).objectives().getFirst();
+        assertThat(objective.assessment()).isEqualTo(NOT_DEMONSTRATED);
+        var criterion = objective.criteria().getFirst();
+        assertThat(criterion.assessment()).isEqualTo(NOT_DEMONSTRATED);
+        assertThat(criterion.evidence()).hasSize(1);
+        assertThat(criterion.evidence().getFirst().responseExcerpt()).isEqualTo("Em không biết.");
+
+        // Subsequent AT_TARGET attempt triggers VERIFY with IMPROVING trend rather than skipping verification.
+        var improved = attempt(2, Map.of("sql", AT), "query-recovered");
+        var afterImprove = view(unable, improved);
+        assertThat(sql(afterImprove).assessment()).isEqualTo(VERIFY);
+        assertThat(sql(afterImprove).objectives().getFirst().criteria().getFirst().trend()).isEqualTo("IMPROVING");
     }
 }

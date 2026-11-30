@@ -9,11 +9,10 @@ import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
+import fit.iuh.modules.session.service.DocumentContentValidator;
+import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -40,6 +39,7 @@ public class DocumentUploadController {
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
     private final S3StorageService s3StorageService;
+    private final DocumentContentValidator validator;
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Transactional
@@ -63,17 +63,14 @@ public class DocumentUploadController {
         UUID userId = currentUser.getId();
 
         Session session = sessionRepository.lockById(sessionId)
-                .orElseGet(() -> {
-                    Session newSession = Session.builder()
+                .orElseGet(() -> Session.builder()
                             .id(sessionId)
                             .userId(userId)
                             .status("In progress")
                             .roleTitle(roleTitle != null ? roleTitle : "Software Engineer")
                             .interviewType(interviewType != null ? interviewType : "Technical")
                             .startedAt(LocalDateTime.now())
-                            .build();
-                    return sessionRepository.save(newSession);
-                });
+                            .build());
 
         if (!java.util.Objects.equals(userId, session.getUserId())) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -108,16 +105,20 @@ public class DocumentUploadController {
             session.setJobDescription(requestedJd);
         }
 
-        // Process CV
-        String resolvedCvText = cvText != null ? cvText : "";
+        Resume resume = session.getResume();
+        JobDescription jd = session.getJobDescription();
+        boolean hasNewCv = cvFile != null || (cvText != null && !cvText.isBlank());
+        boolean hasNewJd = jdFile != null || (jdText != null && !jdText.isBlank());
+        String resolvedCvText = resolveText(cvFile,
+                hasNewCv ? cvText : resume == null ? null : resume.getRawText(), Kind.CV);
+        String resolvedJdText = resolveText(jdFile,
+                hasNewJd ? jdText : jd == null ? null : jd.getRawText(), Kind.JD);
+
+        // Process CV once both documents have been validated.
         String cvFileName = session.getResume() != null ? session.getResume().getFileName() : "cv_text.txt";
         String cvFileUrl = null;
-        if (cvFile != null && !cvFile.isEmpty()) {
+        if (cvFile != null) {
             cvFileName = cvFile.getOriginalFilename() != null ? cvFile.getOriginalFilename() : "uploaded_cv.pdf";
-            String extracted = extractTextFromFile(cvFile);
-            if (!extracted.isBlank()) {
-                resolvedCvText = extracted;
-            }
             try {
                 String s3Key = "resumes/" + (userId != null ? userId : "guest") + "/" + System.currentTimeMillis() + "_" + cvFileName;
                 cvFileUrl = s3StorageService.uploadFile(s3Key, cvFile.getBytes(), cvFile.getContentType());
@@ -127,17 +128,6 @@ public class DocumentUploadController {
             }
         }
 
-        Resume resume = session.getResume();
-        boolean hasNewCv = (cvFile != null && !cvFile.isEmpty()) || (cvText != null && !cvText.isBlank());
-        boolean hasNewJd = (jdFile != null && !jdFile.isEmpty()) || (jdText != null && !jdText.isBlank());
-        if (!hasNewCv && (resume == null || (resume.getRawText() == null || resume.getRawText().isBlank()))) {
-            throw new IllegalArgumentException("CV chưa có nội dung trích xuất. Vui lòng tải lại CV.");
-        }
-        JobDescription existingJd = session.getJobDescription();
-        if (!hasNewJd && (existingJd == null || (existingJd.getRawText() == null || existingJd.getRawText().isBlank()))) {
-            throw new IllegalArgumentException("JD chưa có nội dung trích xuất. Vui lòng tải lại JD.");
-        }
-        if (hasNewCv && resolvedCvText.isBlank()) throw new IllegalArgumentException("Không thể trích xuất nội dung CV.");
         if (resume == null) {
             resume = Resume.builder()
                     .id(UUID.randomUUID())
@@ -153,23 +143,15 @@ public class DocumentUploadController {
                 resume.setFileUrl(cvFileUrl);
             }
             resume.setRawText(resolvedCvText);
-        } else {
-            resolvedCvText = resume.getRawText() != null ? resume.getRawText() : "";
-            cvFileName = resume.getFileName();
         }
         resume = resumeRepository.save(resume);
         session.setResume(resume);
 
         // Process JD
-        String resolvedJdText = jdText != null ? jdText : "";
         String jdFileName = session.getJobDescription() != null ? session.getJobDescription().getTitle() : "jd_text.txt";
         String jdFileUrl = null;
-        if (jdFile != null && !jdFile.isEmpty()) {
+        if (jdFile != null) {
             jdFileName = jdFile.getOriginalFilename() != null ? jdFile.getOriginalFilename() : "uploaded_jd.pdf";
-            String extracted = extractTextFromFile(jdFile);
-            if (!extracted.isBlank()) {
-                resolvedJdText = extracted;
-            }
             try {
                 String s3Key = "jds/" + (userId != null ? userId : "guest") + "/" + System.currentTimeMillis() + "_" + jdFileName;
                 jdFileUrl = s3StorageService.uploadFile(s3Key, jdFile.getBytes(), jdFile.getContentType());
@@ -179,8 +161,6 @@ public class DocumentUploadController {
             }
         }
 
-        if (hasNewJd && resolvedJdText.isBlank()) throw new IllegalArgumentException("Không thể trích xuất nội dung JD.");
-        JobDescription jd = session.getJobDescription();
         if (jd == null) {
             jd = JobDescription.builder()
                     .id(UUID.randomUUID())
@@ -198,9 +178,6 @@ public class DocumentUploadController {
                 jd.setFileUrl(jdFileUrl);
             }
             jd.setRawText(resolvedJdText);
-        } else {
-            resolvedJdText = jd.getRawText() != null ? jd.getRawText() : "";
-            jdFileName = jd.getTitle();
         }
         jd = jobDescriptionRepository.save(jd);
         session.setJobDescription(jd);
@@ -224,21 +201,7 @@ public class DocumentUploadController {
         ));
     }
 
-    private String extractTextFromFile(MultipartFile file) {
-        if (file == null || file.isEmpty()) return "";
-        String name = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
-        try {
-            byte[] bytes = file.getBytes();
-            if (name.endsWith(".pdf") || (file.getContentType() != null && file.getContentType().contains("pdf"))) {
-                try (PDDocument doc = Loader.loadPDF(bytes)) {
-                    PDFTextStripper stripper = new PDFTextStripper();
-                    return stripper.getText(doc).trim();
-                }
-            }
-            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
-        } catch (Exception e) {
-            log.warn("[DocumentUpload] Failed to parse file {}: {}", name, e.getMessage());
-            return "";
-        }
+    private String resolveText(MultipartFile file, String text, Kind kind) {
+        return file != null ? validator.extractAndValidate(file, kind) : validator.validateText(text, kind);
     }
 }

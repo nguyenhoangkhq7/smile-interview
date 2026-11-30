@@ -11,36 +11,63 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from .assessment import TERMINAL, apply_judgment, eligible_criteria, next_action, standalone_inability, validate_judgment
-from .coding_verification import check_coding_answer
-from .errors import JudgmentUnavailableError, QuestionUnavailableError
+from .assessment import (TERMINAL, apply_judgment, criterion_action, criterion_resolved, eligible_criteria,
+                         eligible_secondary_criteria, mode_for_criterion, next_action,
+                         sanitize_secondary_observations, standalone_inability, validate_judgment)
+from .code_runner import (CodeExecutionProvider, CodeRunnerError, CodingSpec, HttpCodeRunner,
+                          PreviewJob, SupportedLanguage, default_code_runner, extract_code_snippet)
+from .coding_language_policy import available_coding_languages, is_algorithm_skill, required_language, turn_coding_language
+from .coding_verification import (check_coding_answer, preview_execution, run_sample_code,
+                                  sanitize_coding_spec, with_preview_notice)
+from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
 from .models import (
-    Action, Blueprint, BlueprintRequest, ConversationRequest, InterviewConfig, InterviewSkillContext,
-    InterviewVerification, Judgment, Mode,
-    NextQuestionRequest, ObjectiveState, Question, SessionCoaching, Snapshot, StartRequest,
-    StoredQuestion, TransitionRequest, TransitionResult, Turn,
+    Action, Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, InterviewConfig,
+    InterviewSkillContext, InterviewVerification, Judgment, Mode,
+    NextQuestionRequest, ObjectiveState, Question, RunCodePreviewRequest, RunCodePreviewStatusRequest,
+    RunCodeRequest, RunCodeResponse, SessionCoaching, Snapshot,
+    StartRequest, StoredQuestion, TransitionRequest, TransitionResult, Turn, TurnClarification,
 )
 from . import lifecycle
-from .planning import ALL_COMPATIBLE_SKILLS_MASTERED, BlueprintBuilder, plan, select_mode
+from .planning import (
+    ALL_COMPATIBLE_SKILLS_MASTERED, BEHAVIORAL_FALLBACK_SKILL_ID, BlueprintBuilder, plan, plan_recheck, select_mode,
+)
 from .depth import DEPTH_DEFINITIONS, question_depth
+from .mode_strategy import judge_guidance_for, question_guidance_for
 from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
-from .conversation import turn_introduction
-from .question_validation import question_errors
+from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, turn_introduction
+from .question_validation import (
+    add_missing_jd_framing, first_question, validate_question,
+)
 from .provider import AlignmentReview, AssessmentProvider, encode_context
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
+from .reference_verification_cache import ReferenceVerificationCache
 from .telemetry import event
 from .verification import prepare_verification
 
 logger = logging.getLogger(__name__)
 
 GENERATION_ATTEMPTS = 3
+DIAGNOSTIC_SOFT_REPAIR_LIMIT = 2
 JUDGMENT_ATTEMPTS = 2
+MAX_CLARIFICATIONS_PER_TURN = 2
+MAX_HINTS_PER_TURN = 1
+MAX_AI_WAIT_COMPENSATION_SECONDS = 90
 PREWARM_TTL_SECONDS = 600
+PREWARM_NEXT_TTL_SECONDS = 120
 PREWARM_MAX_ENTRIES = 64
 MAX_CANDIDATE_BACKGROUND_CHARS = 400
+MAX_INTRO_IN_QUESTION_CHARS = 350
+MAX_COVERED_SCOPES = 8
 MAX_PRIOR_STEM_CHARS = 200
+MAX_REVIEW_HISTORY_TURNS = 3
+MAX_REVIEW_ANSWER_CHARS = 600
+_HARD_ALIGNMENT_VERDICTS = frozenset({"GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL"})
+_DIAGNOSTIC_ACTIONS = frozenset({Action.EASIER, Action.CLARIFY})
+_PENALTY_DIAGNOSTIC_SOFT_REVIEW = 1
+_PENALTY_STANDARD_SOFT_REVIEW = 2
+_PENALTY_SOFT_VALIDATION = 3
 
 ALIGNMENT_REPAIRS = {
     "WRONG_SKILL": "Ask the candidate to perform the behavior in the selected criterion. Remove the substitute task.",
@@ -69,6 +96,15 @@ class _PrewarmedQuestion:
     future: Future[Turn | None]
 
 
+@dataclass(frozen=True)
+class _PrewarmedNext:
+    created: float
+    action: Action
+    config: InterviewConfig
+    verification: InterviewVerification | None
+    future: Future[tuple[Turn | None, str | None, Exception | None]]
+
+
 class EvidenceWorkflow:
     def __init__(
         self,
@@ -78,15 +114,19 @@ class EvidenceWorkflow:
         preparation_cache: PreparationCache | None = None,
         *,
         prewarm_q1: bool = False,
+        code_runner: CodeExecutionProvider | None = None,
     ):
         self.provider = provider
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.policy = policy or InterviewPolicy()
         self.preparation_cache = preparation_cache
         self.prewarm_q1 = prewarm_q1
+        self.code_runner = code_runner
+        self._reference_verifications = ReferenceVerificationCache()
         self._prewarm_lock = Lock()
-        self._prewarm_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="q1-prewarm")
+        self._prewarm_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="turn-prewarm")
         self._prewarmed_q1: OrderedDict[str, _PrewarmedQuestion] = OrderedDict()
+        self._prewarmed_next: OrderedDict[tuple[str, int], _PrewarmedNext] = OrderedDict()
 
     def build_blueprint(self, request: BlueprintRequest) -> Blueprint:
         builder = BlueprintBuilder(self.provider, self.policy, self.preparation_cache)
@@ -97,6 +137,10 @@ class EvidenceWorkflow:
         event("preparation.started", skills=len(request.skills), reuse_blueprint=request.blueprint is not None)
         builder = BlueprintBuilder(self.provider, policy, self.preparation_cache)
 
+        target = request.recheck_target
+        if bool(target) != bool(request.config.recheck) or (target and
+                (request.blueprint is None or request.config.max_questions > 3 or request.config.duration_seconds > 300)):
+            raise ValueError("Cấu hình kiểm chứng không hợp lệ")
         opening_text: str | None = None
         has_mastered_skills = bool(request.prior_attempts and request.prior_attempts.mastered_skill_ids)
         parallel_opening = request.opening is not None and request.blueprint is None and not has_mastered_skills
@@ -113,9 +157,14 @@ class EvidenceWorkflow:
                 else builder.build(request.skills, opening=request.opening)
             )
 
-        objectives, queue = plan(blueprint, request.skills, request.config, policy, request.prior_attempts)
+        if target:
+            objectives, queue = plan_recheck(blueprint, target.objective_id, target.criterion_id)
+        else:
+            objectives, queue = plan(
+                blueprint, request.skills, request.config, policy, request.prior_attempts, opening=request.opening,
+            )
         event("preparation.planned", objectives=len(objectives), queued=len(queue))
-        if queue and request.opening is not None and not parallel_opening:
+        if not target and queue and request.opening is not None and not parallel_opening:
             opening_text = self._generate_opening(request)
         ordered = [objectives[key] for key in queue]
         ordered.extend(state for state in objectives.values()
@@ -131,9 +180,17 @@ class EvidenceWorkflow:
                 semantic_alignment=skill.semantic_alignment,
                 context_job=skill.context_job,
                 cv_evidence_spans=skill.cv_evidence_spans,
+                importance_weight=skill.importance_weight,
             )
             for skill in request.skills
         ]
+        if (any(state.objective.skill_id == BEHAVIORAL_FALLBACK_SKILL_ID for state in objectives.values())
+                and not any(s.jd_skill_id == BEHAVIORAL_FALLBACK_SKILL_ID for s in skills)):
+            skills.append(InterviewSkillContext(
+                jd_skill_id=BEHAVIORAL_FALLBACK_SKILL_ID,
+                jd_skill_name="Kinh nghiệm & Ứng xử (STAR)",
+                importance_weight=0.8,
+            ))
         prior_stems = [
             stem.strip()[:MAX_PRIOR_STEM_CHARS]
             for stem in (request.prior_attempts.prior_question_stems if request.prior_attempts else [])
@@ -141,7 +198,7 @@ class EvidenceWorkflow:
         ][:20]
         snapshot = Snapshot(
             session_id=request.session_id,
-            config=request.config,
+            config=request.config, recheck_target=target,
             skills=skills,
             objectives=objectives,
             queue=queue,
@@ -152,7 +209,7 @@ class EvidenceWorkflow:
         )
         if not queue:
             return self._result(self._finish(snapshot, ALL_COMPATIBLE_SKILLS_MASTERED))
-        if request.opening is not None:
+        if request.opening is not None and not target:
             snapshot.opening_context = request.opening.model_copy(deep=True)
             snapshot.conversation = lifecycle.begin(
                 request.opening, now, text=opening_text, interaction_mode=request.config.interaction_mode,
@@ -161,11 +218,16 @@ class EvidenceWorkflow:
                 self._schedule_q1_prewarm(snapshot)
             event("preparation.ready", phase=snapshot.conversation.phase)
         else:
-            self._ask(snapshot, Action.INITIAL)
+            snapshot.paused_remaining_seconds = snapshot.config.duration_seconds
+            if self._coding_language_options(snapshot, Action.INITIAL):
+                snapshot.next_question_action = Action.INITIAL
+            else:
+                self._ask(snapshot, Action.INITIAL)
+                self._resume_clock(snapshot)
         return self._result(snapshot)
 
     def _schedule_q1_prewarm(self, snapshot: Snapshot) -> None:
-        if not snapshot.queue:
+        if not snapshot.queue or self._coding_language_options(snapshot, Action.INITIAL):
             return
         copy = snapshot.model_copy(deep=True)
         # Ensure prewarm has a generous deadline while the candidate reads/writes their intro.
@@ -193,6 +255,84 @@ class EvidenceWorkflow:
             self._prewarmed_q1.pop(key, None)
         while len(self._prewarmed_q1) >= PREWARM_MAX_ENTRIES:
             self._prewarmed_q1.popitem(last=False)
+        expired_next = [
+            key for key, entry in self._prewarmed_next.items() if now - entry.created > PREWARM_NEXT_TTL_SECONDS
+        ]
+        for key in expired_next:
+            self._prewarmed_next.pop(key, None)
+        while len(self._prewarmed_next) >= PREWARM_MAX_ENTRIES:
+            self._prewarmed_next.popitem(last=False)
+
+    def _clear_session_prewarm_locked(self, session_id: str) -> None:
+        self._prewarmed_q1.pop(session_id, None)
+        stale_keys = [key for key in self._prewarmed_next if key[0] == session_id]
+        for key in stale_keys:
+            self._prewarmed_next.pop(key, None)
+
+    def _schedule_next_prewarm(self, snapshot: Snapshot) -> None:
+        action = snapshot.next_question_action
+        if action is None or snapshot.is_finished or not snapshot.queue or self._coding_language_options(snapshot):
+            return
+        copy = snapshot.model_copy(deep=True)
+        # Keep the same session deadline with a small buffer for in-flight AI wait compensation.
+        copy.deadline_at = max(copy.deadline_at, self.clock() + timedelta(seconds=MAX_AI_WAIT_COMPENSATION_SECONDS))
+
+        def _compute() -> tuple[Turn | None, str | None, Exception | None]:
+            try:
+                self._ask(copy, action)
+                if copy.is_finished:
+                    return None, copy.termination_reason, None
+                return copy.pending_turn, None, None
+            except (QuestionUnavailableError, ProviderUnavailableError) as exc:
+                logger.warning("Next-turn prewarm failed for session %s (%s): %s",
+                               copy.session_id, type(exc).__name__, exc)
+                return None, None, exc
+            except Exception as exc:
+                logger.warning("Next-turn prewarm error for session %s (%s): %s",
+                               copy.session_id, type(exc).__name__, exc)
+                return None, None, None
+
+        future = self._prewarm_executor.submit(copy_context().run, _compute)
+        now = monotonic()
+        key = (snapshot.session_id, snapshot.state_version)
+        with self._prewarm_lock:
+            self._prune_prewarm_locked(now)
+            stale_keys = [existing for existing in self._prewarmed_next if existing[0] == snapshot.session_id]
+            for existing in stale_keys:
+                self._prewarmed_next.pop(existing, None)
+            self._prewarmed_next[key] = _PrewarmedNext(now, action, copy.config, copy.verification, future)
+            self._prewarmed_next.move_to_end(key)
+
+    def _consume_prewarmed_next(self, snapshot: Snapshot) -> tuple[Turn | None, str | None]:
+        key = (snapshot.session_id, snapshot.state_version)
+        with self._prewarm_lock:
+            entry = self._prewarmed_next.pop(key, None)
+        if (entry is None or monotonic() - entry.created > PREWARM_NEXT_TTL_SECONDS
+                or entry.action != snapshot.next_question_action
+                or entry.config != snapshot.config or entry.verification != snapshot.verification):
+            return None, None
+        try:
+            turn, finished_reason, error = entry.future.result(timeout=45)
+        except Exception:
+            return None, None
+        if error is not None:
+            raise error
+        if finished_reason is not None:
+            return None, finished_reason
+        if turn is None or not snapshot.queue:
+            return None, None
+        state = snapshot.objectives.get(snapshot.queue[0])
+        if state is None:
+            return None, None
+        allow_mode_switch = snapshot.config.mode == "MIXED"
+        targets = self._targets(state.model_copy(deep=True), allow_mode_switch=allow_mode_switch)
+        if (not targets
+                or turn.objective_id != state.objective.objective_id
+                or turn.action != snapshot.next_question_action
+                or turn.question.criterion_ids != targets
+                or turn.mode != mode_for_criterion(state, targets[0], allow_mode_switch=allow_mode_switch)):
+            return None, None
+        return turn.model_copy(deep=True), None
 
     def _consume_prewarmed_q1(self, snapshot: Snapshot) -> Turn | None:
         with self._prewarm_lock:
@@ -238,7 +378,12 @@ class EvidenceWorkflow:
             raise ValueError("Action is not allowed in this conversation phase")
         if not request.defer_question and snapshot.next_question_action is not None:
             self._deliver_question(snapshot)
-        return self._result(snapshot)
+        result = self._result(snapshot)
+        has_intro = bool(result.snapshot.conversation and result.snapshot.conversation.introduction.strip())
+        if (self.prewarm_q1 and request.defer_question and has_intro
+                and result.snapshot.next_question_action is not None and not result.snapshot.is_finished):
+            self._schedule_next_prewarm(result.snapshot)
+        return result
 
     def _begin_technical(self, snapshot: Snapshot) -> None:
         conversation = snapshot.conversation
@@ -246,24 +391,71 @@ class EvidenceWorkflow:
         conversation.phase = "INTERVIEW"
         snapshot.deadline_at = self.clock() + timedelta(seconds=snapshot.config.duration_seconds)
         snapshot.next_question_action = Action.INITIAL
+        snapshot.paused_remaining_seconds = snapshot.config.duration_seconds
+
+    def _remaining(self, snapshot: Snapshot) -> float:
+        if snapshot.paused_remaining_seconds is not None:
+            return snapshot.paused_remaining_seconds
+        return (snapshot.deadline_at - self.clock()).total_seconds()
+
+    def _resume_clock(self, snapshot: Snapshot) -> None:
+        if snapshot.pending_turn and snapshot.paused_remaining_seconds is not None:
+            snapshot.deadline_at = self.clock() + timedelta(seconds=snapshot.paused_remaining_seconds)
+            snapshot.paused_remaining_seconds = None
+
+    @staticmethod
+    def _extend_deadline_for_ai_wait(snapshot: Snapshot, elapsed_seconds: float) -> None:
+        """Compensate wall-clock deadline for server-side AI latency so slow model calls do not steal candidate time."""
+        if not snapshot.is_finished and elapsed_seconds > 0:
+            snapshot.deadline_at += timedelta(seconds=elapsed_seconds)
 
     def respond(self, request: TransitionRequest) -> TransitionResult:
         snapshot = request.snapshot.model_copy(deep=True)
         self._check_request(snapshot, request)
-        if self.clock() >= snapshot.deadline_at:
+        received = request.received_at or self.clock()
+        snapshot.paused_remaining_seconds = max(0.0, (snapshot.deadline_at - received).total_seconds())
+        if self._remaining(snapshot) <= 0:
             return self._result(self._finish(snapshot, "TIME_BUDGET"))
         turn = snapshot.pending_turn
         assert turn is not None
         state = snapshot.objectives[turn.objective_id]
-        turn.answer = request.candidate_response
+        code = request.submitted_code
+        if code is not None:
+            accepts_code = (
+                turn.question.requires_code
+                or turn.mode == Mode.CODING
+                or turn.question.coding_spec is not None
+            )
+            if not accepts_code or not code.strip():
+                raise ValueError("Lượt này không nhận mã nguồn hoặc mã đang trống")
+            turn.submitted_code, turn.transcript = code, request.candidate_response
+            turn.answer = code + ("\n\n" + turn.transcript if turn.transcript.strip() else "")
+        else:
+            turn.answer = request.candidate_response
+            needs_code_input = turn.question.requires_code and snapshot.config.interaction_mode == "VOICE"
+            if not turn.answer.strip() or (needs_code_input and standalone_inability(turn) is None):
+                raise ValueError("Hãy nộp mã hoặc chọn Chưa làm được")
         turn.judgment = self._judge(snapshot, turn)
-        apply_judgment(state, turn, snapshot.policy)
+        is_practice = snapshot.config.session_purpose == "PRACTICE"
+        max_fb_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
+        apply_judgment(
+            state,
+            turn,
+            snapshot.policy,
+            max_feedback_length=max_fb_len,
+            allow_sentence_trim=is_practice,
+            interaction_mode=snapshot.config.interaction_mode,
+        )
         snapshot.turns.append(turn)
         snapshot.pending_turn = None
         self._advance(snapshot, turn)
         if not request.defer_question and snapshot.next_question_action is not None:
             self._deliver_question(snapshot)
-        return self._result(snapshot)
+        result = self._result(snapshot)
+        if (self.prewarm_q1 and request.defer_question
+                and result.snapshot.next_question_action is not None and not result.snapshot.is_finished):
+            self._schedule_next_prewarm(result.snapshot)
+        return result
 
     def next_question(self, request: NextQuestionRequest) -> TransitionResult:
         snapshot = request.snapshot.model_copy(deep=True)
@@ -272,48 +464,236 @@ class EvidenceWorkflow:
         if (snapshot.is_finished or snapshot.pending_turn is not None or snapshot.next_question_action is None
                 or (snapshot.conversation and snapshot.conversation.phase != "INTERVIEW")):
             raise ValueError("Interview is not waiting for a question")
-        self._deliver_question(snapshot)
+        options = self._coding_language_options(snapshot)
+        if options and request.coding_language is not None and request.coding_language not in options:
+            raise ValueError("Hãy chọn một ngôn ngữ được hỗ trợ để nhận đề thuật toán.")
+        if not options and request.coding_language is not None:
+            raise ValueError("Ngôn ngữ của câu hỏi này được xác định theo đề.")
+        if snapshot.paused_remaining_seconds is None:
+            snapshot.paused_remaining_seconds = max(0.0, self._remaining(snapshot))
+        # Older persisted views may reach next-question before displaying the options.
+        self._deliver_question(snapshot, request.coding_language)
         return self._result(snapshot)
 
-    def _deliver_question(self, snapshot: Snapshot) -> None:
+    @classmethod
+    def _coding_language_options(cls, snapshot: Snapshot, action: Action | None = None) -> list[SupportedLanguage]:
+        action = action or snapshot.next_question_action
+        if action in (None, Action.CLARIFY) or not snapshot.queue or snapshot.is_finished or snapshot.pending_turn:
+            return []
+        state = snapshot.objectives[snapshot.queue[0]].model_copy()
+        if state.practice_step == "RETRY" or state.selected_mode is None:
+            return []
+        skill_id = state.objective.skill_id
+        skill_name = next((skill.jd_skill_name for skill in snapshot.skills if skill.jd_skill_id == skill_id), "")
+        if not is_algorithm_skill(skill_id, skill_name) or required_language(skill_id, skill_name, state.objective.claim):
+            return []
+        allow_switch = snapshot.config.mode == "MIXED"
+        targets = cls._targets(state, allow_mode_switch=allow_switch)
+        if targets and mode_for_criterion(state, targets[0], allow_mode_switch=allow_switch) == Mode.CODING:
+            return available_coding_languages()
+        return []
+
+    def _deliver_question(self, snapshot: Snapshot, coding_language: SupportedLanguage | None = None) -> None:
         action = snapshot.next_question_action
         assert action is not None
-        prewarmed = self._consume_prewarmed_q1(snapshot) if (not snapshot.turns and action == Action.INITIAL) else None
+        if coding_language is None and self._coding_language_options(snapshot):
+            return
+        has_intro = bool(snapshot.conversation and snapshot.conversation.introduction.strip())
+        prewarmed, finished_reason = self._consume_prewarmed_next(snapshot) if coding_language is None else (None, None)
+        if finished_reason is not None:
+            self._finish(snapshot, finished_reason)
+            return
+        if coding_language is None and prewarmed is None and not snapshot.turns and action == Action.INITIAL and not has_intro:
+            prewarmed = self._consume_prewarmed_q1(snapshot)
         if prewarmed is not None:
-            if self.clock() >= snapshot.deadline_at:
+            if self._remaining(snapshot) <= 0:
                 self._finish(snapshot, "TIME_BUDGET")
                 return
             state = snapshot.objectives[snapshot.queue[0]]
             state.lifecycle = "ACTIVE"
-            self._targets(state)
+            self._targets(state, allow_mode_switch=snapshot.config.mode == "MIXED")
             snapshot.pending_turn = prewarmed
-            event("question.prewarm_hit", turn_id=prewarmed.turn_id, mode=state.selected_mode.value)
+            event("question.prewarm_hit", turn_id=prewarmed.turn_id, mode=prewarmed.mode.value)
         else:
-            self._ask(snapshot, action)
+            self._ask(snapshot, action, coding_language)
         snapshot.next_question_action = None
+        self._resume_clock(snapshot)
         if snapshot.pending_turn and snapshot.conversation and not snapshot.turns:
             snapshot.pending_turn.introduction = lifecycle.introduction_bridge(
                 snapshot.conversation.introduction, snapshot.skills,
             )
 
+    def clarify(self, request: ClarifyRequest) -> TransitionResult:
+        snapshot = request.snapshot.model_copy(deep=True)
+        if snapshot.conversation and snapshot.conversation.phase != "INTERVIEW":
+            raise ValueError("Phiên phỏng vấn chưa ở giai đoạn trao đổi chuyên môn")
+        if snapshot.is_finished or snapshot.pending_turn is None:
+            raise ValueError("Không có câu hỏi đang mở để làm rõ")
+        if snapshot.state_version != request.expected_state_version:
+            raise ValueError("Stale state version")
+        if snapshot.pending_turn.turn_id != request.turn_id:
+            raise ValueError("Stale turn identifier")
+        if self._remaining(snapshot) <= 0:
+            return self._result(self._finish(snapshot, "TIME_BUDGET"))
+        turn = snapshot.pending_turn
+        if len(turn.clarifications) >= MAX_CLARIFICATIONS_PER_TURN:
+            raise ValueError("Bạn đã dùng hết lượt hỏi làm rõ cho câu hỏi này")
+        if request.kind == "HINT":
+            if snapshot.config.session_purpose != "PRACTICE":
+                raise ValueError("Gợi ý chỉ hỗ trợ ở chế độ Luyện tập")
+            if sum(1 for c in turn.clarifications if c.kind == "HINT") >= MAX_HINTS_PER_TURN:
+                raise ValueError("Bạn đã dùng gợi ý cho câu hỏi này rồi")
+        else:
+            if not request.candidate_question.strip():
+                raise ValueError("Hãy nhập nội dung cần làm rõ đề bài")
+        ai_started = monotonic()
+        reply_text = self._generate_clarification(snapshot, turn, request.kind, request.candidate_question.strip())
+        turn.clarifications.append(TurnClarification(
+            kind=request.kind,
+            question=request.candidate_question.strip(),
+            answer=reply_text,
+        ))
+        if request.kind == "HINT":
+            state = snapshot.objectives[turn.objective_id]
+            for cid in turn.question.criterion_ids:
+                if cid not in state.hinted_criteria:
+                    state.hinted_criteria.append(cid)
+        self._extend_deadline_for_ai_wait(snapshot, monotonic() - ai_started)
+        event("question.clarified", turn_id=turn.turn_id, kind=request.kind, count=len(turn.clarifications))
+        return self._result(snapshot)
+
+    @staticmethod
+    def _coding_clarification_contract(spec: CodingSpec) -> dict[str, object]:
+        contract: dict[str, object] = {
+            "language": spec.language,
+            "entry_point": spec.entry_point,
+        }
+        if spec.starter_code.strip():
+            contract["starter_code"] = spec.starter_code.strip()[:1200]
+        if spec.setup_sql.strip():
+            contract["setup_sql"] = spec.setup_sql.strip()[:1200]
+        if spec.sample_tests:
+            contract["sample_tests"] = [
+                {"name": c.name, "input_data": c.input_data[:200], "expected_output": c.expected_output[:200]}
+                for c in spec.sample_tests
+            ]
+        if spec.hidden_tests:
+            contract["hidden_test_names"] = [c.name for c in spec.hidden_tests]
+        if spec.reference_solution.strip():
+            contract["private_reference_solution"] = spec.reference_solution.strip()[:1200]
+        return contract
+
+    def _generate_clarification(self, snapshot: Snapshot, turn: Turn, kind: str, question_text: str) -> str:
+        state = snapshot.objectives[turn.objective_id]
+        criteria = [c.description for c in state.objective.criteria if c.criterion_id in turn.question.criterion_ids]
+        payload: dict[str, object] = {
+            "kind": kind,
+            "mode": turn.mode.value,
+            "current_question": turn.question.text,
+            "criterion_focus": criteria[0] if criteria else state.objective.claim,
+            "candidate_question": question_text,
+            "prior_clarifications": [c.model_dump(mode="json") for c in turn.clarifications],
+        }
+        if turn.question.coding_spec is not None:
+            payload["coding_contract"] = self._coding_clarification_contract(turn.question.coding_spec)
+        generator = getattr(self.provider, "clarify_prompt", None)
+        if callable(generator):
+            try:
+                generated = generator(encode_context(payload))
+                raw = generated.text if hasattr(generated, "text") else str(generated)
+                cleaned = " ".join(raw.split())[:600]
+                if len(cleaned) >= 10:
+                    return cleaned
+            except Exception as exc:
+                logger.warning("Falling back to deterministic clarification (%s): %s", type(exc).__name__, exc)
+        if kind == "HINT":
+            focus = criteria[0] if criteria else state.objective.claim
+            return f"Gợi ý hướng tiếp cận: hãy bám sát ràng buộc chính của đề và phân tích từng bước cho tiêu chí \"{focus}\" trước khi kết luận."
+        return "Bạn có thể giả định đầu vào hợp lệ theo mô tả đề bài, đồng thời nêu rõ giả định của mình với các ca biên (dữ liệu rỗng, tải cao hoặc giá trị trùng lặp)."
+
+    def _preview_spec(self, request: RunCodeRequest) -> tuple[CodingSpec | None, SupportedLanguage | None]:
+        snapshot = request.snapshot
+        if snapshot.is_finished or snapshot.pending_turn is None:
+            raise ValueError("Phiên phỏng vấn không có câu hỏi đang mở để chạy thử mã nguồn")
+        if snapshot.pending_turn.turn_id != request.turn_id:
+            raise ValueError("Mã lượt không khớp với câu hỏi hiện tại")
+        if self._remaining(snapshot) <= 0:
+            raise ValueError("Phiên phỏng vấn đã hết thời gian")
+        locked_language = turn_coding_language(snapshot, snapshot.pending_turn)
+        if locked_language and request.language not in (None, locked_language):
+            raise ValueError("Hãy chạy thử bằng ngôn ngữ đã chỉ định trong đề.")
+        return snapshot.pending_turn.question.coding_spec, locked_language or request.language
+
+    def run_code(self, request: RunCodeRequest) -> RunCodeResponse:
+        spec, language = self._preview_spec(request)
+        outcome = run_sample_code(
+            code=request.code,
+            spec=spec,
+            language_override=language,
+            runner=self.code_runner or default_code_runner(),
+            scope=f"{request.snapshot.session_id}:{request.turn_id}",
+        )
+        event("coding.dry_run", turn_id=request.turn_id, language=outcome.language,
+              passed=outcome.passed, total=outcome.total)
+        return RunCodeResponse.model_validate(outcome.model_dump())
+
+    def enqueue_code_preview(self, request: RunCodePreviewRequest) -> PreviewJob:
+        spec, language = self._preview_spec(request)
+        runner = self.code_runner or default_code_runner()
+        if not isinstance(runner, HttpCodeRunner):
+            result = run_sample_code(code=request.code, spec=spec, language_override=language, runner=runner)
+            return PreviewJob(job_id=request.request_id, status="completed", result=result)
+        execution = preview_execution(request.code, spec, language)
+        scope = f"{request.snapshot.session_id}:{request.turn_id}"
+        return runner.enqueue_preview(scope, request.request_id, **execution)
+
+    def code_preview_status(self, request: RunCodePreviewStatusRequest) -> PreviewJob:
+        scope = f"{request.session_id}:{request.turn_id}"
+        job = self._preview_runner().read_preview(scope, request.job_id)
+        if job.result:
+            job.result = with_preview_notice(job.result, "", job.result.results)
+        return job
+
+    def _preview_runner(self) -> HttpCodeRunner:
+        runner = self.code_runner or default_code_runner()
+        if not isinstance(runner, HttpCodeRunner):
+            raise CodeRunnerError()
+        return runner
+
     def _judge(self, snapshot: Snapshot, turn: Turn) -> Judgment:
         admission = standalone_inability(turn)
         if admission is not None:
             return admission
-        coding_check = check_coding_answer(turn, snapshot.config.interaction_mode)
+        coding_turn = turn.model_copy(update={"answer": turn.submitted_code}) if turn.submitted_code else turn
+        coding_check = check_coding_answer(
+            coding_turn,
+            "TEXT" if turn.submitted_code else snapshot.config.interaction_mode,
+            runner=self.code_runner,
+            scope=f"{snapshot.session_id}:{turn.turn_id}",
+        )
         if coding_check is not None:
-            event("coding.checked", turn_id=turn.turn_id, total=coding_check.total, passed=coding_check.passed)
-            if coding_check.passed < coding_check.total:
-                return coding_check.failure_judgment(turn)
+            turn.coding_checks = coding_check.to_result()
+            event("coding.checked", turn_id=turn.turn_id, language=coding_check.language,
+                  total=coding_check.total, passed=coding_check.passed)
         state = snapshot.objectives[turn.objective_id]
         ids = turn.question.criterion_ids
         objective = self._prompt_objective(state, ids)
+        max_fb_len = (
+            MAX_PRACTICE_FEEDBACK_LENGTH if snapshot.config.session_purpose == "PRACTICE" else MAX_FEEDBACK_LENGTH
+        )
         context = {
             "interaction_mode": snapshot.config.interaction_mode,
+            "session_purpose": snapshot.config.session_purpose,
             "objective": objective, "turn": turn,
+            "case_notes": [] if turn.practice_step == "TRANSFER" else self._case_notes(snapshot, state, ids),
             "answer_lines": [{"line": index, "text": text} for index, text in
                              enumerate((turn.answer or "").splitlines(), start=1)],
             "depth_definition": DEPTH_DEFINITIONS[turn.question_depth],
+            "mode_assessment_guidance": judge_guidance_for(
+                turn.mode,
+                coding_passed=coding_check.passed if coding_check is not None else None,
+                coding_total=coding_check.total if coding_check is not None else None,
+            ),
             "prior_observations": [item for item in state.evidence_history if item.criterion_id in ids],
             "prior_turns": [
                 {
@@ -328,15 +708,53 @@ class EvidenceWorkflow:
             ],
         }
         if coding_check is not None:
-            context["coding_checks"] = {"passed": coding_check.passed, "total": coding_check.total}
+            context["coding_checks"] = coding_check.to_judge_payload()
+        language = turn_coding_language(snapshot, turn)
+        if language and turn.submitted_code:
+            context["mode_assessment_guidance"] += (
+                f" The required implementation language is {language}. Code in a different language "
+                "does not demonstrate the implementation criterion for this exercise."
+            )
+        if turn.clarifications:
+            context["turn_clarifications"] = [c.model_dump(mode="json") for c in turn.clarifications]
+        secondary = eligible_secondary_criteria(
+            state, turn, snapshot.policy, coding_compile_error=bool(coding_check and coding_check.compile_error),
+        )
+        if secondary:
+            context["secondary_criteria"] = [c.model_dump(mode="json") for c in secondary]
         last_error = None
+        judge_started = monotonic()
         for attempt in range(JUDGMENT_ATTEMPTS):
-            if attempt and self.clock() >= snapshot.deadline_at:
+            if attempt and self._remaining(snapshot) <= 0:
                 break
             judgment = None
             try:
                 judgment = self.provider.judge(encode_context(context))
-                validate_judgment(judgment, turn)
+                is_practice = snapshot.config.session_purpose == "PRACTICE"
+                validate_judgment(
+                    judgment,
+                    turn,
+                    max_feedback_length=max_fb_len,
+                    allow_sentence_trim=is_practice,
+                    interaction_mode=snapshot.config.interaction_mode,
+                )
+                if coding_check is not None and coding_check.passed < coding_check.total:
+                    if any(obs.observation == "SUPPORTS" or obs.performance in {"AT_TARGET", "ABOVE"}
+                           for obs in judgment.observations):
+                        raise ValueError(
+                            "Automated coding tests failed (passed < total): observation must be CONTRADICTS "
+                            "and performance must be BELOW, explaining both valid logic and the failing case."
+                        )
+                sanitize_secondary_observations(
+                    judgment,
+                    state,
+                    turn,
+                    snapshot.policy,
+                    interaction_mode=snapshot.config.interaction_mode,
+                    coding_compile_error=bool(coding_check and coding_check.compile_error),
+                )
+                event("judge.completed", turn_id=turn.turn_id, attempts=attempt + 1,
+                      elapsed_seconds=round(monotonic() - judge_started, 3))
                 return judgment
             except (ValidationError, ValueError) as exc:
                 last_error = exc
@@ -346,6 +764,11 @@ class EvidenceWorkflow:
                     context["previous_invalid_judgment"] = judgment.model_dump(mode="json")
                 logger.warning("Invalid judge output for turn %s (attempt %s/%s): %s",
                                turn.turn_id, attempt + 1, JUDGMENT_ATTEMPTS, feedback)
+        if coding_check is not None and coding_check.passed < coding_check.total:
+            fallback = coding_check.failure_judgment(turn)
+            validate_judgment(fallback, turn, max_feedback_length=max_fb_len)
+            event("judge.coding_fallback", turn_id=turn.turn_id)
+            return fallback
         raise JudgmentUnavailableError(
             "AI chưa thể chấm câu trả lời một cách hợp lệ. Câu trả lời chưa bị chấm điểm; vui lòng thử gửi lại."
         ) from last_error
@@ -354,7 +777,7 @@ class EvidenceWorkflow:
         updated = snapshot.model_copy(deep=True)
         if not updated.is_finished:
             technical = updated.conversation is None or updated.conversation.phase == "INTERVIEW"
-            self._finish(updated, "TIME_BUDGET" if technical and self.clock() >= updated.deadline_at else "USER_STOP")
+            self._finish(updated, "TIME_BUDGET" if technical and self._remaining(updated) <= 0 else "USER_STOP")
         return self._result(updated)
 
     @staticmethod
@@ -367,27 +790,48 @@ class EvidenceWorkflow:
             raise ValueError("Stale state version")
         if snapshot.pending_turn.turn_id != request.turn_id:
             raise ValueError("Stale turn identifier")
-        if not request.candidate_response.strip():
+        if not request.candidate_response.strip() and not (request.submitted_code or "").strip():
             raise ValueError("Answer must not be blank")
 
     def _advance(self, snapshot: Snapshot, turn: Turn) -> None:
+        target = snapshot.recheck_target
+        if target:
+            state = snapshot.objectives[target.objective_id]
+            if criterion_resolved(state, target.criterion_id, snapshot.policy):
+                self._finish(snapshot, "SUFFICIENT_EVIDENCE")
+                return
         if len(snapshot.turns) >= snapshot.config.max_questions:
             self._finish(snapshot, "QUESTION_BUDGET")
             return
-        if self.clock() >= snapshot.deadline_at:
+        if self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
             return
         state = snapshot.objectives[turn.objective_id]
+        if target:
+            progress = progress_for(state, target.criterion_id)
+            if progress.stop_reason or state.turns_spent >= snapshot.config.max_questions_per_objective:
+                self._finish(snapshot, progress.stop_reason or "LOCAL_BUDGET")
+            else:
+                snapshot.next_question_action = criterion_action(
+                    state, target.criterion_id, mode=turn.mode, last_turn=turn,
+                )
+            return
         capped = state.turns_spent >= snapshot.config.max_questions_per_objective
+        state.practice_step = None
+        if snapshot.config.session_purpose == "PRACTICE" and not capped:
+            self._route_practice(snapshot, state, turn)
+            if state.practice_step:
+                return
+        allow_mode_switch = snapshot.config.mode == "MIXED"
         # Budgets are checked before routing can request another model generation.
-        action = None if capped else next_action(state, turn, snapshot.policy)
+        action = None if capped else next_action(state, turn, snapshot.policy, allow_mode_switch=allow_mode_switch)
         sufficient = state.assessment in TERMINAL
         if action is None:
             reason = "LOCAL_BUDGET" if capped else self._criterion_stop_reason(state)
             state.lifecycle, state.stop_reason = "CLOSED", "SUFFICIENT_EVIDENCE" if sufficient else reason
             snapshot.queue.pop(0)
             action = Action.INITIAL
-        elif self._should_yield(snapshot, state):
+        elif self._should_yield(snapshot, state, action):
             state.lifecycle = "PLANNED"
             snapshot.queue.append(snapshot.queue.pop(0))
             snapshot.queue.sort(key=lambda key: snapshot.objectives[key].turns_spent)
@@ -398,23 +842,42 @@ class EvidenceWorkflow:
             selected = snapshot.objectives[snapshot.queue[0]]
             if action == Action.INITIAL and selected.turns_spent:
                 previous = next(t for t in reversed(snapshot.turns) if t.objective_id == selected.objective.objective_id)
-                action = next_action(selected, previous, snapshot.policy)
+                action = next_action(selected, previous, snapshot.policy, allow_mode_switch=allow_mode_switch)
                 if action is None:
                     raise ValueError("Paused objective has no remaining probe")
             snapshot.next_question_action = action
         else:
             self._finish(snapshot, "PLAN_COMPLETE")
 
-    def _should_yield(self, snapshot: Snapshot, state: ObjectiveState) -> bool:
+    @staticmethod
+    def _route_practice(snapshot: Snapshot, state: ObjectiveState, turn: Turn) -> None:
+        key = turn.question.criterion_ids[0]
+        if turn.question_depth != state.objective.target_depth or turn.action == Action.DEEPER:
+            return
+        if turn.practice_step == "RETRY":
+            state.practice_step, snapshot.next_question_action = "TRANSFER", Action.FOLLOW_UP
+        elif (not any(t.practice_step for t in snapshot.turns if t.objective_id == turn.objective_id
+                      and key in t.question.criterion_ids)
+              and turn.judgment and (any(c.kind == "HINT" for c in turn.clarifications)
+                                     or any(o.performance not in {"AT_TARGET", "ABOVE"} for o in turn.judgment.observations))):
+            state.practice_step, snapshot.next_question_action = "RETRY", Action.CLARIFY
+        if state.practice_step:
+            state.active_criterion_id = key
+
+    def _should_yield(self, snapshot: Snapshot, state: ObjectiveState, action: Action | None = None) -> bool:
         if len(snapshot.queue) < 2:
             return False
         reserve = len(snapshot.queue) - 1
         available = snapshot.config.max_questions - len(snapshot.turns)
         reserved_seconds = sum(snapshot.objectives[key].objective.estimated_seconds for key in snapshot.queue[1:])
-        time_remaining = (snapshot.deadline_at - self.clock()).total_seconds()
+        time_remaining = self._remaining(snapshot)
         other_turns = [snapshot.objectives[key].turns_spent for key in snapshot.queue[1:]]
-        return (min(other_turns) == 0 and (available <= reserve or time_remaining <= reserved_seconds)
-                or state.turns_spent >= CRITERION_SOFT_LIMIT and min(other_turns) < state.turns_spent)
+        if min(other_turns) == 0 and (available <= reserve or time_remaining <= reserved_seconds):
+            return True
+        # Do not interrupt an immediate code-repair, STAR follow-up, or contradiction verification mid-flow.
+        if action in {Action.CLARIFY, Action.VERIFY}:
+            return False
+        return state.turns_spent >= CRITERION_SOFT_LIMIT and min(other_turns) < state.turns_spent
 
     @staticmethod
     def _criterion_stop_reason(state: ObjectiveState) -> str:
@@ -425,9 +888,9 @@ class EvidenceWorkflow:
             return "CRITERION_BUDGET"
         return "NO_INDEPENDENT_CRITERIA_IN_MODE"
 
-    def _ask(self, snapshot: Snapshot, action: Action) -> None:
+    def _ask(self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None = None) -> None:
         event("question.started", action=action.value, answered=len(snapshot.turns))
-        if self.clock() >= snapshot.deadline_at:
+        if self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
             return
         if len(snapshot.turns) >= snapshot.config.max_questions:
@@ -437,22 +900,55 @@ class EvidenceWorkflow:
         if state.turns_spent >= snapshot.config.max_questions_per_objective:
             raise ValueError("Cannot generate beyond the objective budget")
         state.lifecycle = "ACTIVE"
-        context = self._question_context(snapshot, action)
-        question = self._generate_valid_question(context, snapshot)
-        if question is None or self.clock() >= snapshot.deadline_at:
+        if state.practice_step == "RETRY":
+            previous = snapshot.turns[-1]
+            question = Question(**previous.question.model_dump(), depth=previous.question_depth, mode=previous.mode)
+        else:
+            context = self._question_context(snapshot, action, coding_language)
+            question = self._generate_valid_question(context, snapshot)
+        if question is None or self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
             return
         assert question.depth is not None
+        turn_mode = question.mode or state.selected_mode
+        effective_coding_spec = self._inherit_coding_spec_for_clarify(snapshot, state, action, question)
         snapshot.pending_turn = Turn(
             turn_id=str(uuid4()), objective_id=state.objective.objective_id,
-            skill_id=state.objective.skill_id, mode=state.selected_mode,
-            action=action, question_depth=question.depth,
+            skill_id=state.objective.skill_id, mode=turn_mode,
+            action=action, question_depth=question.depth, practice_step=state.practice_step,
             question=StoredQuestion(
                 text=question.text, criterion_ids=question.criterion_ids, evidence_scope=question.evidence_scope,
+                requires_code=bool(effective_coding_spec is not None or (snapshot.recheck_target and question.requires_code)),
+                coding_spec=effective_coding_spec,
             ),
         )
         snapshot.pending_turn.introduction = turn_introduction(snapshot, snapshot.pending_turn)
-        event("question.ready", turn_id=snapshot.pending_turn.turn_id, mode=state.selected_mode.value)
+        event("question.ready", turn_id=snapshot.pending_turn.turn_id, mode=turn_mode.value)
+
+    @staticmethod
+    def _inherit_coding_spec_for_clarify(
+        snapshot: Snapshot,
+        state: ObjectiveState,
+        action: Action,
+        question: Question,
+    ) -> CodingSpec | None:
+        if action != Action.CLARIFY:
+            return question.coding_spec
+        previous = next(
+            (
+                t for t in reversed(snapshot.turns)
+                if t.objective_id == state.objective.objective_id
+                and set(t.question.criterion_ids).intersection(question.criterion_ids)
+                and t.question.coding_spec is not None
+            ),
+            None,
+        )
+        if previous is None or previous.question.coding_spec is None:
+            return question.coding_spec
+        prior_code = (previous.submitted_code or "").strip() or extract_code_snippet(previous.answer or "").strip()
+        if prior_code and len(prior_code) <= 4000:
+            return previous.question.coding_spec.model_copy(update={"starter_code": prior_code})
+        return previous.question.coding_spec.model_copy(deep=True)
 
     @staticmethod
     def _candidate_background(snapshot: Snapshot, skill: InterviewSkillContext | None) -> str | None:
@@ -485,12 +981,16 @@ class EvidenceWorkflow:
             "answer": turn.answer,
         }
 
-    def _question_context(self, snapshot: Snapshot, action: Action) -> dict[str, object]:
+    def _question_context(
+        self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None = None,
+    ) -> dict[str, object]:
         state = snapshot.objectives[snapshot.queue[0]]
         skill = next(s for s in snapshot.skills if s.jd_skill_id == state.objective.skill_id)
-        targets = self._targets(state)
+        allow_mode_switch = snapshot.config.mode == "MIXED"
+        targets = self._targets(state, allow_mode_switch=allow_mode_switch)
         if not targets:
             raise ValueError("No independent criteria available for question generation")
+        turn_mode = mode_for_criterion(state, targets[0], allow_mode_switch=allow_mode_switch)
         objective = self._prompt_objective(state, targets)
         # Keep the full probing chain without Turn.judgment bloat.
         history_turns = [turn for turn in snapshot.turns
@@ -504,7 +1004,7 @@ class EvidenceWorkflow:
         ]
         for stem in snapshot.prior_question_stems:
             other_questions.append({"question": stem[:MAX_PRIOR_STEM_CHARS], "truncated": False})
-        contract = {"mode": state.selected_mode, "depth": question_depth(state, action), "criterion_ids": targets}
+        contract = {"mode": turn_mode, "depth": question_depth(state, action), "criterion_ids": targets}
         if action == Action.CLARIFY and history_turns:
             previous = history_turns[-1]
             contract["evidence_scope"] = previous.question.evidence_scope
@@ -521,43 +1021,103 @@ class EvidenceWorkflow:
             "other_questions": other_questions,
             "prior_observations": [item for item in state.evidence_history if item.criterion_id in targets],
         }
+        if state.practice_step != "TRANSFER":
+            context["case_notes"] = self._case_notes(snapshot, state, targets)
+        has_verified_focus = False
         if snapshot.verification is None:
             context["cv_evidence"] = skill.cv_evidence_spans
         else:
-            self._add_verification_context(context, snapshot.verification, state)
-        background = self._candidate_background(snapshot, skill if snapshot.verification is None else None)
+            has_verified_focus = self._add_verification_context(context, snapshot.verification, state)
+        background = self._candidate_background(snapshot, None if has_verified_focus else skill)
         if background:
             context["candidate_background"] = background
-        guidance_parts: list[str] = []
-        if action == Action.EASIER:
+        if not history_turns and snapshot.conversation and snapshot.conversation.introduction.strip():
+            context["candidate_introduction"] = " ".join(snapshot.conversation.introduction.split())[
+                :MAX_INTRO_IN_QUESTION_CHARS
+            ]
+        covered_scopes = list(dict.fromkeys(
+            t.question.evidence_scope.strip()
+            for t in snapshot.turns
+            if t.objective_id != state.objective.objective_id and t.question.evidence_scope.strip()
+        ))[:MAX_COVERED_SCOPES]
+        if covered_scopes:
+            context["covered_scopes"] = covered_scopes
+        prior_checks = history_turns[-1].coding_checks if history_turns else None
+        prior_coding_partial = bool(
+            prior_checks is not None and 0 < prior_checks.passed < prior_checks.total
+        )
+        prior_coding_zero_pass = bool(
+            prior_checks is not None and prior_checks.total > 0 and prior_checks.passed == 0
+        )
+        guidance_parts = question_guidance_for(
+            mode=turn_mode,
+            action=action,
+            interaction_mode=snapshot.config.interaction_mode,
+            depth=contract["depth"],
+            has_history=bool(history_turns),
+            prior_coding_partial_failure=prior_coding_partial,
+            prior_coding_zero_pass=prior_coding_zero_pass,
+        )
+        if context.get("case_notes"):
+            guidance_parts.append("Continue the same scenario when relevant. Use the candidate's stated decisions "
+                                  "and agreed assumptions in case_notes; ask only about the current criterion.")
+        if state.practice_step == "TRANSFER":
+            context["recheck_sources"] = [t.question.text for t in history_turns]
+            context["source_scopes"] = [t.question.evidence_scope for t in history_turns]
+            guidance_parts = question_guidance_for(mode=turn_mode, action=Action.INITIAL,
+                                                   interaction_mode=snapshot.config.interaction_mode,
+                                                   depth=contract["depth"], has_history=False)
+            guidance_parts.append("Ask a fresh independent problem testing the same criterion and depth. "
+                                  "Change the concrete case and do not reveal the previous solution or hint.")
+        if snapshot.recheck_target:
+            target = snapshot.recheck_target
+            context["recheck_sources"] = target.source_questions
+            context["source_scopes"] = target.source_scopes
+            guidance_parts.append("Use a genuinely different case from the source questions, preserving the rubric. "
+                                  "Set requires_code=true only if the task requires written code. "
+                                  "In VOICE the candidate can type code and optionally explain it aloud.")
+        if turn_mode in (Mode.CODING, Mode.DEBUGGING):
+            previous_spec = history_turns[-1].question.coding_spec if action == Action.CLARIFY and history_turns else None
+            language = coding_language or (previous_spec.language if previous_spec else required_language(
+                skill.jd_skill_id, skill.jd_skill_name, state.objective.claim,
+            ))
+            if language:
+                context["coding_language"] = language
+                contract["coding_language"] = language
+                guidance_parts.append(f"Keep the exercise in {language}. Any coding_spec must use language={language}.")
+        if coding_language:
+            context["require_coding_spec"] = True
             guidance_parts.append(
-                "Ask about one prerequisite using a small concrete example. Do not ask why the candidate could not answer."
-            )
-        if action == Action.DEEPER and state.selected_mode == Mode.CODING:
-            guidance_parts.append(
-                "Build on the prior coding problem/solution in history by changing one harder technical constraint "
-                "(e.g. large or streaming input, bounded memory, concurrency, or time/space limit) and ask ONE "
-                "focused question about adapting the algorithm/data structure or evaluating trade-offs for above_target. "
-                "Do not ask the candidate to rewrite the basic function from scratch or split into separate deliverables."
-            )
-        criterion_blob = f"{objective.get('claim', '')} {objective['criteria'][0].get('description', '')}".casefold()
-        if (not history_turns
-                and action in {Action.INITIAL, Action.FOLLOW_UP}
-                and snapshot.config.interaction_mode == "TEXT"
-                and state.selected_mode == Mode.CODING
-                and ("deduplicate" in criterion_blob or "khử trùng" in criterion_blob)
-                and "event" in criterion_blob):
-            guidance_parts.append(
-                "Request a Python function `deduplicate_events(events)` preserving first occurrence by `event_id` and input order."
+                "The candidate selected this language for an algorithm/data structures exercise. "
+                "Ask one executable problem evaluating the algorithm. Supply a starter without the solution, "
+                "sample and hidden cases, and a complete reference_solution. "
+                "For SQL, phrase it as an equivalent data-processing task executable in SQLite and supply setup_sql."
             )
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         return context
 
     @staticmethod
+    def _case_notes(snapshot: Snapshot, state: ObjectiveState, targets: list[str]) -> list[dict]:
+        related = [t for t in snapshot.turns if t.objective_id == state.objective.objective_id
+                   and not set(targets).intersection(t.question.criterion_ids)]
+        if not related:
+            return []
+        scope = related[-1].question.evidence_scope
+        case = [t for t in related if t.question.evidence_scope == scope]
+        return [{
+            "scope": scope,
+            "question": t.question.text[:240],
+            "candidate_account": (t.transcript or t.answer or "")[:600],
+            "agreed_constraints": [c.answer[:200] for c in t.clarifications if c.kind == "CLARIFY_PROMPT"],
+            "open_points": [gap[:160] for obs in (t.judgment.observations if t.judgment else [])
+                            for gap in obs.unresolved_aspects][:2],
+        } for t in case[-3:]]
+
+    @staticmethod
     def _add_verification_context(
         context: dict[str, object], verification: InterviewVerification, state: ObjectiveState,
-    ) -> None:
+    ) -> bool:
         focus = verification.focus_by_criterion.get(state.active_criterion_id)
         jd_excerpt = (focus.jd_excerpt if focus else None) or verification.jd_by_objective.get(
             state.objective.objective_id
@@ -568,13 +1128,49 @@ class EvidenceWorkflow:
         if not context["history"]:
             if focus is None:
                 event("verification.jd_context", reason="no_verified_focus")
-            else:
-                sources["detail_to_verify"] = focus.detail_to_verify
-                context["cv_evidence"] = [focus.cv_excerpt]
+                return False
+            sources["detail_to_verify"] = focus.detail_to_verify
+            context["cv_evidence"] = [focus.cv_excerpt]
+            return True
+        return False
 
     @staticmethod
     def _normalize_question_text(text: str) -> str:
         return " ".join(text.casefold().split())
+
+    @staticmethod
+    def _prefer_fallback(
+        current: tuple[int, Question, str, bool] | None,
+        penalty: int,
+        question: Question,
+        reason: str,
+        reviewed: bool,
+    ) -> tuple[int, Question, str, bool]:
+        if current is None or penalty <= current[0]:
+            return (penalty, question, reason, reviewed)
+        return current
+
+    def _safe_soft_fallback(
+        self,
+        context: dict[str, object],
+        snapshot: Snapshot,
+        candidate: tuple[int, Question, str, bool] | None,
+    ) -> Question | None:
+        if candidate is None or self._remaining(snapshot) <= 0:
+            return None
+        penalty, question, reason, reviewed = candidate
+        if not reviewed:
+            try:
+                verdict, _ = self._review_question(context, question)
+            except (ValidationError, ValueError):
+                return None
+            if verdict in _HARD_ALIGNMENT_VERDICTS:
+                return None
+            reason = f"{reason}:{verdict}"
+        action = context.get("action")
+        action_name = action.value if isinstance(action, Action) else str(action)
+        event("question.soft_fallback", action=action_name, penalty=penalty, reason=reason)
+        return question
 
     def _generate_valid_question(self, context: dict[str, object], snapshot: Snapshot) -> Question | None:
         prior_seen = {self._normalize_question_text(turn.question.text) for turn in snapshot.turns}
@@ -582,47 +1178,97 @@ class EvidenceWorkflow:
             self._normalize_question_text(stem) for stem in snapshot.prior_question_stems if stem.strip()
         )
         rejected_seen: set[str] = set()
+        rejected_drafts: list[str] = []
         last_review_error: str | None = None
+        last_verdict: str | None = None
+        best_fallback: tuple[int, Question, str, bool] | None = None
+        action = context.get("action")
+        is_diagnostic = action in _DIAGNOSTIC_ACTIONS
+        gen_seconds = 0.0
+        review_seconds = 0.0
         for attempt in range(GENERATION_ATTEMPTS):
-            if self.clock() >= snapshot.deadline_at:
+            if self._remaining(snapshot) <= 0:
                 return None
             if attempt == GENERATION_ATTEMPTS - 1 and self._fall_back_to_jd(context):
                 last_review_error = None
-            question, errors, repeated = self._question_attempt(context, prior_seen, rejected_seen)
+                # Retain the corrective instruction, without carrying CV text into the JD-only draft.
+                if last_verdict in ALIGNMENT_REPAIRS:
+                    context["validation_error"] += " " + ALIGNMENT_REPAIRS[last_verdict]
+            gen_start = monotonic()
+            question, hard_errors, soft_errors, repeated = self._question_attempt(context, prior_seen, rejected_seen)
+            gen_seconds += monotonic() - gen_start
+            errors = [*hard_errors, *soft_errors]
             failure = None
             if not errors:
-                if self.clock() >= snapshot.deadline_at:
+                if self._remaining(snapshot) <= 0:
                     return None
+                review_start = monotonic()
                 try:
                     verdict, reason = self._review_question(context, question)
                 except (ValidationError, ValueError) as exc:
+                    review_seconds += monotonic() - review_start
                     context["validation_error"] = f"Alignment reviewer error: {exc}"
                     logger.warning(
                         "Alignment review failed for session %s (attempt %s/%s): %s",
                         snapshot.session_id, attempt + 1, GENERATION_ATTEMPTS, type(exc).__name__,
                     )
                     continue
+                review_seconds += monotonic() - review_start
                 if verdict == "ALIGNED":
-                    return question
+                    event("question.generated", attempts=attempt + 1,
+                          gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
+                    return self._finalize_coding_spec(question, context)
                 failure = verdict
+                last_verdict = verdict
+                if verdict not in _HARD_ALIGNMENT_VERDICTS and question is not None:
+                    penalty = _PENALTY_DIAGNOSTIC_SOFT_REVIEW if is_diagnostic else _PENALTY_STANDARD_SOFT_REVIEW
+                    best_fallback = self._prefer_fallback(best_fallback, penalty, question, verdict, True)
+                    if is_diagnostic and attempt + 1 >= DIAGNOSTIC_SOFT_REPAIR_LIMIT:
+                        fallback_q = self._safe_soft_fallback(context, snapshot, best_fallback)
+                        if fallback_q is not None:
+                            event("question.generated", attempts=attempt + 1,
+                                  gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
+                            return self._finalize_coding_spec(fallback_q, context)
                 context["rejected_draft"] = question.text
+                rejected_drafts.append(question.text)
+                if len(rejected_drafts) > 1:
+                    context["rejected_drafts"] = rejected_drafts[-2:]
                 rejected_seen.add(self._normalize_question_text(question.text))
                 base_repair = ALIGNMENT_REPAIRS.get(
                     verdict,
                     "Revise the question to match the criterion, depth, mode, and single-task scope.",
                 )
+                if verdict == "WRONG_SKILL" and is_diagnostic:
+                    base_repair += " Keep it directly tied to the same criterion and expected_evidence using one concrete prerequisite or missing detail."
                 last_review_error = f"{base_repair} Chi tiết lỗi: {reason}" if reason else base_repair
                 errors = [last_review_error]
             else:
                 if question is not None:
+                    if not hard_errors and soft_errors and not repeated:
+                        best_fallback = self._prefer_fallback(
+                            best_fallback, _PENALTY_SOFT_VALIDATION, question, "soft_validation", False,
+                        )
                     rejected_seen.add(self._normalize_question_text(question.text))
                     context["rejected_draft"] = question.text
+                    rejected_drafts.append(question.text)
+                    if len(rejected_drafts) > 1:
+                        context["rejected_drafts"] = rejected_drafts[-2:]
                 if repeated and last_review_error:
                     errors.append(f"Previous rejection to fix: {last_review_error}")
             context["validation_error"] = "; ".join(errors)
             logger.warning("Invalid question for session %s (attempt %s/%s): %s", snapshot.session_id,
                            attempt + 1, GENERATION_ATTEMPTS, failure or context["validation_error"])
+        fallback = self._safe_soft_fallback(context, snapshot, best_fallback)
+        if fallback is not None:
+            event("question.generated", attempts=GENERATION_ATTEMPTS,
+                  gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
+            return self._finalize_coding_spec(fallback, context)
         raise QuestionUnavailableError("AI chưa tạo được câu hỏi phù hợp. Dữ liệu đã lưu được giữ nguyên; vui lòng thử lại.")
+
+    def _finalize_coding_spec(self, question: Question, context: dict[str, object]) -> Question:
+        if context.get("require_coding_spec"):
+            return question
+        return sanitize_coding_spec(question, runner=self.code_runner, reference_cache=self._reference_verifications)
 
     @staticmethod
     def _fall_back_to_jd(context: dict[str, object]) -> bool:
@@ -630,6 +1276,7 @@ class EvidenceWorkflow:
         if isinstance(sources, dict) and sources.pop("detail_to_verify", None) is not None:
             context["cv_evidence"] = []
             context.pop("rejected_draft", None)
+            context.pop("rejected_drafts", None)
             context["validation_error"] = "Use a hypothetical case from the JD for the same criterion."
             event("verification.jd_context", reason="cv_drafts_rejected")
             return True
@@ -647,17 +1294,26 @@ class EvidenceWorkflow:
     def _review_context(context, question: Question) -> str:
         objective = context["objective"]
         contract = context["required_question_contract"]
-        history = context["history"]
+        history = context["history"][-MAX_REVIEW_HISTORY_TURNS:]
         history_pairs = []
         for item in history:
             if isinstance(item, dict):
                 q_field = item.get("question")
                 q_text = q_field.text if hasattr(q_field, "text") else (q_field.get("text", "") if isinstance(q_field, dict) else str(q_field))
-                history_pairs.append({"question": q_text, "answer": item.get("answer")})
+                ans = item.get("answer")
+                if isinstance(ans, str) and len(ans) > MAX_REVIEW_ANSWER_CHARS:
+                    ans = ans[:MAX_REVIEW_ANSWER_CHARS] + "…"
+                history_pairs.append({"question": q_text, "answer": ans,
+                                      "action": item.get("action"), "depth": item.get("question_depth")})
             else:
-                history_pairs.append({"question": item.question.text, "answer": item.answer})
+                ans = item.answer
+                if isinstance(ans, str) and len(ans) > MAX_REVIEW_ANSWER_CHARS:
+                    ans = ans[:MAX_REVIEW_ANSWER_CHARS] + "…"
+                history_pairs.append({"question": item.question.text, "answer": ans,
+                                      "action": item.action, "depth": item.question_depth})
         payload = {
             "question": question.text,
+            "skill_id": objective.get("skill_id", ""),
             "claim": objective.get("claim", ""),
             "criterion": objective["criteria"][0],
             "cv_evidence": context.get("cv_evidence", []),
@@ -670,7 +1326,11 @@ class EvidenceWorkflow:
             "probe_reason": context["probe_reason"],
             "unresolved": context["criterion_progress"].unresolved_aspects,
             "history": history_pairs,
+            "case_notes": context.get("case_notes", []),
         }
+        if "recheck_sources" in context:
+            payload.update(source_questions=context["recheck_sources"], source_scopes=context["source_scopes"],
+                           requires_code=question.requires_code)
         if "verification_context" in context:
             payload["verification_context"] = context["verification_context"]
         return encode_context(payload)
@@ -680,25 +1340,63 @@ class EvidenceWorkflow:
         context: dict[str, object],
         prior_seen: set[str],
         rejected_seen: set[str] | None = None,
-    ) -> tuple[Question | None, list[str], bool]:
+    ) -> tuple[Question | None, list[str], list[str], bool]:
         try:
             question = self.provider.question(encode_context(context))
         except ValidationError as exc:
             errors = [f"Invalid Question schema at {item['loc']}: {item['type']}"
                       for item in exc.errors(include_input=False, include_url=False)]
-            return None, errors, False
+            return None, errors, [], False
         except ValueError as exc:
-            return None, [str(exc)], False
-        errors = question_errors(question, context)
+            return None, [str(exc)], [], False
+        original = self._normalize_question_text(question.text)
+        outcome = validate_question(question, context)
+        framed = add_missing_jd_framing(question, context, outcome)
+        if framed is not question:
+            framed_outcome = validate_question(framed, context)
+            if not framed_outcome.hard_errors:
+                question, outcome = framed, framed_outcome
+        if any(message.startswith("Ask exactly ONE response task") for message in outcome.soft_errors):
+            first = first_question(question.text)
+            if first:
+                candidate = question.model_copy(update={"text": first})
+                trimmed = validate_question(candidate, context)
+                if not trimmed.all_errors:
+                    question, outcome = candidate, trimmed
+        if outcome.missing_code:
+            context["needs_problem_material"] = True
+        hard_errors, soft_errors = list(outcome.hard_errors), list(outcome.soft_errors)
         normalized = self._normalize_question_text(question.text)
         repeated = False
-        if normalized in prior_seen:
-            errors.append("The question repeats a prior turn; use a new focused question instead")
+        if normalized in prior_seen or original in prior_seen:
+            hard_errors.append("The question repeats a prior turn; use a new focused question instead")
             repeated = True
-        elif rejected_seen and normalized in rejected_seen:
-            errors.append("The draft repeats a previously rejected question; write a substantially revised question instead")
+        elif rejected_seen and (normalized in rejected_seen or original in rejected_seen):
+            hard_errors.append("The draft repeats a previously rejected question; write a substantially revised question instead")
             repeated = True
-        return question, errors, repeated
+        if not hard_errors:
+            coding_error = self._question_coding_error(question, context)
+            if coding_error:
+                hard_errors.append(coding_error)
+        return question, hard_errors, soft_errors, repeated
+
+    def _question_coding_error(self, question: Question, context: dict[str, object]) -> str:
+        language = context.get("coding_language")
+        spec = question.coding_spec
+        if language and spec is not None and spec.language != language:
+            return f"Use coding_spec.language={language}, as specified by the question contract."
+        if not context.get("require_coding_spec"):
+            return ""
+        if spec is None or not spec.starter_code.strip() or not spec.reference_solution.strip() or not (
+            spec.sample_tests and spec.hidden_tests
+        ):
+            return f"Provide a {language} starter, sample and hidden tests, and reference solution."
+        verified = sanitize_coding_spec(
+            question, runner=self.code_runner, strict_reference=True, reference_cache=self._reference_verifications,
+        )
+        if verified.coding_spec is None:
+            return f"Provide a valid {language} coding spec with a reference solution that passes all tests."
+        return ""
 
     @staticmethod
     def _prompt_objective(state: ObjectiveState, target_ids: list[str]) -> dict[str, object]:
@@ -707,8 +1405,8 @@ class EvidenceWorkflow:
         return objective
 
     @staticmethod
-    def _targets(state: ObjectiveState) -> list[str]:
-        eligible = eligible_criteria(state)
+    def _targets(state: ObjectiveState, *, allow_mode_switch: bool = False) -> list[str]:
+        eligible = eligible_criteria(state, allow_mode_switch=allow_mode_switch)
         if state.active_criterion_id in eligible:
             return [state.active_criterion_id]
         essential = [c.criterion_id for c in state.objective.criteria if c.essential and c.criterion_id in eligible]
@@ -719,7 +1417,7 @@ class EvidenceWorkflow:
         return [candidates[0]]
 
     def _reallocate(self, snapshot: Snapshot) -> None:
-        remaining = (snapshot.deadline_at - self.clock()).total_seconds()
+        remaining = self._remaining(snapshot)
         for state in snapshot.objectives.values():
             if state.excluded_reason == "PLAN_BUDGET" and state.objective.estimated_seconds <= remaining:
                 modes = [item.mode for item in state.objective.suitable_modes]
@@ -734,6 +1432,7 @@ class EvidenceWorkflow:
 
     def _finish(self, snapshot: Snapshot, reason: str) -> Snapshot:
         snapshot.is_finished, snapshot.termination_reason = True, reason
+        snapshot.paused_remaining_seconds = None
         for key in snapshot.queue:
             state = snapshot.objectives[key]
             state.lifecycle, state.stop_reason = "CLOSED", reason
@@ -742,7 +1441,7 @@ class EvidenceWorkflow:
         snapshot.pending_turn = None
         snapshot.next_question_action = None
         with self._prewarm_lock:
-            self._prewarmed_q1.pop(snapshot.session_id, None)
+            self._clear_session_prewarm_locked(snapshot.session_id)
 
         closing_text: str | None = None
         if snapshot.turns:
@@ -763,16 +1462,36 @@ class EvidenceWorkflow:
         return snapshot
 
     def _generate_coaching(self, snapshot: Snapshot) -> SessionCoaching | None:
-        if not snapshot.turns:
+        # The focused report already gives criterion-specific feedback from each saved turn.
+        if not snapshot.turns or snapshot.recheck_target:
             return None
         generator = getattr(self.provider, "session_coaching", None)
         if callable(generator):
+            full_ctx = coaching_context(snapshot, include_turn_maps=True)
             try:
-                generated = generator(encode_context(coaching_context(snapshot)))
+                generated = generator(encode_context(full_ctx))
                 return SessionCoaching.model_validate(generated)
             except Exception as exc:
-                logger.warning("Falling back to deterministic session coaching (%s): %s", type(exc).__name__, exc)
-                event("coaching.fallback", error_type=type(exc).__name__)
+                logger.warning("Full session coaching failed (%s): %s; retrying compact summary", type(exc).__name__, exc)
+                event("coaching.compact_retry", error_type=type(exc).__name__)
+                has_turn_maps = bool(
+                    full_ctx.get("turns_needing_reference")
+                    or full_ctx.get("turns_for_level_up")
+                    or full_ctx.get("turns_for_delivery_review")
+                )
+                if has_turn_maps:
+                    try:
+                        compact_ctx = coaching_context(snapshot, include_turn_maps=False)
+                        generated = generator(encode_context(compact_ctx))
+                        return SessionCoaching.model_validate(generated)
+                    except Exception as compact_exc:
+                        logger.warning(
+                            "Compact session coaching also failed (%s): %s",
+                            type(compact_exc).__name__, compact_exc,
+                        )
+                        event("coaching.fallback", error_type=type(compact_exc).__name__)
+                else:
+                    event("coaching.fallback", error_type=type(exc).__name__)
         return fallback_session_coaching(snapshot)
 
     def _generate_opening(self, request: StartRequest) -> str | None:
@@ -803,7 +1522,7 @@ class EvidenceWorkflow:
             event("dialogue.fallback", stage=stage, error_type=type(exc).__name__)
             return None
 
-    @staticmethod
-    def _result(snapshot: Snapshot) -> TransitionResult:
+    @classmethod
+    def _result(cls, snapshot: Snapshot) -> TransitionResult:
         snapshot.state_version += 1
-        return TransitionResult(snapshot=snapshot, public=public_session(snapshot))
+        return TransitionResult(snapshot=snapshot, public=public_session(snapshot, cls._coding_language_options(snapshot)))

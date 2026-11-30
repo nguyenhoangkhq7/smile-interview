@@ -5,10 +5,12 @@ umask 077
 cd "$(dirname "$0")/../.."
 source /etc/smile/production.conf
 export AWS_DEFAULT_REGION AWS_PAGER=""
-export BACKEND_IMAGE AI_IMAGE GNN_CHECKPOINT_DIR RDS_CA_BUNDLE
+export BACKEND_IMAGE AI_IMAGE CODE_RUNNER_IMAGE CODE_RUNNER_CONTROLLER_IMAGE GNN_CHECKPOINT_DIR RDS_CA_BUNDLE
 export APP_CORS_ALLOWED_ORIGINS RDS_ENDPOINT RDS_DB_NAME
 BACKEND_IMAGE=$(jq -er .backend manifest.json)
 AI_IMAGE=$(jq -er .ai manifest.json)
+CODE_RUNNER_IMAGE=$(jq -er .code_runner manifest.json)
+CODE_RUNNER_CONTROLLER_IMAGE=$(jq -er .code_runner_controller manifest.json)
 checksum=$(awk '{print $1}' deploy/gnn-v4.sha256)
 filename=$(awk '{print $2}' deploy/gnn-v4.sha256)
 [[ $checksum == "$(jq -er .checkpoint manifest.json)" ]]
@@ -41,6 +43,9 @@ prepare)
     aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
     "${compose[@]}" config --quiet
     "${compose[@]}" pull
+    docker pull "$CODE_RUNNER_IMAGE"
+    "${compose[@]}" run --rm --no-deps -T --entrypoint python code-runner -c \
+        'from server import ExecuteRequest, _execute; result = _execute(ExecuteRequest(language="python", code="print(7)")); assert result.stdout.strip() == "7", result.compile_error'
     "${compose[@]}" run --rm --no-deps --entrypoint sh backend -ec 'test -n "$JWT_SECRET" && test -n "$SPRING_DATASOURCE_USERNAME" && test -n "$SPRING_DATASOURCE_PASSWORD"'
     "${compose[@]}" run --rm --no-deps --entrypoint sh ai-service -ec 'test -n "$OPENROUTER_API_KEY"'
     "${compose[@]}" run --rm --no-deps -T ai-service python -c \
@@ -51,7 +56,26 @@ prepare)
 activate)
     "${compose[@]}" up -d --no-build --wait --wait-timeout 420
     "${compose[@]}" exec -T nginx nginx -s reload
+    "${compose[@]}" exec -T ai-service python - <<'PY'
+import os
+
+import httpx
+from app.ai_runtime import TOKEN_HEADER, key_bytes, machine_token
+
+if not os.environ.get("AI_RUNTIME_BACKEND_URL", "").strip():
+    raise RuntimeError("AI runtime backend URL is missing")
+
+response = httpx.get(
+    "http://127.0.0.1:8000/internal/runtime/status",
+    headers={TOKEN_HEADER: machine_token(key_bytes())},
+    timeout=10,
+    trust_env=False,
+)
+response.raise_for_status()
+print("AI runtime configuration check passed")
+PY
     "${compose[@]}" exec -T ai-service python - < deploy/production/smoke-gnn.py
+    "${compose[@]}" exec -T ai-service sh -ec 'python - --socket "$CODE_RUNNER_SOCKET"' < scripts/check-local-isolated-sandbox.py
     curl -fsS --retry 5 --retry-all-errors "https://$API_HOST/actuator/health" | jq -e '.status == "UP"'
     ;;
 *) exit 2 ;;

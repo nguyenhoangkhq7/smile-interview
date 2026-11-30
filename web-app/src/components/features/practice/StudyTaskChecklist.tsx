@@ -1,21 +1,31 @@
 'use client';
 
-import { useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useRouter } from 'next/navigation';
+import axios from 'axios';
+import { applicationProfiles } from '@/services/applicationProfiles';
+import { interviewError } from '@/services/evidenceInterview';
+import { studyPlans } from '@/services/studyPlans';
+import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
+import { checklistAnchor } from '@/lib/studyRecheck';
 import Link from 'next/link';
-import { Check, CheckCircle2, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Check, CheckCircle2, ListChecks, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { formatStudyPercent, type StudyChecklistItem } from './studyPlan';
+import { ChecklistRecheckResult } from './ChecklistRecheckResult';
 import styles from './practice.module.css';
 
 export interface StudyTaskChecklistActions {
   add: (content: string, sortOrder: number) => Promise<boolean>;
   update: (item: StudyChecklistItem) => Promise<boolean>;
+  confirm: (itemId: number, sessionId: string) => Promise<boolean>;
   remove: (item: StudyChecklistItem) => void;
 }
 
-export function StudyTaskChecklist({ items, actions, disabled, inputRef }: {
+export function StudyTaskChecklist({ items, actions, disabled, inputRef, profileId, taskId }: {
+  profileId: string; taskId: number;
   items: readonly StudyChecklistItem[];
   actions: StudyTaskChecklistActions;
   disabled: boolean;
@@ -23,6 +33,58 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef }: {
 }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [addingOpen, setAddingOpen] = useState(false);
+  const router = useRouter();
+  const [returnTarget] = useState(() => typeof window === 'undefined' ? null : {
+    anchor: window.location.hash.slice(1),
+    sessionId: new URLSearchParams(window.location.search).get('recheck'),
+  });
+  const focused = useRef(false);
+  const [error, setError] = useState<{ itemId: number; message: string; activeSession?: string }>();
+  const [starting, setStarting] = useState<number>();
+  const startingRef = useRef(false);
+  const hasCriteria = items.some(item => item.sourceCriterionId);
+  const loadResults = useCallback((signal: AbortSignal) => hasCriteria
+    ? studyPlans.rechecks(profileId, taskId, signal) : Promise.resolve([]), [profileId, taskId, hasCriteria]);
+  const rechecks = usePracticeRequest(loadResults);
+  const results = rechecks.state.status === 'ready' ? rechecks.state.data : [];
+
+  useEffect(() => {
+    if (!returnTarget?.anchor.startsWith('checklist-') || rechecks.state.status === 'loading' || focused.current) return;
+    const element = document.getElementById(returnTarget.anchor);
+    if (!element) return;
+    const frame = window.requestAnimationFrame(() => {
+      focused.current = true;
+      element.focus({ preventScroll: true });
+      element.scrollIntoView({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [returnTarget, rechecks.state.status]);
+
+  async function start(item: StudyChecklistItem) {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(item.id);
+    setError(undefined);
+    try {
+      const attempt = await applicationProfiles.newAttempt(profileId);
+      const query = new URLSearchParams({ task: String(taskId), item: String(item.id) });
+      router.push(`/interview/session/${encodeURIComponent(attempt.id)}?${query}`);
+    } catch (cause) {
+      if (axios.isAxiosError(cause) && cause.response?.status === 409) {
+        const profile = await applicationProfiles.get(profileId).catch(() => null);
+        setError({ itemId: item.id, message: 'Hồ sơ đang có một lượt phỏng vấn chưa kết thúc.',
+          activeSession: profile?.attempts.find(a => a.status === 'In progress')?.id });
+      } else setError({ itemId: item.id, message: interviewError(cause) });
+    } finally { startingRef.current = false; setStarting(undefined); }
+  }
+
+  async function confirm(item: StudyChecklistItem, sessionId: string) {
+    setError(undefined);
+    if (!await actions.confirm(item.id, sessionId)) {
+      setError({ itemId: item.id, message: 'Chưa xác nhận được tiêu chí. Hãy xem lại kết quả kiểm chứng mới nhất.' });
+      rechecks.retry();
+    }
+  }
   const count = items.filter((item) => item.isCompleted).length;
   const percent = items.length > 0 ? Math.round((count / items.length) * 100) : 0;
   const allDone = items.length > 0 && count === items.length;
@@ -98,8 +160,23 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef }: {
 
       {items.length > 0 ? (
         <ul className="space-y-1">
-          {items.map((item) => (
-            <li key={item.id} className="group rounded-xl p-2 transition-colors hover:bg-(--practice-pale)/70">
+          {items.map((item) => {
+            const anchor = checklistAnchor(item.id);
+            const returned = returnTarget?.anchor === anchor;
+            const itemResults = results.filter(result => result.checklistItemId === item.id);
+            const latest = itemResults[0];
+            const returnedResult = returned && itemResults.find(result => result.after.sessionId === returnTarget?.sessionId);
+            const displayed = returnedResult || latest;
+            const previous = itemResults.filter(result => result !== displayed);
+            const source = item.sourceSessionId && <Link
+              href={`/interview/session/${encodeURIComponent(item.sourceSessionId)}/result`}
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+              Nguồn: lượt {item.sourceAttemptNumber ?? 'phỏng vấn'}
+              <ArrowUpRight size={12} aria-hidden="true" />
+            </Link>;
+            return (
+            <li key={item.id} id={anchor} tabIndex={-1} className={cn('group rounded-xl p-2 transition-colors hover:bg-(--practice-pale)/70',
+              returned && 'bg-(--practice-pale)/70 ring-1 ring-(--practice-blue-strong)')}>
               {editingId === item.id ? (
                 <form className="space-y-2" onSubmit={(event) => void submit(event, item)}>
                   <Input
@@ -169,21 +246,44 @@ export function StudyTaskChecklist({ items, actions, disabled, inputRef }: {
                   </div>
                 </div>
               )}
-              {item.sourceSessionId && (
-                <Link
-                  href={`/interview/session/${encodeURIComponent(item.sourceSessionId)}/result`}
-                  className="mt-1 ml-7.5 block text-xs text-(--practice-primary) hover:underline"
-                >
-                  Nguồn: lượt {item.sourceAttemptNumber ?? 'phỏng vấn'}
-                </Link>
-              )}
+              {item.sourceCriterionId && <div className="mt-2 space-y-2 sm:ml-7">
+                {displayed && <ChecklistRecheckResult result={displayed} expanded={returned}
+                  completed={item.isCompleted} disabled={disabled || starting !== undefined}
+                  onConfirm={displayed === latest ? () => void confirm(item, displayed.after.sessionId) : undefined} />}
+                {previous.length > 0 && <details className="text-xs">
+                  <summary className="w-fit cursor-pointer font-medium">Lịch sử kiểm chứng ({previous.length})</summary>
+                  <div className="mt-2 space-y-2">{previous.map(result => <ChecklistRecheckResult key={result.after.sessionId} result={result} />)}</div>
+                </details>}
+                {returned && rechecks.state.status === 'ready' && returnTarget.sessionId && !returnedResult && (
+                  <p role="status" className="text-xs text-muted-foreground">Chưa tải được kết quả của lượt vừa kết thúc.</p>
+                )}
+                {returned && rechecks.state.status === 'loading' && <p role="status" className="text-xs">Đang tải kết quả kiểm chứng…</p>}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  {source}
+                  <Button type="button" size="sm" variant={displayed ? 'ghost' : 'outline'}
+                    disabled={starting !== undefined || disabled} onClick={() => void start(item)}>
+                    {latest && <RotateCcw aria-hidden="true" />}
+                    {starting === item.id ? 'Đang mở…' : latest ? 'Kiểm chứng lại' : 'Kiểm chứng'}
+                  </Button>
+                </div>
+                {error?.itemId === item.id && <p role="alert" className="text-xs text-destructive">
+                  {error.message} {error.activeSession && <Link className="underline"
+                    href={`/interview/session/${encodeURIComponent(error.activeSession)}`}>Tiếp tục phiên đang mở</Link>}
+                </p>}
+              </div>}
+              {!item.sourceCriterionId && source && <div className="mt-1 ml-7">{source}</div>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p className="text-xs text-(--practice-muted)">Chưa có mục kiểm tra.</p>
       )}
 
+      {hasCriteria && rechecks.state.status === 'error' && <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+        Không tải được kết quả kiểm chứng.
+        <Button type="button" variant="outline" size="sm" onClick={rechecks.retry}>Thử lại</Button>
+      </div>}
       {(addingOpen || items.length === 0) && (
         <form className="flex flex-wrap items-center gap-2 pt-1" onSubmit={(event) => void submit(event)}>
           <Input

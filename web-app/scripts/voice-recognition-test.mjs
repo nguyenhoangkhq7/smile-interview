@@ -15,7 +15,7 @@ const source = (await fs.readFile(new URL('../src/hooks/useEvidenceVoice.ts', im
 globalThis.__recognizer = {};
 const { VoiceConversation } = await import(asModule(`
 import { encodeWav, VoiceDetector } from '${audioModule}';
-import { conversationPhase, voiceTurn } from '${lifecycleModule}';
+import { conversationPhase, isCodeTurn, voiceTurn } from '${lifecycleModule}';
 const interviewVoice = globalThis.__recognizer;
 const interviewError = error => error.message;
 ${source}
@@ -70,11 +70,31 @@ const harness = handler => {
   let fail = true;
   const h = harness(({ phase }) => { if (fail) { fail = false; throw new Error('Provider offline'); } return accepted(phase); });
   h.feed(0.5); h.feed(1.2, 0); await settled();
-  assert.equal(h.state.retryAvailable, true);
+  assert.equal(h.state.recognitionError, 'Provider offline');
   assert.equal(h.engine.canSubmit(), false);
+  h.feed(0.1, 0);
+  assert.equal(h.state.paused, true, 'The microphone pauses with an unresolved recording');
+  assert.equal(h.state.recognitionError, 'Provider offline');
   h.engine.retry(); await settled();
   assert.equal(h.calls[0].audio, h.calls[1].audio, 'Retry sends the exact retained final recording');
+  assert.equal(h.state.recognitionError, '');
   assert.equal(h.options.answer, 'Em dùng PostgreSQL.'); h.engine.stop();
+}
+{
+  const h = harness(({ phase }) => accepted(phase));
+  h.options.session = { pending_turn: { requires_code: true } };
+  h.engine.setAuto(true);
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(h.state.countdown, false, 'A written-code turn waits for the explicit submit button');
+  h.engine.stop();
+}
+{
+  const h = harness(({ phase }) => accepted(phase));
+  h.options.session = { pending_turn: { mode: 'CODING', requires_code: false } };
+  h.engine.setAuto(true);
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(h.state.countdown, false, 'A CODING turn without requires_code still suppresses auto-submit while coding');
+  h.engine.stop();
 }
 {
   let release;
@@ -88,7 +108,7 @@ const harness = handler => {
   const h = harness(({ phase }) => { if (phase === 'preview') throw new Error('Preview offline'); return accepted(phase); });
   h.feed(4.5); await settled(); h.feed(1.2, 0); await settled();
   assert.equal(h.options.answer, 'Em dùng PostgreSQL.', 'Preview failure cannot lose the contextual audio');
-  assert.equal(h.state.retryAvailable, undefined); h.engine.stop();
+  assert.ok(!h.state.recognitionError, 'Preview failure does not require retry'); h.engine.stop();
 }
 {
   const h = harness(({ phase }) => accepted(phase));
@@ -116,6 +136,25 @@ const harness = handler => {
   assert.equal(previewSignal?.aborted, true, 'Stopping speech aborts in-flight preview immediately');
   assert.equal(h.options.answer, 'Câu trả lời cuối cùng nhanh.');
   assert.equal(h.engine.canSubmit(), true);
+  h.engine.stop();
+}
+{
+  const h = harness(({ phase }) => accepted(phase, 'Em dùng B-Tree index.'));
+  h.options.session = { session_id: 's', state_version: 1, pending_turn: { turn_id: 't', mode: 'TECHNICAL_EXPLANATION' } };
+  h.engine.player = { stop() {}, close() {} };
+  h.engine.ready = true;
+  h.engine.announcedTurn = 't';
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(h.options.answer, 'Em dùng B-Tree index.');
+  // Clarify/Hint bumps state_version on the same turn_id -> spoken draft must stay intact.
+  h.options.session = { session_id: 's', state_version: 2, pending_turn: { turn_id: 't', mode: 'TECHNICAL_EXPLANATION' } };
+  h.engine.sync();
+  assert.equal(h.options.answer, 'Em dùng B-Tree index.', 'Clarify version bump on same turn must not wipe spoken draft');
+  assert.equal(h.engine.turn.expected_state_version, 2);
+  // Explicit clearDraft resets the spoken answer cleanly.
+  h.engine.clearDraft();
+  assert.equal(h.options.answer, '');
+  assert.equal(h.state.captions, '');
   h.engine.stop();
 }
 console.log('PASS: provisional/final isolation, contextual audio, review gate, pause flush, retry, cancellation and long speech.');

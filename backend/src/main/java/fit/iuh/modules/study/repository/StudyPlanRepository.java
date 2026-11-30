@@ -158,6 +158,15 @@ public class StudyPlanRepository {
                 """, taskId, input).param("id", itemId).query(StudyTaskChecklistItem.class).optional();
     }
 
+    public Optional<StudyTaskChecklistItem> completeChecklistItem(long taskId, long itemId) {
+        return jdbc.sql("""
+                UPDATE study_task_checklist_items SET is_completed = TRUE,
+                    updated_at = CASE WHEN is_completed THEN updated_at ELSE CURRENT_TIMESTAMP END,
+                    completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)
+                WHERE task_id = :task AND id = :id AND source_criterion_id IS NOT NULL RETURNING *
+                """).param("task", taskId).param("id", itemId).query(StudyTaskChecklistItem.class).optional();
+    }
+
     private JdbcClient.StatementSpec checklistFields(String sql, long taskId, ChecklistInput input) {
         return jdbc.sql(sql).param("task", taskId).param("content", input.content().strip())
                 .param("completed", Boolean.TRUE.equals(input.isCompleted()))

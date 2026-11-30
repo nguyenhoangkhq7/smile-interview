@@ -2,10 +2,12 @@
 from datetime import datetime
 from enum import Enum
 from typing import Literal, TypedDict
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from skill_gap.domain.models import JobTask
+from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
 
 
@@ -45,11 +47,30 @@ class Action(str, Enum):
     VERIFY = "VERIFY_CONTRADICTION"
 
 
+class ChecklistRef(BaseModel):
+    taskId: int = Field(gt=0)
+    checklistItemId: int = Field(gt=0)
+
+
+class RecheckTarget(BaseModel):
+    objective_id: str
+    criterion_id: str
+    rubric_fingerprint: str
+    source_session_id: str | None = None
+    source_questions: list[str] = Field(default_factory=list)
+    source_scopes: list[str] = Field(default_factory=list)
+
+
 class InterviewConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     interaction_mode: Literal["TEXT", "VOICE"] = "TEXT"
+    session_purpose: Literal["ASSESSMENT", "PRACTICE"] = "ASSESSMENT"
+    include_mastered_skills: bool = False
+    include_behavioral_in_mixed: bool = False
+    focus_skill_ids: list[str] = Field(default_factory=list, max_length=30)
     mode: Literal["MIXED", "FOCUSED"] = "MIXED"
     focused_question_mode: Mode | None = None
+    recheck: ChecklistRef | None = None
     max_questions: int = Field(default=10, ge=1, le=40)
     duration_seconds: int = Field(default=900, ge=60, le=7200)
     max_questions_per_objective: int = Field(default=8, ge=1, le=40)
@@ -79,6 +100,7 @@ class InterviewSkillContext(BaseModel):
     semantic_alignment: str = Field(default="", max_length=60)
     context_job: str = Field(default="", max_length=300)
     cv_evidence_spans: list[str] = Field(default_factory=list)
+    importance_weight: float = Field(default=0.5, ge=0.0, le=1.0)
 
     @model_validator(mode="before")
     @classmethod
@@ -180,6 +202,10 @@ class SessionCoaching(BaseModel):
     top_strengths: list[str] = Field(default_factory=list, max_length=6)
     priority_gaps: list[str] = Field(default_factory=list, max_length=6)
     actionable_study_steps: list[str] = Field(default_factory=list, max_length=6)
+    introduction_feedback: str = Field(default="", max_length=600)
+    turn_reference_answers: dict[str, str] = Field(default_factory=dict)
+    turn_level_up_tips: dict[str, str] = Field(default_factory=dict)
+    turn_delivery_notes: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class PriorAttemptContext(BaseModel):
@@ -195,10 +221,12 @@ class RecordedEvidence(_EvidenceBase):
     evidence_scope: str = ""
     independent: bool = True
     explicit_inability: bool = False
+    is_extension: bool = False
 
 
 class Judgment(BaseModel):
     observations: list[Observation]
+    secondary_observations: list[Observation] = Field(default_factory=list)
     feedback: str
     explicit_inability: bool = False
     inability_excerpt: str = ""
@@ -210,6 +238,8 @@ class StoredQuestion(BaseModel):
     text: str = Field(min_length=10)
     criterion_ids: list[str] = Field(min_length=1)
     evidence_scope: str = ""
+    requires_code: bool = False
+    coding_spec: CodingSpec | None = None
 
 
 class Question(StoredQuestion):
@@ -220,6 +250,7 @@ class Question(StoredQuestion):
 
 
 class CriterionProgress(BaseModel):
+    transfer_verified: bool = False
     turns_spent: int = 0
     clarification_spent: bool = False
     easier_spent: bool = False
@@ -241,10 +272,12 @@ class ObjectiveState(BaseModel):
     turns_spent: int = 0
     evidence_history: list[RecordedEvidence] = Field(default_factory=list)
     assisted_criteria: list[str] = Field(default_factory=list)
+    hinted_criteria: list[str] = Field(default_factory=list)
     criterion_results: dict[str, RecordedEvidence] = Field(default_factory=dict)
     contradictions: list[str] = Field(default_factory=list)
     criterion_progress: dict[str, CriterionProgress] = Field(default_factory=dict)
     active_criterion_id: str | None = None
+    practice_step: Literal["RETRY", "TRANSFER"] | None = None
     probe_reason: str = "Initial evidence for an essential criterion"
 
 
@@ -280,6 +313,22 @@ class VerificationBatchDraft(BaseModel):
     focuses: list[VerificationFocusDraft]
 
 
+class CodingCheckResult(BaseModel):
+    passed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    language: str = ""
+    compile_error: str = ""
+    sample_results: list[CodingCaseResult] = Field(default_factory=list)
+    hidden_failed_summaries: list[str] = Field(default_factory=list)
+
+
+class TurnClarification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["CLARIFY_PROMPT", "HINT"] = "CLARIFY_PROMPT"
+    question: str = Field(default="", max_length=1500)
+    answer: str = Field(min_length=3, max_length=1500)
+
+
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     turn_id: str
@@ -289,9 +338,14 @@ class Turn(BaseModel):
     action: Action
     question_depth: int = Field(ge=1, le=4)
     question: StoredQuestion
+    clarifications: list[TurnClarification] = Field(default_factory=list)
     answer: str | None = None
+    submitted_code: str | None = None
+    transcript: str | None = None
+    coding_checks: CodingCheckResult | None = None
     judgment: Judgment | None = None
     introduction: str = ""
+    practice_step: Literal["RETRY", "TRANSFER"] | None = None
 
 
 class Snapshot(BaseModel):
@@ -301,10 +355,12 @@ class Snapshot(BaseModel):
     state_version: int = 0
     config: InterviewConfig
     policy: InterviewPolicy = Field(default_factory=InterviewPolicy)
+    recheck_target: RecheckTarget | None = None
     skills: list[InterviewSkillContext]
     objectives: dict[str, ObjectiveState]
     queue: list[str]
     deadline_at: datetime
+    paused_remaining_seconds: float | None = Field(default=None, ge=0)
     verification: InterviewVerification | None = None
     pending_turn: Turn | None = None
     next_question_action: Action | None = None
@@ -357,6 +413,7 @@ class StartRequest(BaseModel):
     blueprint: Blueprint | None = None
     opening: "InterviewOpening | None" = None
     prior_attempts: PriorAttemptContext | None = None
+    recheck_target: RecheckTarget | None = None
     verification_sources: VerificationSources | None = None
 
     @model_validator(mode="before")
@@ -423,19 +480,77 @@ class TransitionRequest(BaseModel):
     snapshot: Snapshot
     turn_id: str
     expected_state_version: int
-    candidate_response: str = Field(min_length=1, max_length=50000)
+    candidate_response: str = Field(max_length=50000)
+    submitted_code: str | None = Field(default=None, max_length=50000)
     defer_question: bool = False
+    received_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_answer(self):
+        if not self.candidate_response.strip() and not (self.submitted_code or "").strip():
+            raise ValueError("An answer or code is required")
+        return self
 
 
 class NextQuestionRequest(BaseModel):
     snapshot: Snapshot
     expected_state_version: int
+    coding_language: SupportedLanguage | None = None
+
+
+class RunCodeRequest(BaseModel):
+    snapshot: Snapshot
+    turn_id: str
+    code: str = Field(min_length=1, max_length=16000)
+    language: SupportedLanguage | None = None
+
+
+class RunCodePreviewRequest(RunCodeRequest):
+    request_id: UUID
+
+
+class RunCodePreviewStatusRequest(BaseModel):
+    session_id: str
+    turn_id: str
+    job_id: UUID
+
+
+class RunCodeResponse(BaseModel):
+    language: SupportedLanguage
+    passed: int = 0
+    total: int = 0
+    compile_error: str = ""
+    stdout: str = ""
+    results: list[CodingCaseResult] = Field(default_factory=list)
+    environment_notice: str = ""
+
+
+class ClarifyRequest(BaseModel):
+    snapshot: Snapshot
+    turn_id: str
+    expected_state_version: int
+    kind: Literal["CLARIFY_PROMPT", "HINT"] = "CLARIFY_PROMPT"
+    candidate_question: str = Field(default="", max_length=1500)
+
+
+class TurnReview(BaseModel):
+    turn_id: str
+    excerpt: str
+    reason: str
+    gaps: list[str] = Field(default_factory=list)
+    next_step: str
+    reference_answer: str = ""
+    level_up_tip: str = ""
+    delivery_notes: list[str] = Field(default_factory=list)
 
 
 class CriterionReport(BaseModel):
+    transfer_verified: bool = False
+    essential: bool = True
     criterion_id: str
     description: str
     assessment: Assessment
+    hinted: bool = False
 
 
 class ObjectiveReport(BaseModel):
@@ -443,6 +558,10 @@ class ObjectiveReport(BaseModel):
     skill_id: str
     claim: str
     jd_evidence_spans: list[str]
+    target_depth: int = Field(default=2, ge=1, le=4)
+    importance_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+    is_core: bool = False
+    hinted: bool = False
     assessment: Assessment
     stop_reason: str | None
     strengths: list[str]
@@ -454,11 +573,17 @@ class ObjectiveReport(BaseModel):
 
 class Report(BaseModel):
     termination_reason: str | None
+    recheck_criterion: CriterionReport | None = None
+    turn_reviews: list[TurnReview] = Field(default_factory=list)
     objectives: list[ObjectiveReport]
     coaching: SessionCoaching | None = None
 
 
 class PendingTurn(BaseModel):
+    requires_code: bool = False
+    coding_spec: PublicCodingSpec | None = None
+    coding_language: SupportedLanguage | None = None
+    clarifications: list[TurnClarification] = Field(default_factory=list)
     turn_id: str
     objective_id: str
     mode: Mode
@@ -467,6 +592,11 @@ class PendingTurn(BaseModel):
 
 
 class PublicTurn(BaseModel):
+    practice_step: Literal["RETRY", "TRANSFER"] | None = None
+    submitted_code: str | None = None
+    transcript: str | None = None
+    coding_checks: CodingCheckResult | None = None
+    clarifications: list[TurnClarification] = Field(default_factory=list)
     turn_id: str
     objective_id: str
     mode: Mode
@@ -481,9 +611,11 @@ class PublicSession(BaseModel):
     state_version: int
     is_finished: bool
     deadline_at: datetime
+    paused_remaining_seconds: float | None = None
     config: InterviewConfig
     pending_turn: PendingTurn | None
     awaiting_question: bool = False
+    coding_language_options: list[SupportedLanguage] = Field(default_factory=list)
     turns: list[PublicTurn]
     report: Report
     conversation: ConversationState | None = None
