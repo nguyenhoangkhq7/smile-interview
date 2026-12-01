@@ -284,10 +284,11 @@ def test_compiled_dspy_predictors_receive_prepared_evidence():
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
 
-    result = EvidenceWorkflow(provider).start(request)
+    engine = EvidenceWorkflow(provider)
+    result = engine.start(request)
     assert result.snapshot.pending_turn.question.criterion_ids == [criterion_id]
     assert len(lm.history) == 3
-    for call in lm.history[1:]:
+    for call in lm.history[1:3]:
         messages = json.dumps(call["messages"], ensure_ascii=False)
         assert "verification_context" in messages and DETAIL in messages
         assert JD in messages

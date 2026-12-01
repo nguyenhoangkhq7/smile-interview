@@ -3,7 +3,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { useEvidenceInterview } from '@/hooks/useEvidenceInterview';
 import { EvidenceTextInterview } from './EvidenceTextInterview';
 import { CodingLanguagePicker } from './CodingLanguagePicker';
@@ -54,17 +54,20 @@ export function EvidenceInterview() {
   const grading = session?.submission?.status === 'QUEUED' && !session.is_finished;
   const choosingCodingLanguage = Boolean(session?.awaiting_question && session.coding_language_options?.length);
   const awaitingQuestion = Boolean(session?.awaiting_question && !session.is_finished && !choosingCodingLanguage && (busy || !error));
-  const processingLabel = grading ? 'Đang chấm câu trả lời…'
-    : awaitingQuestion ? (session?.turns.length ? 'Đang chuẩn bị câu hỏi tiếp theo…' : 'Đang chuẩn bị câu hỏi đầu tiên…')
+  const isVoiceSession = session?.config.interaction_mode === 'VOICE';
+  const processingLabel = !isVoiceSession && grading ? 'Đang chấm câu trả lời…'
+    : !isVoiceSession && awaitingQuestion ? (session?.turns.length ? 'Đang chuẩn bị câu hỏi tiếp theo…' : 'Đang chuẩn bị câu hỏi đầu tiên…')
       : null;
   if (interview.loading) return <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
     <BrandLoading label="Đang tải phiên phỏng vấn…" description="Đang chuẩn bị không gian luyện tập của bạn." className="min-h-[60vh]" />
   </main>;
   if (interview.legacy) return <main className="mx-auto max-w-3xl space-y-4 p-8">
     <h1 className="text-xl font-semibold">Phiên phỏng vấn cũ</h1>
-    <p>Phiên này chỉ hỗ trợ xem lại. Hãy tạo lượt phỏng vấn mới để tiếp tục luyện tập.</p>
-    <div className="flex gap-4"><Link className="text-brand-orange" href={`/interview/session/${id}/result`}>Xem kết quả đã lưu</Link>
-      <Link className="text-brand-orange" href="/interview/new">Tạo lượt phỏng vấn mới</Link></div>
+    <p className="text-sm text-muted-foreground">Phiên phỏng vấn theo phiên bản cũ đã ngừng hỗ trợ. Hãy tạo hồ sơ ứng tuyển mới để tiếp tục luyện tập.</p>
+    <div className="flex flex-wrap gap-3">
+      <Link className={buttonVariants()} href="/interview/new">Tạo lượt phỏng vấn mới</Link>
+      <Link className={buttonVariants({ variant: 'outline' })} href="/history">Quay lại lịch sử</Link>
+    </div>
   </main>;
   if (returnHref) return <main className="mx-auto max-w-3xl space-y-3 p-6">
     <p role="status">Đang mở lại tiêu chí trong checklist…</p>
@@ -100,7 +103,7 @@ export function EvidenceInterview() {
               busy={busy} error={error} onSelect={language => void interview.loadNextQuestion(language)}
               onStop={() => setConfirmStop(true)} />
         : session.config.interaction_mode === 'VOICE'
-          ? <VoiceInterview interview={interview} suspended={confirmStop || Boolean(error) || Boolean(session.submission && !session.is_finished)} onStop={() => setConfirmStop(true)} />
+          ? <VoiceInterview interview={interview} suspended={confirmStop || Boolean(error) || Boolean(session.submission && !grading && !session.is_finished)} onStop={() => setConfirmStop(true)} />
           : (!session.submission || grading || conversationVisible) && <EvidenceTextInterview interview={interview} onHistory={() => setHistoryOpen(true)} onStop={() => setConfirmStop(true)} />}
     </>}
     {processingLabel && (

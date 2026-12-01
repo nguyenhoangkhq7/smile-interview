@@ -7,6 +7,7 @@ from time import monotonic
 from fastapi import APIRouter, HTTPException, Request
 
 from app.ai_runtime import active
+from app.provider_routing import interview_backup
 
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
 from .code_runner import CodeRunnerError, PreviewJob
@@ -29,8 +30,8 @@ logger = logging.getLogger(__name__)
 
 def init_evidence_workflow(app) -> EvidenceWorkflow | None:
     """Eagerly initialize EvidenceWorkflow during FastAPI lifespan when credentials are configured."""
-    if not os.environ.get("OPENROUTER_API_KEY"):
-        logger.info("Skipping eager EvidenceWorkflow initialization because OPENROUTER_API_KEY is unset")
+    if not os.environ.get("OPENROUTER_API_KEY") and not interview_backup():
+        logger.info("Skipping eager EvidenceWorkflow initialization because no provider is configured")
         return None
     with _workflow_lock:
         if not hasattr(app.state, "evidence_workflow"):

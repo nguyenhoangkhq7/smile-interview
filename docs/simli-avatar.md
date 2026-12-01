@@ -5,7 +5,8 @@ TTS OpenRouter và phụ đề người dùng vẫn dùng luồng phỏng vấn 
 
 Luồng đầu ra: TTS PCM → resample liên tục về PCM16 little-endian, mono, 16 kHz
 → Simli Compose → video và audio qua WebRTC/LiveKit → thẻ video/audio trên trang.
-Không phát thêm bản TTS bằng Web Audio ở máy người dùng, tránh tiếng kép và lệch hình/tiếng.
+Khi avatar không dùng được, Web Audio phát trực tiếp giọng đọc từ cùng endpoint TTS.
+Micro và STT tiếp tục xử lý trong phiên hiện tại.
 
 ## Cấu hình để chạy thật
 
@@ -33,10 +34,8 @@ Nếu mã đã được cập nhật và bạn chỉ vừa điền/thay key ho�
 `docker compose up -d --build ai-service`, sau đó tải lại trang.
 
 5. Tải lại trang, chọn phỏng vấn giọng nói, bấm **Bắt đầu trò chuyện**, cấp quyền
-   micro. Sau khi Simli trả khung video đầu tiên, AI mới bắt đầu đọc câu hỏi.
-
-Khi thiếu cấu hình, ứng dụng báo dịch vụ Simli chưa sẵn sàng; không bật micro,
-không gọi TTS, không quay về avatar 3D cũ. Video thật chưa thể kiểm tra khi chưa có key/Face ID.
+   micro. Khi Simli sẵn sàng, avatar đọc câu hỏi. Khi thiếu cấu hình, lấy token lỗi
+   hoặc kết nối avatar thất bại, trình duyệt phát giọng đọc trực tiếp.
 
 ## API và vòng đời
 
@@ -54,9 +53,11 @@ không gọi TTS, không quay về avatar 3D cũ. Video thật chưa thể kiể
   audio micro chỉ đi vào STT, không được gửi nhầm cho avatar.
 - Nói chen hoặc chọn **Dừng** hủy request TTS, ngừng gửi các gói audio cũ,
   mute đầu ra ngay và gọi `ClearBuffer()`. Lần đọc sau mở lại audio.
-- Kết thúc/rời trang, lỗi khởi động, mất kết nối hoặc hết hạn phỏng vấn đều đóng
-  SDK, media stream và micro. Startup tối đa 35 giây; không tự tạo phiên trả phí
-  mới để retry. Người dùng bấm bắt đầu lại khi cần; bản text đã nhận diện được giữ.
+- Nếu avatar mất kết nối giữa phiên, trình duyệt đóng phiên Simli, giữ micro,
+  bản ghi đang xử lý và bản nhận diện. Nếu câu hỏi đang phát, trình duyệt dùng lại
+  audio từ yêu cầu hiện tại khi có thể. Đường phát trực tiếp phục vụ các lượt còn lại
+  của phiên voice đang mở.
+- Kết thúc, hết hạn hoặc rời trang sẽ đóng bộ phát, luồng âm thanh và micro.
 - **Tạm dừng micro** chỉ ngừng nghe, không kết thúc phiên Simli. Phiên Simli vẫn
   có thể tính usage khi chờ; **Kết thúc phiên** hoặc rời trang sẽ đóng kết nối.
   `maxIdleTime` tối đa 300 giây và không vượt thời gian phỏng vấn còn lại.
@@ -85,11 +86,15 @@ $env:SIMLI_TEST_DRIVER='1'
 npm run dev -- -p 3219
 # terminal khác:
 node scripts/voice-smoke.mjs http://localhost:3219
+node scripts/voice-smoke.mjs http://localhost:3219 --unconfigured
+node scripts/voice-smoke.mjs http://localhost:3219 --avatar-token-failure
+node scripts/voice-smoke.mjs http://localhost:3219 --avatar-startup-failure
+node scripts/voice-smoke.mjs http://localhost:3219 --avatar-disconnect
+node scripts/voice-smoke.mjs http://localhost:3219 --avatar-disconnect-during-stt
 node scripts/evidence-smoke.mjs http://localhost:3219
 ```
 
-Production luôn dùng SDK thật, bỏ qua `SIMLI_TEST_DRIVER`. Để kiểm tra UX thiếu
-cấu hình mà không mở phiên thật: `node scripts/voice-smoke.mjs http://localhost:3000 --unconfigured`.
+Production dùng SDK thật và bỏ qua `SIMLI_TEST_DRIVER`.
 Video trong browser test được đánh dấu **SIMLI · TEST STREAM**, không phải hình
 ảnh trả về từ Simli. Mock tests không chứng minh nhép miệng/độ trễ video thật.
 

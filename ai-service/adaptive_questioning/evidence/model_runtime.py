@@ -1,11 +1,14 @@
 """Bound model concurrency with isolated pools and explicit transient failure retry."""
 import os
 import random
+from contextlib import nullcontext
 from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 from typing import Callable, TypeVar
 
 from dspy.utils.exceptions import LMTransportError
+
+from app.provider_routing import provider_status
 
 from .errors import ProviderUnavailableError
 from .telemetry import event
@@ -26,20 +29,6 @@ def _default_jitter() -> float:
     return random.uniform(0.0, 0.25)
 
 
-def provider_status(error: Exception) -> int | None:
-    cause: BaseException | None = error
-    while cause is not None:
-        status = getattr(cause, "status", None) or getattr(cause, "status_code", None)
-        if isinstance(status, int):
-            return status
-        if isinstance(cause, (TimeoutError, ConnectionError)):
-            return 503
-        if isinstance(cause, LMTransportError):
-            return 503
-        cause = cause.__cause__
-    return None
-
-
 def _transport_cause(error: Exception) -> str:
     # Network libraries wrap socket errors. Keep type and numeric code, never a URL or headers.
     cause = error
@@ -53,12 +42,12 @@ class ModelRuntime:
     def __init__(
         self,
         *,
-        concurrency: int = MODEL_CONCURRENCY,
+        concurrency: int | None = MODEL_CONCURRENCY,
         clock: Callable[[], float] = monotonic,
         wait: Callable[[float], None] = sleep,
         jitter: Callable[[], float] | None = None,
     ):
-        self._slots = BoundedSemaphore(concurrency)
+        self._slots = BoundedSemaphore(concurrency) if concurrency is not None else nullcontext()
         self._lock = Lock()
         self._clock, self._wait = clock, wait
         self._jitter = _default_jitter if jitter is None else jitter
@@ -121,6 +110,7 @@ class ModelRuntime:
             self._wait(delay)
 
 
-live_runtime = ModelRuntime(concurrency=LIVE_CONCURRENCY)
+# Live admission is shared with the other adapters through provider_routing.
+live_runtime = ModelRuntime(concurrency=None)
 blueprint_runtime = ModelRuntime(concurrency=BLUEPRINT_CONCURRENCY)
 model_runtime = live_runtime

@@ -12,7 +12,6 @@ import fit.iuh.modules.admin.interviews.service.AdminInterviewDocuments;
 import fit.iuh.modules.admin.interviews.service.AdminInterviewService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -21,13 +20,14 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/interview-sessions")
@@ -46,30 +46,30 @@ public class AdminInterviewController {
     }
 
     @GetMapping("/detail")
-    public ResponseEntity<Detail> detail(@RequestParam @NotBlank @Size(max = 128) String id) {
+    public ResponseEntity<Detail> detail(@RequestParam UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(interviews.detail(id));
     }
 
     @GetMapping("/quality")
-    public ResponseEntity<QualityReview> quality(@RequestParam @NotBlank @Size(max = 128) String id) {
+    public ResponseEntity<QualityReview> quality(@RequestParam UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(quality.review(id));
     }
 
     @GetMapping("/matching")
-    public ResponseEntity<MatchingDetail> matching(@RequestParam @NotBlank @Size(max = 128) String id) {
+    public ResponseEntity<MatchingDetail> matching(@RequestParam UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(interviews.matching(id));
     }
 
     @GetMapping("/document")
-    public ResponseEntity<DocumentView> document(@RequestParam @NotBlank @Size(max = 128) String id,
-                                                  @RequestParam DocumentKind kind,
-                                                  @RequestParam(defaultValue = "true") boolean preview) {
+    public ResponseEntity<DocumentView> document(@RequestParam UUID id,
+                                                 @RequestParam DocumentKind kind,
+                                                 @RequestParam(defaultValue = "true") boolean preview) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(documents.view(id, kind, preview));
     }
 
     @GetMapping("/document-file")
-    public ResponseEntity<Resource> original(@RequestParam @NotBlank @Size(max = 128) String id,
-                                              @RequestParam DocumentKind kind) {
+    public ResponseEntity<Resource> original(@RequestParam UUID id,
+                                             @RequestParam DocumentKind kind) {
         var file = documents.original(id, kind);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()

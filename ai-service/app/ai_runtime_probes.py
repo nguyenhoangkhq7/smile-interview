@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from adaptive_questioning.evidence.provider import configured_lm
 from app.ai_runtime import credential
+from app.provider_routing import BACKGROUND, VOICE, async_provider_slot
 from matching_cv.app.core.config import settings as matching
 from matching_cv.app.services.semantic_embedding_service import SemanticEmbeddingService
 from voice.routes import AvatarSession, Speech, Transcription, avatar_session, settings, speech, transcribe
@@ -57,42 +58,25 @@ async def _embedding() -> None:
 
 
 async def _dspy() -> None:
-    replies = await configured_lm().acall(prompt="Reply with OK.", max_tokens=16)
+    async with async_provider_slot(BACKGROUND):
+        replies = await configured_lm().acall(prompt="Reply with OK.", max_tokens=16)
     if not replies or not isinstance(replies[0], str) or not replies[0].strip():
         raise ValueError("Missing model reply")
 
 
-def _sample_audio_bytes() -> bytes:
-    if SAMPLE_AUDIO.is_file():
-        return SAMPLE_AUDIO.read_bytes()
-    import io
-    import math
-    import struct
-    import wave
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(16000)
-        frames = bytearray()
-        for i in range(8000):
-            val = int(2500 * math.sin(2 * math.pi * 440 * i / 16000))
-            frames.extend(struct.pack("<h", val))
-        wav.writeframes(frames)
-    return buffer.getvalue()
-
-
 async def _stt() -> None:
-    audio = base64.b64encode(_sample_audio_bytes()).decode("ascii")
-    await transcribe(Transcription(audio=audio))
+    audio = base64.b64encode(SAMPLE_AUDIO.read_bytes()).decode("ascii")
+    async with async_provider_slot(VOICE):
+        await transcribe(Transcription(audio=audio))
 
 
 async def _tts() -> None:
-    audio = await speech(Speech(text=SAMPLE_TEXT))
-    async with aclosing(audio.body_iterator) as chunks:
-        async for chunk in chunks:
-            if chunk:
-                return
+    async with async_provider_slot(VOICE):
+        audio = await speech(Speech(text=SAMPLE_TEXT, bypass_cache=True))
+        async with aclosing(audio.body_iterator) as chunks:
+            async for chunk in chunks:
+                if chunk:
+                    return
     raise ValueError("Missing speech audio")
 
 

@@ -138,14 +138,14 @@ def test_mixed_mode_optional_behavioral_and_criteria_aware_budget_allocation(set
     assert "redis" not in queued_skills  # cleanly held in PLAN_BUDGET instead of over-queuing
 
 
-def test_l1_explicit_inability_concludes_not_demonstrated(setup):
+def test_l1_explicit_inability_stops_without_enough_evidence(setup):
     provider, engine, _ = setup
     engine.policy = InterviewPolicy(fallback_depth=1)
     started = start(engine, [skill("postgresql")])
     assert started.snapshot.pending_turn.question_depth == 1
     finished = answer(engine, started.snapshot, "Em không biết.")
     assert finished.public.is_finished
-    assert finished.public.report.objectives[0].assessment == Assessment.NOT_DEMONSTRATED
+    assert finished.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
 
 
 def test_l4_design_objective_can_achieve_above_target_via_deeper_probe(setup, monkeypatch):
@@ -770,14 +770,18 @@ def test_hinted_flag_silent_coding_delivery_notes_and_mode_assessment_guidance(s
     assert any("Big-O" in note for note in finished.public.report.turn_reviews[0].delivery_notes)
 
 
-@pytest.mark.parametrize("phrase", ["Em chưa làm được.", "bỏ qua câu này", "skip", "Tôi không nhớ ạ"])
+@pytest.mark.parametrize("phrase", [
+    "Em chưa làm được.", "bỏ qua câu này", "skip", "Tôi không nhớ ạ",
+    "Em chưa từng làm phần này và chưa nghĩ ra cách trả lời.",
+])
 def test_standalone_inability_handles_skip_and_inability_phrases(setup, phrase):
     provider, engine, _ = setup
     engine.policy = InterviewPolicy(fallback_depth=1)
     started = start(engine, [skill("postgresql")])
     finished = answer(engine, started.snapshot, phrase)
     assert finished.snapshot.turns[0].judgment.explicit_inability is True
-    assert finished.public.report.objectives[0].assessment == Assessment.NOT_DEMONSTRATED
+    assert finished.public.is_finished
+    assert finished.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
 
 
 def test_local_runner_handles_sql_multi_statement_unordered_and_python_float_set():

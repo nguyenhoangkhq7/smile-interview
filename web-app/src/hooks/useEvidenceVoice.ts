@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { EvidenceSession, conversationPhase, isCodeTurn, voiceTurn, interviewError } from '@/services/evidenceInterview';
-import { interviewVoice, VoiceTurn, type RecognitionResult } from '@/services/interviewVoice';
+import { interviewVoice, VoiceTurn, type RecognitionResult, type VoiceAckKind } from '@/services/interviewVoice';
 import { encodeWav, VoiceDetector } from '@/lib/voiceAudio';
+import { BrowserSpeechPlayer, type SpeechPlayer } from '@/lib/browserSpeechPlayer';
 import { SimliAvatar } from '@/lib/simliAvatar';
 
 interface Options {
@@ -25,6 +26,16 @@ const initial: VoiceState = { enabled: false, paused: false, listening: false, s
   captions: '', review: null };
 type Recording = { audio: string; turn: VoiceTurn; generation: number; segment: number; phase: 'preview' | 'final' };
 type Segment = { preview: string; text: string; resolved: boolean; review: Review | null };
+type CachedSpeech = { key: string; bytes: Uint8Array; sampleRate: string; format: string };
+
+function cachedSpeechResponse(audio: Omit<CachedSpeech, 'key'>) {
+  return new Response(audio.bytes.slice().buffer, { headers: {
+    'Content-Type': audio.format === 'mp3' ? 'audio/mpeg' : 'audio/pcm',
+    'X-Audio-Format': audio.format,
+    'X-Audio-Sample-Rate': audio.sampleRate,
+    'X-Audio-Cached': 'hit',
+  } });
+}
 
 /** One lifecycle for capture, recognition, playback and turn cancellation. No independent LLM state. */
 class VoiceConversation {
@@ -35,14 +46,22 @@ class VoiceConversation {
   private capture: AudioWorkletNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private silent: GainNode | null = null;
-  private player: SimliAvatar | null = null;
+  private player: SpeechPlayer | null = null;
   private ready = false;
   private startupAbort = new AbortController();
   private detector = new VoiceDetector(4000);
   private speechAbort: AbortController | null = null;
+  private fillerAbort: AbortController | null = null;
+  private fillerPromise: Promise<void> | null = null;
+  private prefetchedSpeech: { key: string; promise: Promise<Response>; abort: AbortController } | null = null;
   private recognitionAbort: AbortController | null = null;
   private activeRecognition: { segment: number; phase: 'preview' | 'final' } | null = null;
-  private speechCache: { key: string; bytes: Uint8Array; sampleRate: string; format: string } | null = null;
+  private speechCache: CachedSpeech | null = null;
+  private ackCache = new Map<VoiceAckKind, { bytes: Uint8Array; sampleRate: string; format: string }>();
+  private ackWarmed = false;
+  private ackIndex = 0;
+  private ackPlayedForKey = '';
+  private pendingSubmit: { code?: string } | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private turn: VoiceTurn | null = null;
@@ -64,6 +83,8 @@ class VoiceConversation {
   constructor(private current: () => Options, private update: (state: Partial<VoiceState>) => void) {}
   get stopped() { return this.closed; }
   private emit(state: Partial<VoiceState>) { if (!this.closed) this.update(state); }
+  private playbackChanged = (playing: boolean) => { this.playing = playing; this.emit({ speaking: playing }); };
+  private playbackStarted = () => this.emit({ loadingSpeech: false });
 
   async start() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error('Micro cần HTTPS hoặc localhost và trình duyệt hỗ trợ ghi âm.');
@@ -74,8 +95,6 @@ class VoiceConversation {
     const cfg = await interviewVoice.config(this.current().id);
     if (this.closed) return;
     if (!cfg.enabled) throw new Error('Máy chủ chưa bật giọng nói. Hãy cấu hình OpenRouter.');
-    if (!cfg.avatar?.configured) throw new Error('Dịch vụ avatar Simli chưa được cấu hình trên máy chủ.');
-    if (cfg.format !== 'pcm') throw new Error('Simli cần giọng đọc định dạng PCM trên máy chủ.');
     const microphone = conversationPhase(this.current().session) === 'CLOSING' ? null : await navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
     } });
@@ -84,18 +103,14 @@ class VoiceConversation {
     const context = this.context!;
     const { videoRef, audioRef, session } = this.current();
     const activeTurn = voiceTurn(session);
-    if (!videoRef.current || !audioRef.current || !activeTurn) throw new Error('Phòng phỏng vấn chưa sẵn sàng. Hãy tải lại trang.');
-    this.player = new SimliAvatar(videoRef.current, audioRef.current, playing => {
-      this.playing = playing; this.emit({ speaking: playing });
-    }, () => {
-      if (this.closed) return;
-      this.stop();
-      this.update({ ...initial, error: 'Mất kết nối avatar Simli. Hãy kết nối lại; phần trả lời đã nhận diện vẫn được giữ.' });
-    });
-    const token = await interviewVoice.avatarSession(this.current().id,
-      activeTurn, this.startupAbort.signal);
-    if (this.closed) return;
-    await this.player.start(token, this.startupAbort.signal);
+    if (!activeTurn) throw new Error('Phòng phỏng vấn chưa sẵn sàng. Hãy tải lại trang.');
+    const startPhase = conversationPhase(session);
+    if (startPhase !== 'SELF_INTRODUCTION') this.prefetchQuestion(activeTurn);
+    if (cfg.avatar?.configured && cfg.format === 'pcm' && videoRef.current && audioRef.current) {
+      await this.startAvatar(videoRef.current, audioRef.current, activeTurn);
+    } else {
+      this.useBrowserPlayback();
+    }
     if (this.closed) return;
     if (microphone) await context.audioWorklet.addModule('/audio/voice-capture.worklet.js');
     if (this.closed) return;
@@ -111,8 +126,40 @@ class VoiceConversation {
       if (microphone.getAudioTracks().some(track => track.readyState === 'ended')) throw new Error('Micro đã ngắt trong lúc kết nối. Hãy thử lại.');
     }
     this.ready = true;
-    this.emit({ enabled: true, avatarReady: true, error: '' });
+    this.emit({ enabled: true, avatarReady: this.player instanceof SimliAvatar, error: '' });
     this.sync();
+    if (startPhase === 'SELF_INTRODUCTION') void this.warmAckCache();
+  }
+
+  private async startAvatar(video: HTMLVideoElement, audio: HTMLAudioElement, turn: VoiceTurn) {
+    const avatar = new SimliAvatar(video, audio, this.playbackChanged, () => this.useBrowserPlayback(avatar),
+      undefined, this.playbackStarted);
+    this.player = avatar;
+    try {
+      const token = await interviewVoice.avatarSession(this.current().id, turn, this.startupAbort.signal);
+      if (!this.closed) await avatar.start(token, this.startupAbort.signal);
+    } catch {
+      this.useBrowserPlayback(avatar);
+    }
+  }
+
+  private useBrowserPlayback(avatar?: SimliAvatar) {
+    if (this.closed || !this.context || (avatar && this.player !== avatar)) return;
+    const turn = this.turn;
+    const replay = this.playing && !this.speechAbort && !this.fillerPromise && !this.detector.active && turn
+      && this.speechCache?.key === `${turn.turn_id}:${turn.expected_state_version}`;
+    this.player = new BrowserSpeechPlayer(this.context, this.playbackChanged, this.playbackStarted);
+    avatar?.close();
+    this.emit({ avatarReady: false });
+    if (replay) void this.speak();
+  }
+
+  private prefetchQuestion(turn: VoiceTurn) {
+    const abort = new AbortController();
+    const key = `${turn.turn_id}:${turn.expected_state_version}`;
+    const promise = interviewVoice.speech(this.current().id, turn, abort.signal);
+    void promise.catch(() => {});
+    this.prefetchedSpeech = { key, promise, abort };
   }
 
   sync() {
@@ -124,6 +171,10 @@ class VoiceConversation {
     const phase = conversationPhase(session);
     if (phase === 'CLOSING' && this.paused) { this.paused = false; this.emit({ paused: false }); }
     const next = voiceTurn(session);
+    if (this.prefetchedSpeech && this.prefetchedSpeech.key !== `${next?.turn_id}:${next?.expected_state_version}`) {
+      this.prefetchedSpeech.abort.abort();
+      this.prefetchedSpeech = null;
+    }
     if (!session || session.session_id !== options.id || (!next && !session.awaiting_question && !session.submission)) {
       this.stop(); this.update(initial); return;
     }
@@ -140,8 +191,9 @@ class VoiceConversation {
       for (const item of this.queue) item.turn = next;
       if (this.failed) this.failed.turn = next;
     } else if (this.turn?.turn_id !== next?.turn_id || this.turn?.expected_state_version !== next?.expected_state_version) {
-      this.generation++; this.cancelTimer(); this.cancelSpeech(); this.recognitionAbort?.abort();
-      this.queue = []; this.failed = null; this.detector.reset(); this.submitting = false;
+      const fromWait = this.turn === null && next !== null;
+      this.generation++; this.cancelTimer(); this.cancelSpeech(!fromWait); this.recognitionAbort?.abort();
+      this.queue = []; this.failed = null; this.detector.reset(); this.submitting = false; this.pendingSubmit = null;
       this.segments = []; this.contextFrames = []; this.contextMs = 0; this.segment = 0; this.baseDraft = options.answer;
       this.turn = next;
       if (this.announcedTurn !== next?.turn_id) this.announcedTurn = '';
@@ -149,10 +201,14 @@ class VoiceConversation {
       if (next && phase === 'SELF_INTRODUCTION') this.announcedTurn = next.turn_id;
       this.emit({ recognitionError: '', error: '', listening: false, captions: '', review: null });
     }
-    if (!next) return;
+    if (!next) {
+      if (options.suspended) this.cancelSpeech(true);
+      else this.maybePlayFiller(session);
+      return;
+    }
     if (options.suspended || options.busy) {
       this.cancelTimer(); this.flushRecording(); this.emit({ listening: false });
-      if (options.suspended) this.cancelSpeech();
+      if (options.suspended) this.cancelSpeech(true);
     } else if (!this.paused && this.announcedTurn !== next.turn_id && !this.detector.active) {
       void this.speak();
     }
@@ -161,10 +217,10 @@ class VoiceConversation {
   setAuto(auto: boolean) { this.auto = auto; if (!auto) this.cancelTimer(); }
   setSilence(ms: number) { this.silence = ms; }
   pause(value: boolean) {
-    this.paused = value; this.cancelTimer(); this.flushRecording();
+    this.paused = value; this.pendingSubmit = null; this.cancelTimer(); this.flushRecording();
     const phase = conversationPhase(this.current().session);
     this.microphone?.getAudioTracks().forEach(track => { track.enabled = !value && Boolean(this.turn) && (phase === 'INTERVIEW' || phase === 'SELF_INTRODUCTION'); });
-    if (value) this.cancelSpeech();
+    if (value) this.cancelSpeech(true);
     this.emit({ paused: value, listening: false });
     if (!value) this.sync();
   }
@@ -172,59 +228,164 @@ class VoiceConversation {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null; this.emit({ countdown: false });
   }
-  cancelSpeech() {
-    this.speechAbort?.abort(); this.speechAbort = null; this.player?.stop();
-    this.emit({ speaking: false, loadingSpeech: false });
+  cancelSpeech(includeFiller = true) {
+    this.speechAbort?.abort(); this.speechAbort = null;
+    if (includeFiller) {
+      this.fillerAbort?.abort(); this.fillerAbort = null; this.fillerPromise = null;
+      this.player?.stop();
+      this.emit({ speaking: false, loadingSpeech: false });
+    } else {
+      this.emit({ loadingSpeech: false });
+    }
   }
   beforeSubmit() {
-    this.cancelTimer(); this.cancelSpeech(); this.detector.reset();
+    this.pendingSubmit = null;
+    this.cancelTimer(); this.cancelSpeech(true); this.detector.reset();
     // Manual send is only available once all transcription is complete.
     this.submitting = true;
   }
   afterSubmit() { this.submitting = false; }
+
+  private async warmAckCache() {
+    if (this.ackWarmed || this.closed || typeof interviewVoice.ack !== 'function') return;
+    this.ackWarmed = true;
+    const phase = conversationPhase(this.current().session);
+    const kinds: VoiceAckKind[] = phase === 'INTERVIEW'
+      ? ['ANSWER_ACK_1', 'ANSWER_ACK_2', 'ANSWER_ACK_3']
+      : ['INTRO_ACK', 'ANSWER_ACK_1', 'ANSWER_ACK_2', 'ANSWER_ACK_3'];
+    for (const kind of kinds) {
+      if (this.closed || this.ackCache.has(kind)) continue;
+      try {
+        const response = await interviewVoice.ack(this.current().id, kind, this.startupAbort.signal);
+        const format = response.headers.get('X-Audio-Format') || 'pcm';
+        const sampleRate = response.headers.get('X-Audio-Sample-Rate') || '24000';
+        const buffer = await response.arrayBuffer();
+        if (!this.closed && format === 'pcm' && buffer.byteLength > 0) {
+          this.ackCache.set(kind, { bytes: new Uint8Array(buffer), sampleRate, format });
+        }
+      } catch {
+        // Best-effort background warmup; never disrupt the live interview.
+        return;
+      }
+    }
+  }
+
+  private maybePlayFiller(session: EvidenceSession) {
+    if (this.closed || !this.player || !this.ready || this.paused || this.playing || this.speechAbort || this.fillerPromise) return;
+    const gradingWait = session.submission?.status === 'QUEUED' && !session.is_finished;
+    const introWait = Boolean(session.awaiting_question && !session.is_finished && !session.turns.length && session.conversation?.introduction);
+    if (!gradingWait && !introWait) return;
+    const waitKey = gradingWait ? `q:${session.submission!.turn_id}` : `intro:${session.state_version}`;
+    if (this.ackPlayedForKey === waitKey) return;
+    const answerKinds: VoiceAckKind[] = ['ANSWER_ACK_1', 'ANSWER_ACK_2', 'ANSWER_ACK_3'];
+    let kind: VoiceAckKind | null = null;
+    if (introWait && this.ackCache.has('INTRO_ACK')) {
+      kind = 'INTRO_ACK';
+    } else if (gradingWait) {
+      for (let i = 0; i < answerKinds.length; i++) {
+        const candidate = answerKinds[(this.ackIndex + i) % answerKinds.length];
+        if (this.ackCache.has(candidate)) {
+          kind = candidate;
+          this.ackIndex = (this.ackIndex + i + 1) % answerKinds.length;
+          break;
+        }
+      }
+    }
+    if (!kind) return;
+    const cached = this.ackCache.get(kind);
+    if (!cached) return;
+    this.ackPlayedForKey = waitKey;
+    const abort = new AbortController();
+    this.fillerAbort = abort;
+    const response = cachedSpeechResponse(cached);
+    const run = (async () => {
+      try {
+        await this.context?.resume();
+        if (abort.signal.aborted || this.closed || !this.player) return;
+        await this.player.play(response, abort.signal, false);
+      } catch {
+        // Silent best-effort filler; never surface errors to the candidate.
+      } finally {
+        if (this.fillerAbort === abort) {
+          this.fillerAbort = null;
+          this.fillerPromise = null;
+        }
+      }
+    })();
+    this.fillerPromise = run;
+  }
+
+  private async bufferSpeech(response: Response, key: string, signal: AbortSignal) {
+    try {
+      const bytes = await response.clone().arrayBuffer();
+      if (signal.aborted || this.closed || !bytes.byteLength) return;
+      const audio = { key, bytes: new Uint8Array(bytes), sampleRate: response.headers.get('X-Audio-Sample-Rate') || '24000',
+        format: response.headers.get('X-Audio-Format') || 'pcm' };
+      if (this.turn && key === `${this.turn.turn_id}:${this.turn.expected_state_version}`) this.speechCache = audio;
+      return audio;
+    } catch {
+      // A canceled or incomplete stream is never cached for replay.
+    }
+  }
 
   async speak() {
     if (!this.player || !this.ready || !this.turn || this.closed || this.paused || this.current().suspended || this.current().busy) return;
     const activeTurn = this.turn;
     const cacheKey = `${activeTurn.turn_id}:${activeTurn.expected_state_version}`;
     this.announcedTurn = activeTurn.turn_id;
-    this.cancelTimer(); this.cancelSpeech(); this.flushRecording();
+    this.cancelTimer();
+    // Preserve an in-flight short filler so the next question chains seamlessly after it without cutting off mid-word.
+    const chainingFiller = this.fillerPromise;
+    this.cancelSpeech(!chainingFiller);
+    this.flushRecording();
     const abort = new AbortController(); this.speechAbort = abort;
     const phase = conversationPhase(this.current().session);
-    this.emit({ loadingSpeech: true, error: '' });
+    this.emit({ loadingSpeech: !chainingFiller, error: '' });
+    let prefetched: typeof this.prefetchedSpeech = null;
+    const abortPrefetch = () => prefetched?.abort.abort();
     try {
       await this.context!.resume();
       let response: Response;
-      if (this.speechCache && this.speechCache.key === cacheKey) {
-        response = new Response(this.speechCache.bytes.slice().buffer, {
-          headers: {
-            'Content-Type': 'audio/pcm',
-            'X-Audio-Format': this.speechCache.format,
-            'X-Audio-Sample-Rate': this.speechCache.sampleRate,
-          },
-        });
+      const cached = this.speechCache?.key === cacheKey ? this.speechCache : null;
+      if (cached) {
+        response = cachedSpeechResponse(cached);
+      } else if (this.prefetchedSpeech && this.prefetchedSpeech.key === cacheKey) {
+        prefetched = this.prefetchedSpeech;
+        this.prefetchedSpeech = null;
+        abort.signal.addEventListener('abort', abortPrefetch, { once: true });
+        if (abort.signal.aborted) abortPrefetch();
+        response = await prefetched.promise;
       } else {
         response = await interviewVoice.speech(this.current().id, activeTurn, abort.signal);
-        if (!abort.signal.aborted && !this.closed && typeof response.clone === 'function') {
-          const clone = response.clone();
-          const format = response.headers.get('X-Audio-Format') || 'pcm';
-          const sampleRate = response.headers.get('X-Audio-Sample-Rate') || '24000';
-          void clone.arrayBuffer().then(buffer => {
-            if (!abort.signal.aborted && !this.closed && buffer.byteLength > 0) {
-              this.speechCache = { key: cacheKey, bytes: new Uint8Array(buffer), sampleRate, format };
-            }
-          }).catch(() => {});
-        }
       }
       if (abort.signal.aborted || this.closed) return;
+      const buffered = cached ? Promise.resolve(cached) : this.bufferSpeech(response, cacheKey, abort.signal);
+      if (chainingFiller) {
+        await chainingFiller.catch(() => {});
+        if (abort.signal.aborted || this.closed) return;
+      }
+      const player = this.player;
+      const waitForPlayback = phase === 'OPENING' || phase === 'CLOSING';
+      try {
+        await player.play(response, abort.signal, waitForPlayback);
+      } catch (error) {
+        if (this.player === player) throw error;
+      }
+      if (this.player !== player && !abort.signal.aborted && !this.closed) {
+        const audio = await buffered;
+        if (abort.signal.aborted || this.closed) return;
+        if (!audio) throw new Error('Không khôi phục được giọng đọc. Hãy bấm nghe lại.');
+        await this.player.play(cachedSpeechResponse(audio), abort.signal, waitForPlayback);
+      }
       this.emit({ loadingSpeech: false });
-      await this.player.play(response, abort.signal, phase === 'OPENING' || phase === 'CLOSING');
+      void this.warmAckCache();
       if (!abort.signal.aborted && !this.closed && (phase === 'OPENING' || phase === 'CLOSING')) {
         await this.current().nextConversation?.();
       }
     } catch (error) {
       if (!abort.signal.aborted) this.emit({ error: error instanceof Error ? error.message : 'Không thể đọc câu hỏi.' });
     } finally {
+      abort.signal.removeEventListener('abort', abortPrefetch);
       if (this.speechAbort === abort) { this.speechAbort = null; this.emit({ loadingSpeech: false }); }
     }
   }
@@ -349,8 +510,39 @@ class VoiceConversation {
       }
     } finally {
       this.processing = false; this.emit({ transcribing: false });
-      if (!this.closed && !this.failed && !this.queue.length) this.scheduleSubmit();
+      if (!this.closed && !this.failed && !this.queue.length) {
+        if (this.pendingSubmit && this.canSubmit()) {
+          const requested = this.pendingSubmit;
+          this.pendingSubmit = null;
+          void this.submitResolvedDraft(requested.code);
+        } else {
+          this.scheduleSubmit();
+        }
+      }
     }
+  }
+
+  private async submitResolvedDraft(code?: string) {
+    const latest = this.current();
+    if (this.closed || this.paused || latest.suspended || latest.busy || this.submitting || !this.canSubmit()) return;
+    if (!this.draft.trim() && !code?.trim()) return;
+    this.beforeSubmit();
+    const next = await latest.submit(this.draft, code);
+    this.submitting = false;
+    if (!next) this.emit({ error: 'Chưa gửi được câu trả lời. Nội dung vẫn được giữ; hãy bấm Gửi để thử lại.' });
+  }
+
+  flushAndSubmit(code?: string) {
+    if (this.closed || this.paused || this.submitting || this.failed || this.current().busy || this.current().suspended) return;
+    this.cancelTimer();
+    this.cancelSpeech(true);
+    if (this.canSubmit()) {
+      void this.submitResolvedDraft(code);
+      return;
+    }
+    this.pendingSubmit = { code };
+    this.emit({ listening: false });
+    this.flushRecording();
   }
 
   retry() {
@@ -367,6 +559,7 @@ class VoiceConversation {
   }
   clearDraft() {
     this.generation++;
+    this.pendingSubmit = null;
     this.cancelTimer();
     this.recognitionAbort?.abort();
     this.queue = []; this.failed = null; this.detector.reset();
@@ -393,14 +586,17 @@ class VoiceConversation {
       this.submitting = false;
       // No automatic retry of paid grading; leave the exact draft/request ID for a manual retry.
       if (!next) this.emit({ error: 'Chưa gửi được câu trả lời. Nội dung vẫn được giữ; hãy bấm Gửi để thử lại.' });
-    }, 1800);
+    }, 800);
   }
 
   stop() {
     this.ready = false;
+    this.pendingSubmit = null;
+    this.prefetchedSpeech?.abort.abort();
+    this.prefetchedSpeech = null;
     this.startupAbort.abort();
-    this.cancelTimer(); this.cancelSpeech(); this.recognitionAbort?.abort();
-    this.activeRecognition = null; this.speechCache = null;
+    this.cancelTimer(); this.cancelSpeech(true); this.recognitionAbort?.abort();
+    this.activeRecognition = null; this.speechCache = null; this.ackCache.clear();
     this.closed = true; this.generation++; this.queue = []; this.failed = null;
     this.contextFrames = []; this.segments = [];
     this.player?.close();
@@ -441,6 +637,7 @@ export function useEvidenceVoice(options: Options) {
     finally { engine.current?.afterSubmit(); }
   };
   return { ...state, retryAvailable: Boolean(state.recognitionError), starting, automatic, silenceMs, enable, disable, submit,
+    flushAndSubmit: (code?: string) => engine.current?.flushAndSubmit(code),
     pause: () => engine.current?.pause(!state.paused),
     replay: () => engine.current?.speak(), interrupt: () => engine.current?.cancelSpeech(),
     retry: () => engine.current?.retry(), discard: () => engine.current?.discard(),

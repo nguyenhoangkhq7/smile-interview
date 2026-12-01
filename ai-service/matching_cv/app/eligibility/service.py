@@ -2,6 +2,8 @@
 import json
 import logging
 
+from app.provider_routing import background_chat, background_key
+
 from .models import ConditionResult, EligibilityReport, Observations, Requirements
 from .prompts import CV_PROMPT, JD_PROMPT
 from .rules import evaluate, unknown
@@ -17,12 +19,12 @@ async def extract_json(prompt, payload, schema):
     from openai import AsyncOpenAI
     from matching_cv.app.core.config import settings
 
-    key = settings.OPENROUTER_API_KEY
+    key = background_key(settings.OPENROUTER_API_KEY)
     if not key or key in ("not_configured", "your_openrouter_api_key_here"):
         raise ValueError("Missing matching model credentials")
     async with AsyncOpenAI(api_key=key, base_url=settings.OPENROUTER_BASE_URL,
                            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS, max_retries=0) as client:
-        response = await client.chat.completions.create(
+        response = await background_chat(client,
             model=settings.OPENROUTER_MODEL,
             messages=[
                 {"role": "system", "content": prompt + "\nJSON schema:\n" + json.dumps(schema.model_json_schema())},

@@ -55,7 +55,9 @@ class AdminStorageIntegrationTest {
                     INSERT INTO managed_cv_objects(id,bucket,etag,created_at) VALUES (?,?,?,now()-make_interval(hours => ?))
                     """, id, bucket, ETAG, age);
         }
-        db.update("INSERT INTO resumes(id,file_name,file_url) VALUES (?,?,?)", linkedResume, "fixture.pdf",
+        var owner = UUID.fromString("a1111111-1111-1111-1111-111111111111");
+        db.update("INSERT INTO resumes(id,user_id,file_name,raw_text,file_url) VALUES (?,?,?,?,?)",
+                linkedResume, owner, "fixture.pdf", "fixture text",
                 "https://s3.example/resumes%2Fmanaged%2F" + linked + "?signature=fixture");
 
         var returnFailure = new AtomicBoolean(false);

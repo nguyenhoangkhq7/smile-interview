@@ -10,7 +10,6 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -38,31 +37,21 @@ public class User implements UserDetails {
     @Column(name = "email", unique = true, nullable = false)
     private String email;
 
-    /**
-     * Mapped to the {@code password_hash} column in the DB.
-     */
     @Column(name = "password_hash", nullable = false)
     private String password;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false)
+    @Column(name = "role", nullable = false, length = 32)
     private Role role;
 
     @Column(name = "phone_number", length = 50)
     private String phoneNumber;
 
-    @Column(name = "avatar_url")
+    @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
-    /**
-     * Reference to the user's default resume (FK to resumes table).
-     * Stored as a UUID — no JPA join to avoid cross-module coupling.
-     */
-    @Column(name = "default_resume_id")
-    private UUID defaultResumeId;
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
+    @Column(name = "created_at", updatable = false, nullable = false)
+    private Instant createdAt;
 
     @Column(name = "locked_at")
     private Instant lockedAt;
@@ -77,33 +66,23 @@ public class User implements UserDetails {
     @Column(name = "row_version", nullable = false)
     private long rowVersion;
 
-    // ----------------------------------------------------------------
-    // Lifecycle
-    // ----------------------------------------------------------------
-
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {
-            createdAt = LocalDateTime.now();
+            createdAt = Instant.now();
         }
     }
-
-    // ----------------------------------------------------------------
-    // UserDetails implementation
-    // ----------------------------------------------------------------
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_" + (role != null ? role.name() : "USER")));
     }
 
-    /** Returns the BCrypt-hashed password (stored in {@code password_hash}). */
     @Override
     public String getPassword() {
         return password;
     }
 
-    /** Returns the email; used as the principal name for authentication. */
     @Override
     public String getUsername() {
         return email;
@@ -129,9 +108,6 @@ public class User implements UserDetails {
         return true;
     }
 
-    /**
-     * Convenience method — returns the display username (not the email principal).
-     */
     public String getDisplayUsername() {
         return username;
     }

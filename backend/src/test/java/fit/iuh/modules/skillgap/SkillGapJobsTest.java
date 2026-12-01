@@ -4,6 +4,8 @@ import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.admin.queue.service.AdminQueueService;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapReportDto;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,14 +25,14 @@ class SkillGapJobsTest {
     @Autowired JdbcTemplate db;
 
     private final UUID owner = UUID.fromString("a1111111-1111-1111-1111-111111111111");
-    private final String session = UUID.randomUUID().toString();
+    private final UUID session = UUID.randomUUID();
 
     private void prepare() {
-        db.update("INSERT INTO sessions(id,user_id) VALUES (?,?)", session, owner);
+        db.update("INSERT INTO interview_sessions(id,user_id) VALUES (?,?)", session, owner);
     }
 
     private AnalyzeWithReportResponseDto result() {
-        return new AnalyzeWithReportResponseDto(session, List.of(), new SkillGapReportDto(null, false, null, null));
+        return new AnalyzeWithReportResponseDto(session.toString(), List.of(), new SkillGapReportDto(null, false, null, null));
     }
 
     @Test void ownerChecksPrecedeCacheAndPollingAndDuplicatesShareWork() throws Exception {
@@ -46,12 +48,12 @@ class SkillGapJobsTest {
         jobs.complete(claim, result());
         assertThat(db.queryForObject("SELECT count(*) FROM analysis_push_deliveries WHERE job_id=?",
                 Integer.class, id)).isEqualTo(1);
-        assertThat(jobs.status(session, owner, id).result().path("analysis_id").asText()).isEqualTo(session);
+        assertThat(jobs.status(session, owner, id).result().path("analysis_id").asText()).isEqualTo(session.toString());
         assertThat(jobs.submit(session, owner, false).cached().path("skills").isArray()).isTrue();
         var other = UUID.randomUUID();
         assertThatThrownBy(() -> jobs.submit(session, other, false)).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> jobs.status(session, other, id)).isInstanceOf(ResourceNotFoundException.class);
-        assertThatThrownBy(() -> jobs.status("other-session", owner, id)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.status(UUID.randomUUID(), owner, id)).isInstanceOf(ResourceNotFoundException.class);
         assertThat(jobs.submit(session, owner, true).job().job_id()).isNotEqualTo(id);
     }
 
@@ -59,16 +61,25 @@ class SkillGapJobsTest {
         prepare();
         var id = jobs.submit(session, owner, false).job().job_id();
         var first = jobs.claim(60);
+        jobs.updateProgress(first, new Progress(Phase.MATCHING, "RETRIEVE_SKILLS"));
+        assertThat(jobs.status(session, owner, id).phase()).isEqualTo(Phase.MATCHING);
+        assertThat(jobs.status(session, owner, id).step()).isEqualTo("RETRIEVE_SKILLS");
         db.update("UPDATE skill_gap_jobs SET lease_until=now() WHERE id=?", id);
         var replacement = jobs.claim(60);
+        jobs.updateProgress(first, new Progress(Phase.SKILL_GAPS, "DETECT_GAPS"));
+        assertThat(jobs.status(session, owner, id).phase()).isNull();
+        assertThat(jobs.status(session, owner, id).step()).isNull();
+        jobs.updateProgress(replacement, new Progress(Phase.SKILL_GAPS, "PREPARE_EVIDENCE"));
+        assertThat(jobs.status(session, owner, id).phase()).isEqualTo(Phase.SKILL_GAPS);
+        assertThat(jobs.status(session, owner, id).step()).isEqualTo("PREPARE_EVIDENCE");
         jobs.complete(first, result());
         assertThat(jobs.status(session, owner, id).status()).isEqualTo("RUNNING");
         var resume = UUID.randomUUID();
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','changed')", resume, owner);
-        db.update("UPDATE sessions SET resume_id=? WHERE id=?", resume, session);
+        db.update("UPDATE interview_sessions SET resume_id=? WHERE id=?", resume, session);
         jobs.complete(replacement, result());
         assertThat(jobs.status(session, owner, id).status()).isEqualTo("FAILED");
-        assertThat(db.queryForObject("SELECT skill_gap_json FROM sessions WHERE id=?", String.class, session)).isNull();
+        assertThat(db.queryForObject("SELECT count(*) FROM session_analyses WHERE session_id=?", Integer.class, session)).isZero();
     }
 
     @Test void repeatedFailureBecomesTerminalAndCanBeResubmitted() throws Exception {
@@ -88,8 +99,8 @@ class SkillGapJobsTest {
         UUID actor = UUID.randomUUID();
         db.update("INSERT INTO users(id,username,email,password_hash,role) VALUES (?, 'Queue admin', ?, 'unused', 'ADMIN')",
                 actor, actor + "@example.test");
-        String other = UUID.randomUUID().toString();
-        db.update("INSERT INTO sessions(id,user_id) VALUES (?,?)", other, owner);
+        UUID other = UUID.randomUUID();
+        db.update("INSERT INTO interview_sessions(id,user_id) VALUES (?,?)", other, owner);
         var normal = jobs.submit(other, owner, false).job().job_id();
         var priority = jobs.submit(session, owner, false).job().job_id();
         db.update("UPDATE skill_gap_jobs SET available_at=now()-interval '1 minute' WHERE id=?", normal);

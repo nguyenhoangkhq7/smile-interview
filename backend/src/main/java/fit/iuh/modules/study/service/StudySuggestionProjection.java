@@ -4,14 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.CompetencyProjection;
 import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.InterviewRun;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.study.dto.StudyPlanDtos.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 /** Study actions supplement the competency conclusion; they never change observed ability. */
 @Component
@@ -21,20 +19,18 @@ public class StudySuggestionProjection {
     private record Activity(JsonNode state, CompetencyProjection.Source source) {}
 
     public List<ObjectiveSuggestion> project(ApplicationProfile profile, CompetencyProjection.View competency,
-                                              List<Session> attempts, List<InterviewRun> runs) {
+                                              List<Session> attempts) {
         var definitions = new HashMap<String, JsonNode>();
         for (var objective : json.read(profile.getBlueprintJson() == null ? "{}" : profile.getBlueprintJson()).path("objectives"))
             definitions.put(objective.path("objective_id").asText(), objective);
-        var bySession = runs.stream().collect(Collectors.toMap(InterviewRun::getSessionId, run -> run));
         var activities = new HashMap<String, Activity>();
         for (var attempt : attempts.stream().sorted(Comparator.comparingInt(Session::getAttemptNumber).reversed()).toList()) {
-            var run = bySession.get(attempt.getId());
-            if (run == null) continue;
-            var snapshot = json.read(run.getSnapshotJson());
-            if (!snapshot.path("is_finished").asBoolean() || !json.read(run.getPublicJson()).path("is_finished").asBoolean()
+            if (!attempt.hasStartedInterview()) continue;
+            var snapshot = json.read(attempt.getSnapshotJson());
+            if (!snapshot.path("is_finished").asBoolean() || !json.read(attempt.getPublicJson()).path("is_finished").asBoolean()
                     || snapshot.path("turns").isEmpty()) continue;
             if ("PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"))) continue;
-            var source = new CompetencyProjection.Source(attempt.getId(), attempt.getAttemptNumber(),
+            var source = new CompetencyProjection.Source(attempt.getId().toString(), attempt.getAttemptNumber(),
                     attempt.getEndedAt() == null ? null : attempt.getEndedAt().toString());
             for (var definition : definitions.values()) {
                 var state = snapshot.path("objectives").path(definition.path("objective_id").asText());

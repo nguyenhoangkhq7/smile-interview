@@ -9,6 +9,7 @@ import uuid
 from threading import Lock
 
 from app.ai_runtime import active, credential, model_value
+from app.provider_routing import background_key
 from fastapi import APIRouter, Request, status
 
 from skill_gap.adapters.config import load_config
@@ -35,7 +36,7 @@ def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
                 config.llm.model = model_value("skillGapModel", config.llm.model)
                 client = DSPyLLMClient(
                     model=config.llm.model,
-                    api_key=credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", "")),
+                    api_key=background_key(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", ""))),
                 )
                 entry = (revision, SkillGapOrchestrator(llm_client=client, config=config))
                 request.app.state.configured_orchestrator = entry

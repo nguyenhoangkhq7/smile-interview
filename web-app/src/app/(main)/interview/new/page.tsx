@@ -6,6 +6,7 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { useNewInterview } from '@/hooks/useNewInterview';
 import { UploadStep } from '@/components/features/interview/NewInterview/UploadStep';
 import { AnalysisPushButton } from '@/components/features/interview/NewInterview/AnalysisPushButton';
+import { AnalysisWorkflow } from '@/components/features/interview/NewInterview/AnalysisWorkflow';
 import { ActiveSessionsPanel } from '@/components/features/interview/NewInterview/ActiveSessionsPanel';
 import { SkillGapResultPanel } from '@/components/features/interview/NewInterview/SkillGapResultPanel';
 import {
@@ -13,7 +14,6 @@ import {
   InterviewFlowStep,
 } from '@/components/features/interview/NewInterview/InterviewProgressStepper';
 import { Button } from '@/components/ui/button';
-import { BrandLoading } from '@/components/common/BrandLoading';
 import { CheckCircle, AlertTriangle } from 'lucide-react';
 
 const PdfViewerModal = dynamic(() => import('@/components/common/PdfViewerModal'), { ssr: false });
@@ -58,6 +58,7 @@ export default function NewInterviewPage() {
     uploading,
     analyzing,
     acceptedJob,
+    analysisProgress,
     generating,
     apiError,
     roleTitle,
@@ -68,6 +69,8 @@ export default function NewInterviewPage() {
     ingested,
     analysis,
     activeSessions,
+    deletingSessionId,
+    deletingAllDrafts,
     viewerOpen,
     setViewerOpen,
     viewerUrl,
@@ -76,8 +79,9 @@ export default function NewInterviewPage() {
     setViewerTitle,
     handleUploadAndIngest,
     handleRunAssessment,
-    handleResumeSession,
     handleViewAssessment,
+    handleDeleteDraft,
+    handleDeleteAllDrafts,
     handleReset,
     handleStartInterview,
   } = useNewInterview();
@@ -118,11 +122,14 @@ export default function NewInterviewPage() {
             }}
           />
 
-          {!analysis && !uploading && !analyzing && (
+          {!analysis && !uploading && !analyzing && activeSessions.length > 0 && (
             <ActiveSessionsPanel
               sessions={activeSessions}
-              onResume={handleResumeSession}
+              deletingSessionId={deletingSessionId}
+              deletingAllDrafts={deletingAllDrafts}
               onViewAssessment={handleViewAssessment}
+              onDeleteDraft={handleDeleteDraft}
+              onDeleteAllDrafts={handleDeleteAllDrafts}
             />
           )}
 
@@ -229,11 +236,7 @@ export default function NewInterviewPage() {
           )}
 
           {analyzing && (
-            <BrandLoading
-              label="Đang phân tích CV và yêu cầu công việc..."
-              description={acceptedJob ? 'Đã nhận hồ sơ. Bạn có thể đóng trang và quay lại xem kết quả.' : 'Đang gửi hồ sơ để phân tích.'}
-              className="animate-fade-up"
-            />
+            <AnalysisWorkflow progress={analysisProgress} accepted={acceptedJob} />
           )}
 
           {ingested && !analyzing && !analysis && (
@@ -261,7 +264,7 @@ export default function NewInterviewPage() {
             </div>
           )}
 
-          {analysis && (
+          {analysis && !analyzing && (
             <section className="mb-6 space-y-4 rounded-2xl border bg-card p-6 animate-fade-up">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
                 <div className="space-y-1">
@@ -325,7 +328,7 @@ export default function NewInterviewPage() {
               </div>
             </section>
           )}
-          {analysis && (
+          {analysis && !analyzing && (
             <div className="bg-card border border-border rounded-2xl p-6 md:p-8 shadow-xl animate-fade-up">
               <SkillGapResultPanel
                 analysis={analysis}

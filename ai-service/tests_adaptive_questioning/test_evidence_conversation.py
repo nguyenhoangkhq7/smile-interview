@@ -4,6 +4,7 @@ import json
 import pytest
 
 from adaptive_questioning.evidence.conversation import ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH
+from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
 from adaptive_questioning.evidence.models import Action, Question, Snapshot
 from adaptive_questioning.evidence.reporting import public_session
 from adaptive_questioning.evidence.question_validation import question_errors
@@ -188,3 +189,48 @@ def test_overlong_feedback_uses_acknowledgment_without_regrading(setup, monkeypa
     assert result.snapshot.turns[0].judgment.feedback == ACKNOWLEDGMENT
     assert result.snapshot.turns[0].judgment.observations[0].performance == "AT_TARGET"
     assert result.public.pending_turn.introduction.startswith(ACKNOWLEDGMENT)
+
+
+@pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
+@pytest.mark.parametrize(("feedback", "expected"), [
+    (FEEDBACK, FEEDBACK),
+    ("Bạn có thể chia sẻ thêm về cách tổ chức file không?", ACKNOWLEDGMENT),
+    ("Bạn cần mô tả cụ thể hơn về cách tổ chức file.", ACKNOWLEDGMENT),
+    (FEEDBACK + " Hãy mô tả cấu trúc thư mục.", ACKNOWLEDGMENT),
+])
+def test_assessment_feedback_leaves_the_request_to_the_next_question(setup, monkeypatch, interaction_mode,
+                                                                    feedback, expected):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    original = provider.judge
+    calls = []
+
+    def judge(context):
+        calls.append(context)
+        judgment = original(context)
+        judgment.feedback = feedback
+        return judgment
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine, interaction_mode=interaction_mode).snapshot)
+    assert len(calls) == 1
+    guide = json.loads(build_judge_stage1_inputs(calls[0])["turn_context"])["feedback_guidance"]
+    assert "Do not ask a question" in guide
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.public.pending_turn.introduction == result.public.turns[-1].feedback == expected
+
+
+def test_practice_feedback_keeps_a_concrete_suggestion(setup, monkeypatch):
+    provider, engine, _ = setup
+    original = provider.judge
+    feedback = FEEDBACK + " Hãy giải thích thêm cách đọc chi phí ước tính."
+
+    def judge(context):
+        assert "feedback_guidance" not in json.loads(build_judge_stage1_inputs(context)["turn_context"])
+        judgment = original(context)
+        judgment.feedback = feedback
+        return judgment
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine, session_purpose="PRACTICE").snapshot)
+    assert result.public.turns[-1].feedback == feedback

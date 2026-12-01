@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 from difflib import SequenceMatcher
-from .models import Question
+from .models import Action, Mode, Question
 
 
 VOICE_MAX_WORDS = 90
@@ -45,6 +45,39 @@ _CODE_REFERENCE = re.compile(
 )
 _CODE_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n(.*?)^ {0,3}\1[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 _INLINE_CODE = re.compile(r"(?<!`)(`+)([^`\n]+)\1(?!`)")
+_PREVIOUS_CODE_REFERENCE = re.compile(
+    r"\b(?:(?:đoạn )?(?:mã(?: nguồn)?|code|sql)\s+(?:(?:ở|bên)\s+)?trên|"
+    r"(?:code|snippet|query) above)\b", re.IGNORECASE,
+)
+_ASYNC_RESPONSE_CASE = re.compile(r"bất đồng bộ|phản hồi cũ|kết quả cũ|\basync\w*\b", re.IGNORECASE)
+_KEYWORD_INPUT = re.compile(r"từ khóa|\bkeyword\b", re.IGNORECASE)
+_SELECTED_INPUT = re.compile(r"bỏ chọn|lựa chọn|bộ lọc|\bselection\b", re.IGNORECASE)
+_REQUEST_GUARD = re.compile(r"AbortController|\.abort\s*\(|\.cancel\s*\(", re.IGNORECASE)
+_BOUNDARY_TESTING = re.compile(r"giá trị biên|kiểm thử biên|boundary (?:value|test)", re.IGNORECASE)
+_BOUNDARY_VALUES_REQUEST = re.compile(
+    r"\b(?:những|các)\s+(?:giá trị|đầu vào|ca kiểm thử)\b[^?!.]*\bnào\b", re.IGNORECASE,
+)
+_ONE_BOUNDARY = re.compile(r"\b(?:cận|biên|đầu)\s+(?:dưới|trên)\b", re.IGNORECASE)
+_INTEGER_INTERVAL = re.compile(r"(?:từ|from)\s+(-?\d+)\s+(?:đến|to)\s+(-?\d+)(?!\d|[.,]\d)", re.IGNORECASE)
+_DISCRETE_QUANTITY = re.compile(r"\bsố nguyên\b|\bsố lượng\b|\btuổi\b|\binteger\b", re.IGNORECASE)
+_AUTHOR_CODE_REQUEST = re.compile(
+    r"\b(?:hãy|(?:bạn|em)(?:\s+(?:sẽ|cần|hãy|có thể))?)\s+(?:tự\s+)?"
+    r"(?:viết|cài đặt|triển khai|lập trình)\b",
+    re.IGNORECASE,
+)
+_OUTER_JOIN = re.compile(r"\b(?:left|right|full)(?:\s+outer)?\s+join\b", re.IGNORECASE)
+_WORKED_CODE = re.compile(
+    r"(?im)^[ \t]*(?:select\b.+\bfrom\b|(?:async\s+)?def\s+\w+\s*\(|"
+    r"[\w.]+(?:\[[^\n\]]+\])?\s*=(?!=)\s*.*(?:\w+\s*\(|\s[+*/%-]\s))"
+)
+_DESIGN_LABEL_REQUEST = re.compile(r"\b(?:ở đâu|nơi nào|gắn\s+(?:\w+\s+){0,4}(?:cái|điều) gì)\b", re.IGNORECASE)
+_DESIGN_REASONING_REQUEST = re.compile(
+    r"\b(?:thế nào|như thế nào|ra sao|vì sao|tại sao|bằng cách nào|cách gì|cơ chế|"
+    r"miêu tả|mô tả|giải thích|đánh đổi|luồng|làm sao|trình bày|triển khai)\b",
+    re.IGNORECASE,
+)
+_CLARIFICATION_REPEAT_THRESHOLD = 0.78
+_MIN_WORDS_FOR_REPEAT_COMPARISON = 10
 _JD_REFERENCE = re.compile(
     r"\b(?:JD|mô\s+tả\s+công\s+việc|yêu\s+cầu\s+công\s+việc|vị\s+trí\s+(?:này|ứng\s+tuyển))\b",
     re.IGNORECASE,
@@ -84,6 +117,124 @@ def _missing_referenced_code(text: str) -> bool:
         return False
     return not (
         _CODE_LINE.search(plain_text) or any(_CODE_LINE.search(code) for _, code in _INLINE_CODE.findall(prose))
+    )
+
+
+def include_previous_diagnostic_code(question: Question, context: dict[str, object]) -> Question:
+    if (context.get("action") not in {Action.CLARIFY, Action.EASIER} or question.mode != Mode.DEBUGGING
+            or context.get("interaction_mode") != "TEXT" or has_code_block(question.text)
+            or not _PREVIOUS_CODE_REFERENCE.search(_INLINE_CODE.sub("", question.text))):
+        return question
+    previous, _ = _previous_question_and_answer(context)
+    blocks = list(_CODE_FENCE.finditer(previous))
+    if len(blocks) != 1 or not has_code_block(previous):
+        return question
+    return question.model_copy(update={"text": f"{blocks[0].group().rstrip()}\n\n{question.text}"})
+
+
+def scoped_diagnostic_question(context: dict[str, object]) -> Question | None:
+    contract = context["required_question_contract"]
+    action = context["action"]
+    previous, _ = _previous_question_and_answer(context)
+    draft = _draft_recovery_probe(context)
+    if draft:
+        text, scope = draft
+    elif _can_trace_async_response(context, previous):
+        text, scope = _async_response_task(action, contract, previous)
+    else:
+        boundary = _boundary_probe(context, previous)
+        if boundary is None:
+            return None
+        text, scope = boundary
+    question = Question(text=text, mode=contract["mode"], depth=contract["depth"],
+                        criterion_ids=contract["criterion_ids"], evidence_scope=scope)
+    return include_previous_diagnostic_code(question, context)
+
+
+def scoped_async_filter_opening(context: dict[str, object]) -> Question | None:
+    contract = context["required_question_contract"]
+    if (not context.get("async_filter_diagnosis_opening") or context["action"] != Action.INITIAL
+            or context["interaction_mode"] != "TEXT" or contract["depth"] != 3):
+        return None
+    text = (
+        "JD yêu cầu chẩn đoán bộ lọc hiển thị mục đã bỏ chọn. Giả sử mỗi lần đổi lựa chọn, "
+        "giao diện gọi hàm dưới đây; API chỉ trả những mục có mã trong danh sách được gửi. "
+        "Sau khi bỏ chọn một mục, mục đó phải biến mất, nhưng đôi lúc nó xuất hiện lại.\n\n"
+        "```javascript\n"
+        "async function onSelectionChange(selectedIds) {\n"
+        "  const response = await fetch('/api/items?ids=' + selectedIds.join(','));\n"
+        "  const items = await response.json();\n"
+        "  render(items);\n"
+        "}\n"
+        "```\n\n"
+        "Vì sao đoạn mã trên có thể làm mục vừa bỏ chọn xuất hiện lại?"
+    )
+    question = Question(text=text, mode=Mode.DEBUGGING, depth=3, criterion_ids=contract["criterion_ids"],
+                        evidence_scope="async-filter-render")
+    return add_missing_source_framing(question, context, validate_question(question, context))
+
+
+def _draft_recovery_probe(context: dict[str, object]) -> tuple[str, str] | None:
+    if context["interaction_mode"] != "TEXT" or not context.get("open_draft_recovery_design"):
+        return None
+    criteria = context["objective"].get("criteria", [])
+    if len(criteria) != 1 or not criteria[0]["description"].startswith("Thiết kế cách khôi phục đúng bản nháp"):
+        return None
+    contract = context["required_question_contract"]
+    if context["action"] == Action.CLARIFY and contract["depth"] == 4:
+        return (
+            "Ở bước khôi phục trên thiết bị thứ hai, cơ chế của bạn sẽ xác định và tải đúng phiên bản "
+            "bản nháp gần nhất như thế nào nếu phiên làm việc trên thiết bị đầu tiên đã đóng?",
+            contract["evidence_scope"],
+        )
+    if context["action"] == Action.EASIER and contract["depth"] == 3:
+        return (
+            "Giả sử người dùng có hai bản nháp cho cùng một loại biểu mẫu. Khi mở lại trên thiết bị thứ hai, "
+            "bạn sẽ dùng thông tin nào để phân biệt đúng bản nháp cần mở và vì sao?",
+            "cross-device-draft-selection",
+        )
+    return None
+
+
+def _boundary_probe(context: dict[str, object], previous: str) -> tuple[str, str] | None:
+    contract = context["required_question_contract"]
+    if (contract["mode"] != Mode.TECHNICAL_EXPLANATION or context["action"] != Action.CLARIFY
+            or contract["depth"] != 2 or not _BOUNDARY_TESTING.search(context["objective"].get("claim", ""))):
+        return None
+    interval = _INTEGER_INTERVAL.search(previous)
+    if not interval or not _DISCRETE_QUANTITY.search(previous):
+        return None
+    low, high = interval.groups()
+    return (
+        f"Với khoảng hợp lệ từ {low} đến {high}, bạn chọn đầu vào nào ngay ngoài cận dưới "
+        "để kiểm tra việc từ chối ở cận đó?",
+        contract["evidence_scope"],
+    )
+
+
+def _can_trace_async_response(context: dict[str, object], previous: str) -> bool:
+    if (not context.get("diagnosis_only") or context["interaction_mode"] != "TEXT"
+            or context["action"] not in {Action.CLARIFY, Action.EASIER}):
+        return False
+    code = _CODE_FENCE.findall(previous)
+    task = context["objective"]["claim"]
+    return bool(len(code) == 1 and ("fetch(" in code[0][1] or "fetch (" in code[0][1])
+                and not _REQUEST_GUARD.search(code[0][1]) and _ASYNC_RESPONSE_CASE.search(task)
+                and (_KEYWORD_INPUT.search(previous) or _SELECTED_INPUT.search(previous)))
+
+
+def _async_response_task(action: Action, contract: dict[str, object], previous: str) -> tuple[str, str]:
+    change = "đổi từ khóa" if _KEYWORD_INPUT.search(previous) else "đổi lựa chọn"
+    if action == Action.CLARIFY:
+        return (
+            f"Trong đoạn mã ở trên, người dùng {change} khi yêu cầu đầu còn chờ. Nếu yêu cầu mới trả về trước, "
+            "thao tác nào trong mã quyết định dữ liệu được hiển thị khi yêu cầu đầu trả về cuối cùng?",
+            contract["evidence_scope"],
+        )
+    return (
+        f"Xét đoạn mã ở trên: người dùng {change} khi yêu cầu đầu còn chờ, yêu cầu mới trả về trước, "
+        "rồi yêu cầu đầu mới trả về. Sau cả hai phản hồi, giao diện sẽ hiển thị kết quả của yêu cầu nào?",
+        "async-completion-order",
     )
 
 
@@ -249,6 +400,7 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
         errors.append("mode must equal required_question_contract.mode exactly")
     if question.depth != contract["depth"]:
         errors.append("depth must equal required_question_contract.depth exactly (L1–L4, not proficiency)")
+    errors.extend(_diagnostic_content_errors(question, context))
     if not question.evidence_scope.strip():
         errors.append("evidence_scope must be a nonempty stable case identifier")
     if "evidence_scope" in contract and question.evidence_scope != contract["evidence_scope"]:
@@ -256,6 +408,86 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
     if len(question.criterion_ids) != 1 or question.criterion_ids != contract["criterion_ids"]:
         errors.append("criterion_ids must equal required_question_contract.criterion_ids exactly, with ONE criterion")
     return errors
+
+
+def _diagnostic_content_errors(question: Question, context: dict[str, object]) -> list[str]:
+    action = context.get("action")
+    prose = _INLINE_CODE.sub("", _CODE_FENCE.sub("", question.text))
+    if action == Action.CLARIFY and _repeats_prior_request(prose, context):
+        return ["This clarification repeats substantially the same request. Ask only for one missing part."]
+    if question.mode == Mode.DESIGN and question.depth == 4 and _asks_only_for_design_labels(prose):
+        return ["L4 design must ask how one mechanism handles a constraint. "
+                "A component name, storage location or identifier alone is insufficient."]
+    if action != Action.EASIER or question.depth != 1:
+        return []
+    if question.requires_code or question.coding_spec is not None or (
+        question.mode in {Mode.CODING, Mode.DEBUGGING} and _AUTHOR_CODE_REQUEST.search(prose)
+    ):
+        return ["L1 diagnostic must test recognition or explanation without asking the candidate to author code."]
+    if question.mode == Mode.CODING and _adds_worked_implementation(question.text, context):
+        return ["The L1 probe introduces implementation details for the preceding coding problem. "
+                "Use input data or describe the behavior without supplying the operation or worked code."]
+    return []
+
+
+def _repeats_prior_request(prose: str, context: dict[str, object]) -> bool:
+    previous, _ = _previous_question_and_answer(context)
+    if not previous:
+        return False
+    previous_prose = _INLINE_CODE.sub("", _CODE_FENCE.sub("", previous))
+    original, proposed = (_last_request_words(text) for text in (previous_prose, prose))
+    claim = context.get("objective", {}).get("claim", "")
+    if _BOUNDARY_TESTING.search(claim) and all(
+        _BOUNDARY_VALUES_REQUEST.search(request) and not _ONE_BOUNDARY.search(request)
+        for request in (" ".join(original), " ".join(proposed))
+    ):
+        return True
+    if min(len(original), len(proposed)) < _MIN_WORDS_FOR_REPEAT_COMPARISON:
+        return False
+    similarity = SequenceMatcher(None, original, proposed, autojunk=False).ratio()
+    return similarity >= _CLARIFICATION_REPEAT_THRESHOLD
+
+
+def _last_request_words(text: str) -> list[str]:
+    clauses = re.split(r"(?<=[.!?])\s+|\n+", text.strip().casefold())
+    request = next((clause for clause in reversed(clauses) if clause.endswith("?")), clauses[-1])
+    return re.findall(r"\w+", request)
+
+
+def _asks_only_for_design_labels(prose: str) -> bool:
+    match = _DESIGN_LABEL_REQUEST.search(prose)
+    if match is None:
+        return False
+    # Mentioning trade-offs in a JD lead-in does not ask the candidate to reason about one.
+    start = max(prose.rfind(separator, 0, match.start()) for separator in (".", "?", "!", "\n"))
+    return _DESIGN_REASONING_REQUEST.search(prose[start + 1:]) is None
+
+
+def _adds_worked_implementation(text: str, context: dict[str, object]) -> bool:
+    previous, answer = _previous_question_and_answer(context)
+    visible = " ".join(f"{previous} {answer}".casefold().split())
+    if not _AUTHOR_CODE_REQUEST.search(visible):
+        return False
+    fragments = [body for _, body in _CODE_FENCE.findall(text) + _INLINE_CODE.findall(text)]
+    new_code = [fragment for fragment in fragments if " ".join(fragment.casefold().split()) not in visible]
+    return any(_WORKED_CODE.search(fragment) for fragment in new_code) or (
+        _OUTER_JOIN.search(text) is not None and _OUTER_JOIN.search(visible) is None
+    )
+
+
+def _previous_question_and_answer(context: dict[str, object]) -> tuple[str, str]:
+    history = context.get("history")
+    if not history:
+        return "", ""
+    previous = history[-1]
+    if isinstance(previous, dict):
+        previous_question, answer = previous.get("question"), previous.get("answer")
+    else:
+        previous_question, answer = previous.question, previous.answer
+    prior_text = previous_question.get("text") if isinstance(previous_question, dict) else getattr(
+        previous_question, "text", previous_question,
+    )
+    return prior_text or "", answer or ""
 
 
 def validate_question(question: Question, context: dict[str, object]) -> ValidationOutcome:

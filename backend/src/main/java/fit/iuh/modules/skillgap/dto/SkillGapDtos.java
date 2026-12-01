@@ -17,6 +17,10 @@ public final class SkillGapDtos {
 
     private SkillGapDtos() {}
 
+    public enum Phase { MATCHING, SKILL_GAPS }
+
+    public record Progress(Phase phase, String step) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SkillGapResultDto(
             @JsonProperty("jd_skill_id") String jdSkillId,

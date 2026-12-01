@@ -157,4 +157,54 @@ const harness = handler => {
   assert.equal(h.state.captions, '');
   h.engine.stop();
 }
+{
+  const submitted = [];
+  const h = harness(({ phase }) => accepted(phase, 'Em dùng connection pool.'));
+  h.options.submit = async (text) => { submitted.push(text); return { session_id: 's' }; };
+  h.feed(0.6); // Still actively speaking; no 1.2s silence yet.
+  h.engine.flushAndSubmit();
+  await settled();
+  assert.equal(submitted.length, 1, 'flushAndSubmit immediately finalizes speech and submits without waiting for silence/countdown');
+  assert.equal(submitted[0], 'Em dùng connection pool.');
+  h.engine.stop();
+}
+{
+  // Backchanneling filler plays on QUEUED and chains seamlessly into the next question without calling player.stop().
+  let releaseFiller;
+  const played = [];
+  let stops = 0;
+  const h = harness(({ phase }) => accepted(phase));
+  globalThis.__recognizer.speech = async () => new Response(new Uint8Array(3200), {
+    headers: { 'Content-Type': 'audio/pcm', 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '16000', 'X-Audio-Cached': 'hit' },
+  });
+  h.engine.context = { sampleRate: 16000, resume: async () => {}, close: async () => {} };
+  h.engine.player = {
+    async play(resp) {
+      const marker = resp.headers.get('X-Audio-Sample-Rate');
+      played.push(marker);
+      if (marker === '24000') await new Promise(resolve => { releaseFiller = resolve; });
+    },
+    stop() { stops++; },
+    close() {},
+  };
+  h.engine.ready = true;
+  h.engine.ackWarmed = true;
+  h.engine.ackCache.set('ANSWER_ACK_1', { bytes: new Uint8Array(3200), sampleRate: '24000', format: 'pcm' });
+  h.options.session = { session_id: 's', state_version: 2, is_finished: false, pending_turn: null,
+    submission: { status: 'QUEUED', turn_id: 't1', candidate_response: 'Em dùng index.', received_at: new Date().toISOString() } };
+  h.engine.sync();
+  await settled();
+  assert.deepEqual(played, ['24000'], 'Cached filler plays immediately while grading is QUEUED');
+  const stopsBeforeChain = stops;
+  // Next question arrives while filler is still finishing -> must chain without calling player.stop()!
+  h.options.session = { session_id: 's', state_version: 3, is_finished: false,
+    pending_turn: { turn_id: 't2', mode: 'TECHNICAL_EXPLANATION', question: 'Câu 2?' } };
+  h.engine.sync();
+  await settled();
+  assert.equal(stops, stopsBeforeChain, 'Chaining next question after filler must not abruptly clear buffer mid-filler');
+  releaseFiller();
+  await settled();
+  assert.deepEqual(played, ['24000', '16000'], 'Real next question plays immediately after filler finishes');
+  h.engine.stop();
+}
 console.log('PASS: provisional/final isolation, contextual audio, review gate, pause flush, retry, cancellation and long speech.');

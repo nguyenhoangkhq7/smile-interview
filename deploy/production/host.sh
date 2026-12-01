@@ -43,11 +43,11 @@ prepare)
     aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
     "${compose[@]}" config --quiet
     "${compose[@]}" pull
+    "${compose[@]}" run --rm --no-deps -T --entrypoint python ai-service -m app.provider_routing
     docker pull "$CODE_RUNNER_IMAGE"
     "${compose[@]}" run --rm --no-deps -T --entrypoint python code-runner -c \
         'from server import ExecuteRequest, _execute; result = _execute(ExecuteRequest(language="python", code="print(7)")); assert result.stdout.strip() == "7", result.compile_error'
     "${compose[@]}" run --rm --no-deps --entrypoint sh backend -ec 'test -n "$JWT_SECRET" && test -n "$SPRING_DATASOURCE_USERNAME" && test -n "$SPRING_DATASOURCE_PASSWORD"'
-    "${compose[@]}" run --rm --no-deps --entrypoint sh ai-service -ec 'test -n "$OPENROUTER_API_KEY"'
     "${compose[@]}" run --rm --no-deps -T ai-service python -c \
         'from matching_cv.app.core.config import settings; from matching_cv.app.core.model_loader import model_loader; model_loader.load_model(settings.STAGE3_MODEL_NAME, revision=settings.STAGE3_MODEL_REVISION)'
     # Check TLS files/config even on the first release, before backend DNS exists.
@@ -55,6 +55,7 @@ prepare)
     ;;
 activate)
     "${compose[@]}" up -d --no-build --wait --wait-timeout 420
+    "${compose[@]}" exec -T ai-service python -m app.provider_routing
     "${compose[@]}" exec -T nginx nginx -s reload
     "${compose[@]}" exec -T ai-service python - <<'PY'
 import os

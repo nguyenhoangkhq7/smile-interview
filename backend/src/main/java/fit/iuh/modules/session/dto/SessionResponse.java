@@ -1,14 +1,14 @@
 package fit.iuh.modules.session.dto;
 
 import fit.iuh.modules.evidence.InterviewReadinessEvidence;
+import fit.iuh.modules.evidence.InterviewTurn;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionTurn;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,9 +18,10 @@ import java.util.UUID;
 @AllArgsConstructor
 public class SessionResponse {
 
-    private String id;
+    private UUID id;
     private UUID applicationProfileId;
     private String applicationProfileTitle;
+    private String applicationProfileCompany;
     private Integer attemptNumber;
     private UUID userId;
     private UUID resumeId;
@@ -30,78 +31,92 @@ public class SessionResponse {
     private String jdTitle;
     private String jdFileUrl;
     private String status;
-    private String interviewType;
+    private Boolean hasInterviewRun;
+    private String interactionMode;
+    private String sessionPurpose;
+    private String focusedQuestionMode;
+    private String terminationReason;
+    private Short weightedReadinessPercent;
     private String roleTitle;
-    private Integer overallScore;
     private List<InterviewReadinessEvidence> readinessObjectives;
-    private String overallFeedback;
     private Integer userRating;
     private String userFeedbackText;
     private String skillGapJson;
     private String gapReportJson;
-    private String aiInterviewSessionId;
-    private String interviewReportJson;
-    private LocalDateTime startedAt;
-    private LocalDateTime endedAt;
+    private Instant startedAt;
+    private Instant endedAt;
     private List<SessionTurnDto> turns;
 
     public record SessionTurnDto(
-            Long id,
+            UUID id,
+            String externalTurnId,
+            int turnIndex,
+            String objectiveCode,
+            String questionMode,
+            Short questionDepth,
             String question,
             String answer,
-            Integer score,
-            String strengths,
-            String improvements,
-            String suggestedAnswer,
-            String topicTag,
-            Boolean isDeepDive
+            String submittedCode,
+            String feedback,
+            boolean isPending
     ) {
-        public static SessionTurnDto from(SessionTurn t) {
+        public static SessionTurnDto from(InterviewTurn t) {
             if (t == null) return null;
             return new SessionTurnDto(
                     t.getId(),
-                    t.getQuestion(),
-                    t.getAnswer(),
-                    t.getScore(),
-                    t.getStrengths(),
-                    t.getImprovements(),
-                    t.getSuggestedAnswer(),
-                    t.getTopicTag(),
-                    t.getIsDeepDive()
+                    t.getExternalTurnId(),
+                    t.getTurnIndex(),
+                    t.getObjectiveCode(),
+                    t.getQuestionMode(),
+                    t.getQuestionDepth(),
+                    t.getQuestionText(),
+                    t.getAnswerText(),
+                    t.getSubmittedCode(),
+                    t.getFeedbackText(),
+                    t.isPending()
             );
         }
     }
 
     public static SessionResponse from(Session session) {
-        return from(session, null);
+        return from(session, null, null, null);
     }
 
-    public static SessionResponse from(Session session, List<SessionTurn> turns) {
+    public static SessionResponse from(Session session, List<InterviewTurn> turns) {
+        return from(session, turns, null, null);
+    }
+
+    public static SessionResponse from(Session session, List<InterviewTurn> turns, String skillGapJson, String gapReportJson) {
         if (session == null) return null;
+        var profile = session.getApplicationProfile();
+        var resume = session.getEffectiveResume();
+        var jd = session.getEffectiveJobDescription();
         return SessionResponse.builder()
                 .id(session.getId())
-                .applicationProfileId(session.getApplicationProfile() != null ? session.getApplicationProfile().getId() : null)
-                .applicationProfileTitle(session.getApplicationProfile() != null ? session.getApplicationProfile().getTitle() : null)
+                .applicationProfileId(profile != null ? profile.getId() : null)
+                .applicationProfileTitle(profile != null ? profile.getTitle() : null)
+                .applicationProfileCompany(profile != null ? profile.getCompany() : null)
                 .attemptNumber(session.getAttemptNumber())
                 .userId(session.getUserId())
-                .resumeId(session.getResume() != null ? session.getResume().getId() : null)
-                .resumeFileName(session.getResume() != null ? session.getResume().getFileName() : null)
-                .cvFileUrl(session.getResume() != null ? session.getResume().getFileUrl() : null)
-                .jdId(session.getJobDescription() != null ? session.getJobDescription().getId() : null)
-                .jdTitle(session.getJobDescription() != null ? session.getJobDescription().getTitle() : null)
-                .jdFileUrl(session.getJobDescription() != null ? session.getJobDescription().getFileUrl() : null)
-                .status(session.getStatus())
-                .interviewType(session.getInterviewType())
+                .resumeId(resume != null ? resume.getId() : null)
+                .resumeFileName(resume != null ? resume.getFileName() : null)
+                .cvFileUrl(resume != null ? resume.getFileUrl() : null)
+                .jdId(jd != null ? jd.getId() : null)
+                .jdTitle(jd != null ? jd.getTitle() : null)
+                .jdFileUrl(jd != null ? jd.getFileUrl() : null)
+                .status(session.getStatus() != null ? session.getStatus().apiLabel() : "Not started")
+                .hasInterviewRun(session.hasStartedInterview())
+                .interactionMode(session.getInteractionMode())
+                .sessionPurpose(session.getSessionPurpose())
+                .focusedQuestionMode(session.getFocusedQuestionMode())
+                .terminationReason(session.getTerminationReason())
+                .weightedReadinessPercent(session.getWeightedReadinessPercent())
                 .roleTitle(session.getRoleTitle())
-                .overallScore(session.getOverallScore())
-                .overallFeedback(session.getOverallFeedback())
-                .userRating(session.getUserRating())
+                .userRating(session.getUserRating() != null ? session.getUserRating().intValue() : null)
                 .userFeedbackText(session.getUserFeedbackText())
-                .skillGapJson(session.getSkillGapJson())
-                .gapReportJson(session.getGapReportJson())
-                .aiInterviewSessionId(session.getAiInterviewSessionId())
-                .interviewReportJson(session.getInterviewReportJson())
-                .startedAt(session.getStartedAt())
+                .skillGapJson(skillGapJson)
+                .gapReportJson(gapReportJson)
+                .startedAt(session.getStartedAt() != null ? session.getStartedAt() : session.getCreatedAt())
                 .endedAt(session.getEndedAt())
                 .turns(turns != null ? turns.stream().map(SessionTurnDto::from).toList() : null)
                 .build();

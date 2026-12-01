@@ -15,6 +15,8 @@ import uuid
 
 from langgraph.graph import END, START, StateGraph
 
+from app.analysis_progress import Phase, Step, report_step
+
 logger = logging.getLogger(__name__)
 
 from skill_gap.adapters.config import AppConfig
@@ -141,6 +143,7 @@ class SkillGapWorkflow:
         return {"jd_parser_output": jd_parser_output}
 
     def _node_estimate_proficiencies(self, state: SkillGapGraphState) -> SkillGapGraphState:
+        report_step(Phase.SKILL_GAPS, Step.ESTIMATE_PROFICIENCY)
         active_cv_skills = self._filter_active_cv_skills(
             state.get("cv_skills", []),
             state.get("match_results", []),
@@ -180,6 +183,7 @@ class SkillGapWorkflow:
         return {"proficiencies": proficiencies}
 
     def _node_detect_gaps(self, state: SkillGapGraphState) -> SkillGapGraphState:
+        report_step(Phase.SKILL_GAPS, Step.DETECT_GAPS)
         logger.info("[LangGraph] Step 3: Deterministic skill-gap quantification")
         segment_output = state["segment_output"]
         jd_parser_output = state["jd_parser_output"]
@@ -219,6 +223,7 @@ class SkillGapWorkflow:
         analysis_id: Optional[str] = None,
     ) -> Tuple[List[SkillGapResult], SkillGapReportSummary, SkillGapGraphState]:
         aid = analysis_id or str(uuid.uuid4())
+        report_step(Phase.SKILL_GAPS, Step.PREPARE_EVIDENCE)
         final_state: SkillGapGraphState = self.graph.invoke(
             {
                 "analysis_id": aid,

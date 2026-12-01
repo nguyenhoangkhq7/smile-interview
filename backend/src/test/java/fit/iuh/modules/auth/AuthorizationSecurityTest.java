@@ -11,10 +11,12 @@ import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionAnalysis;
+import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
 import fit.iuh.modules.study.dto.StudyPlanDtos;
 import fit.iuh.modules.study.service.StudyPlanService;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +34,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,7 +52,7 @@ class AuthorizationSecurityTest {
     @Autowired ResumeRepository resumes;
     @Autowired JobDescriptionRepository descriptions;
     @Autowired SessionRepository sessions;
-    @Autowired SessionTurnRepository turns;
+    @Autowired SessionAnalysisRepository analyses;
     @Autowired ApplicationProfileService profileService;
     @Autowired ApplicationProfileRepository profiles;
     @Autowired StudyPlanService studyPlanService;
@@ -95,14 +97,14 @@ class AuthorizationSecurityTest {
                 .fileName("cv-secret-a.pdf")
                 .fileUrl("/uploads/resumes/cv-secret-a.pdf")
                 .rawText("Secret CV contents for User A - Java 21, Spring Boot, PostgreSQL")
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build());
         standaloneResumeA = resumes.save(Resume.builder()
                 .id(UUID.randomUUID())
                 .userId(userA.getId())
                 .fileName("cv-standalone-a.pdf")
                 .rawText("Standalone CV for User A")
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build());
 
         jdA = descriptions.save(JobDescription.builder()
@@ -111,35 +113,39 @@ class AuthorizationSecurityTest {
                 .title("Senior Backend Engineer A")
                 .fileUrl("/uploads/jds/jd-secret-a.pdf")
                 .rawText("Secret JD contents for User A - Microservices and SQL tuning")
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build());
         standaloneJdA = descriptions.save(JobDescription.builder()
                 .id(UUID.randomUUID())
                 .userId(userA.getId())
                 .title("Standalone JD A")
                 .rawText("Standalone JD for User A")
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build());
 
         sessionA = sessions.save(Session.builder()
-                .id("authz-session-" + suffix)
+                .id(UUID.randomUUID())
                 .userId(userA.getId())
                 .resume(standaloneResumeA)
                 .jobDescription(standaloneJdA)
                 .roleTitle("Backend Engineer")
-                .interviewType("Technical")
-                .status("Not started")
-                .startedAt(LocalDateTime.now())
+                .status(SessionStatus.NOT_STARTED)
+                .createdAt(Instant.now())
                 .build());
 
         profileSourceSessionA = sessions.save(Session.builder()
-                .id("authz-profile-session-" + suffix)
+                .id(UUID.randomUUID())
                 .userId(userA.getId())
                 .resume(resumeA)
                 .jobDescription(jdA)
                 .roleTitle("Senior Backend Engineer")
-                .interviewType("Technical")
-                .status("Not started")
+                .status(SessionStatus.NOT_STARTED)
+                .createdAt(Instant.now())
+                .build());
+
+        analyses.save(SessionAnalysis.builder()
+                .sessionId(profileSourceSessionA.getId())
+                .inputKey("fixture")
                 .skillGapJson("""
                         [{"jd_skill_id":"sql","semantic_alignment":"PARTIAL","priority":0.9,
                           "importance_weight":0.8,"required_proficiency":3,"cv_evidence_spans":["PostgreSQL"],
@@ -147,7 +153,7 @@ class AuthorizationSecurityTest {
                           "required_level":3,"requirement_kind":"REQUIRED","level_basis":"EXPLICIT"}]}]
                         """)
                 .gapReportJson("{\"matching_score\":0.75,\"degraded\":false}")
-                .startedAt(LocalDateTime.now())
+                .analyzedAt(Instant.now())
                 .build());
 
         profileIdA = profileService.create(userA,
@@ -157,13 +163,11 @@ class AuthorizationSecurityTest {
     @AfterEach
     void tearDown() {
         jdbc.sql("DELETE FROM study_plans WHERE application_profile_id = :id").param("id", profileIdA).update();
-        jdbc.sql("DELETE FROM sessions WHERE user_id IN (:a, :b)")
+        jdbc.sql("DELETE FROM interview_sessions WHERE user_id IN (:a, :b)")
                 .param("a", userA.getId()).param("b", userB.getId()).update();
         if (profiles.existsById(profileIdA)) {
             profiles.deleteById(profileIdA);
         }
-        jdbc.sql("UPDATE users SET default_resume_id = NULL WHERE id IN (:a, :b)")
-                .param("a", userA.getId()).param("b", userB.getId()).update();
         jdbc.sql("DELETE FROM resumes WHERE user_id IN (:a, :b)")
                 .param("a", userA.getId()).param("b", userB.getId()).update();
         jdbc.sql("DELETE FROM job_descriptions WHERE user_id IN (:a, :b)")
@@ -183,13 +187,29 @@ class AuthorizationSecurityTest {
         var hijackDefault = send("PUT", "/api/auth/profile", tokenB,
                 Map.of("defaultResumeId", resumeA.getId().toString()));
         assertThat(hijackDefault.statusCode()).isEqualTo(403);
-        assertThat(users.findById(userB.getId()).orElseThrow().getDefaultResumeId()).isNull();
+        assertThat(resumes.findFirstByUserIdAndIsDefaultTrue(userB.getId())).isEmpty();
 
         // User A can bind their own resume as defaultResumeId
         var ownDefault = send("PUT", "/api/auth/profile", tokenA,
                 Map.of("defaultResumeId", resumeA.getId().toString()));
         assertThat(ownDefault.statusCode()).isEqualTo(200);
-        assertThat(users.findById(userA.getId()).orElseThrow().getDefaultResumeId()).isEqualTo(resumeA.getId());
+        assertThat(resumes.findFirstByUserIdAndIsDefaultTrue(userA.getId())).get()
+                .extracting(Resume::getId).isEqualTo(resumeA.getId());
+
+        // Wrong current password returns 400 (must not return 401 and falsely log out the caller)
+        var wrongPassword = send("POST", "/api/auth/change-password", tokenB, Map.of(
+                "currentPassword", "wrong-pass",
+                "newPassword", "newpass123",
+                "confirmPassword", "newpass123"
+        ));
+        assertThat(wrongPassword.statusCode()).isEqualTo(400);
+
+        var mismatchedPassword = send("POST", "/api/auth/change-password", tokenB, Map.of(
+                "currentPassword", "password",
+                "newPassword", "newpass123",
+                "confirmPassword", "otherpass123"
+        ));
+        assertThat(mismatchedPassword.statusCode()).isEqualTo(400);
     }
 
     @Test
@@ -263,18 +283,17 @@ class AuthorizationSecurityTest {
         assertThat(send("PUT", "/api/v1/sessions/" + sessionA.getId(), tokenB, Map.of("roleTitle", "Hacked")).statusCode()).isEqualTo(403);
         assertThat(send("DELETE", "/api/v1/sessions/" + sessionA.getId(), tokenB, null).statusCode()).isEqualTo(403);
         assertThat(send("GET", "/api/v1/sessions/" + sessionA.getId() + "/turns", tokenB, null).statusCode()).isEqualTo(403);
-        assertThat(send("POST", "/api/v1/sessions/" + sessionA.getId() + "/turns", tokenB, Map.of("question", "Hijack?")).statusCode()).isEqualTo(403);
         assertThat(send("POST", "/api/v1/sessions/" + sessionA.getId() + "/clone", tokenB, null).statusCode()).isEqualTo(403);
 
         // User B cannot create a session referencing User A's sessionId, resumeId, or jdId
-        assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("id", sessionA.getId(), "roleTitle", "Hijack")).statusCode()).isEqualTo(403);
+        assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("id", sessionA.getId().toString(), "roleTitle", "Hijack")).statusCode()).isEqualTo(403);
         assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("resumeId", resumeA.getId().toString())).statusCode()).isEqualTo(403);
         assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("jdId", jdA.getId().toString())).statusCode()).isEqualTo(403);
 
         // User B cannot attach User A's CV/JD via DocumentUploadController or overwrite User A's session
         assertThat(sendMultipart("POST", "/api/v1/sessions/" + sessionA.getId() + "/documents", tokenB,
                 Map.of("cvText", "Evil", "jdText", "Evil")).statusCode()).isEqualTo(403);
-        assertThat(sendMultipart("POST", "/api/v1/sessions/new-session-b-" + UUID.randomUUID() + "/documents?resumeId=" + resumeA.getId(),
+        assertThat(sendMultipart("POST", "/api/v1/sessions/" + UUID.randomUUID() + "/documents?resumeId=" + resumeA.getId(),
                 tokenB, Map.of("jdText", "JD for B")).statusCode()).isEqualTo(403);
 
         // ApplicationProfile documents & StudyPlan resource download remain protected

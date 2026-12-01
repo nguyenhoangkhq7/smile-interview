@@ -19,6 +19,10 @@ DEPTH_PATTERNS: dict[str, int] = {
 }
 
 
+class DepthProvenanceError(ValueError):
+    """A drafted depth citation does not occur in the requirement's sources."""
+
+
 def ground_depth(objective: Objective, requirement: GroundedRequirement, policy: InterviewPolicy) -> None:
     if (
         requirement["has_task"]
@@ -40,7 +44,7 @@ def _validate_task_depth(objective: Objective, requirement: GroundedRequirement)
     source = requirement["jd_evidence_spans"]
     if any(not span.strip() or not any(span in text for text in [description, *source])
            for span in objective.depth_evidence_spans):
-        raise ValueError("Depth provenance must be grounded in the JD task")
+        raise DepthProvenanceError("Depth provenance must be grounded in the JD task")
     if not objective.depth_rationale.strip() or objective.depth_basis == "UNSPECIFIED":
         raise ValueError("Task-derived depth requires a rationale and basis")
 

@@ -7,12 +7,21 @@ import fit.iuh.modules.evidence.EvidenceAiClient;
 import fit.iuh.modules.evidence.EvidenceInputs;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionAnalysis;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
 import org.junit.jupiter.api.Test;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class SkillGapHttpContractTest {
     @Test void taskObjectsSurviveRealAnalysisAndInterviewHttpConverters() throws Exception {
@@ -39,8 +48,15 @@ class SkillGapHttpContractTest {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/v1/pipeline/analyze", exchange -> {
             analysisRequest.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] body = response.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            boolean streaming = "application/x-ndjson".equals(exchange.getRequestHeaders().getFirst("Accept"));
+            String content = streaming ? """
+                    {"phase":"MATCHING"}
+                    {"phase":"MATCHING","step":"RETRIEVE_SKILLS"}
+                    {"phase":"SKILL_GAPS","step":"ESTIMATE_PROFICIENCY"}
+                    """
+                    + mapper.readTree(response).toString() + "\n" : response;
+            byte[] body = content.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", streaming ? "application/x-ndjson" : "application/json");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body); exchange.close();
         });
@@ -57,6 +73,11 @@ class SkillGapHttpContractTest {
             properties.getAi().getFastapi().setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
             var gaps = new SkillGapClient(properties);
             var result = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt");
+            var progress = new ArrayList<Progress>();
+            var streamed = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt", progress::add);
+            assertThat(progress).containsExactly(new Progress(Phase.MATCHING, null),
+                    new Progress(Phase.MATCHING, "RETRIEVE_SKILLS"), new Progress(Phase.SKILL_GAPS, "ESTIMATE_PROFICIENCY"));
+            assertThat(mapper.valueToTree(streamed).toString()).isEqualTo(mapper.valueToTree(result).toString());
             var original = mapper.readTree(response);
             var roundtrip = mapper.valueToTree(result);
             assertThat(roundtrip.path("skills").get(0).path("jd_skill_name").asText()).isEqualTo("Tối ưu PostgreSQL");
@@ -71,8 +92,12 @@ class SkillGapHttpContractTest {
                     .isEqualTo(original.path("skills").get(0).path("job_tasks"));
             assertThat(mapper.readTree(analysisRequest.get()).path("analysis_id").asText()).isEqualTo("test");
             var json = new EvidenceJson(mapper);
-            var session = Session.builder().skillGapJson(roundtrip.path("skills").toString()).build();
-            var interviewSkills = new EvidenceInputs(gaps, json).skills(session);
+            UUID sid = UUID.randomUUID();
+            var session = Session.builder().id(sid).build();
+            var analyses = mock(SessionAnalysisRepository.class);
+            when(analyses.findById(sid)).thenReturn(Optional.of(SessionAnalysis.builder()
+                    .sessionId(sid).skillGapJson(roundtrip.path("skills").toString()).gapReportJson("{}").build()));
+            var interviewSkills = new EvidenceInputs(gaps, analyses, null, json).skills(session);
             new EvidenceAiClient(properties, json)
                     .compute("start", java.util.Map.of("session_id", "test", "skills", interviewSkills));
             var interviewSkill = mapper.readTree(interviewRequest.get()).path("skills").get(0);

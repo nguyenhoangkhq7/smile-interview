@@ -101,6 +101,43 @@ def test_clarification_keeps_full_original_question_answer_and_scope(audit):
     assert len(second.snapshot.turns) == 2
 
 
+def test_clarification_uses_the_same_graded_gap_for_generation_and_review(audit, monkeypatch):
+    provider, engine, _ = audit
+    previous_judge = provider.judge
+    reviewed = []
+
+    def judge(context):
+        judgment = previous_judge(context)
+        observation = judgment.observations[0]
+        observation.observation, observation.performance = "UNCLEAR", "UNDETERMINED"
+        observation.response_excerpt = "Em giữ khách chưa có đơn."
+        observation.unresolved_aspects = ["Chưa giải thích tác động của bộ lọc trạng thái."]
+        return judgment
+
+    def review(context):
+        reviewed.append(json.loads(context))
+        return "ALIGNED"
+
+    initial = start(engine, [task_skill()])
+    monkeypatch.setattr(provider, "judge", judge)
+    monkeypatch.setattr(provider, "review_question", review)
+    reply = "Nội dung mở đầu. " * 50 + "Em giữ khách chưa có đơn."
+    result = answer(engine, initial.snapshot, reply)
+
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.snapshot.turns[0].judgment is not None
+    generated = question_context(provider)
+    _, inputs = build_question_inputs(encode_context(generated))
+    focus = json.loads(inputs["session_context"])["clarification_focus"]
+    assert focus == reviewed[0]["clarification_focus"] == {
+        "criterion_id": initial.snapshot.pending_turn.question.criterion_ids[0],
+        "missing_details": ["Chưa giải thích tác động của bộ lọc trạng thái."],
+        "answer_excerpt": "Em giữ khách chưa có đơn.",
+    }
+    assert len(reviewed) == 1 and reviewed[0]["history"][-1]["answer"] == reply
+    assert result.snapshot.pending_turn.question.evidence_scope == initial.snapshot.pending_turn.question.evidence_scope
+
+
 def test_resumed_chain_keeps_contradictions_and_legacy_multicriterion_turns(audit):
     provider, engine, _ = audit
     provider.criterion_count = 2

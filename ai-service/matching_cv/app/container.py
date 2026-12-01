@@ -6,6 +6,7 @@ from io import BytesIO
 
 from fastapi import UploadFile
 
+from app.analysis_progress import Phase, Step, report_async_step
 from matching_cv.app.core.config import settings
 from matching_cv.app.eligibility.service import check_eligibility
 from matching_cv.app.schemas.module1 import Module1Output
@@ -99,6 +100,7 @@ async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score:
     if context is None:
         code = result.failure.error_code if result.failure else result.status
         raise Module1OutputError(f"Matching pipeline failed ({code}, run {result.run_id})")
+    await report_async_step(Phase.MATCHING, Step.ASSEMBLE_MATCH)
     matching = result.matching_result
     score = None
     if matching is not None:

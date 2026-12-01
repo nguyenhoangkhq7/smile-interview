@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -33,14 +34,14 @@ public class AdminInterviewDocuments {
     @Value("${aws.s3.bucket:smile-interview}") private String bucket;
     @Value("${aws.region:ap-southeast-1}") private String region;
 
-    public DocumentView view(String id, DocumentKind kind, boolean preview) {
+    public DocumentView view(UUID id, DocumentKind kind, boolean preview) {
         var document = document(id, kind);
         String text = document.text() == null ? "" : document.text().strip();
         return new DocumentView(name(document, kind), preview ? excerpt(text) : text,
                 s3Key(document.locator(), kind) != null || localPath(document.locator(), kind) != null);
     }
 
-    public OriginalFile original(String id, DocumentKind kind) {
+    public OriginalFile original(UUID id, DocumentKind kind) {
         var document = document(id, kind);
         String locator = document.locator();
         String key = s3Key(locator, kind);
@@ -50,7 +51,7 @@ public class AdminInterviewDocuments {
         throw missingFile();
     }
 
-    private DocumentRow document(String id, DocumentKind kind) {
+    private DocumentRow document(UUID id, DocumentKind kind) {
         var documents = interviews.documents(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         return kind == DocumentKind.CV ? documents.cv() : documents.jd();

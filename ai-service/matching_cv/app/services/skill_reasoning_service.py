@@ -8,6 +8,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple, Union
 from openai import AsyncOpenAI
+from app.provider_routing import ProviderUnavailable, background_chat, background_key
 
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.semantic_reasoning import (
@@ -57,11 +58,13 @@ class SkillReasoningService:
         }
 
     def _get_client(self) -> AsyncOpenAI:
-        current_key = settings.OPENROUTER_API_KEY or self.api_key
+        current_key = background_key(settings.OPENROUTER_API_KEY or self.api_key)
         return AsyncOpenAI(
             api_key=current_key or "not_configured",
             base_url=settings.OPENROUTER_BASE_URL or self.base_url,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
     @staticmethod
@@ -411,7 +414,7 @@ class SkillReasoningService:
 
         try:
             completion = await asyncio.wait_for(
-                client.chat.completions.create(
+                background_chat(client,
                     model=model,
                     messages=messages,
                     temperature=0.0,
@@ -526,15 +529,17 @@ class SkillReasoningService:
         try:
             async def _call_llm():
                 try:
-                    return await active_client.chat.completions.create(
+                    return await background_chat(active_client,
                         model=active_model,
                         messages=messages,
                         temperature=0.0,
                         response_format={"type": "json_object"},
                         extra_body={"reasoning": {"effort": "none"}},
                     )
+                except ProviderUnavailable:
+                    raise
                 except Exception:
-                    return await active_client.chat.completions.create(
+                    return await background_chat(active_client,
                         model=active_model,
                         messages=messages,
                         temperature=0.0,

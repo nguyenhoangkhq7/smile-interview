@@ -231,11 +231,10 @@ try {
   await page.waitForSelector('[aria-label="Nội dung CV đã tải lên"]', { visible: true });
   assert.match(await page.$eval('[aria-label="Nội dung JD đã tải lên hoặc nhập"]', element => element.innerText), /Bắt buộc xây dựng/);
   await visit('/interview/session/legacy/result');
-  await page.waitForSelector('table');
-  assert.match(await page.$eval('table', element => element.innerText), /Spring Boot/);
+  await page.waitForFunction(() => document.body.innerText.includes('Báo cáo phiên phỏng vấn cũ đã ngừng hỗ trợ'));
+  assert.equal(await page.$('table'), null);
   const legacy = await page.$eval('body', element => element.innerText);
-  assert.doesNotMatch(legacy, /INTERNAL_AUDIT|INTERNAL_REASONING|Judge|Abductive|Suy luận khởi tạo|Gap/);
-  assert.equal(await page.$$eval('table th', elements => elements.length), 3);
+  assert.doesNotMatch(legacy, /INTERNAL_AUDIT|INTERNAL_REASONING|Judge|Abductive|Suy luận khởi tạo|Báo cáo phỏng vấn thích ứng/);
   assert.deepEqual(errors, []);
   console.log('PASS: candidate analysis, documents and retry, source-backed task preparation, accessible pagination/search and mobile layouts.');
 } finally { await browser.close(); }

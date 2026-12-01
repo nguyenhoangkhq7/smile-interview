@@ -2,13 +2,13 @@ import os
 import sys
 import json
 import logging
-import time
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, Type, TypeVar, Union
 from pydantic import BaseModel
 import openai
+from app.provider_routing import ProviderUnavailable, background_call, background_key
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class OpenRouterClient(LLMClient):
     để đạt tốc độ phản hồi tức thì (1-3s) và độ ổn định cao nhất trên Qwen và các model khác.
     """
     def __init__(self, api_key: str = None, model: str = "qwen/qwen3.7-flash"):
-        self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
+        self.api_key = api_key or background_key(os.environ.get("OPENROUTER_API_KEY", ""))
         if not self.api_key:
             self.api_key = "dummy_key"
             
@@ -49,7 +49,7 @@ class OpenRouterClient(LLMClient):
             base_url="https://openrouter.ai/api/v1",
             api_key=self.api_key,
             timeout=60.0,
-            max_retries=1
+            max_retries=0,
         )
         self.model = model
 
@@ -70,38 +70,22 @@ class OpenRouterClient(LLMClient):
             }
         }
         
-        max_attempts = 4
-        last_exception = None
-        response = None
-        for attempt in range(max_attempts):
+        create_kwargs = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.0,
+            "seed": 42,
+        }
+        with background_call():
             try:
-                create_kwargs = {
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": prompt}
-                    ],
-                    "response_format": {"type": "json_object"},
-                    "temperature": 0.0,
-                    "seed": 42,
-                }
-                if attempt == 0:
-                    create_kwargs["extra_body"] = extra_body
-                
+                response = self.client.chat.completions.create(**create_kwargs, extra_body=extra_body)
+            except openai.BadRequestError:
                 response = self.client.chat.completions.create(**create_kwargs)
-                logger.info("[LLM] Completed %s (%s)", self.model, schema.__name__)
-                break
-            except Exception as e:
-                last_exception = e
-                if attempt < max_attempts - 1:
-                    wait_time = 2 ** (attempt + 1)
-                    logger.warning(
-                        "[LLM] Retrying %s (%s) in %ss after %s",
-                        self.model, schema.__name__, wait_time, type(e).__name__,
-                    )
-                    time.sleep(wait_time)
-                else:
-                    raise last_exception
+        logger.info("[LLM] Completed %s (%s)", response.model or self.model, schema.__name__)
         
         content = response.choices[0].message.content.strip()
         
@@ -146,7 +130,7 @@ class DSPyLLMClient(LLMClient):
             DSPySpanRichnessAnalyzerModule,
         )
 
-        openrouter_key = api_key or os.environ.get("OPENROUTER_API_KEY")
+        openrouter_key = api_key or background_key(os.environ.get("OPENROUTER_API_KEY", ""))
 
         if openrouter_key:
             self.api_key = openrouter_key
@@ -181,7 +165,7 @@ class DSPyLLMClient(LLMClient):
                 "temperature": 0.0,
                 "cache": False,
                 "timeout": 60,
-                "num_retries": 3,
+                "num_retries": 0,
                 "extra_body": {"reasoning": {"effort": "none"}},
             }
             if self.base_url:
@@ -226,7 +210,7 @@ class DSPyLLMClient(LLMClient):
 
         schema_name = schema.__name__
         try:
-            with dspy.context(lm=self.dspy_lm):
+            with background_call(), dspy.context(lm=self.dspy_lm):
                 if schema_name == "JobBlockExtraction":
                     cv_text = prompt.split("CV Text:", 1)[-1].strip() if "CV Text:" in prompt else prompt
                     pred = self.job_extractor_module(cv_text=cv_text)
@@ -267,6 +251,8 @@ class DSPyLLMClient(LLMClient):
                         spans_text=spans_txt,
                     )
                     return schema.model_validate({"analyses": pred.analyses})
+        except ProviderUnavailable:
+            raise
         except Exception:
             if self.fallback_client is not None:
                 return self.fallback_client.complete(prompt, schema)

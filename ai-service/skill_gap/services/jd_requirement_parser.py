@@ -1,5 +1,6 @@
 from typing import List, Optional
 from uuid import NAMESPACE_URL, uuid5
+from app.provider_routing import ProviderUnavailable
 from skill_gap.domain.models import ExtractedJDSkill, JDRequirement, JDParserOutput
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
@@ -58,6 +59,8 @@ Return the required proficiency level and a concise reasoning for ALL provided S
         try:
             output = self.llm_client.complete(prompt, JDParserOutput)
             return self._validate_tasks(output, jd_text, jd_skills)
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             # Graceful degradation on LLM failure
             fallback_reqs = [

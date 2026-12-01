@@ -1,0 +1,90 @@
+[
+  {
+    "id": "backend-intern-validation",
+    "role": "Backend Intern",
+    "skill": "Spring Boot",
+    "task": "Áp dụng Spring Boot để kiểm tra dữ liệu tạo đơn hàng trước khi lưu và trả HTTP 400 khi dữ liệu không hợp lệ.",
+    "cv": "Trong đồ án Java, em làm API tạo đơn hàng và thêm kiểm tra dữ liệu đầu vào.",
+    "depth": 2,
+    "level": 2.0,
+    "expected": "Ứng viên chỉ ra một điều kiện không hợp lệ và cho thấy request bị từ chối trước khi ghi dữ liệu. Không bắt buộc một annotation cụ thể.",
+    "no_experience": false
+  },
+  {
+    "id": "frontend-fresher-race",
+    "role": "Frontend Fresher",
+    "skill": "React",
+    "task": "Chẩn đoán vì sao trong component tìm kiếm React, kết quả của yêu cầu cũ lại ghi đè kết quả mới hơn khi gõ nhanh.",
+    "cv": "Em làm component tìm kiếm React gọi API khi từ khóa thay đổi.",
+    "depth": 3,
+    "level": 3.0,
+    "expected": "Nhận diện quan hệ giữa thứ tự gửi và thứ tự hoàn tất response. Chấp nhận nhiều cách xử lý nếu câu hỏi yêu cầu, như hủy request hoặc bỏ qua response cũ.",
+    "no_experience": false
+  },
+  {
+    "id": "data-intern-sql",
+    "role": "Data Intern",
+    "skill": "SQL",
+    "task": "Viết truy vấn SQL đếm số đơn đã thanh toán theo khách hàng, bao gồm khách hàng có 0 đơn đã thanh toán.",
+    "cv": "",
+    "depth": 2,
+    "level": 2.0,
+    "expected": "Giữ khách hàng không có đơn đã thanh toán, qua LEFT JOIN hoặc một cách tương đương. Nếu yêu cầu viết truy vấn, đề phải cung cấp schema tối thiểu và cột liên quan.",
+    "no_experience": true
+  },
+  {
+    "id": "qa-intern-boundaries",
+    "role": "QA Intern",
+    "skill": "Kiểm thử phần mềm",
+    "task": "Áp dụng phân tích giá trị biên để chọn ca kiểm thử cho số lượng sản phẩm hợp lệ từ 1 đến 10, tính cả hai đầu.",
+    "cv": "Em viết ca kiểm thử cho trang giỏ hàng trong đồ án.",
+    "depth": 2,
+    "level": 2.0,
+    "expected": "Kiểm tra hai phía của ngưỡng, ví dụ 0, 1, 10, 11. Phân biệt rõ giá trị hợp lệ và không hợp lệ khi đề yêu cầu.",
+    "no_experience": false
+  },
+  {
+    "id": "fullstack-fresher-draft",
+    "role": "Full-stack Fresher",
+    "skill": "Thiết kế ứng dụng web",
+    "task": "Thiết kế tính năng lưu nháp biểu mẫu và phân tích đánh đổi giữa lưu trên thiết bị với lưu trên máy chủ khi người dùng có thể đổi thiết bị.",
+    "cv": "Em từng triển khai biểu mẫu chỉnh sửa thông tin cá nhân trong đồ án.",
+    "depth": 4,
+    "level": 4.0,
+    "expected": "Một quyết định thiết kế có lý do, gắn với khôi phục nháp khi đổi thiết bị và ít nhất một đánh đổi như khả năng dùng ngoại tuyến, đồng bộ hoặc chi phí. Giữ phạm vi ở tính năng nhỏ.",
+    "no_experience": false
+  },
+  {
+    "id": "backend-intern-http",
+    "role": "Backend Intern",
+    "skill": "HTTP",
+    "task": "Giải thích sự khác nhau về ý nghĩa giữa mã HTTP 200 và 404.",
+    "cv": "",
+    "depth": 1,
+    "level": 1.5,
+    "expected": "Nắm nghĩa thành công và tài nguyên không tìm thấy, hoặc xác định được mã đúng từ một tình huống đơn giản. Không yêu cầu kiến trúc API hay các mã ngoài nhiệm vụ.",
+    "no_experience": true
+  },
+  {
+    "id": "fresher-teamwork",
+    "role": "Software Engineer Fresher",
+    "skill": "Làm việc nhóm",
+    "task": "Kể lại một lần bất đồng trong đồ án nhóm và mô tả hành động cá nhân để cùng nhóm đi đến quyết định.",
+    "cv": "Em phối hợp với ba bạn để hoàn thành đồ án quản lý thư viện.",
+    "depth": 2,
+    "level": 2.0,
+    "expected": "Một tình huống cụ thể và việc chính ứng viên đã làm. CV chỉ nói đã làm việc nhóm, chưa xác nhận từng có bất đồng.",
+    "no_experience": false
+  },
+  {
+    "id": "backend-fresher-python",
+    "role": "Backend Fresher",
+    "skill": "Python",
+    "task": "Viết hàm Python nhóm các bản ghi chấm công theo mã nhân viên và tính tổng số phút của mỗi người.",
+    "cv": "",
+    "depth": 2,
+    "level": 2.0,
+    "expected": "Nhóm và cộng đúng theo mã nhân viên. Nếu đề yêu cầu viết hàm, nêu cấu trúc bản ghi và đầu ra để có thể viết và kiểm tra lời giải.",
+    "no_experience": true
+  }
+]

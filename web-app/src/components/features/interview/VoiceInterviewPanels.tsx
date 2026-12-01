@@ -1,11 +1,10 @@
 'use client';
 
-import { Check, Clock3, LoaderCircle, Mic, RotateCcw, UserRound } from 'lucide-react';
+import { Check, Clock3, Mic, RotateCcw, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/common/MarkdownContent';
 import type { VoiceInterviewRoom } from '@/hooks/useVoiceInterviewRoom';
 import { turnSkillId } from '@/services/evidenceInterview';
-import { InterviewClarifyBar } from './InterviewClarifyBar';
 import { InterviewCodeEditor } from './InterviewCodeEditor';
 import styles from './EvidenceVoiceInterview.module.css';
 
@@ -17,9 +16,10 @@ export function VoiceAvatarPanel({ room }: { room: VoiceInterviewRoom }) {
       <video ref={room.videoRef} autoPlay playsInline muted className={styles.simliVideo} data-ready={voice.avatarReady} aria-label="Video người phỏng vấn Simli" />
       <audio ref={room.audioRef} autoPlay aria-hidden="true" />
       {!voice.avatarReady && <div className={styles.simliPlaceholder}>
-        {voice.starting ? <LoaderCircle size={30} className={styles.spinner} /> : <UserRound size={40} strokeWidth={1.25} />}
-        <p>{voice.starting ? 'Đang kết nối…' : 'Người phỏng vấn AI'}</p>
-        {!voice.enabled && <Button className={styles.startButton} disabled={voice.starting || room.busy || room.session?.awaiting_question} onClick={() => void voice.enable()}>
+        <UserRound size={40} strokeWidth={1.25} />
+        <p>{voice.starting ? 'Đang kết nối…' : voice.enabled && !room.typing
+          ? 'Phát giọng đọc trên trình duyệt' : 'Người phỏng vấn AI'}</p>
+        {!room.typing && !voice.enabled && <Button className={styles.startButton} disabled={voice.starting || room.busy || room.session?.awaiting_question} onClick={() => void voice.enable()}>
           <Mic size={16} />{voice.starting ? 'Đang bật micro…' : 'Bắt đầu trò chuyện'}
         </Button>}
       </div>}
@@ -28,15 +28,10 @@ export function VoiceAvatarPanel({ room }: { room: VoiceInterviewRoom }) {
 }
 
 export function VoiceQuestionPanel({ room }: { room: VoiceInterviewRoom }) {
-  const pending = room.session?.pending_turn ?? null;
   const awaiting = Boolean(room.session?.awaiting_question);
   const previousQuestion = awaiting ? room.session?.turns.at(-1)?.question : '';
-  const isPractice = room.session?.config.session_purpose === 'PRACTICE';
   const lastFeedback = room.session?.turns.at(-1)?.feedback?.trim() || '';
   const introOrFeedback = room.introduction || (awaiting ? lastFeedback : '');
-  const showClarify = Boolean(
-    room.phase === 'INTERVIEW' && !awaiting && pending,
-  );
   const timeLeft = `${Math.floor(room.interview.secondsLeft / 60)}:${String(room.interview.secondsLeft % 60).padStart(2, '0')}`;
   return <section className={styles.textPanel} aria-label="Câu hỏi của AI">
     <header className={styles.panelHeader}>
@@ -56,18 +51,6 @@ export function VoiceQuestionPanel({ room }: { room: VoiceInterviewRoom }) {
     <div ref={room.questionBox} role="region" aria-label="Nội dung câu hỏi" tabIndex={0} className={styles.question}>
       {introOrFeedback && <div className={styles.introduction}><MarkdownContent content={introOrFeedback} /></div>}
       <MarkdownContent content={room.question || previousQuestion || 'Câu hỏi sẽ xuất hiện tại đây.'} />
-      {showClarify && pending && (
-        <InterviewClarifyBar
-          key={pending.turn_id}
-          clarifications={pending.clarifications ?? []}
-          mode={pending.mode}
-          isPractice={isPractice}
-          busy={room.busy}
-          compact
-          onClarify={(kind, question) => room.interview.clarify(kind, question)}
-          onInputActiveChange={room.setClarifyTyping}
-        />
-      )}
     </div>
   </section>;
 }
@@ -81,7 +64,7 @@ function VoiceCodeAnswer({ room }: { room: VoiceInterviewRoom }) {
   const hasEditedCode = Boolean(hasCode && (!starterCode || room.code.trim() !== starterCode));
   const canSubmit = pending.requires_code
     ? hasEditedCode
-    : Boolean(hasEditedCode || room.interview.answer.trim());
+    : Boolean(hasEditedCode || room.answer.trim());
   return (
     <div id="voice-code-wrapper" className="space-y-2.5 border-t p-3">
       <p className="text-xs font-semibold text-muted-foreground uppercase">Mã nguồn</p>
@@ -101,12 +84,12 @@ function VoiceCodeAnswer({ room }: { room: VoiceInterviewRoom }) {
         <Button
           disabled={!canSubmit || room.cannotSubmit}
           title={!canSubmit && Boolean(starterCode) ? 'Hãy chỉnh sửa mã nguồn trước khi nộp bài' : undefined}
-          onClick={() => void room.voice.submit(room.interview.answer, hasCode ? room.code : undefined)}
+          onClick={() => void room.submit(room.answer, hasCode ? room.code : undefined)}
         >
           Nộp bài
         </Button>
         {pending.requires_code && (
-          <Button variant="outline" disabled={room.cannotSubmit} onClick={() => void room.voice.submit('Em chưa biết.')}>
+          <Button variant="outline" disabled={room.cannotSubmit} onClick={() => void room.submit('Em chưa biết.')}>
             Chưa làm được
           </Button>
         )}
@@ -118,7 +101,7 @@ function VoiceCodeAnswer({ room }: { room: VoiceInterviewRoom }) {
 export function VoiceAnswerPanel({ room }: { room: VoiceInterviewRoom }) {
   const pending = room.session?.pending_turn ?? null;
   const canResetDraft = Boolean(
-    !room.sent && room.caption && !room.presenting && !room.busy
+    !room.typing && !room.sent && room.caption && !room.presenting && !room.busy
     && !room.voice.listening && !room.voice.transcribing && !room.voice.review,
   );
   return <section className={styles.textPanel} aria-label="Câu trả lời của bạn">
@@ -138,9 +121,13 @@ export function VoiceAnswerPanel({ room }: { room: VoiceInterviewRoom }) {
         </Button>
       )}
     </header>
-    <div ref={room.captionBox} role="log" aria-live="polite" aria-relevant="text additions" aria-label="Nội dung lời nói" tabIndex={0} className={styles.captions}>
+    {room.typing && !room.presenting && !room.session?.awaiting_question && !room.session?.submission ? (
+      <textarea aria-label="Nhập câu trả lời" className={`${styles.captions} w-full resize-y bg-transparent`}
+        placeholder="Nhập câu trả lời của bạn…" value={room.answer} disabled={room.busy}
+        onChange={event => room.setTypedAnswer(event.target.value)} />
+    ) : <div ref={room.captionBox} role="log" aria-live="polite" aria-relevant="text additions" aria-label="Nội dung lời nói" tabIndex={0} className={styles.captions}>
       {room.caption ? <p>{room.caption}</p> : <p className={styles.placeholder}>{room.voice.retryAvailable ? 'Chưa nhận diện được đoạn vừa nói.' : 'Lời bạn nói sẽ hiện ở đây.'}</p>}
-    </div>
+    </div>}
     {room.hasCodeEditor && pending && <VoiceCodeAnswer key={pending.turn_id} room={room} />}
   </section>;
 }

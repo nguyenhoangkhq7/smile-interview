@@ -3,13 +3,17 @@ package fit.iuh.modules.admin.users.repository;
 import fit.iuh.modules.admin.users.dto.AdminUserDtos.*;
 import fit.iuh.modules.admin.users.model.UserCatalogFilter;
 import fit.iuh.modules.auth.entity.Role;
+import fit.iuh.modules.session.entity.SessionStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,20 +30,19 @@ public class AdminUserReadRepository {
                    OR strpos(coalesce(u.phone_number, ''), :search) > 0)
             """.formatted(USER_ACCOUNTS);
     private static final String INTERVIEW_EXISTS = """
-            AND (s.ai_interview_session_id IS NOT NULL OR s.status IN ('In progress', 'Completed', 'Stopped early', 'Cancelled')
-                 OR EXISTS (SELECT 1 FROM interview_runs r WHERE r.session_id = s.id))
+            AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
             """;
     private static final String SUMMARY = """
             SELECT u.id, u.username, u.email, u.phone_number, u.role, u.locked_at IS NOT NULL AS locked,
                    u.created_at, u.lock_reason, u.id = :actor AS self,
                    (SELECT count(*) FROM application_profiles p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS profiles,
-                   (SELECT count(*) FROM sessions s WHERE s.user_id = u.id
+                   (SELECT count(*) FROM interview_sessions s WHERE s.user_id = u.id
             """ + INTERVIEW_EXISTS + ") AS interviews FROM users u ";
     private static final String ORDER = " ORDER BY u.created_at DESC, u.id DESC ";
     private static final RowMapper<Summary> SUMMARY_ROW = (rs, row) -> new Summary(
             rs.getObject("id", UUID.class), rs.getString("username"), rs.getString("email"),
             rs.getString("phone_number"), Role.valueOf(rs.getString("role")),
-            rs.getBoolean("locked") ? Status.LOCKED : Status.ACTIVE, rs.getObject("created_at", LocalDateTime.class),
+            rs.getBoolean("locked") ? Status.LOCKED : Status.ACTIVE, instant(rs, "created_at"),
             rs.getLong("profiles"), rs.getLong("interviews"), rs.getBoolean("self"), rs.getString("lock_reason"));
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -75,12 +78,17 @@ public class AdminUserReadRepository {
 
     public List<Interview> recentInterviews(UUID user) {
         return jdbc.query("""
-                SELECT id, role_title, status, overall_score, started_at, ended_at
-                FROM sessions s WHERE s.user_id = :user
-                """ + INTERVIEW_EXISTS + " ORDER BY started_at DESC, id DESC LIMIT 10",
-                new MapSqlParameterSource("user", user), (rs, row) -> new Interview(rs.getString("id"),
-                        rs.getString("role_title"), rs.getString("status"), rs.getObject("overall_score", Integer.class),
-                        rs.getObject("started_at", LocalDateTime.class), rs.getObject("ended_at", LocalDateTime.class)));
+                SELECT id::text AS id, role_title, status, weighted_readiness_percent AS score,
+                       coalesce(started_at, created_at) AS started_at, ended_at
+                FROM interview_sessions s WHERE s.user_id = :user
+                """ + INTERVIEW_EXISTS + " ORDER BY coalesce(started_at, created_at) DESC, id DESC LIMIT 10",
+                new MapSqlParameterSource("user", user), (rs, row) -> new Interview(
+                        rs.getString("id"),
+                        rs.getString("role_title"),
+                        SessionStatus.valueOf(rs.getString("status")).apiLabel(),
+                        rs.getObject("score", Integer.class),
+                        instant(rs, "started_at"),
+                        instant(rs, "ended_at")));
     }
 
     public List<Profile> recentProfiles(UUID user) {
@@ -88,7 +96,7 @@ public class AdminUserReadRepository {
                 SELECT id, title, role_title, created_at FROM application_profiles
                 WHERE user_id = :user AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) -> new Profile(rs.getObject("id", UUID.class),
-                rs.getString("title"), rs.getString("role_title"), rs.getObject("created_at", LocalDateTime.class)));
+                rs.getString("title"), rs.getString("role_title"), instant(rs, "created_at")));
     }
 
     public List<Plan> activePlans(UUID user) {
@@ -100,6 +108,11 @@ public class AdminUserReadRepository {
                 GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) ->
                 new Plan(rs.getLong("id"), rs.getString("title"), rs.getLong("total"), rs.getLong("completed")));
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 
     private static MapSqlParameterSource parameters(UserCatalogFilter filter) {

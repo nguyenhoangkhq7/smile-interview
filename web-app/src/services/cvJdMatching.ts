@@ -131,10 +131,30 @@ function getAuthHeaders(includeJsonContentType = false): Record<string, string> 
   return headers;
 }
 
+export type AnalysisPhase = 'submitting' | 'restoring' | 'queued' | 'running' | 'matching' | 'skill-gaps';
+export type AnalysisProgress = { phase: AnalysisPhase; step?: string | null };
+
 interface AnalysisJob {
   job_id: string;
   status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  phase?: 'MATCHING' | 'SKILL_GAPS' | null;
+  step?: string | null;
   result: AnalyzeWithReportResponse | null;
+}
+
+interface AnalysisOptions {
+  forceRefresh: boolean;
+  signal: AbortSignal;
+  previousJob?: string;
+  onAccepted: (id: string) => void;
+  onProgress: (progress: AnalysisProgress) => void;
+}
+
+function jobProgress(job: AnalysisJob): AnalysisProgress {
+  if (job.status === 'PENDING') return { phase: 'queued' };
+  if (job.phase === 'MATCHING') return { phase: 'matching', step: job.step };
+  if (job.phase === 'SKILL_GAPS') return { phase: 'skill-gaps', step: job.step };
+  return { phase: 'running' };
 }
 
 export const cvJdMatchingService = {
@@ -175,8 +195,9 @@ export const cvJdMatchingService = {
     return data;
   },
 
-  async analyzeSkillGap(sessionId: string, forceRefresh: boolean, signal: AbortSignal,
-                        onAccepted: (id: string) => void, previousJob?: string): Promise<AnalyzeWithReportResponse> {
+  async analyzeSkillGap(sessionId: string, {
+    forceRefresh, signal, onAccepted, onProgress, previousJob,
+  }: AnalysisOptions): Promise<AnalyzeWithReportResponse> {
     const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}/analyze-gap`;
     const options = { headers: getAuthHeaders(), signal };
     let jobId = previousJob;
@@ -186,12 +207,14 @@ export const cvJdMatchingService = {
       if ('skills' in data) return data;
       jobId = data.job_id;
       onAccepted(jobId);
+      onProgress(jobProgress(data));
     }
     while (!signal.aborted) {
       const { data } = await axiosClient.get<AnalysisJob>(`${path}/${encodeURIComponent(jobId)}`, options);
       if (data.status === 'SUCCEEDED' && data.result) return data.result;
       if (data.status !== 'PENDING' && data.status !== 'RUNNING')
         throw new Error('Phân tích chưa hoàn tất. Vui lòng thử lại.');
+      onProgress(jobProgress(data));
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
     throw new DOMException('Cancelled', 'AbortError');

@@ -38,7 +38,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
       setLegacy(false);
       if (!current) {
         if (!previous) throw new Error('Không tìm thấy phiên phỏng vấn.');
-        setLegacy(readOnly || Boolean(previous.aiInterviewSessionId || previous.questions.length));
+        setLegacy(readOnly || Boolean(previous.questions.length));
       }
       if (current?.pending_turn?.turn_id !== retry.current?.turn_id) retry.current = null;
     } catch (cause) { setError(interviewError(cause)); }
@@ -52,6 +52,8 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     if (gradingVersion === null) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+    const delays = [300, 400, 500, 500, 750, 1000, 1500];
+    let attempt = 0;
     async function poll() {
       try {
         const current = await evidenceInterview.get(id);
@@ -64,9 +66,12 @@ export function useEvidenceInterview(id: string, readOnly = false) {
       } catch (cause) {
         if (!cancelled) setError(interviewError(cause));
       }
-      if (!cancelled) timer = setTimeout(poll, 1500);
+      if (!cancelled) {
+        attempt++;
+        timer = setTimeout(poll, delays[Math.min(attempt, delays.length - 1)]);
+      }
     }
-    timer = setTimeout(poll, 500);
+    timer = setTimeout(poll, delays[0]);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [id, gradingVersion]);
 

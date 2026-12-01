@@ -64,9 +64,10 @@ public class VoiceAiClient {
                 output.setContentType(type);
                 output.setHeader("Cache-Control", "no-store");
                 output.setHeader("X-Accel-Buffering", "no");
-                output.setHeader("Access-Control-Expose-Headers", "X-Audio-Sample-Rate, X-Audio-Format");
+                output.setHeader("Access-Control-Expose-Headers", "X-Audio-Sample-Rate, X-Audio-Format, X-Audio-Cached");
                 output.setHeader("X-Audio-Sample-Rate", response.headers().firstValue("X-Audio-Sample-Rate").orElse("24000"));
                 output.setHeader("X-Audio-Format", response.headers().firstValue("X-Audio-Format").orElse("pcm"));
+                response.headers().firstValue("X-Audio-Cached").ifPresent(value -> output.setHeader("X-Audio-Cached", value));
                 byte[] buffer = new byte[8192];
                 int size;
                 while ((size = input.read(buffer)) != -1) {

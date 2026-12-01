@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v2/sessions/{sessionId}/interview/voice")
@@ -24,7 +25,15 @@ public class EvidenceVoiceController {
     private final EvidenceService interviews;
     private final VoiceAiClient voice;
 
+    private static final Map<String, String> ACK_PHRASES = Map.of(
+            "ANSWER_ACK_1", "Được rồi, để mình xem nhanh câu trả lời vừa rồi nhé.",
+            "ANSWER_ACK_2", "Rõ rồi, cho mình vài giây để chuyển sang ý tiếp theo nhé.",
+            "ANSWER_ACK_3", "Cảm ơn bạn, để mình ghi nhận nhanh phần chia sẻ vừa rồi nhé.",
+            "INTRO_ACK", "Cảm ơn bạn đã giới thiệu, mình bắt đầu câu hỏi đầu tiên ngay nhé."
+    );
+
     public record Turn(@NotBlank String turn_id, long expected_state_version) {}
+    public record AckRequest(@NotBlank @Pattern(regexp = "ANSWER_ACK_1|ANSWER_ACK_2|ANSWER_ACK_3|INTRO_ACK") String kind) {}
     public record Recording(@NotBlank String turn_id, long expected_state_version,
                             @NotBlank @Size(max = 2_000_000) String audio,
                             @Pattern(regexp = "preview|final") String phase) {
@@ -32,13 +41,13 @@ public class EvidenceVoiceController {
     }
 
     @GetMapping(value = "/config", produces = "application/json")
-    public String config(@PathVariable String sessionId, @AuthenticationPrincipal User user) {
+    public String config(@PathVariable UUID sessionId, @AuthenticationPrincipal User user) {
         voiceSession(sessionId, user); // Checks ownership and selected channel before upstream requests.
         return voice.config();
     }
 
     @PostMapping(value = "/transcribe", produces = "application/json")
-    public String transcribe(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String transcribe(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                              @Valid @RequestBody Recording recording) {
         var context = interviews.voiceContext(sessionId, user);
         var state = context != null
@@ -59,7 +68,7 @@ public class EvidenceVoiceController {
     }
 
     @PostMapping(value = "/avatar-session", produces = "application/json")
-    public String avatarSession(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String avatarSession(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                                 @Valid @RequestBody Turn turn, HttpServletResponse response) {
         var state = active(sessionId, user, turn.turn_id(), turn.expected_state_version());
         var phase = state.path("conversation").path("phase").asText("INTERVIEW");
@@ -77,7 +86,7 @@ public class EvidenceVoiceController {
     }
 
     @PostMapping("/speech")
-    public void speech(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public void speech(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                        @Valid @RequestBody Turn turn, HttpServletResponse response) {
         var state = active(sessionId, user, turn.turn_id(), turn.expected_state_version());
         // Speak the saved acknowledgment, bridge and question in one continuous request.
@@ -87,13 +96,28 @@ public class EvidenceVoiceController {
         voice.speech(Map.of("text", text), response);
     }
 
+    @PostMapping("/ack")
+    public void ack(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                    @Valid @RequestBody AckRequest request, HttpServletResponse response) {
+        var state = voiceSession(sessionId, user);
+        var phase = state.path("conversation").path("phase").asText("INTERVIEW");
+        if ("FINISHED".equals(phase) || (state.path("is_finished").asBoolean() && !"CLOSING".equals(phase))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Phiên phỏng vấn đã kết thúc.");
+        }
+        String text = ACK_PHRASES.get(request.kind());
+        if (text == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại phản hồi không hợp lệ.");
+        }
+        voice.speech(Map.of("text", text, "cache_ttl", "long"), response);
+    }
+
     private String spokenTurn(JsonNode pending) {
         var introduction = pending.path("introduction").asText("").strip();
         var question = pending.path("question").asText();
         return introduction.isEmpty() ? question : introduction + "\n\n" + question;
     }
 
-    private JsonNode active(String sessionId, User user, String turnId, long version) {
+    private JsonNode active(UUID sessionId, User user, String turnId, long version) {
         return activeState(voiceSession(sessionId, user), turnId, version);
     }
 
@@ -123,7 +147,7 @@ public class EvidenceVoiceController {
                 ? state.path("deadline_at").asText() : state.path("conversation").path("expires_at").asText();
     }
 
-    private JsonNode voiceSession(String sessionId, User user) {
+    private JsonNode voiceSession(UUID sessionId, User user) {
         return ensureVoiceChannel(interviews.read(sessionId, user));
     }
 

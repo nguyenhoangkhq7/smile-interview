@@ -6,6 +6,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +21,11 @@ public class InterviewGradingWorker {
     private final AppProperties properties;
     private final Semaphore slots = new Semaphore(4);
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onGradingQueued(GradingQueuedEvent event) {
+        poll();
+    }
 
     @Scheduled(fixedDelayString = "${app.interview.grading-poll-ms:500}")
     public void poll() {

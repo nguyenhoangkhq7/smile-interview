@@ -1,35 +1,38 @@
 package fit.iuh.modules.session.entity;
 
+import fit.iuh.modules.application.ApplicationProfile;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "sessions")
+@Table(name = "interview_sessions")
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class Session {
 
+    @Id
+    @Column(name = "id", updatable = false, nullable = false)
+    private UUID id;
+
+    @Column(name = "user_id", nullable = false)
+    private UUID userId;
+
     @ManyToOne
     @JoinColumn(name = "application_profile_id")
-    private fit.iuh.modules.application.ApplicationProfile applicationProfile;
+    private ApplicationProfile applicationProfile;
 
     @Column(name = "attempt_number")
     private Integer attemptNumber;
-
-    @Id
-    @Column(name = "id", updatable = false, nullable = false, length = 128)
-    private String id;
-
-    @Column(name = "user_id")
-    private UUID userId;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "resume_id")
@@ -39,42 +42,93 @@ public class Session {
     @JoinColumn(name = "jd_id")
     private JobDescription jobDescription;
 
-    @Column(name = "status", length = 50)
-    private String status;
-
-    @Column(name = "interview_type", length = 50)
-    private String interviewType;
-
-    @Column(name = "role_title")
+    @Column(name = "role_title", length = 255)
     private String roleTitle;
 
-    @Column(name = "overall_score")
-    private Integer overallScore;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 32)
+    @Builder.Default
+    private SessionStatus status = SessionStatus.NOT_STARTED;
 
-    @Column(name = "overall_feedback", columnDefinition = "text")
-    private String overallFeedback;
+    @Column(name = "interaction_mode", length = 16)
+    private String interactionMode;
+
+    @Column(name = "session_purpose", nullable = false, length = 16)
+    @Builder.Default
+    private String sessionPurpose = "ASSESSMENT";
+
+    @Column(name = "focused_question_mode", length = 32)
+    private String focusedQuestionMode;
+
+    @Column(name = "termination_reason", length = 64)
+    private String terminationReason;
+
+    @Column(name = "weighted_readiness_percent")
+    private Short weightedReadinessPercent;
 
     @Column(name = "user_rating")
-    private Integer userRating;
+    private Short userRating;
 
     @Column(name = "user_feedback_text", columnDefinition = "text")
     private String userFeedbackText;
 
-    @Column(name = "skill_gap_json", columnDefinition = "text")
-    private String skillGapJson;
+    @Column(name = "state_version", nullable = false)
+    @Builder.Default
+    private long stateVersion = 0L;
 
-    @Column(name = "gap_report_json", columnDefinition = "text")
-    private String gapReportJson;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "config_json", columnDefinition = "jsonb")
+    private String configJson;
 
-    @Column(name = "ai_interview_session_id", length = 128)
-    private String aiInterviewSessionId;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "snapshot_json", columnDefinition = "jsonb")
+    private String snapshotJson;
 
-    @Column(name = "interview_report_json", columnDefinition = "text")
-    private String interviewReportJson;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "public_json", columnDefinition = "jsonb")
+    private String publicJson;
 
-    @Column(name = "started_at", updatable = false)
-    private LocalDateTime startedAt;
+    @Column(name = "grading_due_at")
+    private Instant gradingDueAt;
+
+    @Column(name = "grading_attempt", nullable = false)
+    @Builder.Default
+    private int gradingAttempt = 0;
+
+    @Column(name = "created_at", updatable = false, nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
 
     @Column(name = "ended_at")
-    private LocalDateTime endedAt;
+    private Instant endedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+        if (status == null) {
+            status = SessionStatus.NOT_STARTED;
+        }
+        if (sessionPurpose == null || sessionPurpose.isBlank()) {
+            sessionPurpose = "ASSESSMENT";
+        }
+    }
+
+    @Transient
+    public Resume getEffectiveResume() {
+        return applicationProfile != null ? applicationProfile.getResume() : resume;
+    }
+
+    @Transient
+    public JobDescription getEffectiveJobDescription() {
+        return applicationProfile != null ? applicationProfile.getJobDescription() : jobDescription;
+    }
+
+    @Transient
+    public boolean hasStartedInterview() {
+        return stateVersion > 0 && publicJson != null;
+    }
 }

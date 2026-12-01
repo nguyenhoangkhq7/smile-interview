@@ -6,15 +6,18 @@ export function Reveal({
   children,
   className,
   delay = 0,
+  immediate = false,
 }: {
   children: ReactNode;
   className?: string;
   delay?: number;
+  immediate?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(immediate);
 
   useEffect(() => {
+    if (immediate) return;
     const element = ref.current;
     if (!element) return;
 
@@ -25,12 +28,12 @@ export function Reveal({
           observer.disconnect();
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+      { threshold: 0.04, rootMargin: '0px' },
     );
 
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [immediate]);
 
   return (
     <div
@@ -51,12 +54,12 @@ export function CountUp({ value, suffix = '' }: { value: number; suffix?: string
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
+    let frame = 0;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       const startedAt = performance.now();
-      const duration = 1400;
+      const duration = 1100;
       const precisionFactor = 10 ** precision;
-      let frame = 0;
       const update = (now: number) => {
         const progress = Math.min((now - startedAt) / duration, 1);
         const eased = 1 - (1 - progress) ** 4;
@@ -65,10 +68,12 @@ export function CountUp({ value, suffix = '' }: { value: number; suffix?: string
       };
       frame = requestAnimationFrame(update);
       observer.disconnect();
-      return () => cancelAnimationFrame(frame);
     }, { threshold: 0.5 });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [value, precision]);
 
   return <span ref={ref}>{count.toLocaleString('vi-VN', { minimumFractionDigits: precision, maximumFractionDigits: precision })}{suffix}</span>;

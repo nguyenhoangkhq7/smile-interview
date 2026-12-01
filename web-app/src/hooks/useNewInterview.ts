@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useRef, useCallback, type ChangeEvent, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import axiosClient from '@/lib/axiosClient';
-import { cvJdMatchingService, documentUploadError, type AnalyzeWithReportResponse, type DocumentField } from '@/services/cvJdMatching';
+import { cvJdMatchingService, documentUploadError, type AnalysisProgress, type AnalyzeWithReportResponse, type DocumentField } from '@/services/cvJdMatching';
 import { historyService } from '@/services/historyService';
 import { applicationProfiles } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
-import { type ActiveSession, type SessionStage } from '@/components/features/interview/NewInterview/ActiveSessionsPanel';
+import { classifyActiveSessions, type ActiveSession } from '@/components/features/interview/NewInterview/activeSessions';
 import { useAuthStore } from '@/store/authStore';
 
 export type CvSource = 'upload' | 'saved' | 'default';
@@ -62,6 +63,8 @@ export function useNewInterview() {
   const [ingested, setIngested] = useState(false);
   const [analysis, setAnalysis] = useState<AnalyzeWithReportResponse | null>(null);
   const [activeSessions, setActiveSessions] = useState<ActiveSession[]>([]);
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [deletingAllDrafts, setDeletingAllDrafts] = useState(false);
 
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerUrl, setViewerUrl] = useState('');
@@ -73,6 +76,7 @@ export function useNewInterview() {
   const documentRequests = useRef<Partial<Record<DocumentField, AbortController>>>({});
   const initialSession = useRef<string | null>(null);
   const [acceptedJob, setAcceptedJob] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress>({ phase: 'submitting' });
   const pendingJobKey = user?.id ? 'pending-analysis:' + user.id : null;
   useEffect(() => () => analysisRequest.current?.abort(), [token]);
   useEffect(() => {
@@ -80,49 +84,20 @@ export function useNewInterview() {
     return () => Object.values(requests).forEach(request => request.abort());
   }, []);
 
+  const refreshActiveSessions = useCallback(async (isMounted?: () => boolean) => {
+    try {
+      const sessions = await historyService.getHistory();
+      if (isMounted && !isMounted()) return;
+      setActiveSessions(classifyActiveSessions(sessions));
+    } catch (e) {
+      console.error('[useNewInterview] sessions', e);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
+    void refreshActiveSessions(() => mounted);
     (async () => {
-      try {
-        const sessions = await historyService.getHistory();
-        if (!mounted) return;
-        setActiveSessions(
-          sessions
-            .filter((s) => ['Not started', 'In progress'].includes(s.status))
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-            .map((s) => {
-              const hasAssessment = Boolean(s.skillGapResults && s.skillGapReport);
-              const questions = s.questions || [];
-              const hasQuestions = questions.length > 0;
-              const answeredCount = questions.filter((q) => q.answer && q.answer.trim() !== '').length;
-              const totalQuestions = questions.length;
-
-              let stage: SessionStage = 'UPLOADED';
-              if (hasQuestions) {
-                stage = 'INTERVIEWING';
-              } else if (hasAssessment) {
-                stage = 'ASSESSED';
-              }
-
-              return {
-                sessionId: s.id,
-                roleTitle: s.roleTitle,
-                cvFilename: s.cvFilename,
-                jdFilename: s.jdFilename,
-                status: s.status,
-                date: s.date,
-                hasAssessment,
-                hasQuestions,
-                stage,
-                answeredCount,
-                totalQuestions,
-              };
-            })
-        );
-      } catch (e) {
-        console.error('[useNewInterview] sessions', e);
-      }
-
       try {
         const [rRes, jRes] = await Promise.all([
           axiosClient.get<Array<{ id: string; fileName: string; createdAt: string; fileUrl?: string }>>('/api/v1/resumes'),
@@ -152,7 +127,7 @@ export function useNewInterview() {
     return () => {
       mounted = false;
     };
-  }, [token]);
+  }, [token, refreshActiveSessions]);
 
   const handleRunAssessment = useCallback(
     async (forceRefresh = false, overrideSessionId?: string | null, previousJob?: string) => {
@@ -162,10 +137,11 @@ export function useNewInterview() {
       const request = new AbortController();
       analysisRequest.current = request;
       setAcceptedJob(Boolean(previousJob));
+      setAnalysisProgress({ phase: previousJob ? 'restoring' : 'submitting' });
       setAnalyzing(true);
       setApiError(null);
       try {
-        const result = await cvJdMatchingService.analyzeSkillGap(targetSessionId, forceRefresh, request.signal, id => {
+        const onAccepted = (id: string) => {
           if (request.signal.aborted) return;
           const url = new URL(window.location.href);
           url.searchParams.set('sessionId', targetSessionId);
@@ -176,7 +152,16 @@ export function useNewInterview() {
           }
           window.history.replaceState(null, '', url);
           setAcceptedJob(true);
-        }, previousJob);
+        };
+        const result = await cvJdMatchingService.analyzeSkillGap(targetSessionId, {
+          forceRefresh, signal: request.signal, previousJob, onAccepted,
+          onProgress: progress => {
+            if (!request.signal.aborted) {
+              setAnalysisProgress(previous => previous.phase === progress.phase && previous.step === progress.step
+                ? previous : progress);
+            }
+          },
+        });
         if (request.signal.aborted) return;
         setAnalysis(result);
         setSessionId(targetSessionId);
@@ -320,16 +305,20 @@ export function useNewInterview() {
       try {
         const session = await historyService.getSessionById(id);
         if (session) {
+          const interviewStarted = Boolean(
+            session.hasInterviewRun ||
+              (session.questions && session.questions.length > 0) ||
+              (session.status === 'In progress' && session.applicationProfileId)
+          );
+          if (interviewStarted) {
+            router.push(`/interview/session/${id}`);
+            return;
+          }
           if (session.applicationProfileId) {
             router.push(`/applications/${session.applicationProfileId}`);
             return;
           }
-          const hasQ = session.questions && session.questions.length > 0;
-          if (!hasQ) {
-            await handleViewAssessment(id);
-            return;
-          }
-          router.push(`/interview/session/${id}`);
+          await handleViewAssessment(id);
           return;
         }
       } catch (e) {
@@ -365,6 +354,7 @@ export function useNewInterview() {
     analysisRequest.current = null;
     initialSession.current = null;
     setAcceptedJob(false);
+    setAnalysisProgress({ phase: 'submitting' });
     setAnalysis(null);
     setCvFile(null);
     setJdFile(null);
@@ -392,7 +382,54 @@ export function useNewInterview() {
       url.searchParams.delete('jobId');
       window.history.pushState({}, '', url.toString());
     }
-  }, [pendingJobKey]);
+    void refreshActiveSessions();
+  }, [pendingJobKey, refreshActiveSessions]);
+
+  const handleDeleteDraft = useCallback(
+    async (id: string) => {
+      if (deletingSessionId || deletingAllDrafts) return;
+      setDeletingSessionId(id);
+      try {
+        await historyService.deleteSession(id);
+        setActiveSessions((prev) => prev.filter((item) => item.sessionId !== id));
+        if (sessionId === id) {
+          handleReset();
+        }
+        toast.success('Đã xóa bản nháp.');
+      } catch (cause) {
+        toast.error(interviewError(cause) || 'Không thể xóa bản nháp. Vui lòng thử lại.');
+      } finally {
+        setDeletingSessionId(null);
+      }
+    },
+    [deletingSessionId, deletingAllDrafts, sessionId, handleReset]
+  );
+
+  const handleDeleteAllDrafts = useCallback(async () => {
+    const draftIds = activeSessions.filter((s) => s.canDelete).map((s) => s.sessionId);
+    if (!draftIds.length || deletingAllDrafts || deletingSessionId) return;
+    setDeletingAllDrafts(true);
+    try {
+      const results = await Promise.allSettled(draftIds.map((id) => historyService.deleteSession(id)));
+      const deletedIds = new Set(
+        draftIds.filter((_, index) => results[index]?.status === 'fulfilled')
+      );
+      if (deletedIds.size > 0) {
+        setActiveSessions((prev) => prev.filter((item) => !deletedIds.has(item.sessionId)));
+        if (sessionId && deletedIds.has(sessionId)) {
+          handleReset();
+        }
+      }
+      const failedCount = draftIds.length - deletedIds.size;
+      if (failedCount === 0) {
+        toast.success(`Đã xóa ${deletedIds.size} bản nháp.`);
+      } else {
+        toast.error(`Đã xóa ${deletedIds.size} bản nháp; ${failedCount} bản chưa xóa được.`);
+      }
+    } finally {
+      setDeletingAllDrafts(false);
+    }
+  }, [activeSessions, deletingAllDrafts, deletingSessionId, sessionId, handleReset]);
 
   const handleStartInterview = useCallback(async () => {
     const targetSessionId = sessionId || analysis?.analysis_id;
@@ -426,7 +463,7 @@ export function useNewInterview() {
         ? jdFile.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
         : 'Software Engineer');
 
-    const newSessionId = `session-${crypto.randomUUID()}`;
+    const newSessionId = crypto.randomUUID();
     setRoleTitle(initialRole);
     setProfileTitle(initialRole);
 
@@ -512,6 +549,7 @@ export function useNewInterview() {
     uploading,
     analyzing,
     acceptedJob,
+    analysisProgress,
     generating,
     uploadProgress,
     apiError,
@@ -524,6 +562,8 @@ export function useNewInterview() {
     ingested,
     analysis,
     activeSessions,
+    deletingSessionId,
+    deletingAllDrafts,
     isCloning,
     viewerOpen,
     setViewerOpen,
@@ -536,6 +576,8 @@ export function useNewInterview() {
     handleResumeSession,
     handleRestart,
     handleViewAssessment,
+    handleDeleteDraft,
+    handleDeleteAllDrafts,
     handleReset,
     handleStartInterview,
   };

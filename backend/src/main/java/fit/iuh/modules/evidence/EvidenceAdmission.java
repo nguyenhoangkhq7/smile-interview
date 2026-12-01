@@ -44,8 +44,9 @@ public class EvidenceAdmission {
                     (ResultSet ignored) -> {}, user);
         }
         Long starts = jdbc.queryForObject("""
-                SELECT count(*) FROM interview_runs r JOIN sessions s ON s.id = r.session_id
-                WHERE s.user_id = ? AND r.created_at >= date_trunc('day', now(), 'Asia/Ho_Chi_Minh')
+                SELECT count(*) FROM interview_sessions
+                WHERE user_id = ? AND started_at IS NOT NULL
+                  AND started_at >= date_trunc('day', now(), 'Asia/Ho_Chi_Minh')
                 """, Long.class, user);
         if (starts != null && starts >= quota) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Bạn đã hết hạn mức phỏng vấn hôm nay.");

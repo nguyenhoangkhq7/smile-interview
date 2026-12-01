@@ -74,4 +74,59 @@ completionHandlers.get('silent')();
 await playback;
 assert.equal(finished, true, 'A settled Simli silent event confirms playback completion');
 completed.close();
+
+// Pre-buffer and fixed 3200-byte packet framing under jittery chunked 44.1 kHz TTS streaming.
+const jitterPackets = [];
+let startedCallbacks = 0;
+const jitterClient = {
+  async start() {}, async stop() {},
+  on() {},
+  sendAudioData(bytes) { jitterPackets.push(new Uint8Array(bytes)); },
+  ClearBuffer() {},
+};
+const jitterAvatar = new SimliAvatar(media(), media(), () => {}, () => {}, async () => jitterClient, () => { startedCallbacks++; });
+await jitterAvatar.start('token', new AbortController().signal);
+let jitterController;
+const jitterStream = new ReadableStream({ start(controller) { jitterController = controller; } });
+const jitterPlay = jitterAvatar.play(new Response(jitterStream, {
+  headers: { 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '44100' },
+}), new AbortController().signal);
+// Push ~500 ms (44,100 bytes at 44.1 kHz PCM16) in irregular small pieces -> should stay pre-buffering (< 1000 ms).
+const halfSecond44k = Buffer.alloc(44100);
+for (let i = 0; i < halfSecond44k.length; i += 2117) {
+  jitterController.enqueue(halfSecond44k.subarray(i, i + 2117));
+}
+await new Promise(resolve => setTimeout(resolve, 40));
+assert.equal(jitterPackets.length, 0, 'Streaming TTS must pre-buffer before sending to Simli');
+assert.equal(startedCallbacks, 0, 'loadingSpeech stays active while pre-buffering');
+// Push another ~600 ms so total exceeds the 1000 ms pre-buffer threshold, then close with a small tail.
+jitterController.enqueue(Buffer.alloc(52920));
+jitterController.close();
+await jitterPlay;
+assert.equal(startedCallbacks, 1, 'onPlaybackStart fires once pre-buffer completes');
+assert.ok(jitterPackets.slice(0, -1).every(pkt => pkt.length === 3200),
+  'Every intermediate WebSocket packet to Simli must be an aligned 100 ms (3200-byte) frame');
+jitterAvatar.close();
+
+// Cached server TTS responses (X-Audio-Cached: hit) start immediately at 100 ms (3200 bytes) without 750 ms wait.
+const cachedPackets = [];
+const cachedClient = {
+  async start() {}, async stop() {},
+  on() {},
+  sendAudioData(bytes) { cachedPackets.push(new Uint8Array(bytes)); },
+  ClearBuffer() {},
+};
+const cachedAvatar = new SimliAvatar(media(), media(), () => {}, () => {}, async () => cachedClient);
+await cachedAvatar.start('token', new AbortController().signal);
+let cachedController;
+const cachedStream = new ReadableStream({ start(controller) { cachedController = controller; } });
+const cachedPlay = cachedAvatar.play(new Response(cachedStream, {
+  headers: { 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000', 'X-Audio-Cached': 'hit' },
+}), new AbortController().signal);
+cachedController.enqueue(Buffer.alloc(4800, 2)); // 100 ms at 24 kHz -> 3200 bytes at 16 kHz
+await new Promise(resolve => setTimeout(resolve, 40));
+assert.equal(cachedPackets.length, 1, 'Cached server TTS starts playback immediately after first 100 ms packet');
+cachedController.close();
+await cachedPlay;
+cachedAvatar.close();
 console.log('PASS: PCM 16 kHz conversion, arbitrary chunks, Simli-only playback, interruption, late audio, startup failure and cleanup.');

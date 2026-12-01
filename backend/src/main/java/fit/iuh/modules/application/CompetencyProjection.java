@@ -2,14 +2,15 @@ package fit.iuh.modules.application;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.InterviewRun;
 import fit.iuh.modules.session.entity.Session;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+
 import java.util.*;
 
 /** Deterministic read model. CV priors and unfinished runs never become observed ability. */
-@Component @RequiredArgsConstructor
+@Component
+@RequiredArgsConstructor
 public class CompetencyProjection {
     static final String NONE = "NOT_ASSESSED", INSUFFICIENT = "INSUFFICIENT_EVIDENCE";
     static final String AT = "DEMONSTRATED_AT_TARGET", ABOVE = "DEMONSTRATED_ABOVE_TARGET";
@@ -34,8 +35,10 @@ public class CompetencyProjection {
         }
     }
 
+    private record BaselineSkill(String skillCode, String alignment, double importanceWeight) {}
     private record Signal(String assessment, Source source, Set<String> contexts) {}
     private record Resolution(String assessment, Source source) {}
+
     private static class CriterionState {
         final JsonNode definition;
         final List<Signal> signals = new ArrayList<>();
@@ -62,6 +65,7 @@ public class CompetencyProjection {
             return null;
         }
     }
+
     private static class ObjectiveState {
         final JsonNode definition;
         final Map<String, CriterionState> criteria = new LinkedHashMap<>();
@@ -108,9 +112,14 @@ public class CompetencyProjection {
         }
     }
 
-    public View project(ApplicationProfile profile, List<Session> attempts, List<InterviewRun> savedRuns) {
-        Map<String, JsonNode> baseline = new LinkedHashMap<>();
-        for (JsonNode skill : json.read(profile.getSkillGapJson())) baseline.put(skill.path("jd_skill_id").asText(), skill);
+    public View project(ApplicationProfile profile, List<ProfileSkill> profileSkills, List<Session> attempts) {
+        Map<String, BaselineSkill> baseline = new LinkedHashMap<>();
+        if (profileSkills != null) {
+            for (ProfileSkill skill : profileSkills) {
+                double weight = skill.getImportanceWeight() == null ? 0.5 : skill.getImportanceWeight().doubleValue();
+                baseline.put(skill.getSkillCode(), new BaselineSkill(skill.getSkillCode(), skill.getSemanticAlignment(), weight));
+            }
+        }
         Map<String, ObjectiveState> objectives = new LinkedHashMap<>();
         if (profile.getBlueprintJson() != null) {
             for (JsonNode definition : json.read(profile.getBlueprintJson()).path("objectives")) {
@@ -118,14 +127,11 @@ public class CompetencyProjection {
                     objectives.put(definition.path("objective_id").asText(), new ObjectiveState(definition));
             }
         }
-        Map<String, InterviewRun> runs = new HashMap<>();
-        savedRuns.forEach(run -> runs.put(run.getSessionId(), run));
         int completed = 0, incompatible = 0, practice = 0;
         List<ProgressPoint> timeline = new ArrayList<>();
-        for (Session attempt : attempts.stream().sorted(Comparator.comparingInt(s -> s.getAttemptNumber())).toList()) {
-            InterviewRun run = runs.get(attempt.getId());
-            if (run == null) continue;
-            JsonNode snapshot = json.read(run.getSnapshotJson()), visible = json.read(run.getPublicJson());
+        for (Session attempt : attempts.stream().sorted(Comparator.comparingInt(s -> s.getAttemptNumber() == null ? 0 : s.getAttemptNumber())).toList()) {
+            if (attempt.getSnapshotJson() == null || attempt.getPublicJson() == null) continue;
+            JsonNode snapshot = json.read(attempt.getSnapshotJson()), visible = json.read(attempt.getPublicJson());
             if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()) continue;
             Map<String, JsonNode> turns = new HashMap<>();
             for (JsonNode turn : snapshot.path("turns")) turns.put(turn.path("turn_id").asText(), turn);
@@ -135,7 +141,8 @@ public class CompetencyProjection {
                 continue;
             }
             completed++;
-            Source source = new Source(attempt.getId(), attempt.getAttemptNumber(),
+            String sessionIdStr = attempt.getId().toString();
+            Source source = new Source(sessionIdStr, attempt.getAttemptNumber(),
                     attempt.getEndedAt() == null ? null : attempt.getEndedAt().toString());
             JsonNode target = snapshot.path("recheck_target");
             for (var entry : objectives.entrySet()) {
@@ -163,7 +170,7 @@ public class CompetencyProjection {
                         accepted.add(evidence);
                         String context = normalize(evidence.path("evidence_scope").asText());
                         if (!context.isBlank()) contexts.add(context);
-                        String key = attempt.getId() + ":" + evidence.path("turn_id").asText() + ":" + criterionId;
+                        String key = sessionIdStr + ":" + evidence.path("turn_id").asText() + ":" + criterionId;
                         criterion.evidence.put(key, new Evidence(source, evidence.path("turn_id").asText(),
                                 turn.path("question").path("text").asText(), evidence.path("response_excerpt").asText(),
                                 evidence.path("rationale").asText(), evidence.path("performance").asText()));
@@ -210,18 +217,17 @@ public class CompetencyProjection {
             List<Objective> items = objectives.values().stream()
                     .filter(o -> entry.getKey().equals(o.definition.path("skill_id").asText())).map(ObjectiveState::view).toList();
             String status = skillAssessment(items);
-            skills.add(new Skill(entry.getKey(), entry.getValue().path("semantic_alignment").asText(), status, items));
+            skills.add(new Skill(entry.getKey(), entry.getValue().alignment(), status, items));
         }
         return new View(completed, incompatible, skills, practice, List.copyOf(timeline));
     }
 
     private static ProgressPoint snapshotProgress(
-            Source source, String kind, Map<String, JsonNode> baseline, Map<String, ObjectiveState> objectives) {
+            Source source, String kind, Map<String, BaselineSkill> baseline, Map<String, ObjectiveState> objectives) {
         int met = 0, total = 0, weightedMet = 0, weightedTotal = 0;
         for (ObjectiveState objective : objectives.values()) {
             String skillId = objective.definition.path("skill_id").asText("");
-            double importance = baseline.containsKey(skillId)
-                    ? baseline.get(skillId).path("importance_weight").asDouble(0.5) : 0.5;
+            double importance = baseline.containsKey(skillId) ? baseline.get(skillId).importanceWeight() : 0.5;
             int weight = importance >= 0.7 ? 2 : 1;
             for (CriterionState criterion : objective.criteria.values()) {
                 if (!criterion.definition.path("essential").asBoolean(true)) continue;
@@ -311,7 +317,6 @@ public class CompetencyProjection {
         return true;
     }
 
-    /** Opposite observations need two later attempts with distinct known contexts to settle. */
     private static Resolution resolve(List<Signal> signals) {
         Signal current = null;
         boolean conflict = false;

@@ -5,7 +5,7 @@ from .models import Action, Assessment, Criterion, Judgment, Mode, ObjectiveStat
 from .mode_strategy import supports_easier_drop
 from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for, record_progress
-from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, fit_feedback_length
+from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, format_candidate_feedback
 from .excerpts import source_excerpt, source_lines
 from .telemetry import event
 
@@ -46,6 +46,7 @@ def standalone_inability(turn: Turn) -> Judgment | None:
     if not re.fullmatch(
         r"(?:dạ[, ]+)?(?:(?:tôi|em|mình) )?"
         r"(?:(?:không|chưa) (?:biết|làm được|trả lời được|nhớ)(?: câu trả lời| trả lời| cách làm| câu này)?"
+        r"|chưa từng (?:làm|gặp|thực hiện) (?:phần|bài|câu|việc) này và chưa (?:nghĩ ra|biết) cách (?:trả lời|làm)"
         r"|bỏ qua(?: câu này| câu hỏi này)?"
         r"|skip(?: this question)?)"
         r"(?: ạ)?[.!…]*",
@@ -68,9 +69,9 @@ def validate_judgment(
     allow_sentence_trim: bool = False,
     interaction_mode: str = "TEXT",
 ) -> None:
-    if len(judgment.feedback.strip()) > max_feedback_length:
+    if not allow_sentence_trim or len(judgment.feedback.strip()) > max_feedback_length:
         # Presentation failure must not discard otherwise valid assessment evidence.
-        judgment.feedback = fit_feedback_length(
+        judgment.feedback = format_candidate_feedback(
             judgment.feedback,
             max_length=max_feedback_length,
             allow_sentence_trim=allow_sentence_trim,
@@ -347,12 +348,6 @@ def _diagnosed_failure(state: ObjectiveState, key: str, policy: InterviewPolicy)
         return False
     evidence = _criterion_evidence(state, key)
     target = state.objective.target_depth
-    if (
-        target == 1
-        and any(item.question_depth == 1 and item.explicit_inability for item in evidence)
-        and progress_for(state, key).stop_reason == "NO_PROGRESS"
-    ):
-        return True
     target_failed = any(item.question_depth == target and not item.is_extension and _failure(item) for item in evidence)
     no_easier_drop = state.selected_mode is not None and not supports_easier_drop(state.selected_mode)
     diagnostic = any(

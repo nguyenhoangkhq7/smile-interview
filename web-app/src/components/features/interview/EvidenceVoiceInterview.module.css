@@ -37,8 +37,6 @@
 .review { display: flex; flex-direction: column; gap: 12px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
 .review audio { width: 100%; }
 .review blockquote { font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
-.spinner { animation: voiceSpin 1.5s linear infinite; }
-@keyframes voiceSpin { to { transform: rotate(360deg); } }
 @media (max-width: 767px) {
   .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 190px minmax(140px, auto) minmax(140px, auto); height: auto; gap: 12px; }
   .stage { grid-row: auto; border-radius: 14px; }
@@ -53,4 +51,3 @@
   .actions { justify-content: center; }
   .countdown { justify-content: center; }
 }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

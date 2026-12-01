@@ -2,6 +2,7 @@ import datetime
 import threading
 from typing import List, Dict, Optional, Tuple, Protocol
 from pydantic import BaseModel
+from app.provider_routing import ProviderUnavailable
 
 from skill_gap.domain.enums import RichnessLabel, SeniorityLevel
 from skill_gap.domain.models import ExtractedCVSkill, SpanMapping, JobBlock, ProficiencyResult, SpanRichness, UNASSIGNED_JOB_ID
@@ -97,6 +98,8 @@ Spans:
             llm_result = self.llm_client.complete(prompt, SpanAnalysisList)
             matched = self._cache_analyses(uncached_spans, llm_result.analyses)
             return pre_analyzed + cached_analyses + matched
+        except ProviderUnavailable:
+            raise
         except Exception:
             with self._cache_lock:
                 self._degraded_spans.update(uncached_spans)
@@ -158,6 +161,8 @@ Spans:
             try:
                 llm_result = self.llm_client.complete(prompt, SpanAnalysisList)
                 self._cache_analyses(unique_uncached_spans, llm_result.analyses)
+            except ProviderUnavailable:
+                raise
             except Exception:
                 with self._cache_lock:
                     self._degraded_spans.update(unique_uncached_spans)

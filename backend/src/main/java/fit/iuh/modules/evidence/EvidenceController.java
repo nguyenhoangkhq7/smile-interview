@@ -5,9 +5,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.auth.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
 import java.util.UUID;
 
 @RestController
@@ -17,70 +18,69 @@ public class EvidenceController {
     private final EvidenceService service;
 
     @GetMapping
-    public String read(@PathVariable String sessionId, @AuthenticationPrincipal User user) {
+    public String read(@PathVariable UUID sessionId, @AuthenticationPrincipal User user) {
         return candidateView(service.read(sessionId, user)).toString();
     }
 
     @PostMapping("/start")
-    public String start(@PathVariable String sessionId, @AuthenticationPrincipal User user,
-                          @Valid @RequestBody EvidenceDtos.Config config) {
+    public String start(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                        @Valid @RequestBody EvidenceDtos.Config config) {
         return candidateView(service.start(sessionId, user, config)).toString();
     }
 
     @PostMapping("/respond")
-    public String respond(@PathVariable String sessionId, @AuthenticationPrincipal User user,
-                            @Valid @RequestBody EvidenceDtos.Answer answer) {
+    public String respond(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                          @Valid @RequestBody EvidenceDtos.Answer answer) {
         return candidateView(service.respond(sessionId, user, answer)).toString();
     }
 
     @PostMapping("/next-question")
-    public String nextQuestion(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String nextQuestion(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                                @Valid @RequestBody EvidenceDtos.NextQuestion command) {
         return candidateView(service.nextQuestion(sessionId, user, command)).toString();
     }
 
     @PostMapping("/stop")
-    public String stop(@PathVariable String sessionId, @AuthenticationPrincipal User user,
-                         @Valid @RequestBody EvidenceDtos.Stop stop) {
+    public String stop(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                       @Valid @RequestBody EvidenceDtos.Stop stop) {
         return candidateView(service.stop(sessionId, user, stop)).toString();
     }
 
     @PostMapping("/conversation")
-    public String converse(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String converse(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                            @Valid @RequestBody EvidenceDtos.Conversation command) {
         return candidateView(service.converse(sessionId, user, command)).toString();
     }
 
     @PostMapping("/run-code")
-    public String runCode(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String runCode(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                           @Valid @RequestBody EvidenceDtos.RunCode command) {
         return service.runCode(sessionId, user, command).toString();
     }
 
     @PostMapping("/run-code/jobs")
-    public ResponseEntity<String> enqueueCodePreview(@PathVariable String sessionId, @AuthenticationPrincipal User user,
-                                                       @Valid @RequestBody EvidenceDtos.RunCodePreview command) {
+    public ResponseEntity<String> enqueueCodePreview(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                                                     @Valid @RequestBody EvidenceDtos.RunCodePreview command) {
         return ResponseEntity.accepted().body(service.enqueueCodePreview(sessionId, user, command).toString());
     }
 
     @GetMapping("/run-code/jobs/{jobId}")
-    public String codePreviewStatus(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String codePreviewStatus(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                                     @PathVariable UUID jobId, @RequestParam("turn_id") String turnId) {
         return service.codePreviewStatus(sessionId, user, jobId, turnId).toString();
     }
 
     @PostMapping("/clarify")
-    public String clarify(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String clarify(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                           @Valid @RequestBody EvidenceDtos.Clarify command) {
         return candidateView(service.clarify(sessionId, user, command)).toString();
     }
 
     @GetMapping("/report")
-    public String report(@PathVariable String sessionId, @AuthenticationPrincipal User user) {
+    public String report(@PathVariable UUID sessionId, @AuthenticationPrincipal User user) {
         return candidateView(service.read(sessionId, user)).path("report").toString();
     }
 
-    // Older V2 snapshots and command receipts can contain post-interview coaching during a live turn.
     private JsonNode candidateView(JsonNode session) {
         if (session.path("is_finished").asBoolean() || !session.path("report").isObject()) return session;
         JsonNode visible = session.deepCopy();
