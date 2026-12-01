@@ -16,7 +16,7 @@ from .models import (
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode,
 )
 from .depth import DEPTH_DEFINITIONS, ground_depth
-from .coding_language_policy import is_algorithm_skill
+from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
 from .provider import AssessmentProvider, encode_context
@@ -35,15 +35,10 @@ ALL_COMPATIBLE_SKILLS_MASTERED = "ALL_COMPATIBLE_SKILLS_MASTERED"
 MODE_PATTERNS: dict[str, str] = {
     "DEBUGGING": r"\b(debug|diagnos\w*|troubleshoot\w*|optimi[sz]\w*)\b|chẩn đoán|tối ưu|sửa lỗi",
     "DESIGN": (
-        r"\b(design|architect\w*|trade.?offs?|scalab\w*|high\s+availability|data\s+model\w*|schema\s+design)\b"
+        r"\b(design|architect(?:ing|ed)?|trade.?offs?|scalab\w*|high\s+availability|data\s+model\w*|schema\s+design)\b"
         r"|thiết kế|kiến trúc|đánh đổi|phân tán"
     ),
-    "CODING": (
-        r"\b(?:write(?!\s+(?:docs?|documentation|reports?|emails?|plans?|test\s+cases?|runbooks?)\b)"
-        r"|implement(?!\s+(?:ci/?cd|pipelines?|monitoring|workflows?|processes?|policies?|architecture)\b)"
-        r"|code|program)\b"
-        r"|viết(?!\s+(?:tài\s+liệu|báo\s+cáo|test\s+case|kế\s+hoạch|email|quy\s+trình)\b)|lập trình"
-    ),
+    "CODING": CODING_PATTERN,
     "TECHNICAL_EXPLANATION": r"\b(explain|define|describe)\b|giải thích|định nghĩa|mô tả",
     "BEHAVIORAL": r"\b(collaborat\w*|mentor\w*|conflict|stakeholders?)\b|phối hợp|hướng dẫn|xung đột",
 }
@@ -175,6 +170,12 @@ class BlueprintBuilder:
         }
         payload: dict[str, object] = {
             "requirements": prompt_requirements,
+            "coding_eligible_requirements": [key for key, req in requirements.items() if coding_task(req)],
+            "coding_instruction": (
+                "Only the listed requirement IDs may use CODING. For other requirements, ground the criteria "
+                "and anchors in operational decisions, diagnosis or explanation. Do not require writing code "
+                "or CLI commands as proof of familiarity with a tool or service."
+            ),
             "depth_definitions": DEPTH_DEFINITIONS,
             "allow_extension_probes": self.policy.allow_extension_probes,
         }
@@ -253,22 +254,59 @@ class BlueprintBuilder:
             objective.extension_depth = None
         ground_depth(objective, requirement, self.policy)
         self._validate_modes(objective, requirement)
-        if (not requirement["has_task"] and is_algorithm_skill(objective.skill_id, objective.claim)
-                and not any(item.mode == Mode.CODING for item in objective.suitable_modes)):
-            objective.suitable_modes.append(SuitableMode(mode=Mode.CODING))
         self._ground_criteria(objective)
 
     def _validate_modes(self, objective: Objective, requirement: GroundedRequirement) -> None:
-        task_modes = {Mode(mode) for mode, pattern in MODE_PATTERNS.items()
-                      if requirement["has_task"] and re.search(pattern, objective.claim, re.IGNORECASE)}
-        if task_modes and not task_modes.intersection(item.mode for item in objective.suitable_modes):
-            raise ValueError("Suitable modes do not cover the JD task intent")
         if len({item.mode for item in objective.suitable_modes}) != len(objective.suitable_modes):
             raise ValueError("Duplicate suitable modes")
         for item in objective.suitable_modes:
             if len(set(item.criterion_indices)) != len(item.criterion_indices) or any(
                     index < 0 or index >= len(objective.criteria) for index in item.criterion_indices):
                 raise ValueError("Invalid mode criterion coverage")
+        task_modes = [Mode(mode) for mode, pattern in MODE_PATTERNS.items()
+                      if mode != Mode.CODING and requirement["has_task"]
+                      and re.search(pattern, objective.claim, re.IGNORECASE)]
+        eligible = coding_task(requirement)
+        excluded = operational_criteria(objective.criteria) if eligible else set(range(len(objective.criteria)))
+        self._restrict_coding(objective, excluded, task_modes)
+        if eligible and requirement["has_task"]:
+            task_modes.append(Mode.CODING)
+        if task_modes and not any(item.mode in task_modes for item in objective.suitable_modes):
+            raise ValueError("Suitable modes do not cover the JD task intent")
+
+    @staticmethod
+    def _restrict_coding(objective: Objective, excluded: set[int], task_modes: list[Mode]) -> None:
+        coding = next((item for item in objective.suitable_modes if item.mode == Mode.CODING), None)
+        if coding is None or not excluded:
+            return
+        covered = set(coding.criterion_indices or range(len(objective.criteria)))
+        indices = covered & excluded
+        if not indices:
+            return
+        remaining = covered - indices
+        if not remaining and len(excluded) < len(objective.criteria):
+            # Some legacy mappings point only at the operational half of a compound task.
+            remaining = {i for i, criterion in enumerate(objective.criteria)
+                         if i not in excluded and requests_code(criterion.description)}
+        if remaining:
+            coding.criterion_indices = sorted(remaining)
+        else:
+            objective.suitable_modes.remove(coding)
+        for index in indices:
+            adapt_coding_rubric(objective.criteria[index])
+        if not task_modes or any(item.mode in task_modes for item in objective.suitable_modes):
+            for item in objective.suitable_modes:
+                indices.difference_update(item.criterion_indices or range(len(objective.criteria)))
+        if indices:
+            # An explicit mode-to-criterion mapping applies only to its declared indices.
+            fallback = Mode.TECHNICAL_EXPLANATION
+            if task_modes and not any(item.mode in task_modes for item in objective.suitable_modes):
+                fallback = task_modes[0]
+            item = next((item for item in objective.suitable_modes if item.mode == fallback), None)
+            if item is None:
+                objective.suitable_modes.append(SuitableMode(mode=fallback, criterion_indices=sorted(indices)))
+            else:
+                item.criterion_indices = sorted(indices.union(item.criterion_indices))
 
     @staticmethod
     def _ground_criteria(objective: Objective) -> None:
@@ -547,8 +585,6 @@ def select_mode(objective: Objective, config: InterviewConfig, usage: Counter[Mo
     essential = {i for i, criterion in enumerate(objective.criteria) if criterion.essential}
     task_modes = {Mode(mode) for mode, pattern in MODE_PATTERNS.items()
                   if re.search(pattern, objective.claim, re.IGNORECASE)}
-    if is_algorithm_skill(objective.claim):
-        task_modes = {Mode.CODING}
     ranked = sorted(enumerate(objective.suitable_modes), key=lambda entry: (
         -int(entry[1].mode in task_modes),
         -len(essential & set(entry[1].criterion_indices or essential)), usage[entry[1].mode], entry[0],

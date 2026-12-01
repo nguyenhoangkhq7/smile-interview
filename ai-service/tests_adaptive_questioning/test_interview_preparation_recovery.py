@@ -74,6 +74,27 @@ def test_retry_after_is_respected_and_long_provider_waits_fail_promptly():
     assert clock.waits == [12]
 
 
+def test_fast_transport_burst_can_recover_after_regular_retries_are_exhausted():
+    from dspy.utils.exceptions import LMTransportError
+
+    clock = Clock()
+    runtime = ModelRuntime(clock=clock, wait=clock.wait, jitter=lambda: 0.0)
+    attempts = []
+
+    def call_model():
+        attempts.append(True)
+        if len(attempts) <= 4:
+            raise LMTransportError("connection reset", status=500)
+        return "recovered"
+
+    assert runtime.call("question", call_model) == "recovered"
+    assert clock.waits == [1.0, 3.0, 8.0, 16.0]
+    attempts.clear()
+    with pytest.raises(ProviderUnavailableError):
+        runtime.call("verification.prepare", call_model, retries=0)
+    assert len(attempts) == 1
+
+
 def test_authentication_failure_does_not_retry_and_unknown_errors_are_not_swallowed():
     clock = Clock()
     runtime = ModelRuntime(clock=clock, wait=clock.wait)

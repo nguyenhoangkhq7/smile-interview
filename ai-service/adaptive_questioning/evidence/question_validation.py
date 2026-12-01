@@ -10,6 +10,7 @@ VOICE_SOFT_MAX_WORDS = 120
 VOICE_FRAMING_WORD_ALLOWANCE = 15
 MAX_QUOTED_JD_WORDS = 40
 _MISSING_JD_FRAMING = "Add a brief link to a specific fact in the JD excerpt before the task."
+_MISSING_CV_FRAMING = "Briefly link the task to a relevant fact from the candidate's CV excerpt before asking."
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ def _grounding_errors(text: str, context: dict[str, object]) -> list[str]:
         skill_id = objective.get("skill_id", "") if isinstance(objective, dict) else ""
         errors.extend(_jd_grounding_errors(jd_excerpt, framing, skill_id))
     if use_cv and not any(_CV_REFERENCE.search(sentence) for sentence in framing):
-        errors.append("Briefly link the task to a relevant fact from the candidate's CV excerpt before asking.")
+        errors.append(_MISSING_CV_FRAMING)
     return errors
 
 
@@ -160,15 +161,25 @@ def _jd_grounding_errors(jd_excerpt: str, framing: list[str], skill_id: str) -> 
     return []
 
 
-def add_missing_jd_framing(question: Question, context: dict[str, object], outcome: ValidationOutcome) -> Question:
-    if _MISSING_JD_FRAMING not in outcome.soft_errors or outcome.hard_errors:
+def add_missing_source_framing(question: Question, context: dict[str, object], outcome: ValidationOutcome) -> Question:
+    if outcome.hard_errors:
         return question
-    excerpt, _ = required_framing(context)
-    quote = " ".join(excerpt.split())
-    # Use a complete, short source excerpt so alternatives and qualifications stay together.
-    if len(quote.split()) > MAX_QUOTED_JD_WORDS or len(quote) > 300 or re.search(r"[`~<>?\[\]]|https?://", quote):
+    excerpt, use_cv = required_framing(context)
+    sources = []
+    if _MISSING_JD_FRAMING in outcome.soft_errors:
+        sources.append(("JD", excerpt))
+    if use_cv and _MISSING_CV_FRAMING in outcome.soft_errors and not _CV_REFERENCE.search(question.text):
+        sources.append(("CV", context["cv_evidence"][0]))
+    prefixes = []
+    for label, source in sources:
+        quote = " ".join(source.split())
+        if quote and len(quote.split()) <= MAX_QUOTED_JD_WORDS and len(quote) <= 300 and not re.search(
+            r"[`~<>?\[\]]|https?://", quote,
+        ):
+            prefixes.append(f'{label} có ghi “{quote.rstrip(".")}”.')
+    if not prefixes:
         return question
-    text = f'JD có ghi “{quote.rstrip(".")}”.\n\n{question.text}'
+    text = " ".join(prefixes) + "\n\n" + question.text
     if context.get("interaction_mode") == "VOICE" and len(text.split()) > voice_word_limits(context)[0]:
         return question
     return question.model_copy(update={"text": text})

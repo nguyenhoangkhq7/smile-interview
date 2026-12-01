@@ -236,6 +236,7 @@ def test_voice_coding_rejection_raises_clear_mode_guidance(setup, monkeypatch):
         "review_question",
         lambda _: {"verdict": "WRONG_SKILL", "reason": "Yêu cầu mô tả bằng lời (VOICE) không thể đáp ứng tiêu chí CODING."},
     )
-    task = JobTask(description="Implement AWS EC2 CLI provisioning helper", evidence_spans=["Implement AWS EC2 CLI"], required_level=2)
+    task = JobTask(description="Implement AWS EC2 CLI provisioning helper",
+                   evidence_spans=["Implement AWS EC2 CLI provisioning helper"], required_level=2)
     with pytest.raises(QuestionUnavailableError, match=r"Giọng nói \(VOICE\).*Văn bản \(TEXT\)"):
         start(engine, [skill("aws", job_tasks=[task])], interaction_mode="VOICE", focused_question_mode=Mode.CODING)

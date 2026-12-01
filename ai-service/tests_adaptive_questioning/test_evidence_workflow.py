@@ -78,6 +78,11 @@ def skill(name="postgresql", **overrides):
     return InterviewSkill(**(values | overrides))
 
 
+def skill_with_task(name, description, **overrides):
+    return skill(name, job_tasks=[dict(description=description, evidence_spans=[description], required_level=2)],
+                 **overrides)
+
+
 @pytest.fixture
 def setup():
     provider = ScriptedProvider()

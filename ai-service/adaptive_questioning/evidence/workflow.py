@@ -37,9 +37,10 @@ from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, turn_introduction
 from .question_validation import (
-    add_missing_jd_framing, first_question, validate_question,
+    add_missing_source_framing, first_question, validate_question,
 )
 from .provider import AlignmentReview, AssessmentProvider, encode_context
+from .errors import MissingQuestionMaterial
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
 from .reference_verification_cache import ReferenceVerificationCache
@@ -49,6 +50,7 @@ from .verification import prepare_verification
 logger = logging.getLogger(__name__)
 
 GENERATION_ATTEMPTS = 3
+QUESTION_EDITOR_ATTEMPTS = 2
 DIAGNOSTIC_SOFT_REPAIR_LIMIT = 2
 JUDGMENT_ATTEMPTS = 2
 MAX_CLARIFICATIONS_PER_TURN = 2
@@ -1021,6 +1023,12 @@ class EvidenceWorkflow:
             "other_questions": other_questions,
             "prior_observations": [item for item in state.evidence_history if item.criterion_id in targets],
         }
+        if action == Action.CLARIFY:
+            context["probe_instruction"] = (
+                "Ask directly for one missing detail of the preceding exercise. Do not preface the task "
+                "with a paraphrase of the answer or a claim about what the employer requires. The technologies "
+                "from the interviewer's previous question are not evidence of the candidate's experience."
+            )
         if state.practice_step != "TRANSFER":
             context["case_notes"] = self._case_notes(snapshot, state, targets)
         has_verified_focus = False
@@ -1087,7 +1095,7 @@ class EvidenceWorkflow:
             if language:
                 context["coding_language"] = language
                 contract["coding_language"] = language
-                guidance_parts.append(f"Keep the exercise in {language}. Any coding_spec must use language={language}.")
+                guidance_parts.append(f"Use {language} for the exercise and any executable tests.")
         if coding_language:
             context["require_coding_spec"] = True
             guidance_parts.append(
@@ -1200,9 +1208,18 @@ class EvidenceWorkflow:
         is_diagnostic = action in _DIAGNOSTIC_ACTIONS
         gen_seconds = 0.0
         review_seconds = 0.0
-        for attempt in range(GENERATION_ATTEMPTS):
+        attempts = GENERATION_ATTEMPTS
+        if callable(getattr(self.provider, "repair_question", None)):
+            attempts += QUESTION_EDITOR_ATTEMPTS
+        for attempt in range(attempts):
             if self._remaining(snapshot) <= 0:
                 return None
+            if attempt == GENERATION_ATTEMPTS:
+                fallback_q = self._safe_soft_fallback(context, snapshot, best_fallback)
+                if fallback_q is not None:
+                    return self._finalize_coding_spec(fallback_q, context)
+                context["deliberate_repair"] = True
+                event("question.editor_started", action=str(action))
             if attempt == GENERATION_ATTEMPTS - 1 and self._fall_back_to_jd(context):
                 last_review_error = None
                 # Retain the corrective instruction, without carrying CV text into the JD-only draft.
@@ -1224,7 +1241,7 @@ class EvidenceWorkflow:
                     context["validation_error"] = f"Alignment reviewer error: {exc}"
                     logger.warning(
                         "Alignment review failed for session %s (attempt %s/%s): %s",
-                        snapshot.session_id, attempt + 1, GENERATION_ATTEMPTS, type(exc).__name__,
+                        snapshot.session_id, attempt + 1, attempts, type(exc).__name__,
                     )
                     continue
                 review_seconds += monotonic() - review_start
@@ -1271,10 +1288,10 @@ class EvidenceWorkflow:
                     errors.append(f"Previous rejection to fix: {last_review_error}")
             context["validation_error"] = "; ".join(errors)
             logger.warning("Invalid question for session %s (attempt %s/%s): %s", snapshot.session_id,
-                           attempt + 1, GENERATION_ATTEMPTS, failure or context["validation_error"])
+                           attempt + 1, attempts, failure or context["validation_error"])
         fallback = self._safe_soft_fallback(context, snapshot, best_fallback)
         if fallback is not None:
-            event("question.generated", attempts=GENERATION_ATTEMPTS,
+            event("question.generated", attempts=attempts,
                   gen_seconds=round(gen_seconds, 3), review_seconds=round(review_seconds, 3))
             return self._finalize_coding_spec(fallback, context)
         contract_mode = context.get("required_question_contract", {}).get("mode") if isinstance(
@@ -1302,6 +1319,8 @@ class EvidenceWorkflow:
         sources = context.get("verification_context")
         if isinstance(sources, dict) and sources.pop("detail_to_verify", None) is not None:
             context["cv_evidence"] = []
+            context.pop("candidate_background", None)
+            context.pop("candidate_introduction", None)
             context.pop("rejected_draft", None)
             context.pop("rejected_drafts", None)
             context["validation_error"] = "Use a hypothetical case from the JD for the same criterion."
@@ -1368,17 +1387,23 @@ class EvidenceWorkflow:
         prior_seen: set[str],
         rejected_seen: set[str] | None = None,
     ) -> tuple[Question | None, list[str], list[str], bool]:
+        # A missing snippet is a defect of one draft, not of every future draft.
         try:
             question = self.provider.question(encode_context(context))
+        except MissingQuestionMaterial as exc:
+            return None, [str(exc)], [], False
         except ValidationError as exc:
+            context.pop("needs_problem_material", None)
             errors = [f"Invalid Question schema at {item['loc']}: {item['type']}"
                       for item in exc.errors(include_input=False, include_url=False)]
             return None, errors, [], False
         except ValueError as exc:
+            context.pop("needs_problem_material", None)
             return None, [str(exc)], [], False
+        context.pop("needs_problem_material", None)
         original = self._normalize_question_text(question.text)
         outcome = validate_question(question, context)
-        framed = add_missing_jd_framing(question, context, outcome)
+        framed = add_missing_source_framing(question, context, outcome)
         if framed is not question:
             framed_outcome = validate_question(framed, context)
             if not framed_outcome.hard_errors:
@@ -1436,7 +1461,8 @@ class EvidenceWorkflow:
         eligible = eligible_criteria(state, allow_mode_switch=allow_mode_switch)
         if state.active_criterion_id in eligible:
             return [state.active_criterion_id]
-        essential = [c.criterion_id for c in state.objective.criteria if c.essential and c.criterion_id in eligible]
+        essential_ids = {c.criterion_id for c in state.objective.criteria if c.essential}
+        essential = [key for key in eligible if key in essential_ids]
         candidates = essential or eligible
         if not candidates:
             return []
