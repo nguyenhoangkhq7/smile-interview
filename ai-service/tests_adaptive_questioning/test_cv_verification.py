@@ -19,7 +19,7 @@ from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from scripts.verify_cv_verification import CV, JD, scenario
-from test_evidence_workflow import ScriptedProvider, answer, skill
+from test_evidence_workflow import ScriptedProvider, answer, skill, skill_with_task
 
 SOURCE_CV = CV.replace("đơn hàng", "đơn\nhàng")
 CV_RESULT = "Đã lưu phản hồi của lần xử lý gốc."
@@ -314,7 +314,7 @@ def test_prewarmed_question_from_different_verification_is_discarded():
 
 @pytest.mark.parametrize(("jd", "go_is_alternative"), [
     ("Kinh nghiệm lập trình Golang hoặc TypeScript từ đồ án hoặc dự án cá nhân.", True),
-    ("Yêu cầu kinh nghiệm Golang. Có thể dùng đồ án hoặc dự án cá nhân.", False),
+    ("Yêu cầu lập trình bằng Golang. Có thể dùng đồ án hoặc dự án cá nhân.", False),
 ])
 def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd, go_is_alternative):
     generic = ("Viết hàm Go `func DeduplicateIDs(ids []int) []int` để loại bỏ ID trùng, "
@@ -342,7 +342,7 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     monkeypatch.setattr(provider, "question", question)
     request = StartRequest(
         session_id="go-without-cv", config={"focused_question_mode": Mode.CODING},
-        skills=[skill("golang", semantic_alignment="MISSING", jd_evidence_spans=[jd])],
+        skills=[skill_with_task("golang", jd, semantic_alignment="MISSING", jd_evidence_spans=[jd])],
         verification_sources={"jd": {jd: jd}},
     )
 

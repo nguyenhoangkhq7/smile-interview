@@ -99,7 +99,9 @@ def _coding_guidance(
     if not has_history and action in {Action.INITIAL, Action.FOLLOW_UP}:
         if interaction_mode == "TEXT":
             parts.append(
-                "State exact function signature/table columns and expected behavior concisely in natural Vietnamese. "
+                "State the artifact the criterion actually measures and its expected behavior in Vietnamese. "
+                "For native UI ask for the view/component on the specified platform; for a function or SQL task "
+                "supply its signature or table columns. Do not turn a framework task into an algorithm exercise. "
                 "When asking for executable Python, JavaScript, or SQL code, populate `coding_spec` (language, "
                 "entry_point or setup_sql, starter_code declaring the exact entry_point, 1–2 sample_tests, "
                 "1–3 hidden_tests, and a concise verified `reference_solution`) so the sandbox can verify every "
@@ -147,7 +149,8 @@ def _design_guidance(action: Action, has_history: bool, interaction_mode: str = 
     if not has_history and action in {Action.INITIAL, Action.FOLLOW_UP}:
         return [
             "Frame a realistic, bounded system/component design scenario grounded in the JD domain with explicit "
-            "key constraints (scale, latency, or consistency target) and ask for ONE core architectural decision "
+            "constraints specific to the criterion (for example module boundaries for maintainability, "
+            "or load for scalability) and ask for ONE core architectural decision "
             f"with its rationale.{text_budget}"
         ]
     if action in {Action.FOLLOW_UP, Action.DEEPER}:

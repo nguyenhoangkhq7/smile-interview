@@ -112,7 +112,8 @@ def validate_judgment(
                                  "do not paraphrase, correct spelling, add quotation marks or combine passages. "
                                  "Put interpretation in rationale, not response_excerpt. Reassess the observation "
                                  "if no passage supports it; never fabricate a quote to keep a score. "
-                                 "For code, set response_line_range=[start_line,end_line] using answer_lines "
+                                 "On retry, select the supporting numbered lines in answer_lines with "
+                                 "response_line_range=[start_line,end_line] and an empty response_excerpt "
                                  "(inclusive, 1-based); the server copies those original lines verbatim.")
             item.response_excerpt = grounded
         if substantive and item.performance not in VALID_PERFORMANCE:

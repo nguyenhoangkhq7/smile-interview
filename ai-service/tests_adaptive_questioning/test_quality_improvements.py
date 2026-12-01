@@ -15,7 +15,7 @@ from adaptive_questioning.evidence.models import (
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from skill_gap.domain.models import JobTask
-from test_evidence_workflow import answer, setup, skill, start
+from test_evidence_workflow import answer, setup, skill, skill_with_task, start
 
 
 def test_judge_receives_turn_clarifications_and_session_purpose(setup, monkeypatch):
@@ -403,7 +403,7 @@ def test_blueprint_applies_mode_aware_default_estimated_seconds(setup, monkeypat
         return BlueprintDraft(objectives=objectives)
 
     monkeypatch.setattr(provider, "blueprint", multi_mode_blueprint)
-    res = start(engine, [skill("python"), skill("sql"), skill("architecture")])
+    res = start(engine, [skill_with_task("python", "Write Python functions"), skill("sql"), skill("architecture")])
     by_skill = {state.objective.skill_id: state.objective.estimated_seconds for state in res.snapshot.objectives.values()}
     assert by_skill["python"] == 240
     assert by_skill["sql"] == 180

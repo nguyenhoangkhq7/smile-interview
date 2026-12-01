@@ -468,7 +468,7 @@ def test_static_system_prompt_prefix_remains_byte_identical_for_prompt_caching()
         "criterion_ids": ["c1"], "evidence_scope": "idempotency-key", "mode": "DESIGN", "depth": 3,
     }}
     rev_reply = {"review": {"verdict": "ALIGNED", "reason": ""}}
-    lm = dspy.utils.DummyLM([q_reply, q_reply, rev_reply, rev_reply, rev_reply])
+    lm = dspy.utils.DummyLM([q_reply, q_reply, rev_reply, rev_reply, rev_reply, rev_reply])
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
 
@@ -479,7 +479,9 @@ def test_static_system_prompt_prefix_remains_byte_identical_for_prompt_caching()
     provider.review_question(json.dumps(base_review_ctx, ensure_ascii=False))
     provider.review_question(json.dumps(easier_review_ctx, ensure_ascii=False))
     provider.review_question(json.dumps(clarify_verif_review_ctx, ensure_ascii=False))
-    assert lm.history[2]["messages"][:-1] == lm.history[3]["messages"][:-1] == lm.history[4]["messages"][:-1]
+    provider.review_question(json.dumps({**base_review_ctx, "verification_context": verif_q_ctx["verification_context"]}))
+    assert lm.history[2]["messages"][:-1] == lm.history[5]["messages"][:-1]
+    assert lm.history[3]["messages"][:-1] == lm.history[4]["messages"][:-1]
     assert "Reject an unrelated decision" in lm.history[2]["messages"][0]["content"]
     assert "change the correct answer" in lm.history[2]["messages"][0]["content"]
 

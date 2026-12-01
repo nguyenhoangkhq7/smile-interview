@@ -8,7 +8,7 @@ from adaptive_questioning.evidence.models import (
     PriorAttemptContext, StartRequest, SuitableMode,
 )
 from adaptive_questioning.evidence.routes import router
-from test_evidence_workflow import answer, setup, skill, start
+from test_evidence_workflow import answer, setup, skill, skill_with_task, start
 
 
 def test_practice_mode_include_mastered_skills_rehearses_mastered_objectives(setup):
@@ -83,7 +83,7 @@ def test_mixed_mode_switches_turn_mode_to_cover_essential_criteria(setup, monkey
         )])
 
     monkeypatch.setattr(provider, "blueprint", two_mode_blueprint)
-    first = start(engine)
+    first = start(engine, [skill_with_task("python", "Write a function and explain its complexity")])
     assert first.public.pending_turn.mode == Mode.CODING
     second = answer(engine, first.snapshot, "def f(x): return x")
     assert not second.public.is_finished
