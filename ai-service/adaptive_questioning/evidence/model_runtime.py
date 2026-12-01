@@ -5,6 +5,8 @@ from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 from typing import Callable, TypeVar
 
+from dspy.utils.exceptions import LMTransportError
+
 from .errors import ProviderUnavailableError
 from .telemetry import event
 
@@ -13,6 +15,7 @@ LIVE_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_LIVE_CONCURRENCY", "6")))
 BLUEPRINT_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_BLUEPRINT_CONCURRENCY", "4")))
 MODEL_CONCURRENCY = LIVE_CONCURRENCY
 RETRY_DELAYS = (1.0, 3.0)
+TRANSPORT_RETRY_DELAYS = (*RETRY_DELAYS, 8.0, 16.0)
 MAX_RETRY_DELAY = 30.0
 TRANSIENT_STATUSES = {408, 429, 500, 502, 503, 504}
 RATE_LIMIT_MESSAGE = "Dịch vụ AI đang giới hạn yêu cầu. Vui lòng chờ một chút rồi thử lại; dữ liệu hồ sơ vẫn được giữ nguyên."
@@ -31,8 +34,19 @@ def provider_status(error: Exception) -> int | None:
             return status
         if isinstance(cause, (TimeoutError, ConnectionError)):
             return 503
+        if isinstance(cause, LMTransportError):
+            return 503
         cause = cause.__cause__
     return None
+
+
+def _transport_cause(error: Exception) -> str:
+    # Network libraries wrap socket errors. Keep type and numeric code, never a URL or headers.
+    cause = error
+    while cause.__cause__ is not None and cause.__cause__ is not cause:
+        cause = cause.__cause__
+    code = getattr(cause, "winerror", None) or getattr(cause, "errno", None)
+    return f"{type(cause).__name__}/{code}" if isinstance(code, int) else type(cause).__name__
 
 
 class ModelRuntime:
@@ -59,8 +73,11 @@ class ModelRuntime:
             self._wait(delay)
 
     def call(self, operation: str, compute: Callable[[], T], *, retries: int | None = None) -> T:
-        max_retries = len(RETRY_DELAYS) if retries is None else max(0, retries)
-        for attempt in range(max_retries + 1):
+        # Transport bursts can outlast the ordinary four-second backoff window.
+        # Keep an explicit caller budget (e.g. optional preparation) authoritative.
+        ceiling = len(TRANSPORT_RETRY_DELAYS) if retries is None else max(0, retries)
+        call_started = self._clock()
+        for attempt in range(ceiling + 1):
             # Never hold a concurrency slot while sleeping on shared rate-limit cooldown.
             self._cool_down()
             try:
@@ -75,21 +92,27 @@ class ModelRuntime:
                 status = provider_status(error)
                 if status is None:
                     raise
-                self._retry_or_raise(operation, attempt, error, status, max_retries)
+                fast_transport_failure = isinstance(error, (LMTransportError, ConnectionError)) and (
+                    self._clock() - call_started < MAX_RETRY_DELAY
+                )
+                delays = TRANSPORT_RETRY_DELAYS if fast_transport_failure else RETRY_DELAYS
+                self._retry_or_raise(operation, attempt, error, status,
+                                     len(delays) if retries is None else ceiling, delays)
         raise AssertionError("Unreachable retry state")
 
     def _retry_or_raise(self, operation: str, attempt: int, error: Exception, status: int,
-                        max_retries: int = len(RETRY_DELAYS)) -> None:
+                        max_retries: int, delays: tuple[float, ...]) -> None:
         retry_after = getattr(error, "retry_after", None) or 0.0
         if status not in TRANSIENT_STATUSES or attempt >= max_retries or retry_after > MAX_RETRY_DELAY:
             event("model.failed", operation=operation, status=status, attempts=attempt + 1,
-                  error_type=type(error).__name__)
+                  error_type=type(error).__name__, cause=_transport_cause(error))
             message = RATE_LIMIT_MESSAGE if status == 429 else UNAVAILABLE_MESSAGE
             raise ProviderUnavailableError(message, status=status) from error
-        base_delay = RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
+        base_delay = delays[min(attempt, len(delays) - 1)]
         extra = max(0.0, float(self._jitter())) if retry_after <= 0 else 0.0
         delay = max(base_delay + extra, retry_after)
-        event("model.retry", operation=operation, status=status, attempt=attempt + 1, wait_seconds=round(delay, 3))
+        event("model.retry", operation=operation, status=status, attempt=attempt + 1,
+              wait_seconds=round(delay, 3), error_type=type(error).__name__, cause=_transport_cause(error))
         if status == 429:
             with self._lock:
                 self._retry_at = max(self._retry_at, self._clock() + delay)

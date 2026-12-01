@@ -3,6 +3,11 @@ import re
 import unicodedata
 
 
+def evidence_passages(answer: str) -> list[str]:
+    """Number contiguous sentences/lines from the original text for evidence selection."""
+    return [part for part in re.split(r"(?<=[.!?])[^\S\r\n]+|[\r\n]+", answer) if part.strip()]
+
+
 def source_lines(line_range: tuple[int, int], answer: str) -> str | None:
     """Resolve explicit line references without reconstructing or rewriting code."""
     lines = answer.splitlines(keepends=True)

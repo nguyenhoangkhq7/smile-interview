@@ -102,6 +102,7 @@ class InstrumentedProviderProxy:
         self._local.question_calls = 0
         self._local.review_calls = 0
         self._local.review_verdicts = []
+        self._local.rejections = []
         self._local.judge_calls = 0
         self._local.prep_calls = 0
 
@@ -110,6 +111,7 @@ class InstrumentedProviderProxy:
             "question_calls": getattr(self._local, "question_calls", 0),
             "review_calls": getattr(self._local, "review_calls", 0),
             "review_verdicts": list(getattr(self._local, "review_verdicts", [])),
+            "rejections": list(getattr(self._local, "rejections", [])),
             "judge_calls": getattr(self._local, "judge_calls", 0),
             "prep_calls": getattr(self._local, "prep_calls", 0),
         }
@@ -134,6 +136,9 @@ class InstrumentedProviderProxy:
             verdicts = []
             self._local.review_verdicts = verdicts
         verdicts.append(verdict)
+        if verdict != "ALIGNED" and isinstance(res, AlignmentReview):
+            self._local.rejections.append({"verdict": verdict, "reason": res.reason,
+                                           "question": json.loads(context).get("question")})
         return res
 
     def judge(self, context: str):
@@ -448,6 +453,7 @@ def _run_chain_condition(
         "status": "FAILED" if err_msg else "OK",
         "error_message": err_msg,
         "failure_stage": stage if err_msg else None,
+        "failed_turn_reviews": proxy.get_counters()["rejections"] if err_msg else [],
         "prepared_focuses": prepared_focuses,
         "prep_seconds": round(prep_sec, 3),
         "turn1": t1_info,

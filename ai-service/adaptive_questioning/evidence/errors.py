@@ -1,6 +1,10 @@
 """Failures of assessment infrastructure, separate from invalid candidate requests."""
 
 
+class MissingQuestionMaterial(ValueError):
+    """The repair returned a question but omitted its required problem material."""
+
+
 class JudgmentUnavailableError(RuntimeError):
     """No valid assessment was obtained; the original snapshot must remain unchanged."""
 

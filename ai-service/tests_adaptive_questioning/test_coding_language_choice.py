@@ -9,7 +9,7 @@ from adaptive_questioning.evidence.coding_verification import sanitize_coding_sp
 from adaptive_questioning.evidence.models import Mode, NextQuestionRequest, Question, RunCodeRequest
 from adaptive_questioning.evidence import reference_verification_cache as reference_cache
 from skill_gap.domain.models import JobTask
-from test_evidence_workflow import setup, skill, start
+from test_evidence_workflow import setup, skill, skill_with_task, start
 
 
 LANGUAGES = ["python", "javascript", "sql", "java", "cpp", "go"]
@@ -138,7 +138,8 @@ def test_algorithm_waits_before_generation_and_uses_selected_language(setup, mon
         return question
 
     monkeypatch.setattr(provider, "question", generate)
-    session = start(engine, [skill("data_structures_and_algorithms")], focused_question_mode="CODING")
+    session = start(engine, [skill_with_task("data_structures_and_algorithms", "Implement a sorting algorithm")],
+                    focused_question_mode="CODING")
     assert not calls and not runner.calls
     assert session.public.awaiting_question and session.public.pending_turn is None
     assert set(session.public.coding_language_options) == set(LANGUAGES)
@@ -192,7 +193,7 @@ def test_algorithm_retries_when_draft_uses_a_different_language(setup, monkeypat
         return question
 
     monkeypatch.setattr(provider, "question", generate)
-    session = start(engine, [skill("dsa")], focused_question_mode="CODING")
+    session = start(engine, [skill_with_task("dsa", "Implement a sorting algorithm")], focused_question_mode="CODING")
     delivered = engine.next_question(NextQuestionRequest(snapshot=session.snapshot,
         expected_state_version=session.snapshot.state_version, coding_language="python"))
     assert len(attempted) == 2
@@ -203,7 +204,7 @@ def test_algorithm_retries_when_draft_uses_a_different_language(setup, monkeypat
 def test_algorithm_does_not_offer_disabled_compilers(setup, monkeypatch):
     _, engine, _ = setup
     monkeypatch.delenv("CODE_RUNNER_COMPILED", raising=False)
-    session = start(engine, [skill("algorithm_design")])
+    session = start(engine, [skill_with_task("algorithm_design", "Implement a sorting algorithm")])
     assert session.public.coding_language_options == ["python", "javascript", "sql"]
     with pytest.raises(ValueError, match="ngôn ngữ được hỗ trợ"):
         engine.next_question(NextQuestionRequest(snapshot=session.snapshot,

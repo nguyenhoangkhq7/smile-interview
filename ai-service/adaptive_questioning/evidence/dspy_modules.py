@@ -13,7 +13,7 @@ from .conversation import (
     MAX_PRACTICE_FEEDBACK_LENGTH,
     fit_feedback_length,
 )
-from .excerpts import source_excerpt
+from .excerpts import source_excerpt, source_lines
 from .models import Judgment, Observation, Question
 from .question_validation import required_framing
 
@@ -272,6 +272,30 @@ def _safe_json(context: str) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
+class LineCitedObservation(Observation):
+    response_line_range: tuple[int, int] | None = Field(
+        description="Select [first_line,last_line] from the numbered answer for this decision, or null for no evidence."
+    )
+
+
+class LineCitedAssessment(EvidenceAssessment):
+    observations: list[LineCitedObservation]
+    secondary_observations: list[LineCitedObservation] = Field(default_factory=list)
+    inability_line_range: tuple[int, int] | None = None
+
+
+IndexedAssessmentSignature = EvidenceAssessmentSignature.with_updated_fields(
+    "assessment", type_=LineCitedAssessment,
+).with_instructions(
+    EvidenceAssessmentSignature.instructions +
+    "\nReassess the ORIGINAL numbered answer independently. For this assessment, identify evidence only by "
+    "response_line_range=[first_line,last_line] on each observation, or inability_line_range for an admission "
+    "(both inclusive). Use [1,1] for the first line. Leave response_excerpt and inability_excerpt empty. "
+    "Each selection must justify its "
+    "specific decision. If no passage supports a decision, revise the assessment on its merits."
+)
+
+
 def _dump(payload: dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
@@ -401,7 +425,8 @@ def _compact_candidate_answer(turn: dict[str, Any], data: dict[str, Any]) -> dic
     submitted_code = turn.get("submitted_code")
     transcript = turn.get("transcript")
     payload: dict[str, Any] = {}
-    if isinstance(raw_lines, list) and len(raw_lines) > 1:
+    retry_quote = needs_indexed_assessment(data)
+    if isinstance(raw_lines, list) and raw_lines and (len(raw_lines) > 1 or retry_quote):
         payload["answer_lines"] = "\n".join(
             f"{item['line']}: {item['text']}" if isinstance(item, dict) and "line" in item else str(item)
             for item in raw_lines
@@ -418,6 +443,13 @@ def _compact_candidate_answer(turn: dict[str, Any], data: dict[str, Any]) -> dic
     if data.get("coding_checks") is not None:
         payload["coding_checks"] = data.get("coding_checks")
     return payload
+
+
+def needs_indexed_assessment(data: dict[str, Any]) -> bool:
+    error = str(data.get("validation_error", ""))
+    return bool(data.get("answer_lines")) and (
+        "Evidence excerpt not found" in error or "Explicit inability requires a grounded excerpt" in error
+    )
 
 
 def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
@@ -447,6 +479,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "probe_reason": data.get("probe_reason", ""),
         "question_guidance": guidance or None,
         "required_source_framing": framing or None,
+        "probe_instruction": data.get("probe_instruction"),
     }))
     rejected_drafts = data.get("rejected_drafts")
     rejected_draft = None if rejected_drafts else data.get("rejected_draft")
@@ -611,16 +644,18 @@ def _normalize_observation(
 class ReflectiveJudgeModule(dspy.Module):
     """Single-call Chain-of-Thought evidence judge with deterministic inability/feedback guards."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, indexed: bool = False) -> None:
         super().__init__()
-        self.assess = dspy.ChainOfThought(
+        self.indexed = indexed
+        self.assess = dspy.Predict(IndexedAssessmentSignature) if indexed else dspy.ChainOfThought(
             EvidenceAssessmentSignature,
             rationale_field=dspy.OutputField(desc=_CONCISE_REASONING_DESC),
         )
 
     @property
     def demos(self) -> list[dict[str, Any]]:
-        return list(self.assess.predict.demos)
+        predictor = self.assess if self.indexed else self.assess.predict
+        return list(predictor.demos)
 
     @staticmethod
     def _normalize_assessment(context: str, assessment: EvidenceAssessment) -> EvidenceAssessment:
@@ -671,8 +706,18 @@ class ReflectiveJudgeModule(dspy.Module):
         )
 
     def forward(self, context: str) -> dspy.Prediction:
-        stage1 = self.assess(**build_judge_stage1_inputs(context))
-        assessment = self._normalize_assessment(context, EvidenceAssessment.model_validate(stage1.assessment))
+        inputs = build_judge_stage1_inputs(context)
+        if self.indexed:
+            repair = json.loads(inputs["prior_and_repair_context"])
+            repair.pop("previous_invalid_judgment", None)
+            inputs["prior_and_repair_context"] = _dump(repair)
+        stage1 = self.assess(**inputs)
+        assessment = EvidenceAssessment.model_validate(stage1.assessment)
+        if self.indexed and assessment.explicit_inability:
+            span = stage1.assessment.inability_line_range
+            if span is not None:
+                assessment.inability_excerpt = source_lines(span, _safe_json(context)["turn"]["answer"]) or ""
+        assessment = self._normalize_assessment(context, assessment)
         is_practice = _safe_json(context).get("session_purpose") == "PRACTICE"
         max_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
         feedback, contains_hint = self._sanitize_feedback(

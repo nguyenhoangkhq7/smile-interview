@@ -21,6 +21,134 @@ _MISSING_SNIPPET = (
     "Đoạn mã sau tìm chỉ số của phần tử dương đầu tiên trong danh sách. "
     "Hãy chỉ ra dòng hoặc logic sai và đưa ra một ví dụ đầu vào cụ thể khiến hàm trả về kết quả sai."
 )
+
+
+def test_rewrite_preserves_contract_and_reviewer_checks_repaired_task():
+    lm = dspy.utils.DummyLM([
+        {"text": "Trong module xử lý đơn, bạn đặt ranh giới giao dịch ở đâu?",
+         "evidence_scope": "other-scope", "coding_spec": None, "requires_code": False},
+        {"review": {"verdict": "WRONG_SKILL", "reason": "Sai kỹ năng cần đánh giá."}},
+    ])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
+    question = provider.question(json.dumps({
+        "action": "CLARIFY", "validation_error": "WRONG_SKILL",
+        "required_question_contract": {"mode": "DESIGN", "criterion_ids": ["c1"], "depth": 2, "evidence_scope": "cart"},
+    }))
+    assert (question.mode, question.depth, question.criterion_ids, question.evidence_scope) == ("DESIGN", 2, ["c1"], "cart")
+    assert provider.review_question(json.dumps({"question": question.text})).verdict == "WRONG_SKILL"
+
+
+def test_judge_retry_exposes_numbered_evidence_for_single_paragraph():
+    from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
+
+    answer = "Tôi viết các kịch bản. Đồng nghiệp tổ chức thư mục."
+    context = {"turn": {"answer": answer}, "answer_lines": [{"line": 1, "text": answer}],
+               "validation_error": "Evidence excerpt not found in candidate answer"}
+    inputs = build_judge_stage1_inputs(json.dumps(context))
+    assert json.loads(inputs["candidate_answer"])["answer_lines"] == "1: " + answer
+
+
+@pytest.mark.parametrize("last_line,expected", [(1, "Tôi dùng Kafka cho mọi pipeline."), (9, None)])
+def test_indexed_reassessment_resolves_only_original_lines(last_line, expected):
+    from adaptive_questioning.evidence.assessment import validate_judgment
+    from adaptive_questioning.evidence.models import Turn
+
+    answer = "Tôi dùng Kafka cho mọi pipeline."
+    observation = {"criterion_id": "c1", "observation": "CONTRADICTS", "performance": "BELOW",
+                   "rationale": "Ứng viên chọn một công cụ cho mọi yêu cầu.", "response_excerpt": "trích sai"}
+    observation["response_line_range"] = [1, last_line]
+    lm = dspy.utils.DummyLM([{"assessment": {"observations": [observation]}}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    turn = Turn.model_construct(answer=answer, submitted_code=None, question=Question.model_construct(criterion_ids=["c1"]))
+    context = {"turn": {"answer": answer}, "answer_lines": [{"line": 1, "text": answer}],
+               "validation_error": "Evidence excerpt not found in candidate answer"}
+    judgment = provider.judge(json.dumps(context))
+    if expected:
+        validate_judgment(judgment, turn)
+        assert judgment.observations[0].response_excerpt == expected
+    else:
+        with pytest.raises(ValueError, match="Evidence excerpt not found"):
+            validate_judgment(judgment, turn)
+
+
+@pytest.mark.parametrize("second_verdict", ["ALIGNED", "WRONG_SKILL", "GIVES_SOLUTION"])
+def test_disputed_skill_verdict_requires_a_fresh_content_review(second_verdict):
+    lm = dspy.utils.DummyLM([
+        {"review": {"verdict": "WRONG_SKILL", "reason": "CV không ghi Swift."}},
+        {"review": {"verdict": second_verdict, "reason": "Đã đối chiếu với tiêu chí và đề bài."}},
+    ])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    review = provider.review_question(json.dumps({
+        "question": "Bạn lập danh sách bằng SwiftUI thế nào?", "action": "CLARIFY",
+        "criterion": {"description": "Tạo màn hình danh sách iOS"},
+        "history": [{"question": "Tạo màn hình trong SwiftUI", "answer": "Tôi dùng Android"}],
+        "verification_context": {"jd_excerpt": "iOS or Android"},
+    }))
+    assert review.verdict == second_verdict and len(lm.history) == 2
+    assert "iOS or Android" in lm.history[-1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("selected,passed", [(2, True), (0, False), (3, False)])
+def test_unverified_judgment_needs_an_independent_passage_selection(selected, passed):
+    from adaptive_questioning.evidence.assessment import validate_judgment
+    from adaptive_questioning.evidence.models import Turn
+
+    answer = "Đồng nghiệp chọn Spark. Tôi dùng Kafka cho mọi pipeline."
+    obs = {"criterion_id": "c1", "observation": "CONTRADICTS", "performance": "BELOW",
+           "rationale": "Ứng viên áp dụng Kafka cho mọi tình huống.", "response_line_range": [8, 8]}
+    lm = dspy.utils.DummyLM([{"assessment": {"observations": [obs]}}, {"passage": selected}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    turn = Turn.model_construct(answer=answer, submitted_code=None, question=Question.model_construct(criterion_ids=["c1"]))
+    context = {"turn": {"answer": answer}, "answer_lines": [{"line": 1, "text": answer}],
+               "objective": {"criteria": [{"criterion_id": "c1", "description": "Chọn công cụ cho pipeline"}]},
+               "validation_error": "Evidence excerpt not found in candidate answer"}
+    judgment = provider.judge(json.dumps(context))
+    assert len(lm.history) == 2
+    if passed:
+        validate_judgment(judgment, turn)
+        assert judgment.observations[0].response_excerpt == "Tôi dùng Kafka cho mọi pipeline."
+    else:
+        with pytest.raises(ValueError, match="Evidence excerpt not found"):
+            validate_judgment(judgment, turn)
+
+
+def test_malformed_review_is_rejudged_with_same_task_and_constrained_verdict():
+    lm = dspy.utils.DummyLM([{"review": {"verdict": "NOT_A_VERDICT"}}, {"verdict": "UNANSWERABLE"}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    draft = "Đầu vào nào làm đoạn mã này trả sai?"
+    verdict = provider.review_question(json.dumps({"question": draft}, ensure_ascii=False))
+    assert verdict.verdict == "UNANSWERABLE"
+    assert all(draft in item["messages"][-1]["content"] for item in lm.history)
+
+
+def test_length_of_review_explanation_cannot_change_its_verdict():
+    from adaptive_questioning.evidence.provider import AlignmentReview
+    verdict = AlignmentReview(verdict="WRONG_SKILL", reason="Lệch tiêu chí. " * 30)
+    assert verdict.verdict == "WRONG_SKILL" and len(verdict.reason) == 300
+
+
+def test_missing_material_failure_does_not_force_all_later_attempts_into_snippet_repair(setup, monkeypatch):
+    provider, engine, _ = setup
+    original = provider.question
+    flags = []
+
+    def generate(context):
+        flags.append(bool(json.loads(context).get("needs_problem_material")))
+        if len(flags) == 2:
+            raise ValueError("Snippet repair returned no material")
+        question = original(context)
+        if len(flags) == 1:
+            question.text = "Đoạn mã sau trả về giá trị nào cho đầu vào rỗng?"
+        return question
+
+    monkeypatch.setattr(provider, "question", generate)
+    result = start(engine)
+    assert result.public.pending_turn and flags == [False, True, False]
 _WITH_SNIPPET = (
     "Đoạn mã sau tìm chỉ số của phần tử dương đầu tiên, hoặc trả -1 nếu không có.\n\n"
     "```python\n"
@@ -105,7 +233,9 @@ def test_easier_review_gets_previous_depth_and_criterion_specific_diagnostic_ins
     assert diagnostic["history"][-1]["question"] == prior.question.text
     assert diagnostic["history"][-1]["depth"] == prior.question_depth > diagnostic["question_depth"]
     assert diagnostic["criterion"]["criterion_id"] == prior.question.criterion_ids[0]
-    assert "Reject an unrelated decision" in str(lm.history[-1]["messages"])
+    messages = str(lm.history[-1]["messages"])
+    assert "Reject an unrelated decision" in messages
+    assert "one concrete prerequisite" in messages
 
 
 def test_ambiguous_debugging_spec_is_repaired_before_delivery(setup, monkeypatch):
