@@ -23,6 +23,7 @@ export interface SessionHistoryItem {
   id: string;
   applicationProfileId?: string;
   applicationProfileTitle?: string;
+  applicationProfileCompany?: string | null;
   attemptNumber?: number;
   userId?: string;
   date: string;
@@ -35,6 +36,7 @@ export interface SessionHistoryItem {
   overallScore?: number;
   readinessPercent?: number | null;
   status: import('./applicationProfiles').AttemptStatus;
+  hasInterviewRun?: boolean;
   questions: QuestionFeedback[];
   overallFeedback?: string;
   userRating?: number;
@@ -68,6 +70,7 @@ interface BackendSessionResponse {
   id: string;
   applicationProfileId?: string;
   applicationProfileTitle?: string;
+  applicationProfileCompany?: string | null;
   attemptNumber?: number;
   userId?: string;
   resumeId?: string;
@@ -79,6 +82,7 @@ interface BackendSessionResponse {
   jdFilename?: string;
   jdFileUrl?: string;
   status?: SessionHistoryItem['status'];
+  hasInterviewRun?: boolean;
   interviewType?: SessionHistoryItem['interviewType'];
   roleTitle?: string;
   overallScore?: number;
@@ -122,6 +126,7 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     id: sess.id,
     applicationProfileId: sess.applicationProfileId,
     applicationProfileTitle: sess.applicationProfileTitle,
+    applicationProfileCompany: sess.applicationProfileCompany,
     attemptNumber: sess.attemptNumber,
     userId: sess.userId,
     date: sess.startedAt || sess.date || new Date().toISOString(),
@@ -136,6 +141,7 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     overallScore: sess.overallScore,
     readinessPercent: readiness?.showPercent ? readiness.candidatePercent : null,
     status: sess.status || 'In progress',
+    hasInterviewRun: Boolean(sess.hasInterviewRun),
     overallFeedback: sess.overallFeedback,
     userRating: sess.userRating,
     userFeedbackText: sess.userFeedbackText,
@@ -223,5 +229,11 @@ export const historyService = {
       { baseURL: API_BASE_URL }
     );
     return data.newSessionId;
+  },
+
+  async deleteSession(sessionId: string): Promise<void> {
+    await axiosClient.delete(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+      baseURL: API_BASE_URL,
+    });
   },
 };

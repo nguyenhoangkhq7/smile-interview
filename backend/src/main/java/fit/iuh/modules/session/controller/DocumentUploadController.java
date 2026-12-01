@@ -66,7 +66,7 @@ public class DocumentUploadController {
                 .orElseGet(() -> Session.builder()
                             .id(sessionId)
                             .userId(userId)
-                            .status("In progress")
+                            .status("Not started")
                             .roleTitle(roleTitle != null ? roleTitle : "Software Engineer")
                             .interviewType(interviewType != null ? interviewType : "Technical")
                             .startedAt(LocalDateTime.now())

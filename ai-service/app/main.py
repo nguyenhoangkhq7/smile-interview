@@ -5,10 +5,12 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.ai_runtime import runtime_middleware
 from app.ai_runtime_routes import router as runtime_router
+from app.provider_routing import ProviderUnavailable
 from matching_cv.app.api.v1.endpoints.unified import router as matching_cv_router
 from matching_cv.app.services.gnn_inference_service import gnn_inference_service
 from skill_gap.api.routes import router as skill_gap_router
@@ -74,6 +76,10 @@ def create_app() -> FastAPI:
     application.include_router(voice_router)
     application.include_router(runtime_router)
     application.middleware("http")(runtime_middleware)
+
+    @application.exception_handler(ProviderUnavailable)
+    async def model_unavailable(request, error: ProviderUnavailable):
+        return JSONResponse({"detail": str(error)}, status_code=503)
 
     @application.get("/health", tags=["Health"])
     async def health_check() -> Dict[str, str]:

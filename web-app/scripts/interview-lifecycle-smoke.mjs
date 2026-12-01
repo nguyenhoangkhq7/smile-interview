@@ -12,6 +12,7 @@ const future = seconds => new Date(Date.now() + seconds * 1000).toISOString();
 
 async function scenario(mode, action) {
   const id = `lifecycle-${mode}-${action}`;
+  const browserSpeech = action === 'avatar-unavailable';
   const page = await browser.newPage();
   const errors = [], commands = [], answers = [], transcriptions = [], speeches = [], questionLoads = [];
   let session = null, failedIntro = false, failedSpeech = false;
@@ -114,7 +115,7 @@ async function scenario(mode, action) {
       session.state_version++; finish('USER_STOP'); return send(session);
     }
     if (url.pathname.endsWith('/voice/config')) return send({ enabled: true, format: 'pcm', sample_rate: 24000,
-      avatar: { provider: 'simli', configured: true, sample_rate: 16000 } });
+      avatar: { provider: 'simli', configured: !browserSpeech, sample_rate: 16000 } });
     if (url.pathname.endsWith('/voice/avatar-session')) return send({ session_token: 'fixture-token' });
     if (url.pathname.endsWith('/voice/speech')) {
       speeches.push({ ...JSON.parse(request.postData()), phase: session.conversation.phase, at: Date.now() });
@@ -122,7 +123,7 @@ async function scenario(mode, action) {
         failedSpeech = true; return send({ message: 'Không thể phát lời mở đầu. Hãy thử lại.' }, 503);
       }
       return request.respond({ status: 200, headers: { ...headers, 'content-type': 'audio/pcm',
-        'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000' }, body: Buffer.alloc(4800, 1) });
+        'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000' }, body: Buffer.alloc(browserSpeech ? 24000 : 4800, 1) });
     }
     if (url.pathname.endsWith('/voice/transcribe')) {
       const command = JSON.parse(request.postData()); transcriptions.push({ ...command, stage: session.conversation.phase });
@@ -166,22 +167,24 @@ async function scenario(mode, action) {
         await click('Thử lại giọng đọc');
       }
       await waitPhase('SELF_INTRODUCTION');
-      assert.ok(commands[0].at - speeches[0].at >= 300, 'Wait for avatar playback, beyond download completion');
+      assert.ok(commands[0].at - speeches[0].at >= 300, 'Wait for speech playback, beyond download completion');
       const spoken = speeches.length;
       await page.reload({ waitUntil: 'networkidle0' }); await waitPhase('SELF_INTRODUCTION');
-      await click('Bắt đầu trò chuyện'); await page.waitForSelector('video[data-ready="true"]');
+      await click('Bắt đầu trò chuyện');
+      await page.waitForSelector(browserSpeech ? '::-p-text(Phát giọng đọc trên trình duyệt)' : 'video[data-ready="true"]');
       assert.equal(speeches.length, spoken, 'Reload resumes introduction without repeating the greeting');
       await page.evaluate(() => { window.__room = document.querySelector('[data-interview-mode="VOICE"]'); window.__avatar = document.querySelector('video'); });
       await feed(); await waitPhase('INTERVIEW');
       assert.ok(await page.evaluate(() => window.__room === document.querySelector('[data-interview-mode="VOICE"]') && window.__avatar === document.querySelector('video')), 'One room and avatar persist across conversation phases');
       assert.equal(answers.length, 0); assert.equal(session.conversation.introduction, intro);
-      await page.waitForFunction(() => window.__simliMock.packets > 0);
+      if (!browserSpeech) await page.waitForFunction(() => window.__simliMock.packets > 0);
       if (action === 'paused-stop') {
         await click('Tạm dừng micro'); await click('Tùy chỉnh cuộc trò chuyện'); await click('Kết thúc phiên'); await click('Kết thúc lượt');
       } else if (action === 'question-retry') {
         const failed = failedQuestionLoad();
         await feed();
-        await page.waitForSelector('[role="dialog"][aria-label="Đang chấm câu trả lời…"]', { visible: true });
+        await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes('Đang chấm câu trả lời'));
+        assert.equal(await page.$('[role="dialog"]'), null, 'Voice grading uses inline status instead of a blocking loading dialog');
         await page.waitForSelector('[data-interview-mode="VOICE"]', { visible: true });
         assert.equal(await page.$('summary::-p-text(Xem bài đã nộp)'), null);
         await page.waitForFunction(() => !window.__voiceStream.getAudioTracks()[0].enabled);
@@ -277,9 +280,12 @@ async function scenario(mode, action) {
   } finally { await page.close(); }
 }
 try {
-  for (const action of ['retry', 'skip', 'timeout', 'stop', 'question-retry']) await scenario('TEXT', action);
-  await scenario('VOICE', 'success');
-  await scenario('VOICE', 'paused-stop');
-  await scenario('VOICE', 'speech-error');
-  await scenario('VOICE', 'question-retry');
+  if (process.argv.includes('--avatar-unavailable')) {
+    await scenario('VOICE', 'avatar-unavailable');
+  } else {
+    for (const action of ['retry', 'skip', 'timeout', 'stop', 'question-retry']) await scenario('TEXT', action);
+    for (const action of ['success', 'paused-stop', 'speech-error', 'question-retry', 'avatar-unavailable']) {
+      await scenario('VOICE', action);
+    }
+  }
 } finally { await browser.close(); }

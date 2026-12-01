@@ -43,6 +43,13 @@ function distinctQuotes(spans: readonly string[]) {
   return [...new Set(spans.map(span => span.trim()).filter(Boolean))];
 }
 
+function jobRequirementQuotes(skill: SkillGapResult) {
+  return [
+    ...(skill.job_tasks ?? []).flatMap(task => task.evidence_spans ?? []),
+    ...(skill.jd_evidence_spans ?? []),
+  ];
+}
+
 function DocumentEvidence({ title, quotes, empty, children }: {
   title: string;
   quotes: string[];
@@ -70,8 +77,7 @@ function ProfileSkillRow({ row, group }: { row: ReturnType<typeof skillRow>; gro
   const jdQuotes = distinctQuotes([
     ...(preparation ? [preparation.jdQuote] : []),
     ...(requiredTask?.evidence_spans ?? []),
-    ...tasks.flatMap(task => task.evidence_spans ?? []),
-    ...(skill.jd_evidence_spans ?? []),
+    ...jobRequirementQuotes(skill),
   ]);
   const cvQuotes = distinctQuotes(skill.cv_evidence_spans ?? []);
 
@@ -261,13 +267,21 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader><DialogTitle>{selected?.name}</DialogTitle><DialogDescription>Chi tiết đối chiếu thông tin CV với yêu cầu công việc.</DialogDescription></DialogHeader>
         {selected && <div className="max-h-[60dvh] space-y-4 overflow-y-auto overscroll-contain pr-1 text-sm leading-6">
-          <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${alignmentInfo[selected.skill.semantic_alignment].tone}`}>{alignmentInfo[selected.skill.semantic_alignment].label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${alignmentInfo[selected.skill.semantic_alignment].tone}`}>{alignmentInfo[selected.skill.semantic_alignment].label}</span>
+            {selected.skill.required_proficiency >= 1 && selected.skill.required_proficiency <= 5 && (
+              <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                Mức JD yêu cầu {selected.skill.required_proficiency.toLocaleString('vi-VN')}/5
+              </span>
+            )}
+          </div>
           {selected.relatedName && selected.skill.matched_cv_skill_id !== selected.skill.jd_skill_id && <p><span className="text-muted-foreground">Kỹ năng liên quan trong CV: </span><strong>{selected.relatedName}</strong></p>}
           {selected.skill.context_job && <div><h4 className="mb-1 font-medium">Ứng dụng trong công việc</h4><p className="whitespace-pre-wrap break-words text-muted-foreground">{selected.skill.context_job}</p></div>}
-          <div><h4 className="mb-2 font-medium">Thông tin từ CV</h4>
-            {selected.skill.cv_evidence_spans?.length ? <ul className="space-y-3 border-l-2 border-brand-orange/30 pl-3 text-muted-foreground">
-              {selected.skill.cv_evidence_spans.map((span, index) => <li key={index} className="whitespace-pre-wrap break-words">“{span}”</li>)}
-            </ul> : <p className="text-muted-foreground">Chưa tìm thấy trích dẫn tương ứng. Bạn có thể bổ sung dự án hoặc kinh nghiệm liên quan vào CV nếu có.</p>}
+          <div className="grid gap-4 rounded-xl border bg-muted/25 p-4 sm:grid-cols-2">
+            <DocumentEvidence title="Yêu cầu trong JD" quotes={distinctQuotes(jobRequirementQuotes(selected.skill))}
+              empty="Chưa có trích dẫn từ JD." />
+            <DocumentEvidence title="Căn cứ trong CV" quotes={distinctQuotes(selected.skill.cv_evidence_spans ?? [])}
+              empty="Chưa tìm thấy nội dung tương ứng trong CV." />
           </div>
         </div>}
       </DialogContent>

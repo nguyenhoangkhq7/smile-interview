@@ -37,7 +37,7 @@ export function InterviewProgressStepper({
       number: 2,
       title: 'Đối chiếu kỹ năng',
       subtitle: analyzing
-        ? 'AI đang phân tích...'
+        ? 'Xem tiến độ phân tích'
         : hasAssessment
         ? 'Đã có kết quả'
         : 'So sánh CV với công việc',

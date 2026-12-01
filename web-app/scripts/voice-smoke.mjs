@@ -4,6 +4,11 @@ import puppeteer from 'puppeteer';
 
 const base = process.argv[2] || 'http://localhost:3217';
 const unconfigured = process.argv.includes('--unconfigured');
+const tokenUnavailable = process.argv.includes('--avatar-token-failure');
+const startupFailure = process.argv.includes('--avatar-startup-failure');
+const disconnect = process.argv.includes('--avatar-disconnect');
+const disconnectDuringStt = process.argv.includes('--avatar-disconnect-during-stt');
+const browserFallback = unconfigured || tokenUnavailable || startupFailure || disconnect || disconnectDuringStt;
 const id = 'voice-smoke';
 const report = { objectives: [{ objective_id: 'o1', skill_id: 'postgresql', claim: 'SQL', jd_evidence_spans: [],
   assessment: 'NOT_ASSESSED', stop_reason: null, strengths: [], weaknesses: [], evidence: [] }], termination_reason: null };
@@ -12,8 +17,10 @@ const firstSession = { schema_version: 2, session_id: id, state_version: 1, is_f
   pending_turn: { turn_id: 't1', objective_id: 'o1', mode: 'TECHNICAL_EXPLANATION',
     question: 'Bạn xử lý transaction như thế nào?' }, turns: [], report };
 let session = null;
-const errors = [], answers = [], transcriptions = [], speeches = [], requests = [];
+const errors = [], answers = [], transcriptions = [], speeches = [], requests = [], avatarRequests = [];
 let failRecognition = false;
+let releaseRecording;
+const recordingGate = new Promise(resolve => { releaseRecording = resolve; });
 const browser = await puppeteer.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader'] });
 let testPage;
 try {
@@ -28,10 +35,18 @@ try {
     localStorage.setItem('auth-storage', JSON.stringify({ state: { user: { id: 'test', username: 'Test', role: 'USER' },
       token: `e30.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.fixture`, isAuthenticated: true }, version: 0 }));
     const context = new AudioContext();
+    window.__browserSpeech = [];
+    let microphoneStarts = 0;
     navigator.mediaDevices.getUserMedia = async () => {
       const stream = context.createMediaStreamDestination().stream;
       window.__voiceStream = stream;
+      window.__microphoneStarts = ++microphoneStarts;
       return stream;
+    };
+    const startAudio = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer) window.__browserSpeech.push({ sampleRate: this.buffer.sampleRate, duration: this.buffer.duration });
+      return startAudio.apply(this, args);
     };
     Object.getPrototypeOf(context.audioWorklet).addModule = async () => {};
     window.AudioWorkletNode = class extends GainNode {
@@ -50,32 +65,39 @@ try {
     if (url.pathname.endsWith('/interview/start')) {
       const config = JSON.parse(request.postData());
       assert.equal(config.interaction_mode, 'VOICE', 'The setup choice is sent to the server');
-      session = { ...firstSession, config };
+      session = { ...firstSession, config: { ...firstSession.config, ...config } };
       return send(session);
     }
     if (url.pathname.endsWith('/voice/config')) return send({ enabled: true, format: 'pcm', sample_rate: 24000,
       avatar: { provider: 'simli', configured: !unconfigured, sample_rate: 16000 } });
     if (url.pathname.endsWith('/voice/avatar-session')) {
-      assert.equal(JSON.parse(request.postData()).turn_id, session.pending_turn.turn_id);
-      return send({ session_token: 'simli-fixture-token' });
+      const payload = JSON.parse(request.postData()); avatarRequests.push(payload);
+      assert.equal(payload.turn_id, session.pending_turn.turn_id);
+      if (tokenUnavailable) return send({ message: 'Simli đang gián đoạn.' }, 503);
+      return send({ session_token: startupFailure ? 'simli-fixture-unavailable' : 'simli-fixture-token' });
     }
     if (url.pathname.endsWith('/voice/speech')) {
       const payload = JSON.parse(request.postData()); speeches.push(payload);
       assert.equal(payload.turn_id, session.pending_turn.turn_id);
       assert.equal('text' in payload, false, 'The client cannot choose arbitrary paid TTS input');
-      return request.respond({ status: 200, headers: { ...headers, 'content-type': 'audio/pcm', 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000' }, body: Buffer.alloc(24000 * 2 * 3) });
+      const sampleRate = browserFallback && payload.turn_id === 't2' ? 44100 : 24000;
+      return request.respond({ status: 200, headers: { ...headers, 'content-type': 'audio/pcm', 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': String(sampleRate) }, body: Buffer.alloc(sampleRate * 2 * 3) });
     }
     if (url.pathname.endsWith('/voice/transcribe')) {
       const payload = JSON.parse(request.postData()); transcriptions.push(payload);
       assert.equal(Buffer.from(payload.audio, 'base64').toString('ascii', 0, 4), 'RIFF');
       if (failRecognition) { failRecognition = false; return send({ message: 'Nhận diện đang lỗi thử nghiệm.' }, 503); }
       assert.ok(['preview', 'final'].includes(payload.phase));
-      return send({ phase: payload.phase, review_required: payload.phase === 'final' && payload.turn_id === 't3',
+      const result = { phase: payload.phase, review_required: payload.phase === 'final' && payload.turn_id === 't3',
         verification: payload.phase === 'preview' ? 'not_requested' : payload.turn_id === 't3' ? 'disagreed' : 'agreed',
         alternative_text: payload.turn_id === 't3' ? 'Em dùng reduce để cộng các phần tử và kiểm tra mảng rỗng.' : undefined,
         text: payload.turn_id === 't3'
         ? 'Em duyệt từng phần tử, cộng vào tổng và kiểm tra mảng rỗng.'
-        : 'Em dùng transaction để bảo đảm tính nhất quán.' });
+        : 'Em dùng transaction để bảo đảm tính nhất quán.' };
+      if (disconnectDuringStt && payload.turn_id === 't1' && payload.phase === 'final') {
+        return recordingGate.then(() => send(result));
+      }
+      return send(result);
     }
     if (url.pathname.endsWith('/interview/respond')) {
       const payload = JSON.parse(request.postData()); answers.push(payload);
@@ -107,6 +129,9 @@ try {
   await click('Bắt đầu phỏng vấn');
   await page.waitForSelector('[data-interview-mode="VOICE"]');
   assert.equal(await page.$('textarea'), null, 'Voice mode has no text answer box');
+  assert.equal(await page.$('button::-p-text(Hỏi làm rõ đề bài)'), null, 'Voice mode has no clarify button');
+  assert.equal(await page.$('button::-p-text(Xin gợi ý nhỏ)'), null, 'Voice mode has no hint button');
+  assert.equal(await page.$('.animate-spin'), null, 'Voice mode has no spinning loader');
   assert.match(await page.$eval('[aria-label="Nội dung câu hỏi"]', node => node.textContent), /Bạn xử lý transaction như thế nào/);
   assert.equal(await page.$$('section[aria-label="Câu hỏi của AI"]').then(nodes => nodes.length), 1, 'Exactly one AI question panel');
   await page.waitForNetworkIdle({ idleTime: 300 });
@@ -125,17 +150,56 @@ try {
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('[data-interview-mode="VOICE"]');
   assert.equal(speeches.length, 0, 'Reload preserves the channel but never auto-opens the microphone');
-  if (unconfigured) {
+  if (browserFallback) {
     await click('Bắt đầu trò chuyện');
-    await page.waitForSelector('[role="alert"]');
-    assert.ok(await page.$eval('[role="alert"]', element => element.textContent.includes('Simli')));
-    assert.equal(await page.evaluate(() => window.__voiceStream), undefined, 'Missing credentials must not open the microphone');
-    assert.equal(speeches.length, 0); assert.equal(transcriptions.length, 0);
-    assert.ok(!requests.some(url => new URL(url).pathname.includes('/models/')));
-    console.log('PASS: missing Simli configuration is actionable, with no microphone, TTS charges or old avatar fallback.');
+    if (disconnect || disconnectDuringStt) {
+      await page.waitForSelector('video[data-ready="true"]');
+      await page.waitForSelector('::-p-text(Người phỏng vấn đang nói)');
+      if (disconnectDuringStt) {
+        await feed();
+        await page.waitForSelector('::-p-text(Đang nhận diện lời nói…)');
+        await page.$eval('video', video => {
+          const stream = video.srcObject;
+          const [track] = stream.getVideoTracks();
+          stream.removeTrack(track);
+          stream.dispatchEvent(new MediaStreamTrackEvent('removetrack', { track }));
+        });
+      } else {
+        await page.evaluate(() => window.__simliDisconnect());
+      }
+    }
+    await page.waitForSelector('::-p-text(Phát giọng đọc trên trình duyệt)');
+    if (!disconnectDuringStt) {
+      await page.waitForFunction(() => window.__browserSpeech.some(audio => audio.sampleRate === 24000 && audio.duration > 0));
+    }
+    assert.equal(await page.$('video[data-ready="true"]'), null);
+    assert.equal(speeches.length, 1, 'Fallback reuses the active TTS request');
+    assert.equal(avatarRequests.length, unconfigured ? 0 : 1);
+    assert.equal(await page.evaluate(() => window.__microphoneStarts), 1);
+    if (disconnectDuringStt) {
+      await page.waitForSelector('::-p-text(Đang nhận diện lời nói…)');
+      assert.equal(await page.evaluate(() => window.__voiceStream.getAudioTracks()[0].readyState), 'live');
+      releaseRecording();
+    } else await feed();
+    await page.waitForSelector('[data-answered-count="1"]');
+    assert.equal(answers.length, 1);
+    assert.equal(answers[0].turn_id, 't1');
+    assert.equal(answers[0].candidate_response, 'Em dùng transaction để bảo đảm tính nhất quán.');
+    assert.equal(transcriptions.filter(item => item.turn_id === 't1' && item.phase === 'final').length, 1);
+    await page.waitForFunction(() => window.__browserSpeech.some(audio => audio.sampleRate === 44100 && audio.duration > 0));
+    assert.equal(speeches.filter(item => item.turn_id === 't1').length, 1);
+    assert.equal(await page.evaluate(() => window.__microphoneStarts), 1, 'Fallback keeps the same microphone');
+    await click('Tùy chỉnh cuộc trò chuyện');
+    await click('Kết thúc phiên');
+    await click('Kết thúc lượt');
+    await page.waitForFunction(() => window.__voiceStream.getAudioTracks()[0].readyState === 'ended');
+    assert.deepEqual(errors, []);
+    console.log('PASS: browser TTS, existing STT, and answer submission survive unavailable Simli.');
   } else {
   await click('Bắt đầu trò chuyện');
   await page.waitForSelector('video[data-ready="true"]');
+  assert.equal(await page.$('.animate-spin'), null, 'Voice room never displays a spinning loader');
+  assert.equal(await page.$('[role="dialog"]'), null, 'Voice room does not open a blocking loading dialog');
   await page.waitForSelector('::-p-text(Người phỏng vấn đang nói)');
   await feed();
   await page.waitForSelector('[data-answered-count="1"]');

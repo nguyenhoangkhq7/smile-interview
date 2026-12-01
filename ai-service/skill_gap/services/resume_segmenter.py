@@ -1,6 +1,7 @@
 import re
 from typing import List, Optional, Tuple
 from pydantic import BaseModel
+from app.provider_routing import ProviderUnavailable
 from skill_gap.domain.models import JobBlock, SpanMapping, SegmenterOutput, ExtractedCVSkill, UNASSIGNED_JOB_ID
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
@@ -116,6 +117,8 @@ CV Text:
 """
         try:
             extracted_jobs = self.llm_client.complete(extraction_prompt, JobBlockExtraction)
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             return SegmenterOutput(
                 job_blocks=[],
@@ -239,6 +242,8 @@ Return the mapping for ALL provided spans exactly.
                     mappings.append(llm_map[s])
                 else:
                     mappings.append(SpanMapping(span=s, job_id=UNASSIGNED_JOB_ID))
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             flags.append(f"llm_span_mapping_failed:{str(e)}")
             degraded = True

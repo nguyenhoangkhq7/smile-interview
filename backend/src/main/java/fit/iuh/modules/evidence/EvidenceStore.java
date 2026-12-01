@@ -6,7 +6,8 @@ import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.entity.SessionTurn;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.repository.SessionTurnRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-@Service @RequiredArgsConstructor
+@Service
 public class EvidenceStore {
     private final InterviewRunRepository runs;
     private final InterviewCommandRepository commands;
@@ -26,6 +27,27 @@ public class EvidenceStore {
     private final SessionTurnRepository turns;
     private final EvidenceJson json;
     private final EvidenceAdmission admission;
+    private final ApplicationEventPublisher events;
+
+    @Autowired
+    public EvidenceStore(InterviewRunRepository runs, InterviewCommandRepository commands,
+                         SessionRepository sessions, SessionTurnRepository turns,
+                         EvidenceJson json, EvidenceAdmission admission,
+                         ApplicationEventPublisher events) {
+        this.runs = runs;
+        this.commands = commands;
+        this.sessions = sessions;
+        this.turns = turns;
+        this.json = json;
+        this.admission = admission;
+        this.events = events;
+    }
+
+    EvidenceStore(InterviewRunRepository runs, InterviewCommandRepository commands,
+                  SessionRepository sessions, SessionTurnRepository turns,
+                  EvidenceJson json, EvidenceAdmission admission) {
+        this(runs, commands, sessions, turns, json, admission, event -> {});
+    }
 
     public record Commit(String sessionId, long expectedVersion, UUID requestId,
                          String requestHash, JsonNode config, JsonNode result) {}
@@ -76,6 +98,7 @@ public class EvidenceStore {
         run.setGradingAttempt(0);
         runs.save(run);
         saveReceipt(new Commit(id, answer.expectedVersion(), answer.requestId(), hash, null, null), run.getPublicJson());
+        events.publishEvent(new GradingQueuedEvent(id));
         return json.read(run.getPublicJson());
     }
 

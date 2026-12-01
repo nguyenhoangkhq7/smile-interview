@@ -39,6 +39,32 @@ def test_rewrite_preserves_contract_and_reviewer_checks_repaired_task():
     assert provider.review_question(json.dumps({"question": question.text})).verdict == "WRONG_SKILL"
 
 
+@pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
+def test_focused_clarification_generates_only_text_under_the_prior_contract(interaction_mode):
+    lm = dspy.utils.DummyLM([{"text": "Với truy vấn trên, điều kiện trạng thái ảnh hưởng thế nào đến khách chưa có đơn?"}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
+    question = provider.question(json.dumps({
+        "action": "CLARIFY",
+        "interaction_mode": interaction_mode,
+        "objective": {"skill_id": "sql", "criteria": [{"criterion_id": "c1", "description": "Giữ khách chưa có đơn"}]},
+        "required_question_contract": {
+            "mode": "TECHNICAL_EXPLANATION", "criterion_ids": ["c1"], "depth": 2, "evidence_scope": "orders",
+        },
+        "history": [{"question": "Em dùng truy vấn nào để giữ khách chưa có đơn?", "answer": "Em dùng LEFT JOIN."}],
+        "clarification_focus": {"criterion_id": "c1", "missing_details": ["Tác động của bộ lọc trạng thái"]},
+        "candidate_background": "UNRELATED_ANDROID_EXPERIENCE",
+    }, ensure_ascii=False))
+
+    assert (question.mode, question.depth, question.criterion_ids, question.evidence_scope) == (
+        "TECHNICAL_EXPLANATION", 2, ["c1"], "orders",
+    )
+    assert len(lm.history) == 1
+    prompt = lm.history[0]["messages"][-1]["content"]
+    assert "Em dùng LEFT JOIN." in prompt and "Tác động của bộ lọc trạng thái" in prompt
+    assert "UNRELATED_ANDROID_EXPERIENCE" not in prompt and interaction_mode in prompt
+
+
 def test_judge_retry_exposes_numbered_evidence_for_single_paragraph():
     from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
 

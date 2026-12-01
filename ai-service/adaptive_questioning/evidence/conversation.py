@@ -9,6 +9,13 @@ ACKNOWLEDGMENT = "Cảm ơn bạn, mình đã ghi nhận câu trả lời."
 INABILITY_ACKNOWLEDGMENT = "Cảm ơn bạn đã chia sẻ."
 _SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 _MIN_TRIMMED_FEEDBACK_CHARS = 20
+_ASSESSMENT_FEEDBACK_REQUEST = re.compile(
+    r"[?？]|(?:^|[.!,:;–—]\s*)(?:"
+    r"(?:(?:bạn|em|anh|chị)\s+)?(?:hãy|vui lòng)|(?:xin )?mời (?:bạn|em|anh|chị)|"
+    r"(?:bạn|em|anh|chị)\s+(?:cần|nên|thử|có thể|chưa)|"
+    r"(?:cho|chia sẻ|giải thích|mô tả|nêu)\s+(?:mình|tôi|thêm|rõ|cụ thể))\b",
+    re.IGNORECASE,
+)
 
 _KNOWN_ACRONYMS = {
     "sql": "SQL",
@@ -89,6 +96,16 @@ def fit_feedback_length(
     return ACKNOWLEDGMENT
 
 
+def format_candidate_feedback(
+    text: str, *, max_length: int = MAX_FEEDBACK_LENGTH, allow_sentence_trim: bool = False,
+) -> str:
+    """Keep questions and requests out of the assessment acknowledgment."""
+    formatted = fit_feedback_length(text, max_length=max_length, allow_sentence_trim=allow_sentence_trim)
+    if not allow_sentence_trim and _ASSESSMENT_FEEDBACK_REQUEST.search(formatted):
+        return ACKNOWLEDGMENT
+    return formatted
+
+
 def turn_introduction(snapshot: Snapshot, turn: Turn) -> str:
     if not snapshot.turns:
         return ""
@@ -124,7 +141,7 @@ def brief_feedback(
         return INABILITY_ACKNOWLEDGMENT
     if judgment is None or judgment.feedback_contains_hint:
         return ACKNOWLEDGMENT
-    return fit_feedback_length(
+    return format_candidate_feedback(
         judgment.feedback,
         max_length=max_length,
         allow_sentence_trim=allow_sentence_trim,

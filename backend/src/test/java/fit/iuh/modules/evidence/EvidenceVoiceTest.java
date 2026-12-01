@@ -239,4 +239,31 @@ class EvidenceVoiceTest {
         // 120s deadline + 9 remaining questions * 18s = 282s
         assertThat(length).isBetween(275L, 285L);
     }
+
+    @Test void ackUsesServerWhitelistWithLongCacheAndBlocksTextOrFinishedSessions() {
+        state();
+        var output = new MockHttpServletResponse();
+        controller.ack("s", user, new EvidenceVoiceController.AckRequest("ANSWER_ACK_1"), output);
+        verify(voice).speech(Map.of(
+                "text", "Được rồi, để mình xem nhanh câu trả lời vừa rồi nhé.",
+                "cache_ttl", "long"), output);
+
+        clearInvocations(voice);
+        assertThatThrownBy(() -> controller.ack("s", user, new EvidenceVoiceController.AckRequest("ARBITRARY"), output))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(400));
+        verifyNoInteractions(voice);
+
+        when(interviews.read("s", user)).thenReturn(json.read("{\"config\":{\"interaction_mode\":\"TEXT\"}}"));
+        assertThatThrownBy(() -> controller.ack("s", user, new EvidenceVoiceController.AckRequest("INTRO_ACK"), output))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
+        verifyNoInteractions(voice);
+
+        when(interviews.read("s", user)).thenReturn(json.read("""
+            {"state_version":5,"config":{"interaction_mode":"VOICE"},"is_finished":true,
+             "conversation":{"phase":"FINISHED"}}
+            """));
+        assertThatThrownBy(() -> controller.ack("s", user, new EvidenceVoiceController.AckRequest("ANSWER_ACK_2"), output))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
+        verifyNoInteractions(voice);
+    }
 }

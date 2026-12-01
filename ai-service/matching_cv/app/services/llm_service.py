@@ -6,6 +6,7 @@ import logging
 import os
 
 from app.ai_runtime import model_value, openrouter_id
+from app.provider_routing import ProviderUnavailable, background_chat, background_key
 import re
 from typing import Any, Dict, List, Optional
 from openai import AsyncOpenAI
@@ -58,6 +59,8 @@ class LLMService:
             api_key=self.api_key or "not_configured",
             base_url=self.base_url,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
     async def test_connection(self) -> Dict[str, Any]:
@@ -68,7 +71,7 @@ class LLMService:
         may precede content.
         """
         # 1. Validate API Key configuration
-        current_key = settings.OPENROUTER_API_KEY
+        current_key = background_key(settings.OPENROUTER_API_KEY)
         if not current_key or current_key.strip() in [
             "",
             "your_openrouter_api_key_here",
@@ -84,6 +87,8 @@ class LLMService:
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
         model_to_use = settings.OPENROUTER_MODEL or self.model
@@ -94,7 +99,7 @@ class LLMService:
         try:
             # First attempt: Try disabling reasoning for fast, cheap ping test
             try:
-                chat_completion = await client.chat.completions.create(
+                chat_completion = await background_chat(client,
                     model=model_to_use,
                     messages=[
                         {"role": "user", "content": prompt},
@@ -103,9 +108,11 @@ class LLMService:
                     max_tokens=150,
                     extra_body={"reasoning": {"effort": "none"}},
                 )
+            except ProviderUnavailable:
+                raise
             except Exception:
                 # Fallback: standard call if model doesn't support reasoning parameter
-                chat_completion = await client.chat.completions.create(
+                chat_completion = await background_chat(client,
                     model=model_to_use,
                     messages=[
                         {"role": "user", "content": prompt},
@@ -160,7 +167,7 @@ class LLMService:
             EXPLICIT_SKILL_SYSTEM_PROMPT_EN,
         )
 
-        current_key = settings.OPENROUTER_API_KEY
+        current_key = background_key(settings.OPENROUTER_API_KEY)
         if not current_key or current_key.strip() in [
             "",
             "your_openrouter_api_key_here",
@@ -197,6 +204,8 @@ class LLMService:
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
         model_to_use = settings.OPENROUTER_MODEL or self.model
@@ -221,15 +230,17 @@ class LLMService:
 
         try:
             try:
-                response = await client.chat.completions.create(
+                response = await background_chat(client,
                     model=model_to_use,
                     messages=messages,
                     temperature=0.0,
                     response_format={"type": "json_object"},
                     extra_body={"reasoning": {"effort": "none"}},
                 )
+            except ProviderUnavailable:
+                raise
             except Exception:
-                response = await client.chat.completions.create(
+                response = await background_chat(client,
                     model=model_to_use,
                     messages=messages,
                     temperature=0.0,
@@ -379,7 +390,7 @@ class LLMService:
                 },
             }
 
-        current_key = settings.OPENROUTER_API_KEY
+        current_key = background_key(settings.OPENROUTER_API_KEY)
         if not current_key or current_key.strip() in [
             "",
             "your_openrouter_api_key_here",
@@ -393,6 +404,8 @@ class LLMService:
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
         # Build user message: if effective_explicit is provided, include ALREADY EXPLICIT section
@@ -433,15 +446,17 @@ class LLMService:
 
         try:
             try:
-                response = await client.chat.completions.create(
+                response = await background_chat(client,
                     model=model_to_use,
                     messages=messages,
                     temperature=temp_to_use,
                     response_format={"type": "json_object"},
                     extra_body={"reasoning": {"effort": "none"}},
                 )
+            except ProviderUnavailable:
+                raise
             except Exception:
-                response = await client.chat.completions.create(
+                response = await background_chat(client,
                     model=model_to_use,
                     messages=messages,
                     temperature=temp_to_use,
@@ -609,7 +624,7 @@ class LLMService:
             {"role": "user", "content": user_content},
         ]
 
-        current_key = settings.OPENROUTER_API_KEY
+        current_key = background_key(settings.OPENROUTER_API_KEY)
         if not current_key or current_key.strip() in [
             "",
             "your_openrouter_api_key_here",
@@ -623,6 +638,8 @@ class LLMService:
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
+            max_retries=0,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
         verifier_env_model = (
@@ -633,14 +650,16 @@ class LLMService:
         temp_to_use = 0.0 if temperature is None else float(temperature)
 
         try:
-            response = await client.chat.completions.create(
+            response = await background_chat(client,
                 model=model_to_use,
                 messages=messages,
                 temperature=temp_to_use,
                 response_format={"type": "json_object"},
             )
+        except ProviderUnavailable:
+            raise
         except Exception:
-            response = await client.chat.completions.create(
+            response = await background_chat(client,
                 model=model_to_use,
                 messages=messages,
                 temperature=temp_to_use,

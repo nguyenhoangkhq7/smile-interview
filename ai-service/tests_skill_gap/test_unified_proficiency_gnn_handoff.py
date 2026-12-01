@@ -10,8 +10,12 @@ Ensures:
 """
 from __future__ import annotations
 
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.analysis_progress import Phase, Step, report_async_step
 from main import create_app
 from matching_cv.app.container import MatchedDocuments
 from matching_cv.app.schemas.module1 import Module1Output
@@ -21,7 +25,8 @@ from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, MatchRes
 from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 
 
-def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score(monkeypatch):
+@pytest.mark.parametrize("stream", [False, True])
+def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score(monkeypatch, stream):
     captured: dict[str, object] = {}
 
     def fail_if_backward_injection_called(*args, **kwargs):
@@ -31,6 +36,7 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
         cv_text: str, jd_text: str, *, include_compatibility_score: bool = False
     ) -> MatchedDocuments:
         captured["include_compatibility_score"] = include_compatibility_score
+        await report_async_step(Phase.MATCHING, Step.EXTRACT_SKILLS)
         return MatchedDocuments(
             cv_text=cv_text,
             jd_text=jd_text,
@@ -87,6 +93,7 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
 
     res = client.post(
         "/api/v1/pipeline/analyze",
+        headers={"Accept": "application/x-ndjson"} if stream else {},
         json={
             "analysis_id": "decoupled-m1-m2-01",
             "cv_text": (
@@ -101,7 +108,19 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
         },
     )
     assert res.status_code == 200
-    body = res.json()
+    if stream:
+        assert res.headers["content-type"] == "application/x-ndjson"
+        *events, body = map(json.loads, res.text.splitlines())
+        assert events == [
+            {"phase": "MATCHING"},
+            {"phase": "MATCHING", "step": "EXTRACT_SKILLS"},
+            {"phase": "SKILL_GAPS"},
+            {"phase": "SKILL_GAPS", "step": "PREPARE_EVIDENCE"},
+            {"phase": "SKILL_GAPS", "step": "ESTIMATE_PROFICIENCY"},
+            {"phase": "SKILL_GAPS", "step": "DETECT_GAPS"},
+        ]
+    else:
+        body = res.json()
     assert captured.get("include_compatibility_score") is True
     assert set(body["report"].keys()) == {"matching_score", "degraded", "cv_skills"}
     assert body["report"]["matching_score"] == 0.7314

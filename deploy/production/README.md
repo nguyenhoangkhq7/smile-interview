@@ -70,6 +70,17 @@ Sau release đầu, chạy `certbot renew --dry-run` và kiểm tra timer gia h�
 
 ## 4. Diễn tập và vận hành
 
+### Chuyển tuyến OpenRouter
+
+- Trong SecureString `/smile/production/ai-service`, giữ `OPENROUTER_API_KEY` làm khóa chính. Có thể đặt `OPENROUTER_BACKGROUND_API_KEY` với trần chi tiêu riêng cho matching và skill gap. Hai khóa OpenRouter có thể dùng chung số dư tài khoản.
+- Khởi đầu với `EVIDENCE_LIVE_CONCURRENCY=6`, `AI_BACKGROUND_CONCURRENCY=3` và `AI_VOICE_CONCURRENCY=2`. Số suất tính theo tiến trình `ai-service`. Tạo blueprint và chuẩn bị kiểm chứng chia sẻ suất nền. `EVIDENCE_BLUEPRINT_CONCURRENCY` giới hạn thêm riêng hai thao tác này. Rà soát lại tổng số suất nếu tăng số tiến trình hoặc replica.
+- Đặt `AI_INTERVIEW_FALLBACK_MODEL=deepseek/deepseek-v4.1-flash-1017` và `AI_INTERVIEW_FALLBACK_API_KEY` bằng khóa DeepSeek Platform để dùng DeepSeek trực tiếp với số dư riêng. Ứng dụng gửi `deepseek-flash`, tên API mà DeepSeek hiện ánh xạ tới phiên bản V4.1 Flash 1017. DeepSeek có thể cập nhật phiên bản phía sau tên API này. Kiểm thử model với schema và rubric phỏng vấn trên staging. [Tài liệu API DeepSeek](https://api-docs.deepseek.com/)
+- Release kiểm tra cấu hình trong image mới trước khi thay container và kiểm tra lại sau khi container khởi động. Thiếu khóa, dùng giá trị mẫu hoặc chọn sai model đều làm bước kiểm tra thất bại. Bước này chạy ngoại tuyến. Để chủ động tắt fallback, đặt `AI_INTERVIEW_FALLBACK_REQUIRED=false` và xóa cả hai biến fallback khỏi SecureString, sau đó triển khai lại.
+- Hai biến fallback cần có giá trị để bật chuyển tuyến. `AI_INTERVIEW_PRIMARY_TIMEOUT_SECONDS` mặc định 18 giây, còn `AI_INTERVIEW_TIMEOUT_SECONDS` mặc định 50 giây cho một lượt điều phối DSPy. Các request đã có deadline ngắn hơn giữ giới hạn đó.
+- Trên staging, dùng API giả lập để trả `503` từ OpenRouter, rồi thử sinh câu hỏi và chấm một câu trả lời. Đọc lại kết quả và kiểm tra chỉ có một bản ghi cho lượt đã nộp. Khi OpenRouter giả lập phục hồi, kiểm tra hệ thống quay về tuyến chính sau khoảng chờ 30 giây. Log `ai.interview.fallback` ghi lần chuyển tuyến. Log `interview.fallback.result` ghi kết quả gọi model, độ trễ và token do nhà cung cấp báo về. Có thể kiểm tra DNS và TLS tới `api.deepseek.com` trên EC2 mà không gửi yêu cầu suy luận.
+
+### Phát hành và phục hồi
+
 - **Checksum sai** — Trên hạ tầng mới trước khi mở cho người dùng, thử lần chạy đầu với file test sai ở object key đã định. SSM `prepare` phải fail trước khi đổi container. Khôi phục đúng S3 object version, chạy lại và kiểm tra checksum thành công. Sau khi model đã được cache, EC2 kiểm tra file local theo checksum mỗi lần deploy.
 - **API lỗi sau cập nhật** — Sau release đầu thành công, trước khi nhận traffic thật, tạo PR diễn tập cho smoke GNN trả exit code 1 trong candidate. Merge và chạy thủ công. Kiểm tra run báo lỗi, API chạy lại image digest trước, file upload thử còn đọc được và domain web giữ nguyên deployment ID. Revert commit diễn tập, deploy lại. Khi đạt, đặt **repository variable** `PRODUCTION_CD_ENABLED=true`.
 - **Rollback** — Chạy lại workflow trên `main`, nhập đủ 40 ký tự Git SHA của release thành công. Pipeline lấy artifact và Vercel deployment đã lưu cho SHA đó, chuẩn bị lại EC2, kiểm tra API rồi chuyển frontend. Rollback giữ volume uploads, cache SBERT và dữ liệu RDS. Thiết kế migration theo expand/contract để backend cũ đọc được schema mới. Với migration phá vỡ tương thích, lập lịch bảo trì và kiểm thử phục hồi RDS riêng trước khi merge.

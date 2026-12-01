@@ -165,4 +165,24 @@ class EvidenceStoreTest {
         verify(turns, times(1)).save(savedCaptor.capture());
         assertThat(savedCaptor.getValue().getExternalTurnId()).isEqualTo("t-2");
     }
+
+    @Test void acceptAnswerPublishesGradingQueuedEventForImmediateWorkerWakeup() {
+        var published = new java.util.ArrayList<Object>();
+        var publishingStore = new EvidenceStore(runs, commands, sessions, turns, json,
+                mock(EvidenceAdmission.class), published::add);
+        var run = existing(1);
+        run.setPublicJson("""
+            {"schema_version":2,"session_id":"session","state_version":1,"is_finished":false,
+             "pending_turn":{"turn_id":"t-1","mode":"TECHNICAL_EXPLANATION","question":"Q1"}}
+            """);
+        run.setSnapshotJson("""
+            {"schema_version":2,"session_id":"session","state_version":1,"is_finished":false,
+             "deadline_at":"2099-01-01T00:00:00Z","config":{"interaction_mode":"VOICE"},
+             "pending_turn":{"turn_id":"t-1","mode":"TECHNICAL_EXPLANATION","question":{"text":"Q1"}}}
+            """);
+        when(runs.findById("session")).thenReturn(Optional.of(run));
+        var answer = new EvidenceDtos.Answer(UUID.randomUUID(), "t-1", 1, "Em dùng index.");
+        publishingStore.acceptAnswer("session", answer, java.time.Instant.parse("2026-12-01T00:00:00Z"));
+        assertThat(published).containsExactly(new GradingQueuedEvent("session"));
+    }
 }

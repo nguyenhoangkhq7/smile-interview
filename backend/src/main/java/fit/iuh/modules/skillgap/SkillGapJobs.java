@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.admin.aipolicy.service.AiPolicyConfigService;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -37,7 +39,7 @@ public class SkillGapJobs {
     private String pipelineVersion;
 
     record Input(String cv, String jd, String skills, String report, String cachedKey, long cachedRevision, boolean fixed) {}
-    public record Status(UUID job_id, String status, JsonNode result) {}
+    public record Status(UUID job_id, String status, JsonNode result, Phase phase, String step) {}
     public record Submission(JsonNode cached, Status job) {}
     record Claim(UUID id, String session, UUID owner, String key, int attempt, UUID token, long runtimeRevision) {}
 
@@ -74,7 +76,7 @@ public class SkillGapJobs {
         long revision = aiPolicy.revision();
         String key = key(in);
         var existing = db.query("""
-            SELECT id,status,result_json FROM skill_gap_jobs
+            SELECT id,status,result_json,phase,step FROM skill_gap_jobs
             WHERE session_id=? AND owner_id=? AND input_key=? AND status IN ('PENDING','RUNNING')
             """, this::statusRow, session, owner, key);
         if (!existing.isEmpty()) return new Submission(null, existing.getFirst());
@@ -94,12 +96,12 @@ public class SkillGapJobs {
         UUID id = UUID.randomUUID();
         db.update("INSERT INTO skill_gap_jobs(id, session_id, owner_id, input_key, status) VALUES (?,?,?,?,'PENDING')",
                 id, session, owner, key);
-        return new Submission(null, new Status(id, "PENDING", null));
+        return new Submission(null, new Status(id, "PENDING", null, null, null));
     }
 
     public Status status(String session, UUID owner, UUID job) {
         return db.query("""
-            SELECT j.id,j.status,j.result_json FROM skill_gap_jobs j JOIN sessions s ON s.id=j.session_id
+            SELECT j.id,j.status,j.result_json,j.phase,j.step FROM skill_gap_jobs j JOIN sessions s ON s.id=j.session_id
             WHERE j.id=? AND j.session_id=? AND j.owner_id=? AND s.user_id=?
             """, this::statusRow, job, session, owner, owner).stream().findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Analysis job not found"));
@@ -107,8 +109,12 @@ public class SkillGapJobs {
 
     private Status statusRow(ResultSet rs, int row) throws SQLException {
         String result = rs.getString("result_json");
+        String status = rs.getString("status");
+        String phase = "RUNNING".equals(status) ? rs.getString("phase") : null;
         try {
-            return new Status(rs.getObject("id", UUID.class), rs.getString("status"), result == null ? null : json.readTree(result));
+            return new Status(rs.getObject("id", UUID.class), status,
+                    result == null ? null : json.readTree(result), phase == null ? null : Phase.valueOf(phase),
+                    phase == null ? null : rs.getString("step"));
         } catch (JsonProcessingException ex) { throw new SQLException("Invalid stored analysis", ex); }
     }
 
@@ -126,7 +132,7 @@ public class SkillGapJobs {
                       (status='RUNNING' AND lease_until<=now() AND attempts<?)
                 ORDER BY priority_at NULLS LAST, available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             )
-            UPDATE skill_gap_jobs j SET status='RUNNING', attempts=attempts+1, priority_at=NULL,
+            UPDATE skill_gap_jobs j SET status='RUNNING', attempts=attempts+1, priority_at=NULL, phase=NULL, step=NULL,
                 claim_token=?, claimed_at=clock_timestamp(), finished_at=NULL,
                 lease_until=clock_timestamp()+make_interval(secs => ?)
             FROM candidate c WHERE j.id=c.id
@@ -135,6 +141,13 @@ public class SkillGapJobs {
             """, (rs, n) -> new Claim(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
                 rs.getString(4), rs.getInt(5), rs.getObject(6, UUID.class), rs.getLong(7)),
                 MAX_ATTEMPTS, UUID.randomUUID(), leaseSeconds).stream().findFirst().orElse(null);
+    }
+
+    void updateProgress(Claim job, Progress progress) {
+        db.update("""
+            UPDATE skill_gap_jobs SET phase=?, step=?
+            WHERE id=? AND status='RUNNING' AND claim_token=? AND lease_until>clock_timestamp()
+            """, progress.phase().name(), progress.step(), job.id(), job.token());
     }
 
     @Transactional

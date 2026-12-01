@@ -30,11 +30,14 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -44,6 +47,15 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
+    private static final Map<String, String> AVATAR_EXTENSIONS = Map.of(
+            "image/jpeg", ".jpg",
+            "image/jpg", ".jpg",
+            "image/png", ".png",
+            "image/webp", ".webp",
+            "image/gif", ".gif"
+    );
 
     private final UserRepository userRepository;
     private final ResumeRepository resumeRepository;
@@ -93,7 +105,13 @@ public class AuthService {
     @Transactional
     public void changePassword(User user, ChangePasswordRequest request) {
         if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
-            throw new BadCredentialsException("Current password is incorrect");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+        }
+        if (!Objects.equals(request.newPassword(), request.confirmPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu mới và xác nhận không khớp.");
+        }
+        if (request.newPassword().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu vượt quá 72 byte.");
         }
 
         user.setPassword(passwordEncoder.encode(request.newPassword()));
@@ -104,13 +122,20 @@ public class AuthService {
     @Transactional
     public User updateProfile(User user, UpdateProfileRequest request) {
         if (request.username() != null && !request.username().isBlank()) {
-            user.setUsername(request.username());
+            user.setUsername(request.username().trim());
         }
         if (request.phoneNumber() != null) {
-            user.setPhoneNumber(request.phoneNumber());
+            String phone = request.phoneNumber().trim();
+            user.setPhoneNumber(phone.isEmpty() ? null : phone);
         }
         if (request.avatarUrl() != null) {
-            user.setAvatarUrl(request.avatarUrl());
+            String avatar = request.avatarUrl().trim();
+            if (avatar.isEmpty()) {
+                deleteLocalAvatarIfPresent(user.getAvatarUrl());
+                user.setAvatarUrl(null);
+            } else {
+                user.setAvatarUrl(avatar);
+            }
         }
         if (request.defaultResumeId() != null) {
             if (request.defaultResumeId().isBlank()) {
@@ -119,7 +144,7 @@ public class AuthService {
                 UUID resumeId = UUID.fromString(request.defaultResumeId());
                 Resume resume = resumeRepository.findById(resumeId)
                         .orElseThrow(() -> new ResourceNotFoundException("Resume not found with id: " + resumeId));
-                if (!java.util.Objects.equals(resume.getUserId(), user.getId())) {
+                if (!Objects.equals(resume.getUserId(), user.getId())) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This resume belongs to another user");
                 }
                 user.setDefaultResumeId(resumeId);
@@ -133,12 +158,20 @@ public class AuthService {
 
     @Transactional
     public User uploadAvatar(User user, MultipartFile file) {
-        if (file.isEmpty()) {
-            throw new IllegalArgumentException("Avatar file is empty");
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn tệp ảnh đại diện.");
+        }
+        if (file.getSize() > MAX_AVATAR_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kích thước ảnh đại diện không được vượt quá 2MB.");
+        }
+        String contentType = file.getContentType() != null ? file.getContentType().toLowerCase() : "";
+        String extension = AVATAR_EXTENSIONS.get(contentType);
+        if (extension == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ chấp nhận ảnh định dạng JPG, PNG, WebP hoặc GIF.");
         }
 
         try {
-            String filename = "avatar_" + user.getId() + "_" + System.currentTimeMillis() + ".jpg";
+            String filename = "avatar_" + user.getId() + "_" + System.currentTimeMillis() + extension;
             Path uploadDir = Paths.get("uploads/avatars");
             if (!Files.exists(uploadDir)) {
                 Files.createDirectories(uploadDir);
@@ -146,6 +179,7 @@ public class AuthService {
             Path filePath = uploadDir.resolve(filename);
             Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
 
+            deleteLocalAvatarIfPresent(user.getAvatarUrl());
             user.setAvatarUrl("/uploads/avatars/" + filename);
             User updated = userRepository.save(user);
             log.info("Avatar uploaded for user: {}", user.getEmail());
@@ -153,6 +187,22 @@ public class AuthService {
         } catch (IOException e) {
             log.error("Failed to store avatar file", e);
             throw new RuntimeException("Failed to store avatar file", e);
+        }
+    }
+
+    private void deleteLocalAvatarIfPresent(String existingUrl) {
+        if (existingUrl == null || !existingUrl.startsWith("/uploads/avatars/")) {
+            return;
+        }
+        try {
+            String fileName = Paths.get(existingUrl).getFileName().toString();
+            Path uploadDir = Paths.get("uploads/avatars").toAbsolutePath().normalize();
+            Path target = uploadDir.resolve(fileName).normalize();
+            if (target.startsWith(uploadDir)) {
+                Files.deleteIfExists(target);
+            }
+        } catch (Exception ex) {
+            log.debug("Skipped cleanup of old avatar {}: {}", existingUrl, ex.getMessage());
         }
     }
 

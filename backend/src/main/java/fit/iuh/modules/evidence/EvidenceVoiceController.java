@@ -24,7 +24,15 @@ public class EvidenceVoiceController {
     private final EvidenceService interviews;
     private final VoiceAiClient voice;
 
+    private static final Map<String, String> ACK_PHRASES = Map.of(
+            "ANSWER_ACK_1", "Được rồi, để mình xem nhanh câu trả lời vừa rồi nhé.",
+            "ANSWER_ACK_2", "Rõ rồi, cho mình vài giây để chuyển sang ý tiếp theo nhé.",
+            "ANSWER_ACK_3", "Cảm ơn bạn, để mình ghi nhận nhanh phần chia sẻ vừa rồi nhé.",
+            "INTRO_ACK", "Cảm ơn bạn đã giới thiệu, mình bắt đầu câu hỏi đầu tiên ngay nhé."
+    );
+
     public record Turn(@NotBlank String turn_id, long expected_state_version) {}
+    public record AckRequest(@NotBlank @Pattern(regexp = "ANSWER_ACK_1|ANSWER_ACK_2|ANSWER_ACK_3|INTRO_ACK") String kind) {}
     public record Recording(@NotBlank String turn_id, long expected_state_version,
                             @NotBlank @Size(max = 2_000_000) String audio,
                             @Pattern(regexp = "preview|final") String phase) {
@@ -85,6 +93,21 @@ public class EvidenceVoiceController {
         var text = "INTERVIEW".equals(phase) ? spokenTurn(state.path("pending_turn"))
                 : state.path("conversation").path("message").path("text").asText();
         voice.speech(Map.of("text", text), response);
+    }
+
+    @PostMapping("/ack")
+    public void ack(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+                    @Valid @RequestBody AckRequest request, HttpServletResponse response) {
+        var state = voiceSession(sessionId, user);
+        var phase = state.path("conversation").path("phase").asText("INTERVIEW");
+        if ("FINISHED".equals(phase) || (state.path("is_finished").asBoolean() && !"CLOSING".equals(phase))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Phiên phỏng vấn đã kết thúc.");
+        }
+        String text = ACK_PHRASES.get(request.kind());
+        if (text == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại phản hồi không hợp lệ.");
+        }
+        voice.speech(Map.of("text", text, "cache_ttl", "long"), response);
     }
 
     private String spokenTurn(JsonNode pending) {

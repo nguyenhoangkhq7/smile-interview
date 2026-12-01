@@ -146,7 +146,7 @@ public class SessionServiceImpl implements SessionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
         requireCanRead(session.getUserId(), user, "This session belongs to another user");
         var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(sessionId);
-        return SessionResponse.from(session, turns);
+        return toReadResponse(session, turns, evidenceRuns.existsById(sessionId));
     }
 
     @Override
@@ -155,15 +155,33 @@ public class SessionServiceImpl implements SessionService {
         if (userId == null) {
             return List.of();
         }
-        var sessions = sessionRepository.findByUserIdOrderByStartedAtDesc(userId);
+        var sessions = sessionRepository.findActiveUserSessionsOrderByStartedAtDesc(userId);
+        if (sessions.isEmpty()) {
+            return List.of();
+        }
+        var sessionIds = sessions.stream().map(Session::getId).toList();
+        var existingRunIds = new java.util.HashSet<>(evidenceRuns.findExistingSessionIds(sessionIds));
         var readinessById = interviewReadiness(sessions);
         return sessions.stream()
                 .map(session -> {
-                    var response = SessionResponse.from(session, sessionTurnRepository.findBySessionIdOrderByIdAsc(session.getId()));
+                    var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(session.getId());
+                    var response = toReadResponse(session, turns, existingRunIds.contains(session.getId()));
                     response.setReadinessObjectives(readinessById.get(session.getId()));
                     return response;
                 })
                 .toList();
+    }
+
+    private SessionResponse toReadResponse(Session session, List<SessionTurn> turns, boolean hasInterviewRun) {
+        var response = SessionResponse.from(session, turns, hasInterviewRun);
+        boolean unstartedUploadDraft = "In progress".equals(response.getStatus())
+                && !hasInterviewRun
+                && session.getAiInterviewSessionId() == null
+                && (turns == null || turns.isEmpty());
+        if (unstartedUploadDraft) {
+            response.setStatus("Not started");
+        }
+        return response;
     }
 
     private Map<String, List<InterviewReadinessEvidence>> interviewReadiness(List<Session> sessions) {

@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Literal, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from skill_gap.domain.models import JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
@@ -224,6 +224,18 @@ class RecordedEvidence(_EvidenceBase):
     is_extension: bool = False
 
 
+class EvidenceRequirement(BaseModel):
+    requirement_id: int
+    check: str
+
+
+class RequirementCheck(BaseModel):
+    requirement_id: int
+    status: Literal["PRESENT", "MISSING", "INCORRECT"]
+    response_excerpt: str = ""
+    response_line_range: tuple[int, int] | None = None
+
+
 class Judgment(BaseModel):
     observations: list[Observation]
     secondary_observations: list[Observation] = Field(default_factory=list)
@@ -231,6 +243,18 @@ class Judgment(BaseModel):
     explicit_inability: bool = False
     inability_excerpt: str = ""
     feedback_contains_hint: bool = False
+    missing_evidence_id: int | None = None
+    clarification_draft: str | None = None
+    requirement_checks: list[RequirementCheck] | None = None
+
+
+class ClarificationDraft(BaseModel):
+    evidence: str = Field(min_length=3, max_length=220)
+    question: str = Field(min_length=10, max_length=500)
+
+
+class PreparedClarification(ClarificationDraft):
+    evidence_id: int
 
 
 class StoredQuestion(BaseModel):
@@ -247,6 +271,7 @@ class Question(StoredQuestion):
 
     mode: Mode | None = None
     depth: int | None = Field(default=None, ge=1, le=4)
+    _rubric_checks: list[str] = PrivateAttr(default_factory=list)
 
 
 class CriterionProgress(BaseModel):
@@ -259,6 +284,7 @@ class CriterionProgress(BaseModel):
     unresolved_aspects: list[str] = Field(default_factory=list)
     stop_reason: str | None = None
     observed_cases: list[str] = Field(default_factory=list)
+    demonstrated_requirements: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ObjectiveState(BaseModel):
@@ -344,6 +370,8 @@ class Turn(BaseModel):
     transcript: str | None = None
     coding_checks: CodingCheckResult | None = None
     judgment: Judgment | None = None
+    prepared_clarification: PreparedClarification | None = None
+    evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list)
     introduction: str = ""
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
 

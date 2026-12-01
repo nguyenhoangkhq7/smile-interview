@@ -1,0 +1,168 @@
+"""Ground the next route in the approved question's actual requirements."""
+import json
+
+import dspy
+import pytest
+
+from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
+from adaptive_questioning.evidence.models import Action, RequirementCheck
+from adaptive_questioning.evidence.provider import AlignmentReviewWithChecks, DSPyAssessmentProvider
+from adaptive_questioning.evidence.requirements import freeze_requirements
+from test_evidence_workflow import answer, setup, start
+
+
+CHECKS = ["Chỉ ra lỗi so sánh ở giá trị biên.", "Đề xuất một cách sửa chính xác."]
+CAUSE = "Điều kiện lớn hơn đã loại nhầm giá trị biên."
+FIX = "Em đổi điều kiện thành lớn hơn hoặc bằng."
+
+
+def check(index, status, excerpt=""):
+    return RequirementCheck(requirement_id=index, status=status, response_excerpt=excerpt)
+
+
+def test_clarify_closes_only_after_both_grounded_parts_are_proven(setup, monkeypatch):
+    provider, engine, _ = setup
+    calls = []
+    original = provider.judge
+
+    def judge(context):
+        data = json.loads(context)
+        calls.append(data)
+        result = original(context)
+        if data["turn"]["action"] == Action.INITIAL:
+            result.requirement_checks = [check(1, "PRESENT", CAUSE), check(2, "MISSING")]
+        else:
+            result.requirement_checks = [check(1, "MISSING"), check(2, "PRESENT", FIX)]
+        return result
+
+    monkeypatch.setattr(provider, "review_question", lambda _: AlignmentReviewWithChecks(
+        verdict="ALIGNED", required_checks=CHECKS,
+    ))
+    monkeypatch.setattr(provider, "judge", judge)
+    first = start(engine)
+    requirements = freeze_requirements(CHECKS)
+    assert first.snapshot.pending_turn.evidence_requirements == requirements
+    assert "evidence_requirements" not in first.public.pending_turn.model_dump()
+
+    partial = answer(engine, first.snapshot, CAUSE)
+    observation = partial.snapshot.turns[-1].judgment.observations[0]
+    assert observation.performance == "UNDETERMINED"
+    assert observation.unresolved_aspects == [CHECKS[1]]
+    assert partial.snapshot.pending_turn.action == Action.CLARIFY
+    assert partial.snapshot.pending_turn.evidence_requirements == requirements
+
+    complete = answer(engine, partial.snapshot, FIX)
+    assert calls[1]["prior_demonstrated_requirements"] == [1]
+    assert complete.snapshot.turns[-1].judgment.observations[0].performance == "AT_TARGET"
+    assert complete.snapshot.is_finished
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("checks", [
+    [check(1, "MISSING")],
+    [check(1, "INCORRECT", "Không có trong câu trả lời")],
+    [check(1, "PRESENT", CAUSE), check(1, "PRESENT", CAUSE)],
+])
+def test_unproved_or_unrelated_claim_cannot_drive_a_below_grade(setup, monkeypatch, checks):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    original = provider.judge
+
+    def judge(context):
+        result = original(context)
+        result.requirement_checks = checks
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine).snapshot, CAUSE)
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.snapshot.turns[-1].judgment.observations[0].performance == "UNDETERMINED"
+
+
+def test_missing_checks_get_a_stable_identity_even_when_model_rephrases_gaps(setup, monkeypatch):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    original = provider.judge
+    variations = iter(["thiếu phân tích", "thiếu chi tiết", "thiếu phần giải thích"])
+
+    def judge(context):
+        result = original(context)
+        result.observations[0].unresolved_aspects = [next(variations)]
+        result.requirement_checks = [check(1, "MISSING")]
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = start(engine)
+    for _ in range(3):
+        result = answer(engine, result.snapshot, "Em chưa nghĩ ra ví dụ phù hợp cho tình huống này.")
+    assert result.snapshot.is_finished
+    state = next(iter(result.snapshot.objectives.values()))
+    assert state.stop_reason == "NO_PROGRESS"
+
+
+def test_technical_claim_about_another_mobile_platform_is_missing_evidence(setup, monkeypatch):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    first = start(engine).snapshot
+    first.pending_turn.question.text = "JD ghi “Android hoặc iOS”. Hãy dùng SwiftUI để hiển thị danh sách."
+    response = "Em dùng Jetpack Compose và LazyColumn để hiển thị danh sách trên Android."
+    original = provider.judge
+
+    def judge(context):
+        result = original(context)
+        result.requirement_checks = [check(1, "INCORRECT", response)]
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, first, response)
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.snapshot.turns[-1].judgment.observations[0].observation == "NO_EVIDENCE"
+
+
+def test_diagnostic_prompt_omits_harder_anchors(setup, monkeypatch):
+    provider, engine, _ = setup
+    initial = start(engine).snapshot
+    state = next(iter(initial.objectives.values()))
+    state.objective.criteria[0].at_target = "Phân tích triển khai chỉ mục tổng hợp nâng cao."
+    original = provider.judge
+
+    def judge(context):
+        fields = build_judge_stage1_inputs(context)
+        assert "chỉ mục tổng hợp" not in fields["rubric_criterion"]
+        assert "required_answer_checks" in fields["turn_context"]
+        result = original(context)
+        result.requirement_checks = [check(1, "PRESENT", CAUSE)]
+        return result
+
+    easier = answer(engine, initial, "Em chưa biết.")
+    assert easier.snapshot.pending_turn.action == Action.EASIER
+    monkeypatch.setattr(provider, "judge", judge)
+    recovered = answer(engine, easier.snapshot, CAUSE)
+    assert recovered.snapshot.pending_turn.action == Action.FOLLOW_UP
+    assert recovered.snapshot.pending_turn.question_depth == initial.pending_turn.question_depth
+
+
+def test_real_provider_extracts_question_requirements_in_one_review_call():
+    lm = dspy.utils.DummyLM([{"review": {"verdict": "ALIGNED", "reason": "", "required_checks": CHECKS}}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    reviewed = provider.review_question(json.dumps({"question": "Chỉ ra lỗi biên và cách sửa.",
+                                                    "request_required_checks": True}))
+    assert reviewed.required_checks == CHECKS
+    assert len(lm.history) == 1
+
+
+def test_real_provider_returns_checks_and_numbered_evidence_in_one_grading_call():
+    lm = dspy.utils.DummyLM([{"reasoning": "Còn thiếu cách sửa.", "assessment": {"observations": [{
+        "criterion_id": "c1", "observation": "UNCLEAR", "performance": "UNDETERMINED", "rationale": "Thiếu cách sửa.",
+    }]}, "requirement_checks": [{"requirement_id": 1, "status": "PRESENT", "response_line_range": [1, 1]},
+                                {"requirement_id": 2, "status": "MISSING"}]}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    context = {"turn": {"answer": CAUSE}, "answer_lines": [{"line": 1, "text": CAUSE}],
+               "assessment_requirements": [part.model_dump(mode="json") for part in freeze_requirements(CHECKS)]}
+    assert "1: " + CAUSE in build_judge_stage1_inputs(json.dumps(context))["candidate_answer"]
+    result = provider.judge(json.dumps(context))
+    assert [(part.requirement_id, part.status) for part in result.requirement_checks] == [(1, "PRESENT"), (2, "MISSING")]
+    assert result.requirement_checks[0].response_line_range == (1, 1)
+    assert len(lm.history) == 1

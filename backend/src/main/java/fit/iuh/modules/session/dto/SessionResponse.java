@@ -21,6 +21,7 @@ public class SessionResponse {
     private String id;
     private UUID applicationProfileId;
     private String applicationProfileTitle;
+    private String applicationProfileCompany;
     private Integer attemptNumber;
     private UUID userId;
     private UUID resumeId;
@@ -30,6 +31,7 @@ public class SessionResponse {
     private String jdTitle;
     private String jdFileUrl;
     private String status;
+    private Boolean hasInterviewRun;
     private String interviewType;
     private String roleTitle;
     private Integer overallScore;
@@ -77,11 +79,16 @@ public class SessionResponse {
     }
 
     public static SessionResponse from(Session session, List<SessionTurn> turns) {
+        return from(session, turns, false);
+    }
+
+    public static SessionResponse from(Session session, List<SessionTurn> turns, boolean hasInterviewRun) {
         if (session == null) return null;
         return SessionResponse.builder()
                 .id(session.getId())
                 .applicationProfileId(session.getApplicationProfile() != null ? session.getApplicationProfile().getId() : null)
                 .applicationProfileTitle(session.getApplicationProfile() != null ? session.getApplicationProfile().getTitle() : null)
+                .applicationProfileCompany(session.getApplicationProfile() != null ? session.getApplicationProfile().getCompany() : null)
                 .attemptNumber(session.getAttemptNumber())
                 .userId(session.getUserId())
                 .resumeId(session.getResume() != null ? session.getResume().getId() : null)
@@ -91,6 +98,7 @@ public class SessionResponse {
                 .jdTitle(session.getJobDescription() != null ? session.getJobDescription().getTitle() : null)
                 .jdFileUrl(session.getJobDescription() != null ? session.getJobDescription().getFileUrl() : null)
                 .status(session.getStatus())
+                .hasInterviewRun(hasInterviewRun)
                 .interviewType(session.getInterviewType())
                 .roleTitle(session.getRoleTitle())
                 .overallScore(session.getOverallScore())

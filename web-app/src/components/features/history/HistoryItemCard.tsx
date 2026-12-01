@@ -17,6 +17,14 @@ const dateFormat = new Intl.DateTimeFormat('vi-VN');
 
 export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
   const isFinished = ['Completed', 'Stopped early', 'Cancelled'].includes(item.status);
+  const isLegacyArchived = isFinished && !item.hasInterviewRun && !item.applicationProfileId;
+  const isUnsavedDraft =
+    !isFinished &&
+    !item.applicationProfileId &&
+    item.status === 'Not started' &&
+    !item.hasInterviewRun &&
+    !item.aiInterviewSessionId &&
+    item.questions.length === 0;
   const sessionUrl = `/interview/session/${item.id}`;
   const date = new Date(item.date);
   return (
@@ -38,20 +46,35 @@ export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
         </div>
       </div>
       <span className={cn('inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-1 text-xs leading-none font-medium', statusStyles[item.status])}>
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{attemptLabels[item.status]}
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+        {isLegacyArchived ? 'Phiên cũ' : isUnsavedDraft ? (item.skillGapResults ? 'Chưa lưu hồ sơ' : 'Bản nháp') : attemptLabels[item.status]}
       </span>
       <div className="flex flex-wrap items-center gap-2 md:min-w-51 md:justify-end">
-        {!isFinished && item.skillGapResults && (
-          <Link href={`/interview/new?sessionId=${item.id}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-            Xem kết quả CV
+        {isLegacyArchived ? (
+          <span className="text-xs text-muted-foreground">Báo cáo cũ đã ngừng hỗ trợ</span>
+        ) : isUnsavedDraft ? (
+          <Link
+            href={`/interview/new?sessionId=${item.id}`}
+            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}
+          >
+            {item.skillGapResults ? 'Xem kết quả & Lưu hồ sơ' : 'Phân tích CV/JD'}
+            <ArrowRight size={14} aria-hidden="true" />
           </Link>
+        ) : (
+          <>
+            {!isFinished && !item.applicationProfileId && item.skillGapResults && (
+              <Link href={`/interview/new?sessionId=${item.id}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                Xem kết quả CV
+              </Link>
+            )}
+            <Link href={isFinished ? `${sessionUrl}/result` : sessionUrl}
+              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}>
+              {isFinished ? <FileText size={14} aria-hidden="true" /> : null}
+              {isFinished ? 'Xem báo cáo' : 'Tiếp tục'}
+              {!isFinished ? <ArrowRight size={14} aria-hidden="true" /> : null}
+            </Link>
+          </>
         )}
-        <Link href={isFinished ? `${sessionUrl}/result` : sessionUrl}
-          className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}>
-          {isFinished ? <FileText size={14} aria-hidden="true" /> : null}
-          {isFinished ? 'Xem báo cáo' : 'Tiếp tục'}
-          {!isFinished ? <ArrowRight size={14} aria-hidden="true" /> : null}
-        </Link>
       </div>
     </li>
   );

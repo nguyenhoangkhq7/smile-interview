@@ -11,16 +11,17 @@ from .conversation import (
     INABILITY_ACKNOWLEDGMENT,
     MAX_FEEDBACK_LENGTH,
     MAX_PRACTICE_FEEDBACK_LENGTH,
-    fit_feedback_length,
+    format_candidate_feedback,
 )
 from .excerpts import source_excerpt, source_lines
-from .models import Judgment, Observation, Question
+from .models import Judgment, Observation, Question, RequirementCheck
 from .question_validation import required_framing
 
 _DEFAULT_DIAGNOSTIC_ACTIONS = {"CLARIFY", "ASK_EASIER"}
 _DEFAULT_FOLLOWUP_ACTIONS = {"FOLLOW_UP", "PROBE_DEEPER", "VERIFY_CONTRADICTION"}
 MAX_GENERATOR_HISTORY_ANSWER_CHARS = 4000
-_PROGRESS_PROMPT_SKIP_KEYS = frozenset({"turns_spent", "stagnant_turns", "observed_cases", "stop_reason"})
+_PROGRESS_PROMPT_SKIP_KEYS = frozenset({"turns_spent", "stagnant_turns", "observed_cases", "stop_reason",
+                                       "demonstrated_requirements"})
 
 
 class EvidenceAssessment(BaseModel):
@@ -426,7 +427,7 @@ def _compact_candidate_answer(turn: dict[str, Any], data: dict[str, Any]) -> dic
     transcript = turn.get("transcript")
     payload: dict[str, Any] = {}
     retry_quote = needs_indexed_assessment(data)
-    if isinstance(raw_lines, list) and raw_lines and (len(raw_lines) > 1 or retry_quote):
+    if isinstance(raw_lines, list) and raw_lines and (len(raw_lines) > 1 or retry_quote or data.get("assessment_requirements")):
         payload["answer_lines"] = "\n".join(
             f"{item['line']}: {item['text']}" if isinstance(item, dict) and "line" in item else str(item)
             for item in raw_lines
@@ -490,6 +491,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "verification_context": data.get("verification_context"),
         "criterion_progress": _compact_progress(data.get("criterion_progress")),
         "history": _compact_history(data.get("history", [])),
+        "clarification_focus": data.get("clarification_focus"),
         "case_notes": data.get("case_notes"),
         "source_questions": data.get("recheck_sources"),
         "prior_observations": _compact_prior_observations(data.get("prior_observations", [])),
@@ -514,18 +516,33 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
     turn = data.get("turn") or {}
     q_depth = turn.get("question_depth")
     clarifications = data.get("turn_clarifications") or turn.get("clarifications") or None
+    requirements = data.get("assessment_requirements")
+    criteria = objective.get("criteria", [])
+    target_depth = objective.get("target_depth")
+    if requirements and q_depth and target_depth and q_depth < target_depth:
+        criteria = [{"criterion_id": item["criterion_id"], "description": "Evaluate the prerequisite asked now."}
+                    for item in criteria]
+        target_depth = q_depth
 
     rubric_criterion = _dump(_compact({
         "skill_id": objective.get("skill_id", ""),
         "claim": objective.get("claim", ""),
-        "target_depth": objective.get("target_depth"),
+        "target_depth": target_depth,
         "extension_depth": objective.get("extension_depth"),
-        "criteria": objective.get("criteria", []),
+        "criteria": criteria,
         "secondary_criteria": data.get("secondary_criteria") or None,
     }))
     turn_context = _dump(_compact_nonempty({
         "interaction_mode": data.get("interaction_mode", "TEXT"),
         "session_purpose": data.get("session_purpose"),
+        "feedback_guidance": (
+            "For feedback use one neutral Vietnamese statement acknowledging a detail explicitly stated "
+            "by the candidate (for example, 'Mình ghi nhận bạn đã đề cập đến khả năng bảo trì.'). "
+            "Keep evaluation, gaps, and advice out of feedback. Do not ask a question or tell the candidate "
+            "what to explain next, even without a question mark. If there is no specific detail to acknowledge, "
+            "return an empty string. Put a follow-up question only in clarification_draft when requested."
+            if data.get("session_purpose") != "PRACTICE" else None
+        ),
         "action": turn.get("action", "INITIAL"),
         "question_depth": q_depth,
         "depth_definition": _resolve_depth_definition(data, q_depth),
@@ -533,6 +550,9 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "question": _compact_question_for_judge(turn.get("question", {})),
         "turn_clarifications": clarifications,
         "case_notes": data.get("case_notes"),
+        "required_answer_checks": requirements,
+        "previously_demonstrated": data.get("prior_demonstrated_requirements"),
+        "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
     candidate_answer = _dump(_compact_candidate_answer(turn, data))
     prior_and_repair = _dump(_compact_nonempty({
@@ -697,7 +717,7 @@ class ReflectiveJudgeModule(dspy.Module):
         if assessment.feedback_contains_hint:
             return ACKNOWLEDGMENT, True
         return (
-            fit_feedback_length(
+            format_candidate_feedback(
                 assessment.feedback or "",
                 max_length=max_length,
                 allow_sentence_trim=allow_sentence_trim,
@@ -711,14 +731,15 @@ class ReflectiveJudgeModule(dspy.Module):
             repair = json.loads(inputs["prior_and_repair_context"])
             repair.pop("previous_invalid_judgment", None)
             inputs["prior_and_repair_context"] = _dump(repair)
-        stage1 = self.assess(**inputs)
+        data = _safe_json(context)
+        stage1 = self._assess_runtime(inputs, data)
         assessment = EvidenceAssessment.model_validate(stage1.assessment)
         if self.indexed and assessment.explicit_inability:
             span = stage1.assessment.inability_line_range
             if span is not None:
-                assessment.inability_excerpt = source_lines(span, _safe_json(context)["turn"]["answer"]) or ""
+                assessment.inability_excerpt = source_lines(span, data["turn"]["answer"]) or ""
         assessment = self._normalize_assessment(context, assessment)
-        is_practice = _safe_json(context).get("session_purpose") == "PRACTICE"
+        is_practice = data.get("session_purpose") == "PRACTICE"
         max_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
         feedback, contains_hint = self._sanitize_feedback(
             assessment, max_length=max_len, allow_sentence_trim=is_practice,
@@ -730,8 +751,59 @@ class ReflectiveJudgeModule(dspy.Module):
             explicit_inability=assessment.explicit_inability,
             inability_excerpt=assessment.inability_excerpt,
             feedback_contains_hint=contains_hint,
+            clarification_draft=getattr(stage1, "clarification_draft", None) or None,
+            requirement_checks=getattr(stage1, "requirement_checks", None),
         )
         return dspy.Prediction(
             judgment=judgment,
             reasoning=getattr(stage1, "reasoning", ""),
+        )
+
+    def _assess_runtime(self, inputs: dict[str, str], data: dict[str, Any]) -> dspy.Prediction:
+        checks = data.get("assessment_requirements")
+        draft = data.get("draft_clarification")
+        if not checks and not draft:
+            return self.assess(**inputs)
+        predictor = self.assess if self.indexed else self.assess.predict
+        signature = predictor.signature
+        if checks:
+            signature = signature.append(
+                "requirement_checks", dspy.OutputField(desc="A check for every required_answer_checks ID."),
+                type_=list[RequirementCheck],
+            ).append_instructions(
+                "Return requirement_checks as a separate top-level output with exactly one item for every ID in "
+                "turn_context.required_answer_checks. Grade the actual question at its current depth. "
+                "For ASK_EASIER or its CLARIFY, the harder target is only context; a correct prerequisite is "
+                "PRESENT without answering the harder task. Treat required checks as mandatory, even if you "
+                "would ordinarily regard one as advanced. PRESENT requires the actual requested decision, "
+                "explanation, implementation or correction. For each PRESENT or INCORRECT, cite the actual "
+                "words or the corresponding numbered line range of this answer; use original spelling and punctuation. "
+                "A partial answer, a missing fix, a named technique without its requested mechanism, or "
+                "a response on a different platform is MISSING for that part. INCORRECT requires a quote "
+                "containing a wrong technical assertion or proposed behavior about the task. An explicit "
+                "same-task proposal to retry forever while keeping requests waiting is INCORRECT for failure "
+                "isolation, even if the answer never names the intended technique. Merely omitting a "
+                "part, or explaining another platform without a claim about the required one, is MISSING. "
+                "For MISSING use no excerpt. Never quote prior turns; a check proved only earlier is MISSING "
+                "in this response and the server carries that evidence. Judge each ID independently."
+            )
+        if draft:
+            signature = self._clarification_signature(signature)
+        return predictor(**inputs, signature=signature)
+
+    @staticmethod
+    def _clarification_signature(signature):
+        return signature.append(
+            "clarification_draft", dspy.OutputField(desc="One Vietnamese question, or an empty string."), type_=str,
+        ).append_instructions(
+            "Grade as usual. If the output includes reasoning, use at most 12 words there; put the evidence "
+            "and explanation in assessment.observations[].rationale. Keep clarification_draft separate from feedback. "
+            "For UNCLEAR or NO_EVIDENCE without explicit inability, ask one short Vietnamese question about one "
+            "missing detail. Ask about a missing required check that has not already been demonstrated. "
+            "Prefer one unresolved aspect the candidate has not answered. If no aspect is listed, "
+            "ask for one concrete part of the original task. For BELOW in a behavioral question, ask for one "
+            "missing action or result. Otherwise return an empty string. Use at most 24 words and one response task. "
+            "Keep the original case and constraints. If the candidate already picked an approach, ask about an "
+            "unanswered part of it. If no approach was picked, do not suggest one, repeat the options, or name "
+            "answer_terms_to_withhold. No preamble or repetition of the whole task."
         )

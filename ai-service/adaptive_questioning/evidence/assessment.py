@@ -5,7 +5,7 @@ from .models import Action, Assessment, Criterion, Judgment, Mode, ObjectiveStat
 from .mode_strategy import supports_easier_drop
 from .policy_config import InterviewPolicy
 from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for, record_progress
-from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, fit_feedback_length
+from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, format_candidate_feedback
 from .excerpts import source_excerpt, source_lines
 from .telemetry import event
 
@@ -68,9 +68,9 @@ def validate_judgment(
     allow_sentence_trim: bool = False,
     interaction_mode: str = "TEXT",
 ) -> None:
-    if len(judgment.feedback.strip()) > max_feedback_length:
+    if not allow_sentence_trim or len(judgment.feedback.strip()) > max_feedback_length:
         # Presentation failure must not discard otherwise valid assessment evidence.
-        judgment.feedback = fit_feedback_length(
+        judgment.feedback = format_candidate_feedback(
             judgment.feedback,
             max_length=max_feedback_length,
             allow_sentence_trim=allow_sentence_trim,

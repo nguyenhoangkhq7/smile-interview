@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from app.analysis_progress import Phase, Step, report_async_step
 from matching_cv.app.schemas.hetero_graph import (
     GraphConstructionMode,
     Stage4ReasoningRecording,
@@ -135,6 +136,7 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         # STAGE 0: INPUT VALIDATION
         # -------------------------------------------------------------
+        await report_async_step(Phase.MATCHING, Step.VALIDATE_INPUT)
         try:
             validated_input = await self.input_validator.validate(
                 cv_file=cv_file,
@@ -180,6 +182,7 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         # STAGE 1 & 2: DOCUMENT PARSING & UNIFIED SKILL EXTRACTION
         # -------------------------------------------------------------
+        await report_async_step(Phase.MATCHING, Step.EXTRACT_SKILLS)
         try:
             extraction_outcome = await self.extraction_service.extract(
                 cv_file=cv_file,
@@ -259,6 +262,7 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         # STAGE 3: SBERT MULTILINGUAL REPRESENTATION & RETRIEVAL
         # -------------------------------------------------------------
+        await report_async_step(Phase.MATCHING, Step.RETRIEVE_SKILLS)
         unified_response = prepare_pipeline_skills(unified_response, cv_text, jd_text)
         stage3_response: Optional[SemanticRepresentationResponse] = None
         semantic_rep_summary: Optional[PipelineSemanticRepresentation] = None
@@ -377,6 +381,7 @@ class PipelineOrchestrator:
         # STAGE 4.5: JD SKILL IMPORTANCE ESTIMATION (JSI-v1 -> w_j)
         # Evaluated before Stage 5 so Job <-> Skill edges carry w_j cleanly inside Module 1.
         # -------------------------------------------------------------
+        await report_async_step(Phase.MATCHING, Step.WEIGHT_REQUIREMENTS)
         skill_importance_payload = self.skill_importance_stage.evaluate(
             enabled=enable_skill_importance,
             unified_response=unified_response,
@@ -388,6 +393,7 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         # STAGE 5: PAPER-ALIGNED GRAPH CONSTRUCTION & INTEGRITY VALIDATION
         # -------------------------------------------------------------
+        await report_async_step(Phase.MATCHING, Step.BUILD_GRAPH)
         try:
             graph_outcome = self.graph_service.build(
                 unified_response=unified_response,
@@ -466,6 +472,7 @@ class PipelineOrchestrator:
         matching_result = matching_status = pipeline_failure = None
         overall_pipeline_status = "completed"
         if include_compatibility_score:
+            await report_async_step(Phase.MATCHING, Step.SCORE_MATCH)
             inference_outcome = self.inference_service.infer(
                 graph=pyg_data,
                 graph_mode=graph_mode,

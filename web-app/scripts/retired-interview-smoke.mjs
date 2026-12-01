@@ -31,11 +31,11 @@ try {
   await page.goto(`${base}/interview/session/${id}`, { waitUntil: 'networkidle0' });
   await page.waitForFunction(() => document.body.innerText.includes('Phiên phỏng vấn cũ'));
   assert.equal(await page.$('textarea'), null);
-  assert.ok(await page.$(`a[href="/interview/session/${id}/result"]`));
+  assert.ok(await page.$('a[href="/history"]'));
   assert.ok(await page.$('a[href="/interview/new"]'));
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: archived interview is read-only, links to saved results/new interview, no execution requests.');
+  console.log('PASS: archived interview is read-only, links to history/new interview, no execution requests.');
 } finally {
   await browser.close();
 }

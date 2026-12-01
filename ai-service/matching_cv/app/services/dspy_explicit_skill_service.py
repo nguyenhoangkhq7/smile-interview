@@ -13,6 +13,7 @@ import dspy
 from pydantic import ValidationError
 
 from app.ai_runtime import active
+from app.provider_routing import background_call, background_key
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.skill_extraction import check_verbatim_mention
 from matching_cv.dspy_modules.modules import DSPyExplicitSkillExtractorModule
@@ -56,7 +57,7 @@ class DSPyExplicitSkillService:
         self._ensure_initialized()
         lm = self._active_lm()
         assert self._module is not None
-        with dspy.context(lm=lm):
+        with background_call(), dspy.context(lm=lm):
             prediction = self._module(document_type=document_type, document_text=text)
         candidates = getattr(prediction, "explicit_skills", None)
         if candidates is None:
@@ -253,7 +254,7 @@ class DSPyExplicitSkillService:
 
     @staticmethod
     def _create_lm() -> dspy.LM:
-        api_key = settings.OPENROUTER_API_KEY
+        api_key = background_key(settings.OPENROUTER_API_KEY)
         if not api_key or api_key.strip() in {"your_openrouter_api_key_here", "not_configured"}:
             raise ValueError("OPENROUTER_API_KEY chưa được cấu hình hợp lệ trong file .env.")
         model_name = settings.OPENROUTER_MODEL
@@ -265,7 +266,7 @@ class DSPyExplicitSkillService:
             temperature=0.0,
             cache=False,
             timeout=60,
-            num_retries=3,
+            num_retries=0,
             extra_body={"reasoning": {"effort": "none"}},
         )
 

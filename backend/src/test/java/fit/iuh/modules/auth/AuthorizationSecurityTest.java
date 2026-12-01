@@ -190,6 +190,21 @@ class AuthorizationSecurityTest {
                 Map.of("defaultResumeId", resumeA.getId().toString()));
         assertThat(ownDefault.statusCode()).isEqualTo(200);
         assertThat(users.findById(userA.getId()).orElseThrow().getDefaultResumeId()).isEqualTo(resumeA.getId());
+
+        // Wrong current password returns 400 (must not return 401 and falsely log out the caller)
+        var wrongPassword = send("POST", "/api/auth/change-password", tokenB, Map.of(
+                "currentPassword", "wrong-pass",
+                "newPassword", "newpass123",
+                "confirmPassword", "newpass123"
+        ));
+        assertThat(wrongPassword.statusCode()).isEqualTo(400);
+
+        var mismatchedPassword = send("POST", "/api/auth/change-password", tokenB, Map.of(
+                "currentPassword", "password",
+                "newPassword", "newpass123",
+                "confirmPassword", "otherpass123"
+        ));
+        assertThat(mismatchedPassword.statusCode()).isEqualTo(400);
     }
 
     @Test

@@ -27,6 +27,7 @@ class ApplicationProfilePersistenceTest {
     @Autowired EvidenceJson json;
     @Autowired JdbcTemplate db;
     @Autowired ApplicationCompetencyService competency;
+    @Autowired fit.iuh.modules.session.service.SessionService sessionService;
     @Autowired fit.iuh.modules.auth.security.JwtService jwt;
     @Autowired org.springframework.web.context.WebApplicationContext webContext;
     private User user;
@@ -132,5 +133,22 @@ class ApplicationProfilePersistenceTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].assessment").value("DEMONSTRATED_AT_TARGET"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].lastAssessment.sessionId").value(sourceId));
+    }
+
+    @Test void trashedProfileSessionsAreExcludedFromUserSessionHistory() {
+        var profile = service.create(user, new ApplicationProfileService.Create(sourceId, "Backend · Trash", "A"));
+        assertThat(sessionService.getSessionsByUser(user.getId()))
+                .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
+                .contains(sourceId);
+
+        service.moveToTrash(profile.id(), user);
+        assertThat(sessionService.getSessionsByUser(user.getId()))
+                .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
+                .doesNotContain(sourceId);
+
+        service.restore(profile.id(), user);
+        assertThat(sessionService.getSessionsByUser(user.getId()))
+                .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
+                .contains(sourceId);
     }
 }

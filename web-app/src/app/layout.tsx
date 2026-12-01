@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     default: 'Smile Interview — Phỏng Vấn Giả Lập Bằng AI',
   },
   description:
-    'Nền tảng luyện tập phỏng vấn AI thông minh. Tải CV, chọn JD và bắt đầu phỏng vấn thực tế với trợ lý AI giọng nói tự nhiên.',
+    'Nền tảng luyện phỏng vấn thích nghi theo bằng chứng: đối chiếu CV–JD bằng SBERT & GNN, phỏng vấn Văn bản kèm Code Sandbox 6 ngôn ngữ hoặc Giọng nói với Avatar Simli, và ôn tập Kanban/Mind Map có kiểm chứng lại.',
 };
 
 export default function RootLayout({

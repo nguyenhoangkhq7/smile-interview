@@ -1,13 +1,19 @@
 """Unified matching_cv endpoints and the matching_cv → skill_gap pipeline."""
 
+import asyncio
+import json
 import logging
 import uuid
+from collections.abc import AsyncIterator, Callable
+from threading import get_ident
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from matching_cv.app.container import match_documents
+from app.analysis_progress import Phase, Step, listen_for_steps
+from matching_cv.app.container import MatchedDocuments, match_documents
 from matching_cv.app.schemas.module1 import Module1Output
 from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 from matching_cv.app.services.document_parser import document_parser_service
@@ -18,6 +24,7 @@ from skill_gap.api.schemas import AnalyzeWithReportResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["Matching CV"])
+PROGRESS_MEDIA_TYPE = "application/x-ndjson"
 
 
 async def read_inputs(request: Request) -> tuple[str, str, Optional[str]]:
@@ -58,14 +65,75 @@ async def match(request: Request) -> Module1Output:
 
 
 @router.post("/pipeline/analyze", response_model=AnalyzeWithReportResponse, status_code=status.HTTP_200_OK)
-async def analyze(request: Request) -> AnalyzeWithReportResponse:
+async def analyze(request: Request) -> AnalyzeWithReportResponse | StreamingResponse:
     cv_text, jd_text, analysis_id = await read_inputs(request)
     if not cv_text or not jd_text:
         raise HTTPException(status_code=400, detail="Both CV content and JD content (file or text) are required.")
-    # Strictly one-way pipeline: Module 1 (complete, including Stage 6 GNN S_semantic) -> Module 2 -> Module 3
+    resolved_id = analysis_id or str(uuid.uuid4())
+    if request.headers.get("accept") == PROGRESS_MEDIA_TYPE:
+        return StreamingResponse(
+            stream_analysis(request, (cv_text, jd_text), resolved_id),
+            media_type=PROGRESS_MEDIA_TYPE,
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
     documents = await run_matching(cv_text, jd_text, include_compatibility_score=True)
+    return await analyze_gaps(request, documents, resolved_id)
+
+
+async def stream_analysis(request: Request, texts: tuple[str, str], analysis_id: str) -> AsyncIterator[str]:
+    events: asyncio.Queue[tuple[str | None, asyncio.Future[None] | None]] = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    loop_thread = get_ident()
+
+    def send(event: str | None, delivered: asyncio.Future[None] | None = None) -> None:
+        # Stages can be reported from the event loop or a LangGraph worker thread.
+        loop.call_soon_threadsafe(events.put_nowait, (event, delivered))
+
+    def send_step(phase: Phase, step: Step) -> asyncio.Future[None] | None:
+        delivered = loop.create_future() if get_ident() == loop_thread else None
+        send(json.dumps({"phase": phase, "step": step}), delivered)
+        return delivered
+
+    async def produce() -> None:
+        with listen_for_steps(send_step):
+            await run_streamed_analysis(request, texts, analysis_id, send)
+
+    producer = asyncio.create_task(produce())
+    try:
+        while True:
+            event, delivered = await events.get()
+            if event is None:
+                break
+            yield event + "\n"
+            # Publish the marker before starting work that blocks the event loop.
+            if delivered is not None and not delivered.done():
+                delivered.set_result(None)
+    finally:
+        producer.cancel()
+        await asyncio.gather(producer, return_exceptions=True)
+
+
+async def run_streamed_analysis(
+    request: Request,
+    texts: tuple[str, str],
+    analysis_id: str,
+    send: Callable[[str | None], None],
+) -> None:
+    try:
+        send(json.dumps({"phase": Phase.MATCHING}))
+        documents = await run_matching(*texts, include_compatibility_score=True)
+        send(json.dumps({"phase": Phase.SKILL_GAPS}))
+        result = await analyze_gaps(request, documents, analysis_id)
+        send(result.model_dump_json())
+    except Exception:
+        logger.exception("Streaming analysis failed")
+        send(json.dumps({"error": "ANALYSIS_FAILED"}))
+    finally:
+        send(None)
+
+
+async def analyze_gaps(request: Request, documents: MatchedDocuments, analysis_id: str) -> AnalyzeWithReportResponse:
     match_result = documents.output
-    resolved_analysis_id = analysis_id or str(uuid.uuid4())
     skills, report = await run_in_threadpool(
         _get_orchestrator(request).run_pipeline_with_report,
         cv_text=documents.cv_text,
@@ -73,11 +141,11 @@ async def analyze(request: Request) -> AnalyzeWithReportResponse:
         cv_skills=match_result.cv_skills,
         jd_skills=match_result.jd_skills,
         match_results=match_result.match_results,
-        analysis_id=resolved_analysis_id,
+        analysis_id=analysis_id,
     )
     report.matching_score = documents.matching_score
     report.eligibility = match_result.eligibility
-    return AnalyzeWithReportResponse(analysis_id=resolved_analysis_id, skills=skills, report=report)
+    return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=skills, report=report)
 
 
 @router.post(
