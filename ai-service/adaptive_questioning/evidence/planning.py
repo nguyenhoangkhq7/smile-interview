@@ -15,7 +15,7 @@ from .models import (
     Blueprint, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode,
 )
-from .depth import DEPTH_DEFINITIONS, ground_depth
+from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, ground_depth
 from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
@@ -40,8 +40,57 @@ MODE_PATTERNS: dict[str, str] = {
     ),
     "CODING": CODING_PATTERN,
     "TECHNICAL_EXPLANATION": r"\b(explain|define|describe)\b|giải thích|định nghĩa|mô tả",
-    "BEHAVIORAL": r"\b(collaborat\w*|mentor\w*|conflict|stakeholders?)\b|phối hợp|hướng dẫn|xung đột",
+    "BEHAVIORAL": (
+        r"\b(collaborat\w*|mentor\w*|stakeholders?)\b|phối hợp|hướng dẫn|"
+        r"kể (?:lại |về )?(?:một|lần)|\bbất\s+đồng\b(?!\s+bộ\b)|xung đột (?:trong nhóm|với đồng nghiệp)"
+    ),
 }
+_PAST_STORY = re.compile(
+    r"\b(?:kể (?:lại |về )?(?:một|lần)|(?:tell|describe)\b.+\b(?:a time|an experience))",
+    re.IGNORECASE,
+)
+_DESIGN_TRADEOFF = re.compile(r"đánh đổi|trade[ -]?offs?", re.IGNORECASE)
+_REMEDIATION = re.compile(r"\b(?:đề xuất|khắc phục|sửa|ngăn|fix|repair|prevent|remediat\w*)\b", re.IGNORECASE)
+_ACCOUNT_REQUIREMENT = re.compile(r"tài khoản|đăng nhập|\bsign[ -]?in|\blog[ -]?in\b|\baccounts?\b", re.IGNORECASE)
+_CROSS_DEVICE = re.compile(r"đổi thiết bị|thiết bị khác|cross[ -]device|different device", re.IGNORECASE)
+_LOCAL_STORAGE = re.compile(r"(?:lưu|lưu trữ) (?:trên|tại) thiết bị|\blocal storage\b", re.IGNORECASE)
+_SERVER_STORAGE = re.compile(r"(?:lưu|lưu trữ) (?:trên|tại) máy chủ|\bserver storage\b", re.IGNORECASE)
+_ACCESS_REQUIREMENT = re.compile(r"kiểm soát truy cập|xác thực|\bauthentication\b|\baccess control\b", re.IGNORECASE)
+_ERROR_BODY = re.compile(r"(?:kèm|với|with) (?:thông báo lỗi|chi tiết lỗi|danh sách lỗi|error details)", re.IGNORECASE)
+_ASYNC_FILTER = re.compile(r"bộ lọc|lọc danh sách|\bfilter\b", re.IGNORECASE)
+_DESELECT = re.compile(r"bỏ chọn|bỏ lọc|\bdeselect\w*\b", re.IGNORECASE)
+_ASYNC_WORK = re.compile(r"bất đồng bộ|\basync\w*\b", re.IGNORECASE)
+
+
+def task_intent_modes(description: str) -> list[Mode]:
+    modes = [Mode(mode) for mode, pattern in MODE_PATTERNS.items()
+             if re.search(pattern, description, re.IGNORECASE)]
+    if Mode.BEHAVIORAL in modes and _PAST_STORY.search(description):
+        modes = [mode for mode in modes if mode != Mode.TECHNICAL_EXPLANATION]
+    return modes
+
+
+def diagnosis_only(task: str) -> bool:
+    return Mode.DEBUGGING in task_intent_modes(task) and not _REMEDIATION.search(task)
+
+
+def asks_for_remediation(text: str) -> bool:
+    return bool(_REMEDIATION.match(text.strip()))
+
+
+def async_filter_diagnosis(task: str) -> bool:
+    additional_modes = {Mode.BEHAVIORAL, Mode.CODING, Mode.DESIGN}
+    return (diagnosis_only(task) and not additional_modes.intersection(task_intent_modes(task))
+            and all(pattern.search(task) for pattern in (_ASYNC_FILTER, _DESELECT, _ASYNC_WORK)))
+
+
+def open_draft_recovery_design(task: str) -> bool:
+    """Recognize an open choice of local or server storage for a cross-device draft."""
+    return (
+        "lưu nháp" in task.casefold() and Mode.DESIGN in task_intent_modes(task)
+        and all(pattern.search(task) for pattern in (_CROSS_DEVICE, _DESIGN_TRADEOFF, _LOCAL_STORAGE, _SERVER_STORAGE))
+        and not (_ACCOUNT_REQUIREMENT.search(task) or _ACCESS_REQUIREMENT.search(task))
+    )
 
 
 def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]:
@@ -170,6 +219,16 @@ class BlueprintBuilder:
         }
         payload: dict[str, object] = {
             "requirements": prompt_requirements,
+            "task_intent_modes": {key: task_intent_modes(req["description"]) for key, req in requirements.items()
+                                  if req["has_task"]},
+            "explicit_design_depths": {
+                key: 4 for key, req in requirements.items()
+                if req["has_task"] and Mode.DESIGN in task_intent_modes(req["description"])
+                and _DESIGN_TRADEOFF.search(req["description"])
+            },
+            "open_draft_recovery_design": [
+                key for key, req in requirements.items() if req["has_task"] and open_draft_recovery_design(req["description"])
+            ],
             "coding_eligible_requirements": [key for key, req in requirements.items() if coding_task(req)],
             "coding_instruction": (
                 "Only the listed requirement IDs may use CODING. For other requirements, ground the criteria "
@@ -191,41 +250,155 @@ class BlueprintBuilder:
         return encode_context(self._batch_payload(requirements, domain))
 
     def _generate_batch(self, base_payload: dict[str, object], requirements: dict[str, GroundedRequirement]) -> Blueprint:
-        payload = dict(base_payload)
+        # A bounded JD with these two explicit outcomes can use the same observable standard
+        # without asking the generator to choose extra architecture or scoring dimensions.
+        accepted = {
+            key: self._open_draft_recovery_rubric(key, requirements[key])
+            for key in base_payload["open_draft_recovery_design"]
+        }
+        for key in accepted:
+            event("blueprint.draft_recovery_rubric", requirement_id=key)
+        for key, requirement in requirements.items():
+            if requirement["has_task"] and async_filter_diagnosis(requirement["description"]):
+                accepted[key] = self._async_filter_rubric(key, requirement)
+                event("blueprint.async_filter_rubric", requirement_id=key)
+        if set(accepted) == set(requirements):
+            return Blueprint(objectives=list(accepted.values()))
         last_error: Exception | None = None
+        corrections: dict[str, str] = {}
+        review = getattr(self.provider, "review_blueprint", None)
         for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
+            pending = {key: req for key, req in requirements.items() if key not in accepted}
+            payload = self._pending_blueprint_payload(base_payload, pending, corrections, last_error)
             try:
-                draft = self.provider.blueprint(encode_context(payload))
-                ids = [objective.requirement_id for objective in draft.objectives]
-                if len(ids) != len(set(ids)) or set(ids) != set(requirements):
-                    raise ValueError("Blueprint must cover every requirement exactly once")
-                batch_blueprint = Blueprint(objectives=[
-                    Objective.model_validate(objective.model_dump() | {
-                        "claim": requirements[objective.requirement_id]["description"],
-                    })
-                    for objective in draft.objectives
-                ])
-                # Validate at batch level before caching so valid sibling batches survive a single failure.
-                for objective in batch_blueprint.objectives:
-                    self._ground(objective, requirements[objective.requirement_id])
-                    if objective.estimated_seconds == 120 and objective.suitable_modes:
-                        objective.estimated_seconds = default_estimated_seconds(objective.suitable_modes[0].mode)
-                return batch_blueprint
+                objectives, corrections = self._ground_batch(
+                    payload, pending, final_attempt=attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS,
+                )
+                corrections.update(self._objective_corrections(payload, pending, objectives))
+                reviewable = {key: obj for key, obj in objectives.items() if key not in corrections}
+                if callable(review) and reviewable:
+                    reviewed = review(encode_context({
+                        "entries": [{"requirement": payload["requirements"][key], "objective": obj}
+                                    for key, obj in reviewable.items()],
+                    }), tuple(reviewable))
+                    if reviewed.keys() - reviewable.keys():
+                        raise ValueError("Blueprint reviewer returned an unknown requirement")
+                    corrections.update(reviewed)
+                accepted.update((key, obj) for key, obj in objectives.items() if key not in corrections)
+                if not corrections:
+                    return Blueprint(objectives=[accepted[key] for key in requirements])
+                last_error = ValueError("Blueprint rubric did not match one or more JD requirements")
+                event("blueprint.rubric_rejected", count=len(corrections))
             except (ValidationError, ValueError) as exc:
                 last_error = exc
-                detail = (
-                    str(exc.errors(include_input=False, include_url=False))
-                    if isinstance(exc, ValidationError) else str(exc)
-                )
-                payload["validation_error"] = detail
-                logger.warning(
-                    "Invalid blueprint batch (attempt %s/%s): %s",
-                    attempt + 1, BLUEPRINT_BATCH_ATTEMPTS, detail,
-                )
+            logger.warning("Invalid blueprint batch (attempt %s/%s): %s",
+                           attempt + 1, BLUEPRINT_BATCH_ATTEMPTS, last_error)
         assert last_error is not None
         if isinstance(last_error, ValidationError):
             raise ValueError(str(last_error)) from last_error
         raise last_error
+
+    @staticmethod
+    def _pending_blueprint_payload(base, pending, corrections, last_error) -> dict:
+        payload = dict(base)
+        for field in ("requirements", "task_intent_modes", "explicit_design_depths"):
+            payload[field] = {key: value for key, value in base[field].items() if key in pending}
+        payload["coding_eligible_requirements"] = [key for key in base["coding_eligible_requirements"] if key in pending]
+        payload.pop("open_draft_recovery_design", None)
+        if last_error:
+            payload["validation_error"] = (
+                str(last_error.errors(include_input=False, include_url=False))
+                if isinstance(last_error, ValidationError) else str(last_error)
+            )
+        if corrections:
+            payload["rubric_corrections"] = corrections
+        return payload
+
+    @staticmethod
+    def _objective_corrections(payload, pending, objectives) -> dict[str, str]:
+        problems = {}
+        for key, objective in objectives.items():
+            task = pending[key]["description"]
+            target = " ".join(f"{c.expected_evidence} {c.at_target}" for c in objective.criteria if c.essential)
+            if key in payload["explicit_design_depths"] and objective.target_depth != 4:
+                problems[key] = "The JD explicitly asks for design and trade-offs. Draft and justify an L4 rubric."
+            elif (diagnosis_only(task) and any(criterion.essential and asks_for_remediation(criterion.description)
+                          for criterion in objective.criteria)):
+                problems[key] = "The JD asks only for diagnosis. Remove a separate required fix or prevention criterion."
+            elif "http 400" in task.casefold() and not _ERROR_BODY.search(task) and _ERROR_BODY.search(target):
+                problems[key] = "Require HTTP 400 as specified. Treat response body, annotations and error payload as examples."
+        return problems
+
+    def _open_draft_recovery_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
+        objective = Objective(
+            requirement_id=key, skill_id=requirement["skill_id"], claim=requirement["description"],
+            target_depth=4, depth_basis="TASK_INTERPRETATION",
+            depth_rationale="JD yêu cầu thiết kế cơ chế khôi phục khi đổi thiết bị và phân tích đánh đổi.",
+            depth_evidence_spans=[requirement["description"]], estimated_seconds=default_estimated_seconds(Mode.DESIGN),
+            suitable_modes=[SuitableMode(mode=Mode.DESIGN)], criteria=[
+                Criterion(description="Thiết kế cách khôi phục đúng bản nháp khi đổi thiết bị.",
+                          expected_evidence="Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác.",
+                          at_target="Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác.",
+                          below_target="Không có đường để thiết bị khác lấy đúng bản nháp.",
+                          above_target="Giải thích cách luồng khôi phục xử lý bản cập nhật bị gián đoạn."),
+                Criterion(description="Phân tích đánh đổi giữa lưu trên thiết bị và lưu trên máy chủ.",
+                          expected_evidence="So sánh hai cách theo một ràng buộc liên quan và giải thích lựa chọn.",
+                          at_target="So sánh hai cách theo một ràng buộc liên quan và giải thích lựa chọn.",
+                          below_target="Chỉ nêu một cách lưu hoặc không gắn lý do với ràng buộc.",
+                          above_target="Nêu điều kiện cụ thể khiến lựa chọn nên thay đổi."),
+            ],
+        )
+        self._ground(objective, requirement)
+        return objective
+
+    def _async_filter_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
+        finding = "Liên hệ trạng thái đã bỏ chọn với kết quả bất đồng bộ và chỉ ra thao tác gây hiển thị sai."
+        objective = Objective(
+            requirement_id=key, skill_id=requirement["skill_id"], claim=requirement["description"],
+            target_depth=3, depth_basis="TASK_INTERPRETATION",
+            depth_rationale="JD yêu cầu truy nguyên hành vi hiển thị sai trong luồng bất đồng bộ.",
+            depth_evidence_spans=[requirement["description"]],
+            estimated_seconds=default_estimated_seconds(Mode.DEBUGGING),
+            suitable_modes=[SuitableMode(mode=Mode.DEBUGGING)],
+            criteria=[Criterion(
+                description="Chẩn đoán vì sao bộ lọc hiển thị mục đã bỏ chọn.",
+                expected_evidence=finding, at_target=finding,
+                below_target="Chỉ mô tả hiện tượng hoặc nêu nghi vấn về thứ tự mà chưa chỉ ra cơ chế.",
+                above_target="Giải thích thêm khi nào cùng luồng đó không gây hiển thị sai.",
+            )],
+        )
+        self._ground(objective, requirement)
+        return objective
+
+    def _ground_batch(
+        self, payload: dict, pending: dict[str, GroundedRequirement], *, final_attempt: bool,
+    ) -> tuple[dict[str, Objective], dict[str, str]]:
+        draft = self.provider.blueprint(encode_context(payload))
+        ids = [obj.requirement_id for obj in draft.objectives]
+        if len(ids) != len(set(ids)) or set(ids) != set(pending):
+            raise ValueError("Blueprint must cover every requirement exactly once")
+        objectives = {}
+        corrections = {}
+        for item in draft.objectives:
+            requirement = pending[item.requirement_id]
+            objective = Objective.model_validate(item.model_dump() | {"claim": requirement["description"]})
+            try:
+                self._ground(objective, requirement)
+            except DepthProvenanceError:
+                if not final_attempt:
+                    corrections[item.requirement_id] = (
+                        "Copy each depth_evidence_spans excerpt verbatim from this requirement's description "
+                        "or jd_evidence_spans. Leave the list empty if neither supports a task-specific depth."
+                    )
+                    continue
+                objective.depth_evidence_spans = []
+                objective.extension_depth = None
+                self._ground(objective, requirement)
+                event("blueprint.depth_fallback", requirement_id=item.requirement_id, basis=objective.depth_basis)
+            if objective.estimated_seconds == 120 and objective.suitable_modes:
+                objective.estimated_seconds = default_estimated_seconds(objective.suitable_modes[0].mode)
+            objectives[item.requirement_id] = objective
+        return objectives, corrections
 
     def validate(self, blueprint: Blueprint, skills: list[InterviewSkill]) -> Blueprint:
         requirements = requirements_for(skills)
@@ -263,9 +436,8 @@ class BlueprintBuilder:
             if len(set(item.criterion_indices)) != len(item.criterion_indices) or any(
                     index < 0 or index >= len(objective.criteria) for index in item.criterion_indices):
                 raise ValueError("Invalid mode criterion coverage")
-        task_modes = [Mode(mode) for mode, pattern in MODE_PATTERNS.items()
-                      if mode != Mode.CODING and requirement["has_task"]
-                      and re.search(pattern, objective.claim, re.IGNORECASE)]
+        task_modes = [mode for mode in task_intent_modes(objective.claim) if mode != Mode.CODING
+                      and requirement["has_task"]]
         eligible = coding_task(requirement)
         excluded = operational_criteria(objective.criteria) if eligible else set(range(len(objective.criteria)))
         self._restrict_coding(objective, excluded, task_modes)
@@ -583,8 +755,7 @@ def select_mode(objective: Objective, config: InterviewConfig, usage: Counter[Mo
         assert config.focused_question_mode is not None
         return config.focused_question_mode
     essential = {i for i, criterion in enumerate(objective.criteria) if criterion.essential}
-    task_modes = {Mode(mode) for mode, pattern in MODE_PATTERNS.items()
-                  if re.search(pattern, objective.claim, re.IGNORECASE)}
+    task_modes = set(task_intent_modes(objective.claim))
     ranked = sorted(enumerate(objective.suitable_modes), key=lambda entry: (
         -int(entry[1].mode in task_modes),
         -len(essential & set(entry[1].criterion_indices or essential)), usage[entry[1].mode], entry[0],

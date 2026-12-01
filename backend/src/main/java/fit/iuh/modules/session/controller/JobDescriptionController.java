@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -89,7 +89,7 @@ public class JobDescriptionController {
                 .title(title)
                 .fileUrl(fileUrl)
                 .rawText(parsedContent)
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build();
 
         JobDescription saved = jobDescriptionRepository.save(jd);
@@ -113,7 +113,7 @@ public class JobDescriptionController {
                 .title(title)
                 .fileUrl(null)
                 .rawText(validator.validateText(rawText, Kind.JD))
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build();
 
         JobDescription saved = jobDescriptionRepository.save(jd);

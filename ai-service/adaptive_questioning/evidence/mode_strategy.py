@@ -38,16 +38,34 @@ def question_guidance_for(
     parts: list[str] = []
     if action == Action.EASIER:
         parts.append(
-            "Simplify one decision from the preceding question. Keep its technical subject and make the "
-            "prerequisite observable with a small new case. Do not substitute a generic definition, "
-            "an unrelated task, or a question about why the candidate could not answer."
+            "Test one prerequisite of the preceding task. Stay on its technical subject. "
+            "Keep the method and code needed to solve the preceding task for the candidate to derive."
         )
+        if depth == 1:
+            parts.append(
+                "At L1 ask the candidate to recognize or explain one foundational concept needed for "
+                "the task. Ask to identify a concept or explain why it matters. Do not ask the candidate "
+                "to execute a procedure on given values, calculate an output, or make an application-level "
+                "decision even by hand. Illustrate with plain-language behavior or different inputs if helpful. "
+                "State rules that affect the answer explicitly. Do not rely on terms like 'normal join' "
+                "without defining which rows are matched. Do not supply the exact values, implementation, "
+                "or technique the candidate had to derive in the prior task. Do not ask for code or a query."
+            )
+        else:
+            parts.append("Make the prerequisite observable with a small new case at the required depth.")
+        parts.append("Do not ask why the candidate struggled or switch to an unrelated topic.")
     if mode == Mode.CODING:
         parts.extend(_coding_guidance(
             action, interaction_mode, has_history, prior_coding_partial_failure, prior_coding_zero_pass,
         ))
     elif mode == Mode.DEBUGGING:
         parts.extend(_debugging_guidance(action, has_history, prior_coding_partial_failure, prior_coding_zero_pass))
+        if action == Action.EASIER:
+            parts.append(
+                "Give the order of events (which starts and ends first) or actual start times if using "
+                "durations. Ask about one callback, state transition or output. Leave the fault for the "
+                "candidate to identify."
+            )
     elif mode == Mode.DESIGN:
         parts.extend(_design_guidance(action, has_history, interaction_mode))
     elif mode == Mode.BEHAVIORAL:
@@ -151,7 +169,8 @@ def _design_guidance(action: Action, has_history: bool, interaction_mode: str = 
             "Frame a realistic, bounded system/component design scenario grounded in the JD domain with explicit "
             "constraints specific to the criterion (for example module boundaries for maintainability, "
             "or load for scalability) and ask for ONE core architectural decision "
-            f"with its rationale.{text_budget}"
+            "with its rationale. If the depth is L4, ask how that mechanism works under the constraint "
+            f"or why the design choice fits it. Naming a component or storage location is insufficient.{text_budget}"
         ]
     if action in {Action.FOLLOW_UP, Action.DEEPER}:
         return [

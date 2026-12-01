@@ -20,15 +20,15 @@ public class SkillGapController {
     private final ObjectMapper json;
 
     @PostMapping
-    public ResponseEntity<String> submit(@PathVariable String sessionId, @AuthenticationPrincipal User user,
-            @RequestParam(defaultValue = "false") boolean forceRefresh) throws JsonProcessingException {
+    public ResponseEntity<String> submit(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                                         @RequestParam(defaultValue = "false") boolean forceRefresh) throws JsonProcessingException {
         var submission = jobs.submit(sessionId, user.getId(), forceRefresh);
         if (submission.cached() != null) return ResponseEntity.ok(submission.cached().toString());
         return ResponseEntity.accepted().body(json.writeValueAsString(submission.job()));
     }
 
     @GetMapping("/{jobId}")
-    public String status(@PathVariable String sessionId, @PathVariable UUID jobId,
+    public String status(@PathVariable UUID sessionId, @PathVariable UUID jobId,
                          @AuthenticationPrincipal User user) throws JsonProcessingException {
         return json.writeValueAsString(jobs.status(sessionId, user.getId(), jobId));
     }

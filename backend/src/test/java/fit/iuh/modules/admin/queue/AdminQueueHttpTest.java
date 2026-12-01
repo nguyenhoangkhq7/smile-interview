@@ -30,11 +30,11 @@ class AdminQueueHttpTest {
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         UUID owner = account("USER");
         String admin = authorization(account("ADMIN"));
-        String session = UUID.randomUUID().toString();
+        UUID session = UUID.randomUUID();
         UUID old = UUID.randomUUID();
         UUID latest = UUID.randomUUID();
         UUID claim = UUID.randomUUID();
-        db.update("INSERT INTO sessions(id,user_id,role_title) VALUES (?,?,'Platform Engineer')", session, owner);
+        db.update("INSERT INTO interview_sessions(id,user_id,role_title) VALUES (?,?,'Platform Engineer')", session, owner);
         db.update("""
                 INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status,claim_token,created_at)
                 VALUES (?,?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,?,'same','RUNNING',?,now())

@@ -35,7 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -137,9 +137,11 @@ public class AuthService {
                 user.setAvatarUrl(avatar);
             }
         }
+        UUID desiredDefaultResumeId = null;
+        boolean clearDefaultResume = false;
         if (request.defaultResumeId() != null) {
             if (request.defaultResumeId().isBlank()) {
-                user.setDefaultResumeId(null);
+                clearDefaultResume = true;
             } else {
                 UUID resumeId = UUID.fromString(request.defaultResumeId());
                 Resume resume = resumeRepository.findById(resumeId)
@@ -147,12 +149,22 @@ public class AuthService {
                 if (!Objects.equals(resume.getUserId(), user.getId())) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This resume belongs to another user");
                 }
-                user.setDefaultResumeId(resumeId);
+                desiredDefaultResumeId = resumeId;
             }
         }
 
-        User updated = userRepository.save(user);
-        log.info("Profile updated for user: {}", user.getEmail());
+        User updated = userRepository.saveAndFlush(user);
+        if (clearDefaultResume) {
+            resumeRepository.clearDefaultByUserId(updated.getId());
+        } else if (desiredDefaultResumeId != null) {
+            final UUID targetResumeId = desiredDefaultResumeId;
+            resumeRepository.clearDefaultByUserId(updated.getId());
+            Resume target = resumeRepository.findById(targetResumeId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Resume not found with id: " + targetResumeId));
+            target.setDefault(true);
+            resumeRepository.save(target);
+        }
+        log.info("Profile updated for user: {}", updated.getEmail());
         return updated;
     }
 
@@ -220,24 +232,28 @@ public class AuthService {
             fileUrl = "/uploads/resumes/" + fileName;
         }
 
+        resumeRepository.clearDefaultByUserId(user.getId());
         Resume resume = Resume.builder()
                 .id(UUID.randomUUID())
                 .userId(user.getId())
                 .fileName(fileName)
                 .fileUrl(fileUrl)
                 .rawText(parsedContent)
-                .createdAt(LocalDateTime.now())
+                .isDefault(true)
+                .createdAt(Instant.now())
                 .build();
 
         Resume saved = resumeRepository.save(resume);
-        user.setDefaultResumeId(saved.getId());
-        userRepository.save(user);
 
         log.info("Default resume uploaded and set for user {}: resumeId={}", user.getEmail(), saved.getId());
         return saved;
     }
 
     public AuthResponse toAuthResponse(String token, User user) {
+        String defaultResumeId = user.getId() == null ? null : resumeRepository
+                .findFirstByUserIdAndIsDefaultTrue(user.getId())
+                .map(r -> r.getId().toString())
+                .orElse(null);
         return new AuthResponse(
                 token,
                 user.getId(),
@@ -246,7 +262,7 @@ public class AuthService {
                 user.getRole() != null ? user.getRole().name() : "USER",
                 user.getPhoneNumber(),
                 user.getAvatarUrl(),
-                user.getDefaultResumeId() != null ? user.getDefaultResumeId().toString() : null
+                defaultResumeId
         );
     }
 }

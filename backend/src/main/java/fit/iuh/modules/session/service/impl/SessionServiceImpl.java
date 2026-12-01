@@ -1,23 +1,24 @@
 package fit.iuh.modules.session.service.impl;
 
-import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.InterviewReadinessEvidence;
-import fit.iuh.modules.evidence.InterviewRunRepository;
 import fit.iuh.exception.ResourceNotFoundException;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.InterviewReadinessEvidence;
+import fit.iuh.modules.evidence.InterviewTurn;
+import fit.iuh.modules.evidence.InterviewTurnRepository;
 import fit.iuh.modules.session.dto.CreateSessionRequest;
 import fit.iuh.modules.session.dto.SessionResponse;
-import fit.iuh.modules.session.dto.SessionResponse.SessionTurnDto;
 import fit.iuh.modules.session.dto.UpdateSessionRequest;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionTurn;
+import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
 import fit.iuh.modules.session.service.SessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,12 +27,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.UUID;
+import java.time.Instant;
+import java.util.*;
 
 @Slf4j
 @Service
@@ -39,10 +36,11 @@ import java.util.UUID;
 public class SessionServiceImpl implements SessionService {
 
     private final SessionRepository sessionRepository;
+    private final SessionAnalysisRepository sessionAnalysisRepository;
+    private final ProfileRubricSyncService rubricSyncService;
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
-    private final SessionTurnRepository sessionTurnRepository;
-    private final InterviewRunRepository evidenceRuns;
+    private final InterviewTurnRepository interviewTurnRepository;
     private final EvidenceJson evidenceJson;
 
     @Override
@@ -50,9 +48,7 @@ public class SessionServiceImpl implements SessionService {
     public SessionResponse createSession(User currentUser, CreateSessionRequest request) {
         User user = requireUser(currentUser);
         UUID userId = user.getId();
-        String sessionId = (request.getId() != null && !request.getId().isBlank())
-                ? request.getId()
-                : "session-" + System.currentTimeMillis();
+        UUID sessionId = request.getId() != null ? request.getId() : UUID.randomUUID();
 
         log.info("[SessionService] Creating/Upserting session: id={}, userId={}, roleTitle={}", sessionId, userId, request.getRoleTitle());
 
@@ -60,37 +56,36 @@ public class SessionServiceImpl implements SessionService {
         if (session != null && !Objects.equals(session.getUserId(), userId)) {
             throw forbidden("This session belongs to another user");
         }
-        requireLegacyWrite(sessionId);
-        if (session == null) {
+        if (session != null) {
+            requireDraftWrite(session);
+        } else {
             session = Session.builder()
                     .id(sessionId)
                     .userId(userId)
-                    .startedAt(LocalDateTime.now())
-                    .status(request.getStatus() != null ? request.getStatus() : "Not started")
+                    .createdAt(Instant.now())
+                    .status(parseStatus(request.getStatus()))
+                    .sessionPurpose("ASSESSMENT")
                     .build();
         }
 
-        session.setUserId(userId);
         if (request.getRoleTitle() != null) {
             session.setRoleTitle(request.getRoleTitle());
         }
-        if (request.getInterviewType() != null) {
-            session.setInterviewType(request.getInterviewType());
-        }
-        if (request.getStatus() != null) {
-            session.setStatus(request.getStatus());
-            if ("Completed".equalsIgnoreCase(request.getStatus()) && session.getEndedAt() == null) {
-                session.setEndedAt(LocalDateTime.now());
+        if (request.getInteractionMode() != null) {
+            String mode = request.getInteractionMode().trim().toUpperCase(Locale.ROOT);
+            if ("TEXT".equals(mode) || "VOICE".equals(mode)) {
+                session.setInteractionMode(mode);
             }
         }
-        if (request.getOverallScore() != null) {
-            session.setOverallScore(request.getOverallScore());
-        }
-        if (request.getOverallFeedback() != null) {
-            session.setOverallFeedback(request.getOverallFeedback());
+        if (request.getStatus() != null) {
+            SessionStatus parsed = parseStatus(request.getStatus());
+            session.setStatus(parsed);
+            if (parsed == SessionStatus.COMPLETED && session.getEndedAt() == null) {
+                session.setEndedAt(Instant.now());
+            }
         }
         if (request.getUserRating() != null) {
-            session.setUserRating(request.getUserRating());
+            session.setUserRating(validateRating(request.getUserRating()));
         }
         if (request.getUserFeedbackText() != null) {
             session.setUserFeedbackText(request.getUserFeedbackText());
@@ -115,38 +110,19 @@ public class SessionServiceImpl implements SessionService {
         }
 
         session = sessionRepository.save(session);
-
-        if (Boolean.TRUE.equals(request.getReplaceQuestions()) && request.getQuestions() != null) {
-            sessionTurnRepository.deleteBySessionId(sessionId);
-            for (SessionTurnDto q : request.getQuestions()) {
-                SessionTurn turn = SessionTurn.builder()
-                        .sessionId(sessionId)
-                        .question(q.question())
-                        .answer(q.answer())
-                        .score(q.score())
-                        .strengths(q.strengths())
-                        .improvements(q.improvements())
-                        .suggestedAnswer(q.suggestedAnswer())
-                        .topicTag(q.topicTag())
-                        .isDeepDive(q.isDeepDive())
-                        .build();
-                sessionTurnRepository.save(turn);
-            }
-        }
-
-        var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(sessionId);
-        return SessionResponse.from(session, turns);
+        var turns = interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId);
+        return toReadResponse(session, turns);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public SessionResponse getSession(User currentUser, String sessionId) {
+    public SessionResponse getSession(User currentUser, UUID sessionId) {
         User user = requireUser(currentUser);
         Session session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
         requireCanRead(session.getUserId(), user, "This session belongs to another user");
-        var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(sessionId);
-        return toReadResponse(session, turns, evidenceRuns.existsById(sessionId));
+        var turns = interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId);
+        return toReadResponse(session, turns);
     }
 
     @Override
@@ -155,42 +131,52 @@ public class SessionServiceImpl implements SessionService {
         if (userId == null) {
             return List.of();
         }
-        var sessions = sessionRepository.findActiveUserSessionsOrderByStartedAtDesc(userId);
+        var sessions = sessionRepository.findActiveUserSessionsOrderByCreatedAtDesc(userId);
         if (sessions.isEmpty()) {
             return List.of();
         }
-        var sessionIds = sessions.stream().map(Session::getId).toList();
-        var existingRunIds = new java.util.HashSet<>(evidenceRuns.findExistingSessionIds(sessionIds));
         var readinessById = interviewReadiness(sessions);
         return sessions.stream()
                 .map(session -> {
-                    var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(session.getId());
-                    var response = toReadResponse(session, turns, existingRunIds.contains(session.getId()));
+                    var turns = interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(session.getId());
+                    var response = toReadResponse(session, turns);
                     response.setReadinessObjectives(readinessById.get(session.getId()));
                     return response;
                 })
                 .toList();
     }
 
-    private SessionResponse toReadResponse(Session session, List<SessionTurn> turns, boolean hasInterviewRun) {
-        var response = SessionResponse.from(session, turns, hasInterviewRun);
-        boolean unstartedUploadDraft = "In progress".equals(response.getStatus())
-                && !hasInterviewRun
-                && session.getAiInterviewSessionId() == null
+    private SessionResponse toReadResponse(Session session, List<InterviewTurn> turns) {
+        String skillGapJson = null;
+        String gapReportJson = null;
+        if (session.getApplicationProfile() != null) {
+            skillGapJson = rubricSyncService.reconstructSkillsNode(session.getApplicationProfile().getId()).toString();
+            gapReportJson = session.getApplicationProfile().getGapReportJson();
+        } else {
+            var analysis = sessionAnalysisRepository.findById(session.getId()).orElse(null);
+            if (analysis != null) {
+                skillGapJson = analysis.getSkillGapJson();
+                gapReportJson = analysis.getGapReportJson();
+            }
+        }
+        var response = SessionResponse.from(session, turns, skillGapJson, gapReportJson);
+        boolean unstartedUploadDraft = session.getStatus() == SessionStatus.IN_PROGRESS
+                && !session.hasStartedInterview()
                 && (turns == null || turns.isEmpty());
         if (unstartedUploadDraft) {
-            response.setStatus("Not started");
+            response.setStatus(SessionStatus.NOT_STARTED.apiLabel());
         }
         return response;
     }
 
-    private Map<String, List<InterviewReadinessEvidence>> interviewReadiness(List<Session> sessions) {
-        var ids = sessions.stream().filter(session -> "Completed".equals(session.getStatus())
-                        || "Stopped early".equals(session.getStatus()))
-                .map(Session::getId).toList();
+    private Map<UUID, List<InterviewReadinessEvidence>> interviewReadiness(List<Session> sessions) {
+        var ids = sessions.stream()
+                .filter(s -> s.getStatus() == SessionStatus.COMPLETED || s.getStatus() == SessionStatus.STOPPED_EARLY)
+                .map(Session::getId)
+                .toList();
         if (ids.isEmpty()) return Map.of();
-        Map<String, List<InterviewReadinessEvidence>> reports = new HashMap<>();
-        for (var report : evidenceRuns.findPublicReports(ids)) {
+        Map<UUID, List<InterviewReadinessEvidence>> reports = new HashMap<>();
+        for (var report : sessionRepository.findPublicReports(ids)) {
             try {
                 var json = evidenceJson.read(report.getPublicJson());
                 if (json != null) reports.put(report.getSessionId(), InterviewReadinessEvidence.from(json));
@@ -203,37 +189,33 @@ public class SessionServiceImpl implements SessionService {
 
     @Override
     @Transactional
-    public SessionResponse updateSession(User currentUser, String sessionId, UpdateSessionRequest request) {
+    public SessionResponse updateSession(User currentUser, UUID sessionId, UpdateSessionRequest request) {
         User user = requireUser(currentUser);
         Session session = sessionRepository.lockById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
         requireOwner(session.getUserId(), user, "This session belongs to another user");
-        if (request.getRoleTitle() != null || request.getInterviewType() != null || request.getStatus() != null
-                || request.getOverallScore() != null || request.getOverallFeedback() != null || request.getEndedAt() != null) {
-            requireLegacyWrite(sessionId);
+        if (request.getRoleTitle() != null || request.getStatus() != null || request.getEndedAt() != null) {
+            requireDraftWrite(session);
         }
 
         if (request.getRoleTitle() != null) session.setRoleTitle(request.getRoleTitle());
-        if (request.getInterviewType() != null) session.setInterviewType(request.getInterviewType());
-        if (request.getStatus() != null) session.setStatus(request.getStatus());
-        if (request.getOverallScore() != null) session.setOverallScore(request.getOverallScore());
-        if (request.getOverallFeedback() != null) session.setOverallFeedback(request.getOverallFeedback());
-        if (request.getUserRating() != null) session.setUserRating(request.getUserRating());
+        if (request.getStatus() != null) session.setStatus(parseStatus(request.getStatus()));
+        if (request.getUserRating() != null) session.setUserRating(validateRating(request.getUserRating()));
         if (request.getUserFeedbackText() != null) session.setUserFeedbackText(request.getUserFeedbackText());
         if (request.getEndedAt() != null) {
             session.setEndedAt(request.getEndedAt());
-        } else if ("Completed".equalsIgnoreCase(request.getStatus()) && session.getEndedAt() == null) {
-            session.setEndedAt(LocalDateTime.now());
+        } else if (session.getStatus() == SessionStatus.COMPLETED && session.getEndedAt() == null) {
+            session.setEndedAt(Instant.now());
         }
 
         session = sessionRepository.save(session);
-        var turns = sessionTurnRepository.findBySessionIdOrderByIdAsc(sessionId);
-        return SessionResponse.from(session, turns);
+        var turns = interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId);
+        return toReadResponse(session, turns);
     }
 
     @Override
     @Transactional
-    public void deleteSession(User currentUser, String sessionId) {
+    public void deleteSession(User currentUser, UUID sessionId) {
         User user = requireUser(currentUser);
         Session session = sessionRepository.lockById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
@@ -242,25 +224,11 @@ public class SessionServiceImpl implements SessionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Application profile attempts are retained as interview history");
         }
-        sessionTurnRepository.deleteBySessionId(sessionId);
         sessionRepository.delete(session);
     }
 
-    @Override
-    @Transactional
-    public SessionTurn addTurn(User currentUser, String sessionId, SessionTurn turn) {
-        User user = requireUser(currentUser);
-        Session session = sessionRepository.lockById(sessionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
-        requireOwner(session.getUserId(), user, "This session belongs to another user");
-        requireLegacyWrite(sessionId);
-        turn.setSessionId(sessionId);
-        return sessionTurnRepository.save(turn);
-    }
-
-    private void requireLegacyWrite(String sessionId) {
-        if (evidenceRuns.existsById(sessionId) || sessionRepository.findById(sessionId)
-                .map(s -> s.getApplicationProfile() != null).orElse(false)) {
+    private void requireDraftWrite(Session session) {
+        if (session.hasStartedInterview() || session.getApplicationProfile() != null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "V2 interview state must be updated through its interview API");
         }
@@ -268,17 +236,17 @@ public class SessionServiceImpl implements SessionService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<SessionTurn> getSessionTurns(User currentUser, String sessionId) {
+    public List<InterviewTurn> getSessionTurns(User currentUser, UUID sessionId) {
         User user = requireUser(currentUser);
         Session session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
         requireCanRead(session.getUserId(), user, "This session belongs to another user");
-        return sessionTurnRepository.findBySessionIdOrderByIdAsc(sessionId);
+        return interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId);
     }
 
     @Override
     @Transactional
-    public String cloneSession(User currentUser, String sessionId) {
+    public UUID cloneSession(User currentUser, UUID sessionId) {
         User user = requireUser(currentUser);
         Session original = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
@@ -293,16 +261,16 @@ public class SessionServiceImpl implements SessionService {
         if (original.getJobDescription() != null) {
             requireOwner(original.getJobDescription().getUserId(), user, "This job description belongs to another user");
         }
-        String newSessionId = "session-" + System.currentTimeMillis();
+        UUID newSessionId = UUID.randomUUID();
         Session cloned = Session.builder()
                 .id(newSessionId)
                 .userId(user.getId())
                 .resume(original.getResume())
                 .jobDescription(original.getJobDescription())
                 .roleTitle(original.getRoleTitle())
-                .interviewType(original.getInterviewType())
-                .status("Not started")
-                .startedAt(LocalDateTime.now())
+                .status(SessionStatus.NOT_STARTED)
+                .sessionPurpose("ASSESSMENT")
+                .createdAt(Instant.now())
                 .build();
         sessionRepository.save(cloned);
         return newSessionId;
@@ -338,6 +306,21 @@ public class SessionServiceImpl implements SessionService {
                 "cvFilename", cvFilename != null ? cvFilename : "",
                 "jdFilename", jdFilename != null ? jdFilename : ""
         );
+    }
+
+    private static SessionStatus parseStatus(String raw) {
+        try {
+            return SessionStatus.fromApiLabel(raw);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    private static Short validateRating(Integer rating) {
+        if (rating < 1 || rating > 5) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User rating must be between 1 and 5");
+        }
+        return rating.shortValue();
     }
 
     private User requireUser(User currentUser) {

@@ -53,6 +53,7 @@ class PilotCase(BaseModel):
     level: float = Field(ge=1, le=5)
     expected: str
     no_experience: bool
+    scripted_answer: str | None = None
 
 
 class BlueprintAudit(BaseModel):
@@ -147,7 +148,7 @@ def run_case(case: PilotCase, workflow) -> dict:
         job_tasks=[{"task_id": "main", "description": case.task, "evidence_spans": [case.task],
                     "required_level": case.level, "requirement_kind": "REQUIRED", "level_basis": "EXPLICIT"}],
     )
-    row = {"case": case.model_dump(), "questions": [], "seconds": {}}
+    row = {"case": case.model_dump(exclude_unset=True), "questions": [], "seconds": {}}
     stage = "blueprint"
     start = perf_counter()
     try:
@@ -173,21 +174,26 @@ def run_case(case: PilotCase, workflow) -> dict:
         row["seconds"][stage] = round(perf_counter() - start, 3)
         stage = "q2"
         start = perf_counter()
-        answer = ("Em chưa từng làm phần này và chưa nghĩ ra cách trả lời."
-                  if case.no_experience else "Em nghĩ cần kiểm tra lại từng bước, nhưng em chưa rõ chỗ nào quan trọng.")
+        answer = case.scripted_answer or (
+            "Em chưa từng làm phần này và chưa nghĩ ra cách trả lời." if case.no_experience
+            else "Em nghĩ cần kiểm tra lại từng bước, nhưng em chưa rõ chỗ nào quan trọng."
+        )
         row["candidate_answer"] = answer
         response = workflow.respond(TransitionRequest(
             snapshot=snapshot, turn_id=snapshot.pending_turn.turn_id, candidate_response=answer,
             expected_state_version=snapshot.state_version, defer_question=True,
         ))
+        row["first_judgment"] = response.snapshot.turns[-1].judgment.model_dump(mode="json")
         snapshot = next_question(workflow, response.snapshot)
         if snapshot.pending_turn:
             row["questions"].append(question_record(snapshot))
         elif not snapshot.is_finished:
             raise RuntimeError("No next question or finished state")
         row["termination_reason"] = snapshot.termination_reason
+        row["assessments"] = {key: state.assessment.value for key, state in snapshot.objectives.items()}
         row["seconds"][stage] = round(perf_counter() - start, 3)
     except Exception as error:
+        row["seconds"][stage] = round(perf_counter() - start, 3)
         logging.warning("%s failed at %s (%s)", case.id, stage, type(error).__name__)
         row["generation_error"] = {"stage": stage, "type": type(error).__name__}
     return row
@@ -200,36 +206,54 @@ def main() -> None:
     source.add_argument("--audit-input", type=Path, help="Retry missing audits on an existing JSONL run")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--grader", default="openai/gpt-4.1-mini")
+    parser.add_argument("--manual-review", action="store_true", help="Generate outputs without an external grader")
     parser.add_argument("--workers", type=int, choices=range(1, 7), default=3)
     args = parser.parse_args()
+    if args.audit_input and args.manual_review:
+        parser.error("--manual-review requires generating a new run")
     ai_dir = HERE.parents[1]
     load_dotenv(ai_dir / ".env")
     load_dotenv(ai_dir.parent / ".env")
 
-    grader = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"],
-                    timeout=45, max_retries=1)
+    grader = None if args.manual_review else OpenAI(
+        base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"],
+        timeout=45, max_retries=1,
+    )
     if args.audit_input:
         cases = [json.loads(line) for line in args.audit_input.read_text(encoding="utf-8").splitlines() if line]
 
         def evaluate(row):
             return audit_row(row, grader, args.grader)
     else:
+        from adaptive_questioning.evidence import telemetry
         from adaptive_questioning.evidence.policy_config import configured_policy
         from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
         from adaptive_questioning.evidence.workflow import EvidenceWorkflow
         from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
+        from adaptive_questioning.optimization.benchmark_module3 import SessionTelemetryCapture
 
         cases = [PilotCase.model_validate(data) for data in json.loads(args.cases.read_text(encoding="utf-8"))]
         if len({case.id for case in cases}) != len(cases):
             parser.error("Case IDs must be unique")
         provider = DSPyAssessmentProvider(compiled_dir=str(DEFAULT_COMPILED_DIR))
-        workflow = EvidenceWorkflow(provider, policy=configured_policy())
+        workflow = EvidenceWorkflow(provider, policy=configured_policy(), prewarm_q1=True)
+        capture = SessionTelemetryCapture()
+        for name in ("uvicorn.error", "adaptive_questioning.evidence.workflow"):
+            log = logging.getLogger(name)
+            log.setLevel(logging.INFO)
+            log.addHandler(capture)
+        logging.getLogger("uvicorn.error").propagate = False
 
         def evaluate(case):
-            row = run_case(case, workflow)
+            token = telemetry.session_id.set(case.id)
+            try:
+                row = run_case(case, workflow)
+            finally:
+                telemetry.session_id.reset(token)
+            row["telemetry"], _ = capture.pop_session(case.id)
             row["interview_model"] = provider.lm.model
             row["review_model"] = provider.fast_lm.model
-            return audit_row(row, grader, args.grader)
+            return audit_row(row, grader, args.grader) if grader is not None else row
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as output, ThreadPoolExecutor(args.workers) as pool:
@@ -239,7 +263,8 @@ def main() -> None:
             output.write(json.dumps(row, ensure_ascii=False) + "\n")
             output.flush()
             print(row["case"]["id"], f'questions={len(row["questions"])}',
-                  "audited" if "audit" in row else row.get("audit_error"), flush=True)
+                  "audited" if "audit" in row else row.get("generation_error") or row.get("audit_error") or "",
+                  flush=True)
 
 
 if __name__ == "__main__":

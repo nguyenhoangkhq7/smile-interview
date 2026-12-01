@@ -4,9 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.CompetencyProjection;
+import fit.iuh.modules.application.ProfileSkill;
 import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.InterviewRun;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionStatus;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -17,6 +18,9 @@ class StudySuggestionProjectionTest {
     private final CompetencyProjection competency = new CompetencyProjection(json);
     private final StudySuggestionProjection suggestions = new StudySuggestionProjection(json);
     private final ApplicationProfile profile = new ApplicationProfile();
+    private final List<ProfileSkill> profileSkills = List.of(
+            ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MISSING").build()
+    );
     private final ObjectNode definition = (ObjectNode) json.read("""
             {"objective_id":"a","skill_id":"sql","claim":"Diagnose SQL", "target_depth":3,
              "rubric_fingerprint":"v1","criteria":[]}
@@ -25,13 +29,14 @@ class StudySuggestionProjectionTest {
             {"is_finished":true,"turns":[],"objectives":{"a":{"assessment":"DEMONSTRATED_BELOW_TARGET",
               "lifecycle":"CLOSED","turns_spent":3,"criterion_progress":{},"evidence_history":[],"criterion_results":{}}}}
             """);
-    private final Session session = Session.builder().id("s1").attemptNumber(1).status("Completed").build();
+    private final UUID session1Id = UUID.randomUUID();
+    private final Session session = Session.builder().id(session1Id).attemptNumber(1)
+            .status(SessionStatus.COMPLETED).stateVersion(1L).build();
 
     StudySuggestionProjectionTest() {
         for (int i = 1; i <= 5; i++) definition.withArray("criteria").addObject()
                 .put("criterion_id", "c" + i).put("description", "Criterion " + i).put("essential", true)
                 .put("at_target", "Observable outcome " + i);
-        profile.setSkillGapJson("[{\"jd_skill_id\":\"sql\"}]");
         profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(definition))).toString());
         state().set("objective", definition.deepCopy());
     }
@@ -52,10 +57,10 @@ class StudySuggestionProjectionTest {
         state().withObject("criterion_progress").putObject(criterion).put("turns_spent", 1);
     }
     private List<fit.iuh.modules.study.dto.StudyPlanDtos.ObjectiveSuggestion> project() {
-        var run = new InterviewRun();
-        run.setSessionId(session.getId()); run.setSnapshotJson(snapshot.toString()); run.setPublicJson(snapshot.toString());
-        var attempts = List.of(session); var runs = List.of(run);
-        return suggestions.project(profile, competency.project(profile, attempts, runs), attempts, runs);
+        session.setSnapshotJson(snapshot.toString());
+        session.setPublicJson(snapshot.toString());
+        var attempts = List.of(session);
+        return suggestions.project(profile, competency.project(profile, profileSkills, attempts), attempts);
     }
 
     @Test void fiveCriteriaThreeQuestionsTwoFailuresSelectExactlyTwoCriteria() {
@@ -108,25 +113,20 @@ class StudySuggestionProjectionTest {
         assertThat(project().getFirst().criteria().getFirst().kind()).isEqualTo("REINFORCE");
 
         // A later PRACTICE attempt must not override official ASSESSMENT activity or source.
-        var assessRun = new InterviewRun();
-        assessRun.setSessionId(session.getId());
-        assessRun.setSnapshotJson(snapshot.toString());
-        assessRun.setPublicJson(snapshot.toString());
+        session.setSnapshotJson(snapshot.toString());
+        session.setPublicJson(snapshot.toString());
 
-        var practiceSession = Session.builder().id("s2-practice").attemptNumber(2).status("Completed").build();
         ObjectNode practiceSnap = snapshot.deepCopy();
         practiceSnap.putObject("config").put("session_purpose", "PRACTICE");
         ((ObjectNode) practiceSnap.path("objectives").path("a")).putArray("hinted_criteria");
-        var practiceRun = new InterviewRun();
-        practiceRun.setSessionId(practiceSession.getId());
-        practiceRun.setSnapshotJson(practiceSnap.toString());
-        practiceRun.setPublicJson(practiceSnap.toString());
+        var practiceSession = Session.builder().id(UUID.randomUUID()).attemptNumber(2)
+                .status(SessionStatus.COMPLETED).stateVersion(1L)
+                .snapshotJson(practiceSnap.toString()).publicJson(practiceSnap.toString()).build();
 
         var attempts = List.of(session, practiceSession);
-        var runs = List.of(assessRun, practiceRun);
-        var result = suggestions.project(profile, competency.project(profile, attempts, runs), attempts, runs);
+        var result = suggestions.project(profile, competency.project(profile, profileSkills, attempts), attempts);
         var c1 = result.getFirst().criteria().getFirst();
         assertThat(c1.kind()).isEqualTo("REINFORCE");
-        assertThat(c1.source().sessionId()).isEqualTo("s1");
+        assertThat(c1.source().sessionId()).isEqualTo(session1Id.toString());
     }
 }

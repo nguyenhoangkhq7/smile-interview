@@ -307,7 +307,6 @@ export function useNewInterview() {
         if (session) {
           const interviewStarted = Boolean(
             session.hasInterviewRun ||
-              session.aiInterviewSessionId ||
               (session.questions && session.questions.length > 0) ||
               (session.status === 'In progress' && session.applicationProfileId)
           );
@@ -464,7 +463,7 @@ export function useNewInterview() {
         ? jdFile.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
         : 'Software Engineer');
 
-    const newSessionId = `session-${crypto.randomUUID()}`;
+    const newSessionId = crypto.randomUUID();
     setRoleTitle(initialRole);
     setProfileTitle(initialRole);
 

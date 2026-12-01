@@ -83,6 +83,10 @@ interface BackendSessionResponse {
   jdFileUrl?: string;
   status?: SessionHistoryItem['status'];
   hasInterviewRun?: boolean;
+  interactionMode?: string | null;
+  sessionPurpose?: string | null;
+  terminationReason?: string | null;
+  weightedReadinessPercent?: number | null;
   interviewType?: SessionHistoryItem['interviewType'];
   roleTitle?: string;
   overallScore?: number;
@@ -139,7 +143,7 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
     resumeId: sess.resumeId ? String(sess.resumeId) : undefined,
     jdId: sess.jdId ? String(sess.jdId) : undefined,
     overallScore: sess.overallScore,
-    readinessPercent: readiness?.showPercent ? readiness.candidatePercent : null,
+    readinessPercent: readiness?.showPercent ? readiness.candidatePercent : (sess.weightedReadinessPercent ?? null),
     status: sess.status || 'In progress',
     hasInterviewRun: Boolean(sess.hasInterviewRun),
     overallFeedback: sess.overallFeedback,

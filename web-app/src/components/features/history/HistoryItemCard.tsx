@@ -23,7 +23,6 @@ export function HistoryItemCard({ item }: { item: SessionHistoryItem }) {
     !item.applicationProfileId &&
     item.status === 'Not started' &&
     !item.hasInterviewRun &&
-    !item.aiInterviewSessionId &&
     item.questions.length === 0;
   const sessionUrl = `/interview/session/${item.id}`;
   const date = new Date(item.date);

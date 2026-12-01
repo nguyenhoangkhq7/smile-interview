@@ -77,7 +77,7 @@ public class AdminAuditRepository {
         return jdbc.query("""
                 SELECT actor_id, actor_name FROM (
                     SELECT DISTINCT ON (actor_id) actor_id, actor_name
-                    FROM admin_audit_log ORDER BY actor_id, occurred_at DESC, id DESC
+                    FROM admin_audit_log WHERE actor_id IS NOT NULL ORDER BY actor_id, occurred_at DESC, id DESC
                 ) recent ORDER BY lower(actor_name), actor_id
                 """, new MapSqlParameterSource(), (rs, index) -> new Actor(rs.getObject(1, UUID.class), rs.getString(2)));
     }

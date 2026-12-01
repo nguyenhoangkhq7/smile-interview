@@ -47,9 +47,9 @@ class BrowserPushTest {
     }
 
     @Test void optInAfterCompletionIsIdempotentAndExpiredDevicesAreRemoved() throws Exception {
-        String session = UUID.randomUUID().toString();
+        UUID session = UUID.randomUUID();
         UUID job = UUID.randomUUID();
-        db.update("INSERT INTO sessions(id,user_id) VALUES (?,?)", session, owner);
+        db.update("INSERT INTO interview_sessions(id,user_id) VALUES (?,?)", session, owner);
         db.update("INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status) VALUES (?,?,?,'hash','SUCCEEDED')",
                 job, session, owner);
         var sender = mock(BrowserPush.class);

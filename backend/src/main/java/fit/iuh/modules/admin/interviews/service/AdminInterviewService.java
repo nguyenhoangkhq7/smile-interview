@@ -8,7 +8,7 @@ import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.*;
 import fit.iuh.modules.admin.interviews.model.InterviewStatus;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewRepository;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewRepository.Row;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,30 +16,28 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class AdminInterviewService {
     private final AdminInterviewRepository interviews;
-    private final SessionTurnRepository legacyTurns;
+    private final ProfileRubricSyncService rubricSync;
     private final ObjectMapper json;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public QualityInput qualityInput(String id) {
+    public QualityInput qualityInput(UUID id) {
         var source = interviews.quality(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         var state = read(source.publicJson());
-        var transcript = source.publicJson() != null
-                ? v2Transcript(state, state.path("report").path("objectives"))
-                : legacyTranscript(id);
+        var transcript = v2Transcript(state, state.path("report").path("objectives"));
         var questions = transcript.turns().stream()
                 .map(turn -> new QualityQuestion(turn.question(), turn.skill())).toList();
-        return new QualityInput(source.cv(), source.jd(), source.skillsJson(), source.reportJson(),
-                interactionMode(read(source.configJson()), source.interviewType()), questions);
+        String skillsJson = source.profileId() != null
+                ? rubricSync.reconstructSkillsNode(source.profileId()).toString()
+                : source.draftSkillsJson();
+        return new QualityInput(source.cv(), source.jd(), skillsJson, source.reportJson(),
+                interactionMode(read(source.configJson()), source.interactionMode()), questions);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -56,26 +54,26 @@ public class AdminInterviewService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Detail detail(String id) {
+    public Detail detail(UUID id) {
         var source = interviews.detail(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         var row = source.session();
         var config = read(row.configJson());
         var state = read(source.publicJson());
-        boolean isV2 = source.publicJson() != null;
+        boolean hasState = source.publicJson() != null;
         boolean finalized = (row.status() == InterviewStatus.COMPLETED || row.status() == InterviewStatus.ANOMALY)
-                && (!isV2 || state.path("is_finished").isBoolean() && state.path("is_finished").asBoolean());
+                && (!hasState || state.path("is_finished").isBoolean() && state.path("is_finished").asBoolean());
         var gap = read(source.gapReport());
         var inputs = new Inputs(source.cvName(), source.jdTitle(), source.company());
         var matching = new Matching(matchingScore(gap), source.hasGap() || gap.isObject());
-        var report = isV2 ? state.path("report") : read(source.legacyReport());
+        var report = state.path("report");
         var objectives = report.path("objectives");
         var blueprint = config.isObject() ? new Blueprint(integer(config, "max_questions"),
                 integer(config, "duration_seconds"), integer(config, "max_questions_per_objective"),
                 text(config, "focused_question_mode"), objectives.isArray() ? objectives.size() : null,
                 policy(read(source.policyJson()))) : null;
         var session = summary(row, config);
-        Transcript transcript = isV2 ? v2Transcript(state, objectives) : legacyTranscript(id);
+        Transcript transcript = hasState ? v2Transcript(state, objectives) : new Transcript(null, null, null, List.of());
         if (!finalized) return new Detail(session, inputs, matching, blueprint, false, transcript, null);
 
         var findings = new ArrayList<Objective>();
@@ -89,24 +87,26 @@ public class AdminInterviewService {
             }
         }
         String feedback = text(report.path("coaching"), "overall_summary");
-        var result = new Report(termination(row, report), findings, source.overallScore(),
-                feedback == null ? source.overallFeedback() : feedback);
+        var result = new Report(termination(row, report), findings, row.readinessPercent(), feedback);
         return new Detail(session, inputs, matching, blueprint, true, transcript, result);
     }
 
-    public MatchingDetail matching(String id) {
+    @Transactional(readOnly = true)
+    public MatchingDetail matching(UUID id) {
         var source = interviews.matching(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         var report = read(source.reportJson());
         var skills = new ArrayList<MatchingSkill>();
-        var savedSkills = read(source.skillsJson());
+        JsonNode savedSkills = source.profileId() != null
+                ? rubricSync.reconstructSkillsNode(source.profileId())
+                : read(source.draftSkillsJson());
         if (savedSkills.isArray()) {
             for (var entry : savedSkills) {
                 if (text(entry, "jd_skill_id") != null) skills.add(matchingSkill(entry));
             }
         }
         return new MatchingDetail(matchingScore(report), report.path("degraded").asBoolean(false),
-                savedSkills.isArray() || report.isObject(), skills);
+                (savedSkills.isArray() && !savedSkills.isEmpty()) || report.isObject(), skills);
     }
 
     private static MatchingSkill matchingSkill(JsonNode entry) {
@@ -168,18 +168,9 @@ public class AdminInterviewService {
         return new Transcript(text(conversation, "opening_text"), text(conversation, "introduction"), closing, turns);
     }
 
-    private Transcript legacyTranscript(String session) {
-        var turns = legacyTurns.findBySessionIdOrderByIdAsc(session).stream()
-                .filter(turn -> turn.getQuestion() != null || turn.getAnswer() != null)
-                .map(turn -> new Turn(Long.toString(turn.getId()), turn.getTopicTag(), null, turn.getQuestion(),
-                        turn.getAnswer(), null, turn.getScore(), turn.getStrengths(), turn.getImprovements(),
-                        turn.getSuggestedAnswer(), List.of())).toList();
-        return new Transcript(null, null, null, turns);
-    }
-
     private static Summary summary(Row row, JsonNode config) {
-        String mode = interactionMode(config, row.interviewType());
-        var started = row.runStartedAt();
+        String mode = interactionMode(config, row.interactionMode());
+        var started = row.startedAt();
         if (started == null && (row.status() == InterviewStatus.IN_PROGRESS || row.status() == InterviewStatus.COMPLETED)) {
             started = row.createdAt();
         }
@@ -188,7 +179,7 @@ public class AdminInterviewService {
     }
 
     private static String interactionMode(JsonNode config, String fallback) {
-        String mode = config.isObject() ? config.path("interaction_mode").asText("TEXT") : fallback;
+        String mode = fallback != null ? fallback : config.isObject() ? config.path("interaction_mode").asText("TEXT") : null;
         String normalized = mode == null ? "" : mode.toUpperCase(Locale.ROOT);
         return "VOICE".equals(normalized) || "TEXT".equals(normalized) ? normalized : null;
     }
@@ -207,7 +198,7 @@ public class AdminInterviewService {
     }
 
     private static String termination(Row row, JsonNode report) {
-        String reason = text(report, "termination_reason");
+        String reason = row.terminationReason() != null ? row.terminationReason() : text(report, "termination_reason");
         return reason == null && row.status() == InterviewStatus.ANOMALY ? row.rawStatus() : reason;
     }
 
@@ -217,7 +208,6 @@ public class AdminInterviewService {
                 var node = json.readTree(value);
                 if (node != null) return node;
             } catch (JsonProcessingException ex) {
-                // Older sessions may contain incomplete optional metadata.
             }
         }
         return MissingNode.getInstance();

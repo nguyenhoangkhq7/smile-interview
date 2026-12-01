@@ -38,7 +38,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
       setLegacy(false);
       if (!current) {
         if (!previous) throw new Error('Không tìm thấy phiên phỏng vấn.');
-        setLegacy(readOnly || Boolean(previous.aiInterviewSessionId || previous.questions.length));
+        setLegacy(readOnly || Boolean(previous.questions.length));
       }
       if (current?.pending_turn?.turn_id !== retry.current?.turn_id) retry.current = null;
     } catch (cause) { setError(interviewError(cause)); }

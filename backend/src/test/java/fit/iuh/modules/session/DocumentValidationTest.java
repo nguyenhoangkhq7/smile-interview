@@ -8,6 +8,7 @@ import fit.iuh.modules.session.controller.DocumentUploadController;
 import fit.iuh.modules.session.controller.DocumentValidationController;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.DocumentContentValidator;
 import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
@@ -72,19 +73,21 @@ class DocumentValidationTest {
     @Test
     void invalidSecondDocumentDoesNotStoreTheFirstOrCreateASession() throws Exception {
         var sessions = mock(SessionRepository.class);
+        var analyses = mock(SessionAnalysisRepository.class);
         var resumes = mock(ResumeRepository.class);
         var jobs = mock(JobDescriptionRepository.class);
         var storage = mock(S3StorageService.class);
-        var controller = new DocumentUploadController(sessions, resumes, jobs, storage, validator);
+        var controller = new DocumentUploadController(sessions, analyses, resumes, jobs, storage, validator);
         var user = User.builder().id(UUID.randomUUID()).build();
+        UUID sessionId = UUID.randomUUID();
         var exception = assertThrows(DocumentValidationException.class, () -> controller.uploadDocuments(
-                "session-test", pdf("cv.pdf", CV), pdf("jd.pdf", CV),
+                sessionId, pdf("cv.pdf", CV), pdf("jd.pdf", CV),
                 null, JD, null, null, "Backend Engineer", null, user));
 
         assertEquals("jd", exception.getField());
-        verify(sessions).lockById("session-test");
+        verify(sessions).lockById(sessionId);
         verifyNoMoreInteractions(sessions);
-        verifyNoInteractions(resumes, jobs, storage);
+        verifyNoInteractions(analyses, resumes, jobs, storage);
     }
 
     private MockMultipartFile pdf(String name, String text) throws IOException {

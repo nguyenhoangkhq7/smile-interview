@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v2/sessions/{sessionId}/interview/voice")
@@ -40,13 +41,13 @@ public class EvidenceVoiceController {
     }
 
     @GetMapping(value = "/config", produces = "application/json")
-    public String config(@PathVariable String sessionId, @AuthenticationPrincipal User user) {
+    public String config(@PathVariable UUID sessionId, @AuthenticationPrincipal User user) {
         voiceSession(sessionId, user); // Checks ownership and selected channel before upstream requests.
         return voice.config();
     }
 
     @PostMapping(value = "/transcribe", produces = "application/json")
-    public String transcribe(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String transcribe(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                              @Valid @RequestBody Recording recording) {
         var context = interviews.voiceContext(sessionId, user);
         var state = context != null
@@ -67,7 +68,7 @@ public class EvidenceVoiceController {
     }
 
     @PostMapping(value = "/avatar-session", produces = "application/json")
-    public String avatarSession(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public String avatarSession(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                                 @Valid @RequestBody Turn turn, HttpServletResponse response) {
         var state = active(sessionId, user, turn.turn_id(), turn.expected_state_version());
         var phase = state.path("conversation").path("phase").asText("INTERVIEW");
@@ -85,7 +86,7 @@ public class EvidenceVoiceController {
     }
 
     @PostMapping("/speech")
-    public void speech(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public void speech(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                        @Valid @RequestBody Turn turn, HttpServletResponse response) {
         var state = active(sessionId, user, turn.turn_id(), turn.expected_state_version());
         // Speak the saved acknowledgment, bridge and question in one continuous request.
@@ -96,7 +97,7 @@ public class EvidenceVoiceController {
     }
 
     @PostMapping("/ack")
-    public void ack(@PathVariable String sessionId, @AuthenticationPrincipal User user,
+    public void ack(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                     @Valid @RequestBody AckRequest request, HttpServletResponse response) {
         var state = voiceSession(sessionId, user);
         var phase = state.path("conversation").path("phase").asText("INTERVIEW");
@@ -116,7 +117,7 @@ public class EvidenceVoiceController {
         return introduction.isEmpty() ? question : introduction + "\n\n" + question;
     }
 
-    private JsonNode active(String sessionId, User user, String turnId, long version) {
+    private JsonNode active(UUID sessionId, User user, String turnId, long version) {
         return activeState(voiceSession(sessionId, user), turnId, version);
     }
 
@@ -146,7 +147,7 @@ public class EvidenceVoiceController {
                 ? state.path("deadline_at").asText() : state.path("conversation").path("expires_at").asText();
     }
 
-    private JsonNode voiceSession(String sessionId, User user) {
+    private JsonNode voiceSession(UUID sessionId, User user) {
         return ensureVoiceChannel(interviews.read(sessionId, user));
     }
 

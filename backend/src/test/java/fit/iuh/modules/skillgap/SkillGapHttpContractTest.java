@@ -7,6 +7,8 @@ import fit.iuh.modules.evidence.EvidenceAiClient;
 import fit.iuh.modules.evidence.EvidenceInputs;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionAnalysis;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
@@ -14,8 +16,12 @@ import org.junit.jupiter.api.Test;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class SkillGapHttpContractTest {
     @Test void taskObjectsSurviveRealAnalysisAndInterviewHttpConverters() throws Exception {
@@ -86,8 +92,12 @@ class SkillGapHttpContractTest {
                     .isEqualTo(original.path("skills").get(0).path("job_tasks"));
             assertThat(mapper.readTree(analysisRequest.get()).path("analysis_id").asText()).isEqualTo("test");
             var json = new EvidenceJson(mapper);
-            var session = Session.builder().skillGapJson(roundtrip.path("skills").toString()).build();
-            var interviewSkills = new EvidenceInputs(gaps, json).skills(session);
+            UUID sid = UUID.randomUUID();
+            var session = Session.builder().id(sid).build();
+            var analyses = mock(SessionAnalysisRepository.class);
+            when(analyses.findById(sid)).thenReturn(Optional.of(SessionAnalysis.builder()
+                    .sessionId(sid).skillGapJson(roundtrip.path("skills").toString()).gapReportJson("{}").build()));
+            var interviewSkills = new EvidenceInputs(gaps, analyses, null, json).skills(session);
             new EvidenceAiClient(properties, json)
                     .compute("start", java.util.Map.of("session_id", "test", "skills", interviewSkills));
             var interviewSkill = mapper.readTree(interviewRequest.get()).path("skills").get(0);

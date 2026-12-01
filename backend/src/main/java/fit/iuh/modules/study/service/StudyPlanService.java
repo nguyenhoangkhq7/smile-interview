@@ -1,14 +1,10 @@
 package fit.iuh.modules.study.service;
 
-import fit.iuh.modules.application.ApplicationProfile;
-import fit.iuh.modules.application.ApplicationProfileRepository;
-import fit.iuh.modules.application.CompetencyProjection;
-import fit.iuh.modules.auth.entity.User;
-import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.EvidenceDtos.ChecklistRef;
-import fit.iuh.modules.evidence.InterviewRun;
 import com.fasterxml.jackson.databind.JsonNode;
-import fit.iuh.modules.evidence.InterviewRunRepository;
+import fit.iuh.modules.application.*;
+import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.evidence.EvidenceDtos.ChecklistRef;
+import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.study.dto.StudyPlanDtos.*;
@@ -29,12 +25,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.LinkedHashSet;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -47,8 +38,10 @@ public class StudyPlanService {
 
     private final StudyPlanRepository repository;
     private final ApplicationProfileRepository profiles;
+    private final ProfileSkillRepository profileSkills;
+    private final ProfileObjectiveRepository profileObjectives;
+    private final ProfileCriterionRepository profileCriteria;
     private final SessionRepository sessions;
-    private final InterviewRunRepository runs;
     private final CompetencyProjection projection;
     private final EvidenceJson json;
     private final StudySuggestionProjection suggestions;
@@ -80,8 +73,8 @@ public class StudyPlanService {
     public KnowledgeGaps gaps(UUID profileId, User user) {
         var profile = ownedProfile(profileId, user, false);
         var attempts = interviewAttempts(profile, repository.findActive(profileId).map(StudyPlan::sourceSessionId).orElse(null));
-        var savedRuns = runs.findAllById(attempts.stream().map(Session::getId).toList());
-        var result = projection.project(profile, attempts, savedRuns);
+        var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profileId);
+        var result = projection.project(profile, skills, attempts);
         return new KnowledgeGaps(result.completedAttempts(),
                 result.skills().stream().filter(skill -> "DEMONSTRATED_BELOW_TARGET".equals(skill.assessment())).toList(),
                 result.skills().stream().filter(skill -> switch (skill.assessment()) {
@@ -90,7 +83,7 @@ public class StudyPlanService {
                 }).toList(),
                 result.skills().stream().filter(skill -> "NOT_ASSESSED".equals(skill.assessment()))
                         .map(CompetencyProjection.Skill::skillId).toList(),
-                suggestions.project(profile, result, attempts, savedRuns));
+                suggestions.project(profile, result, attempts));
     }
 
     public record RecheckTurn(String question, String answer, String code, String transcript) {}
@@ -104,7 +97,8 @@ public class StudyPlanService {
         var resolved = resolveRecheckTarget(profileId, user, ref);
         var target = resolved.payload();
         String source = target.path("source_session_id").asText(null);
-        var before = source == null ? null : runs.findById(source)
+        var before = source == null ? null : sessions.findById(UUID.fromString(source))
+                .filter(Session::hasStartedInterview)
                 .map(run -> criterionAttempt(run, target.path("objective_id").asText(), target.path("criterion_id").asText()))
                 .orElse(null);
         return new RecheckPreview(target.path("description").asText(), before,
@@ -130,12 +124,15 @@ public class StudyPlanService {
         var criterion = java.util.stream.StreamSupport.stream(definition.path("criteria").spliterator(), false)
                 .filter(c -> item.sourceCriterionId().equals(c.path("criterion_id").asText())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Tiêu chí nguồn đã thay đổi"));
-        String sourceId = item.sourceSessionId() == null ? task.gapSourceSessionId() : item.sourceSessionId();
+        String sourceIdStr = item.sourceSessionId() == null ? task.gapSourceSessionId() : item.sourceSessionId();
         var questions = new ArrayList<String>();
         var scopes = new LinkedHashSet<String>();
-        if (sourceId != null) {
+        if (sourceIdStr != null) {
+            UUID sourceId = UUID.fromString(sourceIdStr);
             interviewAttempts(profile, sourceId);
-            var source = runs.findById(sourceId).orElseThrow(() -> notFound("Không tìm thấy phiên nguồn"));
+            var source = sessions.findById(sourceId)
+                    .filter(Session::hasStartedInterview)
+                    .orElseThrow(() -> notFound("Không tìm thấy phiên nguồn"));
             var snapshot = json.read(source.getSnapshotJson());
             var original = snapshot.path("objectives").path(task.gapSourceObjectiveId()).path("objective");
             if (!snapshot.path("is_finished").asBoolean() || !CompetencyProjection.compatible(definition, original))
@@ -147,7 +144,7 @@ public class StudyPlanService {
             }
         }
         var target = new LinkedHashMap<String, Object>();
-        target.put("source_session_id", sourceId);
+        target.put("source_session_id", sourceIdStr);
         target.put("criterion_id", item.sourceCriterionId());
         target.put("description", criterion.path("description").asText());
         target.put("objective_id", task.gapSourceObjectiveId());
@@ -169,13 +166,13 @@ public class StudyPlanService {
         return recheckResults(profile, requirePlan(profileId).id(), taskId);
     }
 
-    public StudyTaskChecklistItem confirmRecheck(UUID profileId, User user, ChecklistRef ref, String sessionId) {
+    public StudyTaskChecklistItem confirmRecheck(UUID profileId, User user, ChecklistRef ref, UUID sessionId) {
         var profile = ownedProfile(profileId, user, true);
         long planId = requirePlan(profileId).id();
         var latest = recheckResults(profile, planId, ref.taskId()).stream()
                 .filter(result -> result.checklistItemId() == ref.checklistItemId())
                 .findFirst().map(RecheckResult::after).orElse(null);
-        if (latest == null || !sessionId.equals(latest.sessionId())) {
+        if (latest == null || !sessionId.toString().equals(latest.sessionId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Kết quả kiểm chứng đã thay đổi. Hãy kiểm tra kết quả mới nhất.");
         }
         if (latest.turns().isEmpty() || !hasPassed(latest.assessment())) {
@@ -215,26 +212,24 @@ public class StudyPlanService {
     private List<RecheckResult> recheckResults(ApplicationProfile profile, long planId, long taskId) {
         if (!repository.hasTask(planId, taskId)) throw notFound("Không tìm thấy đầu việc");
         var attempts = interviewAttempts(profile, null);
-        var byId = runs.findAllById(attempts.stream().map(Session::getId).toList()).stream()
-                .collect(Collectors.toMap(r -> r.getSessionId(), r -> r));
+        var byId = attempts.stream().collect(Collectors.toMap(s -> s.getId().toString(), s -> s));
         var results = new ArrayList<RecheckResult>();
         for (var attempt : attempts) {
-            var run = byId.get(attempt.getId());
-            if (run == null) continue;
-            var config = json.read(run.getConfigJson()).path("recheck");
+            if (!attempt.hasStartedInterview()) continue;
+            var config = json.read(attempt.getConfigJson()).path("recheck");
             if (config.path("taskId").asLong() != taskId) continue;
-            var snapshot = json.read(run.getSnapshotJson());
-            if (!snapshot.path("is_finished").asBoolean() || !json.read(run.getPublicJson()).path("is_finished").asBoolean()) continue;
+            var snapshot = json.read(attempt.getSnapshotJson());
+            if (!snapshot.path("is_finished").asBoolean() || !json.read(attempt.getPublicJson()).path("is_finished").asBoolean()) continue;
             var target = snapshot.path("recheck_target");
             String obj = target.path("objective_id").asText(), criterion = target.path("criterion_id").asText();
             var source = byId.get(target.path("source_session_id").asText(""));
-            var before = source == null ? null : criterionAttempt(source, obj, criterion);
-            results.add(new RecheckResult(config.path("checklistItemId").asLong(), before, criterionAttempt(run, obj, criterion)));
+            var before = source == null || !source.hasStartedInterview() ? null : criterionAttempt(source, obj, criterion);
+            results.add(new RecheckResult(config.path("checklistItemId").asLong(), before, criterionAttempt(attempt, obj, criterion)));
         }
         return results;
     }
 
-    private CriterionAttempt criterionAttempt(InterviewRun run, String objective, String criterion) {
+    private CriterionAttempt criterionAttempt(Session run, String objective, String criterion) {
         var visible = json.read(run.getPublicJson());
         var answers = new ArrayList<RecheckTurn>();
         for (var t : json.read(run.getSnapshotJson()).path("turns")) {
@@ -250,29 +245,41 @@ public class StudyPlanService {
         }
         var selected = visible.path("report").path("recheck_criterion");
         if (criterion.equals(selected.path("criterion_id").asText())) status = selected.path("assessment").asText(status);
-        return new CriterionAttempt(run.getSessionId(), status, answers);
+        return new CriterionAttempt(run.getId().toString(), status, answers);
     }
 
     public StudyTask createTask(UUID profileId, User user, CreateTaskInput input) {
         var profile = ownedProfile(profileId, user, true);
-        validateSkill(profile, input.skillId());
+        validateSkill(profileId, input.skillId());
         var gapOrigin = input.gapOrigin();
+        UUID sourceSkillId = null;
+        UUID sourceObjectiveId = null;
+        UUID sourceSessionId = null;
         if (gapOrigin != null) {
-            validateSkill(profile, gapOrigin.skillId());
+            sourceSkillId = requireSkillEntity(profileId, gapOrigin.skillId()).getId();
             if (gapOrigin.objectiveId() != null) {
-                var definition = objectiveDefinition(profile, gapOrigin.objectiveId());
-                if (!gapOrigin.skillId().equals(definition.path("skill_id").asText())
-                        || !gapOrigin.skillId().equals(input.skillId()))
+                var objectiveEntity = requireObjectiveEntity(profileId, gapOrigin.objectiveId());
+                if (!gapOrigin.skillId().equals(objectiveEntity.getSkillCode())
+                        || !gapOrigin.skillId().equals(input.skillId())) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objective does not belong to the selected skill");
+                }
+                sourceObjectiveId = objectiveEntity.getId();
             }
-            if (gapOrigin.sessionId() != null && interviewAttempts(profile, null).stream().noneMatch(attempt ->
-                    gapOrigin.sessionId().equals(attempt.getId())
-                            && (gapOrigin.attemptNumber() == null || gapOrigin.attemptNumber().equals(attempt.getAttemptNumber())))) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gap source session is outside this profile");
+            if (gapOrigin.sessionId() != null) {
+                if (interviewAttempts(profile, null).stream().noneMatch(attempt ->
+                        gapOrigin.sessionId().equals(attempt.getId())
+                                && (gapOrigin.attemptNumber() == null || gapOrigin.attemptNumber().equals(attempt.getAttemptNumber())))) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gap source session is outside this profile");
+                }
+                sourceSessionId = gapOrigin.sessionId();
             }
         }
-        if (input.checklist() != null) for (var item : input.checklist())
-            validateChecklistOrigin(profile, gapOrigin == null ? null : gapOrigin.objectiveId(), item);
+        List<UUID> resolvedCriteria = new ArrayList<>();
+        if (input.checklist() != null) {
+            for (var item : input.checklist()) {
+                resolvedCriteria.add(resolveChecklistCriterionId(profile, gapOrigin == null ? null : gapOrigin.objectiveId(), item));
+            }
+        }
         if ("DONE".equals(input.status()) && input.checklist() != null && input.checklist().stream()
                 .anyMatch(item -> item.sourceCriterionId() != null && !Boolean.TRUE.equals(item.isCompleted()))) {
             throw incompleteCriteria();
@@ -282,17 +289,21 @@ public class StudyPlanService {
         if (input.parentTaskId() != null && !repository.hasTask(plan.id(), input.parentTaskId())) {
             throw notFound("Parent study task not found");
         }
-        var task = repository.createTask(plan.id(), input.task(), input.parentTaskId(), gapOrigin);
+        var task = repository.createTask(plan.id(), input.task(), input.parentTaskId(),
+                sourceSkillId, sourceObjectiveId, sourceSessionId);
         if (input.checklist() != null) {
-            for (var item : input.checklist()) repository.createChecklistItem(task.id(), item);
+            for (int i = 0; i < input.checklist().size(); i++) {
+                var item = input.checklist().get(i);
+                repository.createChecklistItem(task.id(), item, resolvedCriteria.get(i), item.sourceSessionId());
+            }
         }
         if (input.resource() != null) saveLink(task.id(), input.resource());
         return task;
     }
 
     public StudyTask updateTask(UUID profileId, long taskId, User user, TaskInput input) {
-        var profile = ownedProfile(profileId, user, true);
-        validateSkill(profile, input.skillId());
+        ownedProfile(profileId, user, true);
+        validateSkill(profileId, input.skillId());
         long planId = requirePlan(profileId).id();
         if ("DONE".equals(input.status())) requireTaskReady(planId, repository.tasks(planId), taskId);
         return repository.updateTask(planId, taskId, input)
@@ -326,7 +337,7 @@ public class StudyPlanService {
         var moved = tasks.stream().filter(task -> task.id() == taskId).findFirst()
                 .orElseThrow(() -> notFound("Study task not found"));
         if ("DONE".equals(input.status())) requireTaskReady(planId, tasks, taskId);
-        var destination = new java.util.ArrayList<>(tasks.stream()
+        var destination = new ArrayList<>(tasks.stream()
                 .filter(task -> task.id() != taskId && task.status().equals(input.status())).toList());
         int index = destination.size();
         if (input.beforeTaskId() != null) {
@@ -393,8 +404,8 @@ public class StudyPlanService {
         requireTask(profileId, taskId, user);
         var profile = ownedProfile(profileId, user, false);
         var task = repository.tasks(requirePlan(profileId).id()).stream().filter(t -> t.id() == taskId).findFirst().orElseThrow();
-        validateChecklistOrigin(profile, task.gapSourceObjectiveId(), input);
-        return repository.createChecklistItem(taskId, input);
+        UUID criterionId = resolveChecklistCriterionId(profile, task.gapSourceObjectiveId(), input);
+        return repository.createChecklistItem(taskId, input, criterionId, input.sourceSessionId());
     }
 
     public StudyTaskChecklistItem updateChecklistItem(UUID profileId, long taskId, long itemId, User user, ChecklistInput input) {
@@ -479,12 +490,13 @@ public class StudyPlanService {
         if (!repository.hasTask(requirePlan(profileId).id(), taskId)) throw notFound("Study task not found");
     }
 
-    private CompetencyProjection.View competency(ApplicationProfile profile, String sourceSessionId) {
+    private CompetencyProjection.View competency(ApplicationProfile profile, UUID sourceSessionId) {
         var attempts = interviewAttempts(profile, sourceSessionId);
-        return projection.project(profile, attempts, runs.findAllById(attempts.stream().map(Session::getId).toList()));
+        var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId());
+        return projection.project(profile, skills, attempts);
     }
 
-    private List<Session> interviewAttempts(ApplicationProfile profile, String sourceSessionId) {
+    private List<Session> interviewAttempts(ApplicationProfile profile, UUID sourceSessionId) {
         var attempts = sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId());
         if (sourceSessionId != null) {
             attempts = attempts.stream().filter(attempt -> sourceSessionId.equals(attempt.getId())).toList();
@@ -493,37 +505,46 @@ public class StudyPlanService {
         return attempts;
     }
 
-    private void validateSkill(ApplicationProfile profile, String skillId) {
-        if (skillId == null) return;
-        for (var skill : json.read(profile.getSkillGapJson())) {
-            if (skillId.equals(skill.path("jd_skill_id").asText())) return;
-        }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Skill is outside this profile");
+    private void validateSkill(UUID profileId, String skillCode) {
+        if (skillCode == null) return;
+        requireSkillEntity(profileId, skillCode);
     }
 
-    private com.fasterxml.jackson.databind.JsonNode objectiveDefinition(ApplicationProfile profile, String id) {
+    private ProfileSkill requireSkillEntity(UUID profileId, String skillCode) {
+        return profileSkills.findByApplicationProfileIdAndSkillCode(profileId, skillCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Skill is outside this profile"));
+    }
+
+    private ProfileObjective requireObjectiveEntity(UUID profileId, String objectiveCode) {
+        return profileObjectives.findByApplicationProfileIdAndObjectiveCode(profileId, objectiveCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objective is outside this profile"));
+    }
+
+    private JsonNode objectiveDefinition(ApplicationProfile profile, String id) {
         for (var definition : json.read(profile.getBlueprintJson() == null ? "{}" : profile.getBlueprintJson()).path("objectives"))
             if (id.equals(definition.path("objective_id").asText())) return definition;
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objective is outside this profile");
     }
 
-    private void validateChecklistOrigin(ApplicationProfile profile, String objectiveId, ChecklistInput item) {
+    private UUID resolveChecklistCriterionId(ApplicationProfile profile, String objectiveCode, ChecklistInput item) {
         if (item.sourceCriterionId() == null) {
             if (item.sourceSessionId() != null || item.sourceAttemptNumber() != null)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Checklist source requires a criterion");
-            return;
+            return null;
         }
-        if (objectiveId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Criterion source requires an objective");
-        boolean found = false;
-        for (var criterion : objectiveDefinition(profile, objectiveId).path("criteria"))
-            found |= item.sourceCriterionId().equals(criterion.path("criterion_id").asText());
-        if (!found) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Criterion is outside this objective");
+        if (objectiveCode == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Criterion source requires an objective");
+        ProfileObjective objective = requireObjectiveEntity(profile.getId(), objectiveCode);
+        ProfileCriterion criterion = profileCriteria
+                .findByProfileObjectiveIdAndCriterionCode(objective.getId(), item.sourceCriterionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Criterion is outside this objective"));
         if (item.sourceSessionId() == null && item.sourceAttemptNumber() != null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Source attempt requires a session");
         if (item.sourceSessionId() != null && interviewAttempts(profile, null).stream().noneMatch(attempt ->
                 item.sourceSessionId().equals(attempt.getId())
-                        && (item.sourceAttemptNumber() == null || item.sourceAttemptNumber().equals(attempt.getAttemptNumber()))))
+                        && (item.sourceAttemptNumber() == null || item.sourceAttemptNumber().equals(attempt.getAttemptNumber())))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Criterion source session is outside this profile");
+        }
+        return criterion.getId();
     }
 
     private static void validateUrl(String url) {

@@ -46,6 +46,7 @@ def standalone_inability(turn: Turn) -> Judgment | None:
     if not re.fullmatch(
         r"(?:dạ[, ]+)?(?:(?:tôi|em|mình) )?"
         r"(?:(?:không|chưa) (?:biết|làm được|trả lời được|nhớ)(?: câu trả lời| trả lời| cách làm| câu này)?"
+        r"|chưa từng (?:làm|gặp|thực hiện) (?:phần|bài|câu|việc) này và chưa (?:nghĩ ra|biết) cách (?:trả lời|làm)"
         r"|bỏ qua(?: câu này| câu hỏi này)?"
         r"|skip(?: this question)?)"
         r"(?: ạ)?[.!…]*",
@@ -347,12 +348,6 @@ def _diagnosed_failure(state: ObjectiveState, key: str, policy: InterviewPolicy)
         return False
     evidence = _criterion_evidence(state, key)
     target = state.objective.target_depth
-    if (
-        target == 1
-        and any(item.question_depth == 1 and item.explicit_inability for item in evidence)
-        and progress_for(state, key).stop_reason == "NO_PROGRESS"
-    ):
-        return True
     target_failed = any(item.question_depth == target and not item.is_extension and _failure(item) for item in evidence)
     no_easier_drop = state.selected_mode is not None and not supports_easier_drop(state.selected_mode)
     diagnostic = any(

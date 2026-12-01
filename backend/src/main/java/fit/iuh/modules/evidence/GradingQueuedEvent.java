@@ -1,3 +1,5 @@
 package fit.iuh.modules.evidence;
 
-public record GradingQueuedEvent(String sessionId) {}
+import java.util.UUID;
+
+public record GradingQueuedEvent(UUID sessionId) {}

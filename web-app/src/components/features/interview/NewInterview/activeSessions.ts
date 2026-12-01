@@ -51,7 +51,6 @@ export function classifyActiveSessions(sessions: readonly SessionHistoryItem[]):
       const answeredCount = questions.filter((q) => q.answer && q.answer.trim() !== '').length;
       const interviewStarted = Boolean(
         s.hasInterviewRun ||
-          s.aiInterviewSessionId ||
           hasQuestions ||
           (s.status === 'In progress' && s.applicationProfileId)
       );

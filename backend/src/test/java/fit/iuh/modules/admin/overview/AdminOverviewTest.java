@@ -16,8 +16,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,30 +39,38 @@ class AdminOverviewTest {
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
 
-    private final LocalDateTime today = LocalDateTime.now().toLocalDate().atTime(12, 0);
+    private final OffsetDateTime today = LocalDate.now(ZoneOffset.UTC).atTime(12, 0).atOffset(ZoneOffset.UTC);
 
     @Test
     void aggregatesRangeDataAcrossJobsAndEvidenceWithoutCountingCandidatesTwice() {
         var baseline = overview.load(OverviewRange.WEEK);
         UUID candidate = account("USER");
         UUID another = account("USER");
-        String current = session(candidate, today, "Completed", "Platform Engineer");
-        String stopped = session(candidate, today, "Stopped early", "platform engineer");
-        String legacy = session(another, today, "Completed", "Legacy Engineer");
-        session(another, today.minusDays(7), "Completed", "Platform Engineer");
-        session(another, today, "Not started", "Unstarted Engineer");
+        UUID current = session(candidate, today, "COMPLETED", "Platform Engineer");
+        UUID stopped = session(candidate, today, "STOPPED_EARLY", "platform engineer");
+        UUID otherCompleted = session(another, today, "COMPLETED", "Other Engineer");
+        session(another, today.minusDays(7), "COMPLETED", "Platform Engineer");
+        session(another, today, "NOT_STARTED", "Unstarted Engineer");
 
-        db.update("UPDATE sessions SET interview_report_json = 'legacy malformed' WHERE id = ?", legacy);
-        db.update("UPDATE sessions SET skill_gap_json = ?, gap_report_json = '{}' WHERE id = ?", """
+        db.update("""
+                INSERT INTO session_analyses(session_id, input_key, runtime_revision, skill_gap_json, gap_report_json, analyzed_at)
+                VALUES (?, 'k1', 0, CAST(? AS jsonb), '{}'::jsonb, ?)
+                """, current, """
                 [{"jd_skill_id":"sql","jd_skill_name":"SQL","semantic_alignment":"MISSING"},
                  {"jd_skill_id":"git","jd_skill_name":"Git","semantic_alignment":"MATCH"}]
-                """, current);
-        run(current, "VOICE", "QUESTION_BUDGET", """
-                [{"skill_id":"sql","assessment":"DEMONSTRATED_BELOW_TARGET"},
-                 {"skill_id":"git","assessment":"DEMONSTRATED_AT_TARGET"}]
-                """);
-        run(stopped, "TEXT", "USER_STOP", "[{\"skill_id\":\"sql\",\"assessment\":\"NOT_DEMONSTRATED\"}]");
-        db.update("UPDATE sessions SET skill_gap_json = '[]', gap_report_json = '{}' WHERE id = ?", legacy);
+                """, today);
+        db.update("""
+                INSERT INTO session_analyses(session_id, input_key, runtime_revision, skill_gap_json, gap_report_json, analyzed_at)
+                VALUES (?, 'k2', 0, '[]'::jsonb, '{}'::jsonb, ?)
+                """, otherCompleted, today);
+
+        run(current, "VOICE", "QUESTION_BUDGET", new String[][]{
+                {"obj-sql", "sql", "DEMONSTRATED_BELOW_TARGET"},
+                {"obj-git", "git", "DEMONSTRATED_AT_TARGET"}
+        });
+        run(stopped, "TEXT", "USER_STOP", new String[][]{
+                {"obj-sql", "sql", "NOT_DEMONSTRATED"}
+        });
 
         job(candidate, current, "SUCCEEDED");
         job(candidate, stopped, "FAILED");
@@ -116,25 +126,34 @@ class AdminOverviewTest {
         return "Bearer " + jwt.generateToken(users.findById(id).orElseThrow());
     }
 
-    private String session(UUID owner, LocalDateTime started, String status, String roleTitle) {
-        String id = UUID.randomUUID().toString();
-        db.update("INSERT INTO sessions(id,user_id,status,role_title,started_at,ended_at) VALUES (?,?,?,?,?,?)",
-                id, owner, status, roleTitle, started, "Not started".equals(status) ? null : started.plusMinutes(5));
+    private UUID session(UUID owner, OffsetDateTime started, String status, String roleTitle) {
+        UUID id = UUID.randomUUID();
+        db.update("""
+                INSERT INTO interview_sessions(id, user_id, status, role_title, created_at, started_at, ended_at)
+                VALUES (?,?,?,?,?,?,?)
+                """, id, owner, status, roleTitle, started,
+                "NOT_STARTED".equals(status) ? null : started,
+                "NOT_STARTED".equals(status) ? null : started.plusMinutes(5));
         return id;
     }
 
-    private void run(String session, String mode, String reason, String objectives) {
+    private void run(UUID session, String mode, String reason, String[][] assessments) {
         db.update("""
-                INSERT INTO interview_runs(session_id, state_version, config_json, snapshot_json, public_json)
-                VALUES (?,1,?,'{}',?)
-                """, session, "{\"interaction_mode\":\"" + mode + "\"}", """
-                {"report":{"termination_reason":"%s","objectives":%s}}
-                """.formatted(reason, objectives));
+                UPDATE interview_sessions
+                SET state_version = 1, interaction_mode = ?, termination_reason = ?,
+                    config_json = CAST(? AS jsonb), snapshot_json = '{}'::jsonb, public_json = '{}'::jsonb
+                WHERE id = ?
+                """, mode, reason, "{\"interaction_mode\":\"" + mode + "\"}", session);
+        for (String[] item : assessments) {
+            db.update("""
+                    INSERT INTO interview_objective_assessments(id, session_id, objective_code, skill_code, assessment, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), session, item[0], item[1], item[2], Instant.now().atOffset(ZoneOffset.UTC));
+        }
     }
 
-    private void job(UUID owner, String session, String status) {
+    private void job(UUID owner, UUID session, String status) {
         db.update("INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status,created_at) VALUES (?,?,?,?,?,?)",
-                UUID.randomUUID(), session, owner, "fixture", status,
-                today.atZone(ZoneId.systemDefault()).toOffsetDateTime());
+                UUID.randomUUID(), session, owner, "fixture", status, today);
     }
 }

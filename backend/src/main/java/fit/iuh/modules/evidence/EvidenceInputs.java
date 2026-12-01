@@ -4,19 +4,24 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
 /** Resolves the C2 contract once, before the immutable interview snapshot is created. */
-@Component @RequiredArgsConstructor
+@Component
+@RequiredArgsConstructor
 public class EvidenceInputs {
     private static final List<String> INTERVIEW_FIELDS = List.of(
             "jd_skill_id", "required_proficiency", "importance_weight",
@@ -31,22 +36,38 @@ public class EvidenceInputs {
     private static final Pattern WORDS = Pattern.compile("\\S+", Pattern.UNICODE_CHARACTER_CLASS);
 
     private final SkillGapClient gaps;
+    private final SessionAnalysisRepository analyses;
+    private final ProfileRubricSyncService rubricSync;
     private final EvidenceJson json;
+
+    public JsonNode rawSkills(Session session) {
+        if (session.getApplicationProfile() != null && rubricSync != null) {
+            return rubricSync.reconstructSkillsNode(session.getApplicationProfile().getId());
+        }
+        if (analyses != null && session.getId() != null) {
+            var analysis = analyses.findById(session.getId()).orElse(null);
+            if (analysis != null && analysis.getSkillGapJson() != null && !analysis.getSkillGapJson().isBlank()) {
+                return json.read(analysis.getSkillGapJson());
+            }
+        }
+        return json.read("[]");
+    }
 
     public JsonNode skills(Session session) {
         if (session.getApplicationProfile() != null) {
-            return interviewSkills(json.read(session.getApplicationProfile().getSkillGapJson()));
+            return interviewSkills(rawSkills(session));
         }
-        String cached = session.getSkillGapJson();
-        if (cached != null && !cached.isBlank()) {
-            JsonNode skills = json.read(cached);
-            if (hasTaskContract(skills)) return interviewSkills(skills);
+        JsonNode cached = rawSkills(session);
+        if (cached.isArray() && !cached.isEmpty() && hasTaskContract(cached)) {
+            return interviewSkills(cached);
         }
-        if (session.getResume() == null || session.getJobDescription() == null) {
+        var resume = session.getEffectiveResume();
+        var jd = session.getEffectiveJobDescription();
+        if (resume == null || jd == null) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "CV and JD are required to prepare the evidence interview; clone with the original documents");
         }
-        var result = gaps.analyzeGap(session.getId(), session.getResume().getRawText(), session.getJobDescription().getRawText());
+        var result = gaps.analyzeGap(session.getId().toString(), resume.getRawText(), jd.getRawText());
         if (result == null || result.skills() == null || result.skills().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "No JD skills available for interview");
         }
@@ -69,11 +90,10 @@ public class EvidenceInputs {
     }
 
     static ObjectNode verificationSources(Session session, JsonNode skills) {
-        var profile = session.getApplicationProfile();
-        var resume = session.getResume();
-        var job = session.getJobDescription();
-        var cv = DocumentText.from(profile != null ? profile.getCvText() : resume == null ? null : resume.getRawText());
-        var jd = DocumentText.from(profile != null ? profile.getJdText() : job == null ? null : job.getRawText());
+        var resume = session.getEffectiveResume();
+        var job = session.getEffectiveJobDescription();
+        var cv = DocumentText.from(resume == null ? null : resume.getRawText());
+        var jd = DocumentText.from(job == null ? null : job.getRawText());
         var sources = JsonNodeFactory.instance.objectNode();
         var cvSources = sources.putObject("cv");
         var jdSources = sources.putObject("jd");
@@ -122,62 +142,62 @@ public class EvidenceInputs {
     }
 
     public JsonNode enrichPersonalization(JsonNode baseSkills, Session session) {
-        if (!(baseSkills instanceof ArrayNode) || session == null) return baseSkills;
-        String rawJson = session.getApplicationProfile() != null
-                ? session.getApplicationProfile().getSkillGapJson()
-                : session.getSkillGapJson();
-        if (rawJson == null || rawJson.isBlank()) return baseSkills;
-        return enrichPersonalization(baseSkills, json.read(rawJson));
+        return enrichPersonalization(baseSkills, rawSkills(session));
     }
 
-    public JsonNode enrichPersonalization(JsonNode baseSkills, JsonNode rawSkills) {
-        if (!(baseSkills instanceof ArrayNode array) || rawSkills == null || !rawSkills.isArray()) {
+    public JsonNode enrichPersonalization(JsonNode baseSkills, JsonNode sourceSkills) {
+        if (baseSkills == null || !baseSkills.isArray() || sourceSkills == null || !sourceSkills.isArray()) {
             return baseSkills;
         }
-        var bySkillId = new java.util.HashMap<String, JsonNode>();
-        for (JsonNode raw : rawSkills) {
+        Map<String, JsonNode> byId = new HashMap<>();
+        for (JsonNode raw : sourceSkills) {
             String id = raw.path("jd_skill_id").asText("");
-            if (!id.isEmpty()) bySkillId.put(id, raw);
+            if (!id.isBlank()) byId.put(id, raw);
         }
-        ArrayNode copy = array.deepCopy();
-        for (JsonNode item : copy) {
-            if (!(item instanceof ObjectNode target)) continue;
-            JsonNode raw = bySkillId.get(target.path("jd_skill_id").asText(""));
-            if (raw == null) continue;
-            for (String field : PERSONALIZATION_FIELDS) {
-                if (raw.hasNonNull(field)) target.set(field, raw.get(field));
+        var enriched = (ArrayNode) json.read("[]");
+        for (JsonNode item : baseSkills) {
+            ObjectNode copy = item.deepCopy();
+            JsonNode source = byId.get(item.path("jd_skill_id").asText(""));
+            if (source != null) {
+                for (String field : PERSONALIZATION_FIELDS) {
+                    if (source.hasNonNull(field) && !copy.hasNonNull(field)) {
+                        copy.set(field, source.get(field));
+                    }
+                }
             }
+            enriched.add(copy);
         }
-        return copy;
-    }
-
-    public static JsonNode leanBlueprint(JsonNode blueprint) {
-        if (!(blueprint instanceof ObjectNode root)) return blueprint;
-        ObjectNode normalized = root.deepCopy();
-        JsonNode objectives = normalized.path("objectives");
-        if (!objectives.isArray()) return normalized;
-        for (JsonNode objective : objectives) {
-            if (objective instanceof ObjectNode obj) stripRetiredObjectiveFields(obj);
-        }
-        return normalized;
-    }
-
-    private static void stripRetiredObjectiveFields(ObjectNode objective) {
-        RETIRED_OBJECTIVE_FIELDS.forEach(objective::remove);
-        JsonNode modes = objective.path("suitable_modes");
-        if (!modes.isArray()) return;
-        for (JsonNode mode : modes) {
-            if (mode instanceof ObjectNode modeObj) RETIRED_SUITABLE_MODE_FIELDS.forEach(modeObj::remove);
-        }
+        return enriched;
     }
 
     public static boolean hasTaskContract(JsonNode skills) {
-        if (!skills.isArray() || skills.isEmpty()) return false;
+        if (skills == null || !skills.isArray() || skills.isEmpty()) return false;
         for (JsonNode skill : skills) {
             if (!skill.path("job_tasks").isArray()
                     || (skill.hasNonNull("jd_evidence_spans") && !skill.get("jd_evidence_spans").isArray())
                     || !skill.path("importance_weight").isNumber()) return false;
         }
         return true;
+    }
+
+    public static JsonNode leanBlueprint(JsonNode blueprint) {
+        if (blueprint == null || !blueprint.isObject()) return blueprint;
+        ObjectNode copy = blueprint.deepCopy();
+        JsonNode objectives = copy.path("objectives");
+        if (objectives.isArray()) {
+            for (JsonNode obj : objectives) {
+                if (!(obj instanceof ObjectNode objective)) continue;
+                for (String retired : RETIRED_OBJECTIVE_FIELDS) objective.remove(retired);
+                JsonNode modes = objective.path("suitable_modes");
+                if (modes.isArray()) {
+                    for (JsonNode mode : modes) {
+                        if (mode instanceof ObjectNode m) {
+                            for (String retired : RETIRED_SUITABLE_MODE_FIELDS) m.remove(retired);
+                        }
+                    }
+                }
+            }
+        }
+        return copy;
     }
 }

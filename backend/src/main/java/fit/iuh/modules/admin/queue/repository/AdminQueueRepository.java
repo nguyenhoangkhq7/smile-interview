@@ -21,14 +21,16 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdminQueueRepository {
     private static final String JOIN = """
-            FROM skill_gap_jobs j JOIN users u ON u.id = j.owner_id JOIN sessions s ON s.id = j.session_id
+            FROM skill_gap_jobs j JOIN users u ON u.id = j.owner_id JOIN interview_sessions s ON s.id = j.session_id
             """;
     private static final String FILTER = """
             WHERE (CAST(:status AS text) IS NULL OR j.status = :status)
               AND (strpos(j.id::text, :search) > 0 OR strpos(lower(u.username), :search) > 0
                    OR strpos(lower(coalesce(s.role_title, '')), :search) > 0)
             """;
-    private static final String SELECT_JOB = "SELECT j.*, u.username, s.role_title ";
+    private static final String SELECT_JOB = "SELECT j.id, j.session_id::text AS session_id, j.status, j.attempts, "
+            + "j.created_at, j.available_at, j.claimed_at, j.lease_until, j.claim_token, j.finished_at, "
+            + "j.failure_code, j.priority_at, j.result_json::text AS result_json, u.username, s.role_title ";
     private static final RowMapper<Job> JOB = (rs, row) -> new Job(
             rs.getObject("id", UUID.class), rs.getString("username"), rs.getString("role_title"),
             rs.getString("session_id"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"),

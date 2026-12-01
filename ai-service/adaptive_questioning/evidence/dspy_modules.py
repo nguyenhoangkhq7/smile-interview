@@ -744,6 +744,8 @@ class ReflectiveJudgeModule(dspy.Module):
         feedback, contains_hint = self._sanitize_feedback(
             assessment, max_length=max_len, allow_sentence_trim=is_practice,
         )
+        draft = getattr(stage1, "clarification_draft", "") or ""
+        missing_id, separator, question = draft.partition("|")
         judgment = Judgment(
             observations=assessment.observations,
             secondary_observations=assessment.secondary_observations,
@@ -751,7 +753,8 @@ class ReflectiveJudgeModule(dspy.Module):
             explicit_inability=assessment.explicit_inability,
             inability_excerpt=assessment.inability_excerpt,
             feedback_contains_hint=contains_hint,
-            clarification_draft=getattr(stage1, "clarification_draft", None) or None,
+            clarification_draft=(question.strip() if separator else draft.strip()) or None,
+            missing_evidence_id=int(missing_id) if separator and missing_id.isascii() and missing_id.isdecimal() else None,
             requirement_checks=getattr(stage1, "requirement_checks", None),
         )
         return dspy.Prediction(
@@ -794,14 +797,15 @@ class ReflectiveJudgeModule(dspy.Module):
     @staticmethod
     def _clarification_signature(signature):
         return signature.append(
-            "clarification_draft", dspy.OutputField(desc="One Vietnamese question, or an empty string."), type_=str,
+            "clarification_draft", dspy.OutputField(desc="Missing check ID, pipe, one Vietnamese question; or empty."), type_=str,
         ).append_instructions(
             "Grade as usual. If the output includes reasoning, use at most 12 words there; put the evidence "
             "and explanation in assessment.observations[].rationale. Keep clarification_draft separate from feedback. "
             "For UNCLEAR or NO_EVIDENCE without explicit inability, ask one short Vietnamese question about one "
-            "missing detail. Ask about a missing required check that has not already been demonstrated. "
-            "Prefer one unresolved aspect the candidate has not answered. If no aspect is listed, "
-            "ask for one concrete part of the original task. For BELOW in a behavioral question, ask for one "
+            "missing detail. Use ID|question, where ID is one MISSING required check not already demonstrated. "
+            "Isolate one concrete constraint, decision, case, or side of a boundary within that check. "
+            "Do not ask for all the original values, the complete task, or add a second deliverable. "
+            "If no required checks are available, return a question without an ID. For BELOW in a behavioral question, ask for one "
             "missing action or result. Otherwise return an empty string. Use at most 24 words and one response task. "
             "Keep the original case and constraints. If the candidate already picked an approach, ask about an "
             "unanswered part of it. If no approach was picked, do not suggest one, repeat the options, or name "

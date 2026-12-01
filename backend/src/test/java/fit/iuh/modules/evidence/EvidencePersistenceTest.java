@@ -1,16 +1,19 @@
 package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.auth.entity.Role;
+import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.SessionRepository;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.web.server.ResponseStatusException;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -21,28 +24,40 @@ import static org.assertj.core.api.Assertions.*;
 class EvidencePersistenceTest {
     @Autowired private EvidenceStore store;
     @Autowired private EvidenceJson json;
+    @Autowired private UserRepository users;
     @Autowired private SessionRepository sessions;
-    @Autowired private InterviewRunRepository runs;
     @Autowired private InterviewCommandRepository commands;
-    @Autowired private SessionTurnRepository turns;
+    @Autowired private InterviewTurnRepository turns;
+    @Autowired private InterviewObjectiveAssessmentRepository assessments;
     @Autowired private fit.iuh.config.AppProperties properties;
     @Autowired private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter mvc;
-    private String sessionId;
+    private User owner;
+    private UUID sessionId;
 
     @BeforeEach void createSession() {
-        sessionId = "test-evidence-" + UUID.randomUUID();
-        sessions.save(Session.builder().id(sessionId).status("Not started").startedAt(LocalDateTime.now()).build());
+        owner = users.save(User.builder().username("Evidence test").email(UUID.randomUUID() + "@test.local")
+                .password("test").role(Role.USER).build());
+        sessionId = UUID.randomUUID();
+        sessions.save(Session.builder().id(sessionId).userId(owner.getId())
+                .status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
         store.commit(input(0, null));
     }
 
-    @AfterEach void removeSession() { sessions.deleteById(sessionId); }
+    @AfterEach void removeSession() {
+        if (sessions.existsById(sessionId)) sessions.deleteById(sessionId);
+        if (owner != null && users.existsById(owner.getId())) users.deleteById(owner.getId());
+    }
 
     private EvidenceStore.Commit input(long version, UUID requestId) {
-        var visible = json.tree(Map.of("schema_version", 2, "session_id", sessionId,
+        return input(version, requestId, "hash");
+    }
+
+    private EvidenceStore.Commit input(long version, UUID requestId, String requestHash) {
+        var visible = json.tree(Map.of("schema_version", 2, "session_id", sessionId.toString(),
                 "state_version", version + 1, "is_finished", false, "turns", java.util.List.of(),
                 "pending_turn", Map.of("turn_id", "turn-1", "objective_id", "obj-1", "question", "Explain the query"),
                 "report", Map.of("objectives", java.util.List.of(Map.of("objective_id", "obj-1", "skill_id", "sql")))));
-        return new EvidenceStore.Commit(sessionId, version, requestId, "hash", json.read("{}"),
+        return new EvidenceStore.Commit(sessionId, version, requestId, requestHash, json.read("{}"),
                 json.tree(Map.of("snapshot", visible, "public", visible)));
     }
 
@@ -50,19 +65,20 @@ class EvidencePersistenceTest {
         var command = input(1, UUID.randomUUID());
         JsonNode response = store.commit(command);
         assertThat(store.commit(command)).isEqualTo(response);
-        assertThat(runs.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
+        assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
         assertThat(commands.findBySessionIdAndRequestId(sessionId, command.requestId())).isPresent();
-        assertThat(turns.findBySessionIdOrderByIdAsc(sessionId)).hasSize(1);
+        assertThat(turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId)).hasSize(1);
+        assertThat(assessments.findBySessionId(sessionId)).hasSize(1);
     }
 
     @Test void acceptedAnswerSurvivesReloadRetryAndAnExpiredWorkerLease() {
-        var received = java.time.Instant.now();
+        var received = Instant.now();
         deadline(received.plusSeconds(5));
         var answer = new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "saved answer");
         var ack = store.acceptAnswer(sessionId, answer, received);
         assertThat(ack.path("submission").path("status").asText()).isEqualTo("QUEUED");
         assertThat(ack.path("paused_remaining_seconds").asDouble()).isEqualTo(5.0);
-        assertThat(json.read(runs.findById(sessionId).orElseThrow().getPublicJson())).isEqualTo(ack);
+        assertThat(json.read(sessions.findById(sessionId).orElseThrow().getPublicJson())).isEqualTo(ack);
         assertThat(store.acceptAnswer(sessionId, answer, received.plusSeconds(20))).isEqualTo(ack);
         assertThatThrownBy(() -> store.acceptAnswer(sessionId,
                 new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "different"), received))
@@ -75,22 +91,22 @@ class EvidencePersistenceTest {
         assertThat(store.claimAnswer(java.time.Duration.ofMinutes(1))).isNull();
         var transition = input(2, null).result();
         store.completeGrading(first, transition);
-        assertThat(runs.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
+        assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
         store.completeGrading(second, transition);
-        assertThat(runs.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(3);
+        assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(3);
         assertThat(store.acceptAnswer(sessionId, answer, received).hasNonNull("submission")).isFalse();
     }
 
-    private void deadline(java.time.Instant at) {
-        var run = runs.findById(sessionId).orElseThrow();
-        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(run.getSnapshotJson());
+    private void deadline(Instant at) {
+        var session = sessions.findById(sessionId).orElseThrow();
+        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(session.getSnapshotJson());
         snapshot.put("deadline_at", at.toString());
-        run.setSnapshotJson(snapshot.toString());
-        runs.saveAndFlush(run);
+        session.setSnapshotJson(snapshot.toString());
+        sessions.saveAndFlush(session);
     }
 
     @Test void workerGradesTheSavedAnswerWithoutAnotherBrowserRequest() {
-        var received = java.time.Instant.now();
+        var received = Instant.now();
         deadline(received.plusSeconds(60));
         store.acceptAnswer(sessionId, new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "my answer"), received);
         var ai = org.mockito.Mockito.mock(EvidenceAiClient.class);
@@ -115,7 +131,7 @@ class EvidencePersistenceTest {
         try {
             worker.poll();
             org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(() -> {
-                var visible = json.read(runs.findById(sessionId).orElseThrow().getPublicJson());
+                var visible = json.read(sessions.findById(sessionId).orElseThrow().getPublicJson());
                 assertThat(visible.path("awaiting_question").asBoolean()).isTrue();
                 assertThat(visible.hasNonNull("submission")).isFalse();
                 assertThat(visible.path("turns").size()).isEqualTo(1);
@@ -124,7 +140,7 @@ class EvidencePersistenceTest {
     }
 
     @Test void failedGradingCanRetryOnlyTheSavedAnswerAtTheOriginalTime() {
-        var received = java.time.Instant.now().minusSeconds(10);
+        var received = Instant.now().minusSeconds(10);
         deadline(received.plusSeconds(5));
         store.acceptAnswer(sessionId, new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "original"), received);
         for (int n = 1; n <= 3; n++) {
@@ -132,18 +148,18 @@ class EvidencePersistenceTest {
             assertThat(job.attempt()).isEqualTo(n);
             store.gradingFailed(job);
             if (n < 3) {
-                var run = runs.findById(sessionId).orElseThrow();
-                run.setGradingDueAt(received);
-                runs.saveAndFlush(run);
+                var session = sessions.findById(sessionId).orElseThrow();
+                session.setGradingDueAt(received);
+                sessions.saveAndFlush(session);
             }
         }
-        var failed = json.read(runs.findById(sessionId).orElseThrow().getPublicJson());
+        var failed = json.read(sessions.findById(sessionId).orElseThrow().getPublicJson());
         assertThat(failed.path("submission").path("status").asText()).isEqualTo("FAILED");
         assertThatThrownBy(() -> store.acceptAnswer(sessionId,
-                new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 2, "changed"), java.time.Instant.now()))
+                new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 2, "changed"), Instant.now()))
                 .isInstanceOf(ResponseStatusException.class);
         var retried = store.acceptAnswer(sessionId,
-                new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 2, "original"), java.time.Instant.now());
+                new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 2, "original"), Instant.now());
         assertThat(retried.path("paused_remaining_seconds").asDouble()).isEqualTo(5.0);
         assertThat(retried.path("state_version").asInt()).isEqualTo(3);
         assertThat(store.claimAnswer(java.time.Duration.ofMinutes(1)).payload().path("received_at").asText())
@@ -152,10 +168,11 @@ class EvidencePersistenceTest {
 
     @Test @SuppressWarnings("unchecked")
     void publicJsonUsesTheConfiguredMvcConverter() throws Exception {
-        JsonNode value = json.read("{\"schema_version\":2,\"session_id\":\"test\"}");
+        UUID sid = UUID.randomUUID();
+        JsonNode value = json.read("{\"schema_version\":2,\"session_id\":\"" + sid + "\"}");
         var service = org.mockito.Mockito.mock(EvidenceService.class);
-        org.mockito.Mockito.when(service.read("test", null)).thenReturn(value);
-        String body = new EvidenceController(service).read("test", null);
+        org.mockito.Mockito.when(service.read(sid, null)).thenReturn(value);
+        String body = new EvidenceController(service).read(sid, null);
         var converter = (org.springframework.http.converter.HttpMessageConverter<String>) mvc.getMessageConverters().stream()
                 .filter(c -> c.canWrite(String.class, org.springframework.http.MediaType.APPLICATION_JSON)).findFirst().orElseThrow();
         var output = new org.springframework.mock.http.MockHttpOutputMessage();
@@ -176,16 +193,13 @@ class EvidencePersistenceTest {
             assertThat(java.util.List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(200, 409);
         }
-        assertThat(runs.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
+        assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(2);
     }
 
-    @Test void failedProjectionRollsBackSnapshotAndReceipt() {
-        var command = input(1, UUID.randomUUID());
-        ((com.fasterxml.jackson.databind.node.ObjectNode) command.result().path("public").path("report")
-                .path("objectives").get(0))
-                .put("skill_id", "x".repeat(101));
+    @Test void failedReceiptRollsBackSnapshotAndProjection() {
+        var command = input(1, UUID.randomUUID(), "x".repeat(65));
         assertThatThrownBy(() -> store.commit(command)).isInstanceOf(RuntimeException.class);
-        assertThat(runs.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(1);
+        assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(1);
         assertThat(commands.findBySessionIdAndRequestId(sessionId, command.requestId())).isEmpty();
     }
 }
