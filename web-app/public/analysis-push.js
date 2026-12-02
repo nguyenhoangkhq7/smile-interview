@@ -1,8 +1,8 @@
 self.addEventListener('push', event => {
   if (!event.data) return;
-  const { sessionId, jobId } = event.data.json();
-  if (typeof sessionId !== 'string' || typeof jobId !== 'string') return;
-  const query = new URLSearchParams({ sessionId, jobId });
+  const { profileId, jobId } = event.data.json();
+  if (typeof profileId !== 'string' || typeof jobId !== 'string') return;
+  const query = new URLSearchParams({ profileId, jobId });
   event.waitUntil(self.registration.showNotification('Phân tích CV/JD đã hoàn tất', {
     body: 'Nhấn để xem kết quả của bạn trong Smile Interview.',
     icon: '/logo.png',

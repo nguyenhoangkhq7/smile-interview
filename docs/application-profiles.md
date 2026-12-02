@@ -1,17 +1,22 @@
 # Hồ sơ ứng tuyển và các lượt phỏng vấn
 
-Luồng: `/applications` → tạo hồ sơ qua `/interview/new` → phân tích CV/JD → đặt tên và lưu → chi tiết hồ sơ → bắt đầu lượt → kết quả → lượt mới.
+Luồng: `/applications` → tạo bản nháp hồ sơ qua `/interview/new` (`POST /api/v1/application-profiles/drafts`) → phân tích CV/JD (`/api/v1/application-profiles/{id}/analysis`) → đặt tên và kích hoạt hồ sơ (`POST /api/v1/application-profiles/{id}/activate`) → chi tiết hồ sơ → bắt đầu lượt → kết quả → lượt mới.
 
-`ApplicationProfile` lưu chủ sở hữu, tên/công ty/vị trí, liên kết tài liệu, bản chụp nội dung và tên CV/JD, kết quả phân tích ban đầu. Một `Session` thuộc một hồ sơ và có số lượt riêng. Các phiên cũ không có hồ sơ vẫn sử dụng luồng cũ.
+`ApplicationProfile` lưu chủ sở hữu, trạng thái (`DRAFT` hoặc `ACTIVE`), tên/công ty/vị trí, liên kết tài liệu, bản chụp nội dung và tên CV/JD, kết quả phân tích ban đầu. Một `Session` chỉ được tạo khi hồ sơ đã kích hoạt (`ACTIVE`), gắn với một hồ sơ và có số lượt riêng. Các phiên độc lập cũ trong lịch sử vẫn được giữ để đọc lại.
 
-Khi lưu hồ sơ, phiên chuẩn bị đã phân tích trở thành lượt 1 chưa bắt đầu. Thao tác lưu lặp lại trả về cùng hồ sơ. Lượt tiếp theo dùng bản phân tích của hồ sơ, không gọi lại pipeline skill-gap. Bộ tiêu chí (`blueprint_json`) được đóng băng cùng transaction bắt đầu lượt đầu; lượt sau dùng lại bộ này để sinh câu hỏi mới, khởi tạo bằng chứng/câu trả lời từ đầu.
+Khi kích hoạt hồ sơ (`activate`), hồ sơ chuyển sang `ACTIVE` và tạo lượt 1 chưa bắt đầu (`NOT_STARTED`). Thao tác kích hoạt lặp lại trả về cùng hồ sơ. Lượt tiếp theo dùng bản phân tích của hồ sơ, không gọi lại pipeline skill-gap. Bộ tiêu chí (`blueprint_json`) được đóng băng cùng transaction bắt đầu lượt đầu; lượt sau dùng lại bộ này để sinh câu hỏi mới, khởi tạo bằng chứng/câu trả lời từ đầu.
 
 API yêu cầu JWT:
 
 | Phương thức | Đường dẫn | Chức năng |
 |---|---|---|
-| GET | `/api/v1/application-profiles` | Hồ sơ của người hiện tại |
-| POST | `/api/v1/application-profiles` | Tạo từ `{sourceSessionId, title, company?}` đã phân tích |
+| GET | `/api/v1/application-profiles` | Hồ sơ đã kích hoạt của người hiện tại |
+| GET | `/api/v1/application-profiles/drafts` | Danh sách bản nháp (`DRAFT`) chưa kích hoạt |
+| POST | `/api/v1/application-profiles/drafts` | Upload/chọn CV–JD và tạo hồ sơ nháp (`DRAFT`) |
+| DELETE | `/api/v1/application-profiles/drafts/{id}` | Xóa bản nháp (`DRAFT`) |
+| POST | `/api/v1/application-profiles/{id}/analysis` | Gửi job phân tích CV/JD cho hồ sơ nháp |
+| GET | `/api/v1/application-profiles/{id}/analysis/{jobId}` | Trạng thái và kết quả job phân tích |
+| POST | `/api/v1/application-profiles/{id}/activate` | Kích hoạt hồ sơ nháp với `{title, company?}` và mở lượt 1 |
 | GET | `/api/v1/application-profiles/{id}` | Bản phân tích và lịch sử các lượt |
 | GET | `/api/v1/application-profiles/{id}/competency` | Năng lực hiện tại theo bằng chứng đã lưu |
 | POST | `/api/v1/application-profiles/{id}/attempts` | Tạo lượt hoặc trả lại lượt chưa bắt đầu |

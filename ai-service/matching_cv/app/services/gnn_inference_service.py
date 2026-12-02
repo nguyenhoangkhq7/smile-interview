@@ -173,7 +173,20 @@ class GNNInferenceService:
         self.checkpoint_path: str = checkpoint_path or PAPER_ALIGNED_CKPT_PATH
         self._models: Dict[str, PaperAlignedHybridGNN] = {}
         self._checkpoint_metadata: Dict[str, Dict[str, Any]] = {}
+        self._file_sha_cache: Dict[Tuple[str, int, int], str] = {}
         self._lock = threading.Lock()
+
+    def _get_cached_file_sha256(self, resolved_ckpt: str) -> str:
+        stat = os.stat(resolved_ckpt)
+        stat_key = (resolved_ckpt, stat.st_mtime_ns, stat.st_size)
+        with self._lock:
+            cached = self._file_sha_cache.get(stat_key)
+            if cached is not None:
+                return cached
+        digest = sha256_file(resolved_ckpt)
+        with self._lock:
+            self._file_sha_cache[stat_key] = digest
+        return digest
 
     def validate_checkpoint_payload(
         self,
@@ -294,7 +307,7 @@ class GNNInferenceService:
                 f"PaperAlignedHybridGNN found at '{checkpoint_path or self.checkpoint_path}'."
             )
 
-        ckpt_sha = sha256_file(resolved_ckpt)
+        ckpt_sha = self._get_cached_file_sha256(resolved_ckpt)
         cache_key = f"{resolved_ckpt}:{ckpt_sha}"
 
         with self._lock:

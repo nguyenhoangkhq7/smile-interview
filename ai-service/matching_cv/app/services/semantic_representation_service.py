@@ -155,17 +155,23 @@ class SemanticRepresentationService:
             on_overlength=request.on_overlength,
         )
 
-        cv_evidence_records, cv_evidence_vecs = self.embedding_service.encode_evidences(
-            cv_evidences,
-            include_vectors=request.include_vectors,
-            on_overlength=request.on_overlength,
-        )
+        if request.encode_evidences_and_requirements:
+            cv_evidence_records, cv_evidence_vecs = self.embedding_service.encode_evidences(
+                cv_evidences,
+                include_vectors=request.include_vectors,
+                on_overlength=request.on_overlength,
+            )
 
-        jd_req_records, jd_req_vecs = self.embedding_service.encode_requirements(
-            jd_requirements,
-            include_vectors=request.include_vectors,
-            on_overlength=request.on_overlength,
-        )
+            jd_req_records, jd_req_vecs = self.embedding_service.encode_requirements(
+                jd_requirements,
+                include_vectors=request.include_vectors,
+                on_overlength=request.on_overlength,
+            )
+        else:
+            cv_evidence_records = []
+            cv_evidence_vecs = np.empty((0, settings.STAGE3_EMBEDDING_DIM), dtype=np.float32)
+            jd_req_records = []
+            jd_req_vecs = np.empty((0, settings.STAGE3_EMBEDDING_DIM), dtype=np.float32)
 
         all_records = (
             cv_skill_records
@@ -281,21 +287,22 @@ class SemanticRepresentationService:
                     top_k=request.top_k,
                 )
 
-            # Matrix 2: CV Evidence vs JD Requirements
-            ev_req_matrix = self.retrieval_service.compute_cosine_matrix(
-                cv_evidence_vecs,
-                jd_req_vecs,
-                valid_cv_ev_records,
-                valid_jd_req_records,
-                expected_dim=settings.STAGE3_EMBEDDING_DIM,
-            )
-            matrices["cv_evidences_vs_jd_requirements"] = ev_req_matrix
-            top_k_map["cv_evidences_to_jd_requirements"] = self.retrieval_service.retrieve_top_k(
-                valid_cv_ev_records,
-                valid_jd_req_records,
-                ev_req_matrix,
-                top_k=request.top_k,
-            )
+            # Matrix 2: CV Evidence vs JD Requirements (only when evidence/requirement encoding is enabled)
+            if request.encode_evidences_and_requirements:
+                ev_req_matrix = self.retrieval_service.compute_cosine_matrix(
+                    cv_evidence_vecs,
+                    jd_req_vecs,
+                    valid_cv_ev_records,
+                    valid_jd_req_records,
+                    expected_dim=settings.STAGE3_EMBEDDING_DIM,
+                )
+                matrices["cv_evidences_vs_jd_requirements"] = ev_req_matrix
+                top_k_map["cv_evidences_to_jd_requirements"] = self.retrieval_service.retrieve_top_k(
+                    valid_cv_ev_records,
+                    valid_jd_req_records,
+                    ev_req_matrix,
+                    top_k=request.top_k,
+                )
 
         duration_ms = round((time.perf_counter() - t0) * 1000, 2)
 

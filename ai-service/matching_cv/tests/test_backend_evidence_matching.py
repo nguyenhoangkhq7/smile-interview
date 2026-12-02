@@ -190,6 +190,35 @@ def test_backend_query_performance_enters_graph_with_anchored_project_evidence(b
     assert "query indexing and redis caching" in snippet.text.casefold()
 
 
+def test_schema_design_is_recovered_but_sql_cannot_supply_sqlalchemy(monkeypatch):
+    design = "Designed and implemented a PostgreSQL database schema for billing."
+    cv_text = f"Experience\n- {design}\n- Wrote SQL reports."
+    cv = _document("CV", cv_text, [_explicit_skill("sql", "SQL", "- Wrote SQL reports.")])
+    jd_text = "Requirements\n- Schema design\n- SQLAlchemy"
+    jd = _document("JD", jd_text, [
+        _explicit_skill("schema-design", "Schema design", "- Schema design"),
+        _explicit_skill("sqlalchemy", "SQLAlchemy", "- SQLAlchemy"),
+    ])
+    monkeypatch.setitem(SEMANTIC_SCORES, ("sql", "sqlalchemy"), 0.95)
+    cv.explicit.skills = [skill for skill in cv.explicit.skills if skill.skill_id != "schema-design"]
+    context = _context(cv, jd, retained_cv_ids=["sql"])
+    enriched = enrich_verified_resume_skills(context.unified_response, cv_text)
+    result = build_module1_output(context)
+
+    assert [skill.skill_id for skill in enriched.cv._verified_resume_skills] == ["schema-design"]
+    assert enriched.cv._verified_resume_skills[0].evidences[0].snippets[0].text == design
+    assert {match.jd_skill_id: (match.matched_cv_skill_id, match.soft_match) for match in result.match_results} == {
+        "schema-design": ("schema-design", 0.9), "sqlalchemy": ("none", 0.0),
+    }
+
+    direct_cv = _document("CV", "Skills\nSQLAlchemy", [_explicit_skill("sqlalchemy", "SQLAlchemy", "SQLAlchemy")])
+    direct_context = _context(direct_cv, jd, retained_cv_ids=["sqlalchemy"])
+    matches = {match.jd_skill_id: match for match in build_module1_output(direct_context).match_results}
+    assert matches["sqlalchemy"].matched_cv_skill_id == "sqlalchemy"
+    assert matches["sqlalchemy"].soft_match == 1.0
+    assert matches["sqlalchemy"].verified_equivalent is True
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -329,6 +358,7 @@ def test_unrelated_work_bullets_do_not_prove_restful_microservices(backend_case)
 
     assert match.matched_cv_skill_id == "rest-api"
     assert match.soft_match == pytest.approx(0.76)
+    assert match.verified_equivalent is False
 
 
 def test_match_uses_an_eligible_candidate_when_highest_score_fails_its_own_threshold(monkeypatch):

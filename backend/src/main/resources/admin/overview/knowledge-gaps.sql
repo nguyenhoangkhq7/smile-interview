@@ -4,20 +4,9 @@ WITH profile_skill_rows AS (
            ps.semantic_alignment AS alignment
     FROM application_profiles p
     JOIN profile_skills ps ON ps.application_profile_id = p.id
-    WHERE p.created_at >= :start AND p.created_at < :end AND p.deleted_at IS NULL
-), standalone_analyses AS (
-    SELECT s.user_id,
-           skill ->> 'jd_skill_id' AS skill_id,
-           nullif(btrim(skill ->> 'jd_skill_name'), '') AS title,
-           skill ->> 'semantic_alignment' AS alignment
-    FROM interview_sessions s
-    JOIN session_analyses sa ON sa.session_id = s.id
-    CROSS JOIN LATERAL jsonb_array_elements(sa.skill_gap_json) AS skill
-    WHERE sa.analyzed_at >= :start AND sa.analyzed_at < :end
+    WHERE coalesce(p.analyzed_at, p.created_at) >= :start AND coalesce(p.analyzed_at, p.created_at) < :end AND p.deleted_at IS NULL
 ), analyses AS (
     SELECT * FROM profile_skill_rows
-    UNION ALL
-    SELECT * FROM standalone_analyses
 ), skill_names AS (
     SELECT skill_id, min(title) AS title
     FROM analyses

@@ -89,13 +89,16 @@ async def match_documents(
 
 
 async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score: bool) -> MatchedDocuments:
-    with BytesIO(cv_text.encode("utf-8")) as cv_data, BytesIO(jd_text.encode("utf-8")) as jd_data:
-        result = await pipeline_orchestrator.execute_pipeline(
-            cv_file=UploadFile(cv_data, filename="candidate.txt"),
-            jd_file=UploadFile(jd_data, filename="job-description.txt"),
-            enable_skill_importance=True,
-            include_compatibility_score=include_compatibility_score,
-        )
+    result = await pipeline_orchestrator.execute_pipeline(
+        cv_file=None,
+        jd_file=None,
+        cv_text=cv_text,
+        jd_text=jd_text,
+        enable_skill_importance=True,
+        include_compatibility_score=include_compatibility_score,
+        encode_evidences_and_requirements=False,
+        build_public_context_only=True,
+    )
     context = result._public_context
     if context is None:
         code = result.failure.error_code if result.failure else result.status

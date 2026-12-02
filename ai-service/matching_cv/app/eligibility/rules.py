@@ -1,4 +1,5 @@
 """Deterministic comparisons over source-grounded records."""
+from datetime import datetime
 import operator
 import re
 
@@ -21,13 +22,90 @@ def compare(value, operation, threshold, unit: str) -> Outcome:
     return status, f"CV ghi {value:g}{unit}. JD yêu cầu {operation} {threshold:g}{unit}."
 
 
+_DEGREE_LEVEL_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
+    (re.compile(r"\b(?:ph\.?d\.?|doctorate|doctoral)\b|(?:tiến\s+sĩ)", re.IGNORECASE), 4),
+    (re.compile(r"\b(?:master(?:'s)?|m\.?s\.?c?\.?|m\.?e\.?n?g?\.?|m\.?a\.?)\b|(?:thạc\s+sĩ)", re.IGNORECASE), 3),
+    (re.compile(r"\b(?:bachelor(?:'s)?|b\.?s\.?c?\.?|b\.?e\.?n?g?\.?|b\.?a\.?)\b|(?:đại\s+học|cử\s+nhân|kỹ\s+sư)", re.IGNORECASE), 2),
+    (re.compile(r"\b(?:associate(?:'s)?|diploma)\b|(?:cao\s+đẳng)", re.IGNORECASE), 1),
+)
+
+_DEGREE_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"tốt\s+nghiệp\s+đại\s+học|bằng\s+đại\s+học|đại\s+học|cử\s+nhân|kỹ\s+sư|thạc\s+sĩ|tiến\s+sĩ|"
+    r"(?:bachelor|master|associate)(?:'s)?(?:\s+degree)?(?:\s+of\s+(?:science|engineering|arts|technology|business))?|"
+    r"b\.?s\.?c?\.?|b\.?e\.?n?g?\.?|b\.?a\.?|m\.?s\.?c?\.?|m\.?e\.?n?g?\.?|ph\.?d\.?"
+    r")(?:\s*(?:chuyên\s+ngành|ngành|in|of|:|\-|\–|\—)\s*)*",
+    re.IGNORECASE,
+)
+
+_STILL_ENROLLED_RE = re.compile(
+    r"\b(?:present|current|currently|pursuing|in\s+progress|ongoing|unfinished|dropped)\b|(?:hiện\s+tại|đang\s+học|chưa\s+tốt\s+nghiệp)",
+    re.IGNORECASE,
+)
+
+
+def _extract_degree_level(value: str) -> int:
+    for pat, level in _DEGREE_LEVEL_PATTERNS:
+        if pat.search(value):
+            return level
+    return 0
+
+
+def _strip_degree_prefix(value: str) -> str:
+    cleaned = normalize(value)
+    cleaned = _DEGREE_PREFIX_RE.sub("", cleaned).strip(" :-–—")
+    cleaned = re.sub(r"^(?:chuyên\s+ngành|ngành)\s+", "", cleaned).strip()
+    return cleaned
+
+
+def _has_past_graduation_year(quote: str) -> bool:
+    if not quote or _STILL_ENROLLED_RE.search(quote):
+        return False
+    current_year = datetime.now().year
+    years = [int(y) for y in re.findall(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)", quote)]
+    return bool(years) and max(years) < current_year
+
+
+def _education_field_matches(record_val: str | None, condition_val: str, field_name: str, quote: str = "") -> bool:
+    norm_rec = normalize(record_val or "")
+    norm_cond = normalize(condition_val)
+    if field_name == "status" and not norm_rec and norm_cond == "graduated" and _has_past_graduation_year(quote):
+        return True
+    if not norm_rec or not norm_cond:
+        return False
+    if norm_rec == norm_cond:
+        return True
+    if field_name != "degree":
+        return False
+    # Support OR-separated and comma+OR lists of majors/degrees in JD
+    has_disjunction = bool(re.search(r"\s+(?:or|hoặc)\s+|/", norm_cond))
+    raw_alts = re.split(r"\s+(?:or|hoặc)\s+|/|,\s*", norm_cond) if has_disjunction else [norm_cond]
+    rec_core = _strip_degree_prefix(norm_rec)
+    rec_level = _extract_degree_level(norm_rec)
+    default_cond_level = _extract_degree_level(norm_cond)
+    for alt in raw_alts:
+        alt_clean = alt.strip(" ,.;:()")
+        if not alt_clean:
+            continue
+        alt_level = _extract_degree_level(alt_clean) or default_cond_level
+        if rec_level > 0 and alt_level > 0 and rec_level < alt_level:
+            continue
+        alt_core = _strip_degree_prefix(alt_clean)
+        if norm_rec == alt_clean or (rec_core and alt_core and rec_core == alt_core):
+            return True
+    return False
+
+
 def education(condition: Education, records: list[Study]) -> Outcome:
     fields = [key for key in ("school", "degree", "status") if getattr(condition, key)]
     if not fields:
         return unknown("JD chưa nêu rõ tiêu chí học vấn.")
     excluded = False
     for record in records:
-        matches = [normalize(getattr(record, key) or "") == normalize(getattr(condition, key)) for key in fields]
+        matches = [
+            _education_field_matches(getattr(record, key), getattr(condition, key), key, quote=record.quote)
+            for key in fields
+        ]
         if all(matches):
             return "met", "Thông tin của cùng một chương trình học đáp ứng các yêu cầu đã nêu."
         if record.exclusive and all(getattr(record, key) for key in fields):

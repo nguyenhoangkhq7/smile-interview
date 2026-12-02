@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.analysis_progress import Phase, Step, listen_for_steps
 from matching_cv.app.container import MatchedDocuments, match_documents
+from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.module1 import Module1Output
 from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 from matching_cv.app.services.document_parser import document_parser_service
@@ -21,6 +22,8 @@ from matching_cv.app.services.standardized_output_builder import Module1OutputEr
 from matching_cv.app.services.unified_skill_service import unified_skill_service
 from skill_gap.api.routes import _get_orchestrator
 from skill_gap.api.schemas import AnalyzeWithReportResponse
+from skill_gap.domain.enums import SemanticAlignment
+from skill_gap.domain.models import MAX_PARTIAL_TRANSFER, MatchResult, SkillGapResult
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["Matching CV"])
@@ -64,6 +67,50 @@ async def match(request: Request) -> Module1Output:
     return (await run_matching(cv_text, jd_text)).output
 
 
+def _uses_gnn_product_score() -> bool:
+    return settings.PRODUCT_MATCHING_SCORE_MODE == "gnn"
+
+
+def compute_product_matching_score(
+    skills: list[SkillGapResult],
+    match_results: list[MatchResult],
+) -> float:
+    """Compute transparent weighted CV-JD readiness score in [0.0, 1.0] from Module 1+2 outputs."""
+    if not skills:
+        return 0.0
+
+    matches_by_jd = {m.jd_skill_id: m for m in match_results}
+    total_weight = sum(max(0.0, float(s.importance_weight)) for s in skills)
+    use_uniform = total_weight <= 1e-12
+
+    weighted_sum = 0.0
+    denom = 0.0
+    for skill in skills:
+        weight = 1.0 if use_uniform else max(0.0, float(skill.importance_weight))
+        if weight <= 0.0:
+            continue
+
+        match = matches_by_jd.get(skill.jd_skill_id)
+        if match is None or skill.semantic_alignment == SemanticAlignment.MISSING:
+            transfer = 0.0
+        elif match.has_verified_equivalence:
+            transfer = 1.0
+        else:
+            transfer = min(MAX_PARTIAL_TRANSFER, match.soft_match)
+
+        req_level = max(1.0, float(skill.required_proficiency))
+        cand_level = max(0.0, float(getattr(skill, "candidate_proficiency", 1.0)))
+        depth_ratio = min(1.0, cand_level / req_level)
+        coverage = transfer * depth_ratio
+
+        weighted_sum += weight * coverage
+        denom += weight
+
+    if denom <= 1e-12:
+        return 0.0
+    return round(min(1.0, max(0.0, weighted_sum / denom)), 4)
+
+
 @router.post("/pipeline/analyze", response_model=AnalyzeWithReportResponse, status_code=status.HTTP_200_OK)
 async def analyze(request: Request) -> AnalyzeWithReportResponse | StreamingResponse:
     cv_text, jd_text, analysis_id = await read_inputs(request)
@@ -76,7 +123,11 @@ async def analyze(request: Request) -> AnalyzeWithReportResponse | StreamingResp
             media_type=PROGRESS_MEDIA_TYPE,
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
-    documents = await run_matching(cv_text, jd_text, include_compatibility_score=True)
+    documents = await run_matching(
+        cv_text,
+        jd_text,
+        include_compatibility_score=_uses_gnn_product_score(),
+    )
     return await analyze_gaps(request, documents, resolved_id)
 
 
@@ -121,7 +172,10 @@ async def run_streamed_analysis(
 ) -> None:
     try:
         send(json.dumps({"phase": Phase.MATCHING}))
-        documents = await run_matching(*texts, include_compatibility_score=True)
+        documents = await run_matching(
+            *texts,
+            include_compatibility_score=_uses_gnn_product_score(),
+        )
         send(json.dumps({"phase": Phase.SKILL_GAPS}))
         result = await analyze_gaps(request, documents, analysis_id)
         send(result.model_dump_json())
@@ -143,7 +197,10 @@ async def analyze_gaps(request: Request, documents: MatchedDocuments, analysis_i
         match_results=match_result.match_results,
         analysis_id=analysis_id,
     )
-    report.matching_score = documents.matching_score
+    if _uses_gnn_product_score():
+        report.matching_score = documents.matching_score
+    else:
+        report.matching_score = compute_product_matching_score(skills, match_result.match_results)
     report.eligibility = match_result.eligibility
     return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=skills, report=report)
 

@@ -35,13 +35,17 @@ from matching_cv.research.paper_aligned_gnn.schemas import (
 CONFUSABLE_DISTINCT_FAMILIES: List[FrozenSet[str]] = [
     frozenset({"react", "react-query", "react-native", "react-router", "next.js", "nextjs", "redux"}),
     frozenset({"java", "javascript", "typescript"}),
-    frozenset({"redis", "redux", "redux-toolkit", "redshift", "redshift"}),
+    frozenset({"redis", "redux", "redux-toolkit", "redshift"}),
     frozenset({"docker", "kubernetes", "helm", "podman", "terraform"}),
     frozenset({"c", "c++", "c#", "objective-c"}),
-    frozenset({"sql", "nosql", "postgresql", "mysql", "sqlite", "sql-server", "pl-sql", "t-sql"}),
-    frozenset({"git", "github", "gitlab", "github-actions", "bitbucket"}),
+    frozenset({"sql", "nosql", "postgresql", "mysql", "sqlite", "sql-server", "pl-sql", "t-sql", "sqlalchemy"}),
+    frozenset({"git", "github", "gitlab", "github-actions", "gitlab-ci", "bitbucket"}),
     frozenset({"python", "pytorch", "pyspark", "pytest", "pydantic", "pandas", "numpy"}),
-    frozenset({"angular", "nestjs", "rxjs", "vue", "svelte"}),
+    frozenset({"angular", "nestjs", "rxjs", "vue", "vuex", "nuxt", "svelte"}),
+    frozenset({"next.js", "nestjs"}),
+    frozenset({"rust", "rest", "rest-api"}),
+    frozenset({"golang", "godot"}),
+    frozenset({"spring-framework", "spring-boot", "spring-security"}),
     frozenset({"aws", "azure", "gcp"}),
 ]
 

@@ -1,8 +1,10 @@
 package fit.iuh.modules.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.application.ApplicationProfileService;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.auth.repository.UserRepository;
@@ -11,11 +13,9 @@ import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionAnalysis;
 import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.study.dto.StudyPlanDtos;
 import fit.iuh.modules.study.service.StudyPlanService;
@@ -52,9 +52,9 @@ class AuthorizationSecurityTest {
     @Autowired ResumeRepository resumes;
     @Autowired JobDescriptionRepository descriptions;
     @Autowired SessionRepository sessions;
-    @Autowired SessionAnalysisRepository analyses;
     @Autowired ApplicationProfileService profileService;
     @Autowired ApplicationProfileRepository profiles;
+    @Autowired ProfileRubricSyncService rubricSync;
     @Autowired StudyPlanService studyPlanService;
     @Autowired JwtService jwt;
     @Autowired EvidenceJson json;
@@ -70,7 +70,6 @@ class AuthorizationSecurityTest {
     private JobDescription jdA;
     private JobDescription standaloneJdA;
     private Session sessionA;
-    private Session profileSourceSessionA;
     private UUID profileIdA;
 
     @BeforeEach
@@ -133,31 +132,28 @@ class AuthorizationSecurityTest {
                 .createdAt(Instant.now())
                 .build());
 
-        profileSourceSessionA = sessions.save(Session.builder()
-                .id(UUID.randomUUID())
-                .userId(userA.getId())
-                .resume(resumeA)
-                .jobDescription(jdA)
-                .roleTitle("Senior Backend Engineer")
-                .status(SessionStatus.NOT_STARTED)
-                .createdAt(Instant.now())
-                .build());
+        UUID draftId = UUID.randomUUID();
+        var draft = new ApplicationProfile();
+        draft.setId(draftId);
+        draft.setUserId(userA.getId());
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle("Senior Backend Engineer");
+        draft.setRoleTitle("Senior Backend Engineer");
+        draft.setResume(resumeA);
+        draft.setJobDescription(jdA);
+        draft.setInputKey("fixture");
+        draft.setGapReportJson("{\"matching_score\":0.75,\"degraded\":false}");
+        draft.setAnalyzedAt(Instant.now());
+        profiles.saveAndFlush(draft);
+        rubricSync.syncSkills(draftId, json.read("""
+                [{"jd_skill_id":"sql","semantic_alignment":"PARTIAL","priority":0.9,
+                  "importance_weight":0.8,"required_proficiency":3,"cv_evidence_spans":["PostgreSQL"],
+                  "job_tasks":[{"task_id":"t1","description":"Tune SQL queries","evidence_spans":["SQL tuning"],
+                  "required_level":3,"requirement_kind":"REQUIRED","level_basis":"EXPLICIT"}]}]
+                """));
 
-        analyses.save(SessionAnalysis.builder()
-                .sessionId(profileSourceSessionA.getId())
-                .inputKey("fixture")
-                .skillGapJson("""
-                        [{"jd_skill_id":"sql","semantic_alignment":"PARTIAL","priority":0.9,
-                          "importance_weight":0.8,"required_proficiency":3,"cv_evidence_spans":["PostgreSQL"],
-                          "job_tasks":[{"task_id":"t1","description":"Tune SQL queries","evidence_spans":["SQL tuning"],
-                          "required_level":3,"requirement_kind":"REQUIRED","level_basis":"EXPLICIT"}]}]
-                        """)
-                .gapReportJson("{\"matching_score\":0.75,\"degraded\":false}")
-                .analyzedAt(Instant.now())
-                .build());
-
-        profileIdA = profileService.create(userA,
-                new ApplicationProfileService.Create(profileSourceSessionA.getId(), "Profile A", "Acme Corp")).id();
+        profileIdA = profileService.activate(userA, draftId,
+                new ApplicationProfileService.Activate("Profile A", "Acme Corp")).id();
     }
 
     @AfterEach
@@ -290,11 +286,11 @@ class AuthorizationSecurityTest {
         assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("resumeId", resumeA.getId().toString())).statusCode()).isEqualTo(403);
         assertThat(send("POST", "/api/v1/sessions", tokenB, Map.of("jdId", jdA.getId().toString())).statusCode()).isEqualTo(403);
 
-        // User B cannot attach User A's CV/JD via DocumentUploadController or overwrite User A's session
-        assertThat(sendMultipart("POST", "/api/v1/sessions/" + sessionA.getId() + "/documents", tokenB,
-                Map.of("cvText", "Evil", "jdText", "Evil")).statusCode()).isEqualTo(403);
-        assertThat(sendMultipart("POST", "/api/v1/sessions/" + UUID.randomUUID() + "/documents?resumeId=" + resumeA.getId(),
+        // User B cannot attach User A's CV/JD via DocumentUploadController or access User A's profile/draft
+        assertThat(sendMultipart("POST", "/api/v1/application-profiles/drafts?resumeId=" + resumeA.getId(),
                 tokenB, Map.of("jdText", "JD for B")).statusCode()).isEqualTo(403);
+        assertThat(sendMultipart("POST", "/api/v1/application-profiles/drafts?jdId=" + jdA.getId(),
+                tokenB, Map.of("cvText", "CV for B")).statusCode()).isEqualTo(403);
 
         // ApplicationProfile documents & StudyPlan resource download remain protected
         assertThat(send("GET", "/api/v1/application-profiles/" + profileIdA + "/documents", tokenB, null).statusCode()).isEqualTo(403);

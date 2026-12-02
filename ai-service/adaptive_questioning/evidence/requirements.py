@@ -78,7 +78,9 @@ def _other_mobile_platform(turn: Turn, requirement: str, excerpt: str) -> bool:
     )
 
 
-def reconcile_requirements(judgment: Judgment, turn: Turn, prior: list[int], *, voice_punctuation: bool) -> None:
+def reconcile_requirements(
+    judgment: Judgment, turn: Turn, prior: list[int], *, voice_punctuation: bool, keep_specific_gaps: bool = False,
+) -> None:
     """Use grounded per-part checks to constrain the grade, without spending another model call."""
     if (judgment.requirement_checks is None or not turn.evidence_requirements or judgment.explicit_inability
             or len(judgment.observations) != 1 or judgment.observations[0].criterion_id not in turn.question.criterion_ids):
@@ -110,5 +112,7 @@ def reconcile_requirements(judgment: Judgment, turn: Turn, prior: list[int], *, 
         ) else "UNCLEAR"
         observation.performance = "UNDETERMINED"
         observation.response_excerpt = ""
-    observation.unresolved_aspects = [req.check for req in turn.evidence_requirements if req.requirement_id in missing]
+    if not (keep_specific_gaps and missing and observation.unresolved_aspects):
+        observation.unresolved_aspects = [req.check for req in turn.evidence_requirements
+                                          if req.requirement_id in missing]
     observation.resolves_contradiction = False

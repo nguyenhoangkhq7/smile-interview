@@ -8,6 +8,7 @@ import fit.iuh.modules.session.repository.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import java.util.*;
@@ -17,11 +18,14 @@ import static org.assertj.core.api.Assertions.*;
 /** Runs against disposable PostgreSQL via scripts/verify-evidence-backend.ps1. */
 @SpringBootTest
 class ApplicationProfilePersistenceTest {
+    private static final String DEFAULT_SKILL_JSON =
+            "[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]";
+
     @Autowired ApplicationProfileService service;
     @Autowired ApplicationProfileRepository profiles;
     @Autowired ProfileSkillRepository profileSkills;
+    @Autowired ProfileRubricSyncService rubricSync;
     @Autowired SessionRepository sessions;
-    @Autowired SessionAnalysisRepository analyses;
     @Autowired UserRepository users;
     @Autowired ResumeRepository resumes;
     @Autowired JobDescriptionRepository jds;
@@ -35,7 +39,7 @@ class ApplicationProfilePersistenceTest {
     private User user;
     private Resume resume;
     private JobDescription jd;
-    private UUID sourceId;
+    private UUID draftId;
 
     @BeforeEach void setup() {
         user = users.save(User.builder().username("Profile test").email(UUID.randomUUID() + "@test.local")
@@ -44,12 +48,20 @@ class ApplicationProfilePersistenceTest {
                 .rawText("CV baseline").createdAt(Instant.now()).build());
         jd = jds.save(JobDescription.builder().id(UUID.randomUUID()).userId(user.getId()).title("Backend")
                 .rawText("JD baseline").createdAt(Instant.now()).build());
-        sourceId = UUID.randomUUID();
-        sessions.save(Session.builder().id(sourceId).userId(user.getId()).resume(resume).jobDescription(jd)
-                .roleTitle("Backend").status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
-        analyses.save(SessionAnalysis.builder().sessionId(sourceId).inputKey("fixture")
-                .skillGapJson("[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]")
-                .gapReportJson("{}").analyzedAt(Instant.now()).build());
+        draftId = UUID.randomUUID();
+        var draft = new ApplicationProfile();
+        draft.setId(draftId);
+        draft.setUserId(user.getId());
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle("Backend");
+        draft.setRoleTitle("Backend");
+        draft.setResume(resume);
+        draft.setJobDescription(jd);
+        draft.setInputKey("fixture");
+        draft.setGapReportJson("{}");
+        draft.setAnalyzedAt(Instant.now());
+        profiles.saveAndFlush(draft);
+        rubricSync.syncSkills(draftId, json.read(DEFAULT_SKILL_JSON));
     }
 
     @AfterEach void cleanup() {
@@ -58,28 +70,28 @@ class ApplicationProfilePersistenceTest {
             sessions.deleteAll(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId()));
             profiles.deleteById(profile.getId());
         }
-        if (sessions.existsById(sourceId)) sessions.deleteById(sourceId);
         resumes.deleteById(resume.getId()); jds.deleteById(jd.getId()); users.deleteById(user.getId());
     }
 
     @Test void profileAndFrozenRubricSurviveTransactionsAndConcurrentCreationReturnsOneAttempt() throws Exception {
-        var profile = service.create(user, new ApplicationProfileService.Create(sourceId, "Backend · A", "A"));
+        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · A", "A"));
         assertThat(profile.attempts()).hasSize(1);
-        assertThat(service.create(user, new ApplicationProfileService.Create(sourceId, "Backend · A", "A")).id()).isEqualTo(profile.id());
+        UUID attemptId = profile.attempts().getFirst().id();
+        assertThat(service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · A", "A")).id())
+                .isEqualTo(profile.id());
         assertThat(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id())).hasSize(1);
-        assertThat(analyses.findById(sourceId)).isEmpty();
-        String payload = "{\"schema_version\":2,\"session_id\":\"" + sourceId
+        String payload = "{\"schema_version\":2,\"session_id\":\"" + attemptId
                 + "\",\"state_version\":1,\"is_finished\":true,\"turns\":[],\"report\":{\"termination_reason\":\"USER_STOP\"},"
                 + "\"objectives\":{\"sql\":{\"objective\":{\"objective_id\":\"sql\",\"skill_id\":\"sql\",\"claim\":\"SQL\",\"target_depth\":3,\"criteria\":[]}}},\"policy\":{}}";
         var visible = json.read(payload);
-        store.commit(new EvidenceStore.Commit(sourceId, 0, null, null, json.read("{}"),
+        store.commit(new EvidenceStore.Commit(attemptId, 0, null, null, json.read("{}"),
                 json.tree(Map.of("snapshot", visible, "public", visible))));
         var stored = profiles.findById(profile.id()).orElseThrow();
         assertThat(json.read(stored.getBlueprintJson()).path("objectives")).hasSize(1);
         assertThat(db.queryForObject("SELECT count(*) FROM profile_objectives WHERE application_profile_id = ?",
                 Integer.class, profile.id())).isEqualTo(1);
         assertThat(stored.getCvText()).isEqualTo("CV baseline");
-        assertThat(sessions.findById(sourceId).orElseThrow().getStatus()).isEqualTo(SessionStatus.CANCELLED);
+        assertThat(sessions.findById(attemptId).orElseThrow().getStatus()).isEqualTo(SessionStatus.CANCELLED);
         assertThat(json.tree(service.get(profile.id(), user)).path("createdAt").isTextual()).isTrue();
         assertThat(service.get(profile.id(), user).cvFilename()).isEqualTo("cv.pdf");
 
@@ -97,8 +109,52 @@ class ApplicationProfilePersistenceTest {
         assertThat(result.attempts().getLast().status()).isEqualTo("Cancelled");
     }
 
+    @Test void prewarmRollsBackBlueprintWhenCriterionInsertFailsAndCanRetry() {
+        var profile = new ApplicationProfile();
+        UUID profileId = UUID.randomUUID();
+        profile.setId(profileId);
+        profile.setUserId(user.getId());
+        profile.setTitle("Blueprint prewarm");
+        profile.setRoleTitle("Backend");
+        profile.setResume(resume);
+        profile.setJobDescription(jd);
+        profile.setGapReportJson("{}");
+        profiles.saveAndFlush(profile);
+        rubricSync.syncSkills(profileId, json.read(DEFAULT_SKILL_JSON));
+        var blueprint = json.read("""
+                {"objectives":[{"objective_id":"prewarm-sql","skill_id":"sql","claim":"SQL","target_depth":3,
+                  "criteria":[{"criterion_id":"prewarm-test-criterion","description":"Write a query","at_target":"Correct result"}]}]}
+                """);
+
+        db.execute("""
+                ALTER TABLE profile_criteria ADD CONSTRAINT reject_prewarm_test_criterion
+                CHECK (criterion_code <> 'prewarm-test-criterion')
+                """);
+        try {
+            assertThatThrownBy(() -> rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("reject_prewarm_test_criterion");
+        } finally {
+            db.execute("ALTER TABLE profile_criteria DROP CONSTRAINT reject_prewarm_test_criterion");
+        }
+        assertThat(profiles.findById(profileId).orElseThrow().getBlueprintJson()).isNull();
+        assertThat(db.queryForObject("SELECT count(*) FROM profile_objectives WHERE application_profile_id = ?",
+                Integer.class, profileId)).isZero();
+
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isTrue();
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isFalse();
+        assertThat(json.read(profiles.findById(profileId).orElseThrow().getBlueprintJson())).isEqualTo(blueprint);
+        assertThat(db.queryForList("""
+                SELECT c.at_target_anchor FROM profile_criteria c
+                JOIN profile_objectives o ON o.id = c.profile_objective_id
+                WHERE o.application_profile_id = ? AND o.objective_code = 'prewarm-sql'
+                  AND c.criterion_code = 'prewarm-test-criterion'
+                """, String.class, profileId)).containsExactly("Correct result");
+    }
+
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
-        var profile = service.create(user, new ApplicationProfileService.Create(sourceId, "SQL preparation", "A"));
+        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("SQL preparation", "A"));
+        UUID attemptId = profile.attempts().getFirst().id();
         assertThat(competency.get(profile.id(), user).skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
         var baselineSkills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id());
         var snapshot = json.read("""
@@ -115,21 +171,21 @@ class ApplicationProfilePersistenceTest {
                      "question_depth":3,"evidence_scope":"slow-query-a","observation":"SUPPORTS",
                      "performance":"AT_TARGET","response_excerpt":"EXPLAIN ANALYZE","rationale":"Uses a concrete verification tool"}]
                  }}}
-                """.formatted(sourceId));
-        store.commit(new EvidenceStore.Commit(sourceId, 0, null, null, json.read("{}"),
+                """.formatted(attemptId));
+        store.commit(new EvidenceStore.Commit(attemptId, 0, null, null, json.read("{}"),
                 json.tree(Map.of("snapshot", snapshot, "public", snapshot))));
         var updated = competency.get(profile.id(), user);
         assertThat(updated.skills().getFirst().assessment()).isEqualTo("DEMONSTRATED_AT_TARGET");
         assertThat(updated.skills().getFirst().objectives().getFirst().criteria().getFirst().evidence().getFirst()
-                .source().sessionId()).isEqualTo(sourceId.toString());
+                .source().sessionId()).isEqualTo(attemptId.toString());
         assertThat(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id()))
                 .extracting(ProfileSkill::getSkillCode).containsExactlyElementsOf(
                         baselineSkills.stream().map(ProfileSkill::getSkillCode).toList());
-        assertThat(db.queryForObject("SELECT count(*) FROM interview_turns WHERE session_id = ?", Integer.class, sourceId)).isEqualTo(1);
-        assertThat(db.queryForObject("SELECT count(*) FROM interview_objective_assessments WHERE session_id = ?", Integer.class, sourceId)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM interview_turns WHERE session_id = ?", Integer.class, attemptId)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM interview_objective_assessments WHERE session_id = ?", Integer.class, attemptId)).isEqualTo(1);
         assertThat(db.queryForObject(
                 "SELECT count(*) FROM interview_evidences e JOIN interview_turns t ON t.id = e.turn_id WHERE t.session_id = ?",
-                Integer.class, sourceId)).isEqualTo(1);
+                Integer.class, attemptId)).isEqualTo(1);
 
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(webContext)
                 .addFilters(webContext.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
@@ -140,23 +196,24 @@ class ApplicationProfilePersistenceTest {
                 .header("Authorization", "Bearer " + jwt.generateToken(user)))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].assessment").value("DEMONSTRATED_AT_TARGET"))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].lastAssessment.sessionId").value(sourceId.toString()));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].lastAssessment.sessionId").value(attemptId.toString()));
     }
 
     @Test void trashedProfileSessionsAreExcludedFromUserSessionHistory() {
-        var profile = service.create(user, new ApplicationProfileService.Create(sourceId, "Backend · Trash", "A"));
+        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · Trash", "A"));
+        UUID attemptId = profile.attempts().getFirst().id();
         assertThat(sessionService.getSessionsByUser(user.getId()))
                 .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
-                .contains(sourceId);
+                .contains(attemptId);
 
         service.moveToTrash(profile.id(), user);
         assertThat(sessionService.getSessionsByUser(user.getId()))
                 .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
-                .doesNotContain(sourceId);
+                .doesNotContain(attemptId);
 
         service.restore(profile.id(), user);
         assertThat(sessionService.getSessionsByUser(user.getId()))
                 .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)
-                .contains(sourceId);
+                .contains(attemptId);
     }
 }

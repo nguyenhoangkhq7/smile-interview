@@ -11,6 +11,7 @@ from matching_cv.app.schemas.standardized_output import ProficiencySkill
 from matching_cv.app.schemas.unified_skill_extraction import DocumentUnifiedResult, UnifiedExtractFileResponse
 from matching_cv.app.services.extraction_adapter import AdaptedSkillItem, ExtractionDataAdapter
 from matching_cv.app.services.section_tagger import find_section_spans
+from matching_cv.app.services.source_competency_recovery import SCHEMA_DESIGN_MENTION
 from matching_cv.app.services.text_locator import locate_sentence, norm_casefold
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
 from skill_gap.domain.models import MatchResult
@@ -48,6 +49,7 @@ r"(?:didn|don|doesn|haven|hasn)[’']t|no\s+(?:prior\s+)?experience|"
     r"looking\s+to|want\s+to|learning|plan(?:ning)?\s+to|chưa|không)\b"
 )
 _QUERY = re.compile(r"\b(?:query (?:optimi[sz]ation|tuning|indexing)|optimi[sz](?:e|ed|ing) (?:sql )?quer(?:y|ies))\b")
+_SCHEMA_DESIGN = re.compile(rf"\b(?:{SCHEMA_DESIGN_MENTION})\b")
 _QUERY_PERFORMANCE_TECHNIQUE = (
     r"(?:query (?:indexing|tuning|optimi[sz]ation)|(?:sql|database) (?:indexing|tuning)|"
     r"(?:added|created) (?:[\w-]+ ){0,3}indexes|"
@@ -80,6 +82,7 @@ _JENKINS = re.compile(r"\bjenkins\b")
 _WORK_REQUIREMENTS = {
     "query-optimization": (_QUERY, _DEMONSTRATED),
     "query-performance": (_QUERY_PERFORMANCE, _DEMONSTRATED),
+    "schema-design": (_SCHEMA_DESIGN, _DEMONSTRATED),
 }
 _CICD_IDS = {"ci-cd", "ci-cd-pipeline", "ci-cd-pipelines"}
 _LISTABLE_REQUIREMENTS = {
@@ -288,10 +291,20 @@ def apply_resume_evidence(
             for span in (*support.spans, *skill.evidence_spans):
                 spans.setdefault(" ".join(span.split()), span)
             skills[support.cv_skill_id] = skill.model_copy(update={"evidence_spans": list(spans.values())})
+            verified_equivalent = support.cv_skill_id == jd_id and (
+                support.score == _DIRECT
+                or (match.matched_cv_skill_id == support.cv_skill_id and match.has_verified_equivalence)
+            )
             match = match.model_copy(
-                update={"matched_cv_skill_id": support.cv_skill_id, "soft_match": support.score}
+                update={
+                    "matched_cv_skill_id": support.cv_skill_id,
+                    "soft_match": support.score,
+                    "verified_equivalent": verified_equivalent,
+                }
             )
         elif _unsupported_match(match, skills.get(match.matched_cv_skill_id)):
-            match = match.model_copy(update={"matched_cv_skill_id": "none", "soft_match": 0.0})
+            match = match.model_copy(update={
+                "matched_cv_skill_id": "none", "soft_match": 0.0, "verified_equivalent": False,
+            })
         resolved.append(match)
     return skills, resolved

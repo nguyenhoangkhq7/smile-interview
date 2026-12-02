@@ -97,8 +97,8 @@ class PipelineOrchestrator:
 
     async def execute_pipeline(
         self,
-        cv_file: Optional[UploadFile],
-        jd_file: Optional[UploadFile],
+        cv_file: Optional[UploadFile] = None,
+        jd_file: Optional[UploadFile] = None,
         graph_mode: str = "similarity_enriched",
         top_k: int = 5,
         include_details: bool = True,
@@ -111,6 +111,10 @@ class PipelineOrchestrator:
         allow_partial: bool = False,
         enable_skill_importance: Optional[bool] = None,
         include_compatibility_score: bool = True,
+        cv_text: Optional[str] = None,
+        jd_text: Optional[str] = None,
+        encode_evidences_and_requirements: bool = True,
+        build_public_context_only: bool = False,
     ) -> PipelineAnalyzeResponse:
         """
         Execute Stages 0 through 6 sequentially:
@@ -138,14 +142,18 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         await report_async_step(Phase.MATCHING, Step.VALIDATE_INPUT)
         try:
-            validated_input = await self.input_validator.validate(
-                cv_file=cv_file,
-                jd_file=jd_file,
-                graph_mode=graph_mode,
-                top_k=top_k,
-                reasoning_max_pairs=reasoning_max_pairs,
-                reasoning_selection_strategy=reasoning_selection_strategy,
-            )
+            validate_kwargs: Dict[str, Any] = {
+                "cv_file": cv_file,
+                "jd_file": jd_file,
+                "graph_mode": graph_mode,
+                "top_k": top_k,
+                "reasoning_max_pairs": reasoning_max_pairs,
+                "reasoning_selection_strategy": reasoning_selection_strategy,
+            }
+            if cv_text is not None or jd_text is not None:
+                validate_kwargs["cv_text"] = cv_text
+                validate_kwargs["jd_text"] = jd_text
+            validated_input = await self.input_validator.validate(**validate_kwargs)
         except PipelineInputValidationError as validation_error:
             stage_diagnostics.append(
                 StageDiagnostic(
@@ -184,11 +192,15 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         await report_async_step(Phase.MATCHING, Step.EXTRACT_SKILLS)
         try:
-            extraction_outcome = await self.extraction_service.extract(
-                cv_file=cv_file,
-                jd_file=jd_file,
-                run_id=run_id,
-            )
+            extract_kwargs: Dict[str, Any] = {
+                "cv_file": cv_file,
+                "jd_file": jd_file,
+                "run_id": run_id,
+            }
+            if cv_text is not None or jd_text is not None:
+                extract_kwargs["cv_text"] = cv_text
+                extract_kwargs["jd_text"] = jd_text
+            extraction_outcome = await self.extraction_service.extract(**extract_kwargs)
         except PipelineExtractionError as extraction_error:
             logger.error(
                 f"[{run_id}] Stage 1/2 extraction failure: {extraction_error.cause}",
@@ -222,16 +234,22 @@ class PipelineOrchestrator:
             granular_timings.update(unified_response.summary.timings_ms)
         granular_timings["stage_unified_extraction_total_ms"] = round(t_ext_dur, 2)
 
-        if unified_response.status == "failed":
+        missing_explicit = (
+            unified_response.cv is None
+            or unified_response.cv.explicit is None
+            or unified_response.jd is None
+            or unified_response.jd.explicit is None
+        )
+        if unified_response.status == "failed" or (missing_explicit and not allow_partial):
             stage_diagnostics.append(
                 StageDiagnostic(
                     stage="unified_skill_extraction",
                     status="failed",
                     duration_ms=round(t_ext_dur, 2),
-                    error="Unified extraction returned failed status",
+                    error="Unified extraction failed or incomplete explicit extraction",
                 )
             )
-            err_msg = "; ".join(e.message for e in unified_response.errors) or "Unknown extraction failure"
+            err_msg = "; ".join(e.message for e in unified_response.errors) or "Missing explicit extraction for CV or JD"
             return self._build_failure_response(
                 run_id=run_id,
                 stage="unified_skill_extraction",
@@ -247,16 +265,22 @@ class PipelineOrchestrator:
             StageDiagnostic(stage="unified_skill_extraction", status="completed", duration_ms=round(t_ext_dur, 2))
         )
 
+        resolved_cv_filename = (cv_file.filename if cv_file is not None and cv_file.filename else "candidate.txt")
+        resolved_jd_filename = (jd_file.filename if jd_file is not None and jd_file.filename else "job-description.txt")
         cv_text, jd_text, documents_summary = self.response_mapper.document_summary(
             unified_response,
-            cv_filename=cv_file.filename or "",
-            jd_filename=jd_file.filename or "",
+            cv_filename=resolved_cv_filename,
+            jd_filename=resolved_jd_filename,
             cv_extension=cv_ext,
             jd_extension=jd_ext,
         )
-        extraction_summary = self.response_mapper.extraction_summary(
-            unified_response,
-            include_details=include_details,
+        extraction_summary = (
+            None
+            if build_public_context_only
+            else self.response_mapper.extraction_summary(
+                unified_response,
+                include_details=include_details,
+            )
         )
 
         # -------------------------------------------------------------
@@ -276,6 +300,7 @@ class PipelineOrchestrator:
                     cv_text=cv_text,
                     jd_text=jd_text,
                     top_k=top_k,
+                    encode_evidences_and_requirements=encode_evidences_and_requirements,
                 )
             except SemanticStageError as semantic_error:
                 logger.error(
@@ -313,10 +338,14 @@ class PipelineOrchestrator:
                     duration_ms=round(t_sbert_dur, 2),
                 )
             )
-            semantic_rep_summary = self.response_mapper.semantic_representation_summary(
-                stage3_response,
-                top_k=top_k,
-                include_embeddings=include_embeddings,
+            semantic_rep_summary = (
+                None
+                if build_public_context_only
+                else self.response_mapper.semantic_representation_summary(
+                    stage3_response,
+                    top_k=top_k,
+                    include_embeddings=include_embeddings,
+                )
             )
         else:
             stage_diagnostics.append(
@@ -382,12 +411,14 @@ class PipelineOrchestrator:
         # Evaluated before Stage 5 so Job <-> Skill edges carry w_j cleanly inside Module 1.
         # -------------------------------------------------------------
         await report_async_step(Phase.MATCHING, Step.WEIGHT_REQUIREMENTS)
-        skill_importance_payload = self.skill_importance_stage.evaluate(
+        skill_importance_payload = await run_in_threadpool(
+            self.skill_importance_stage.evaluate,
             enabled=enable_skill_importance,
             unified_response=unified_response,
             jd_text=jd_text,
             fallback_jd_text=stage1_jd_text,
             run_id=run_id,
+            stage3_response=stage3_response,
         )
 
         # -------------------------------------------------------------
@@ -395,7 +426,8 @@ class PipelineOrchestrator:
         # -------------------------------------------------------------
         await report_async_step(Phase.MATCHING, Step.BUILD_GRAPH)
         try:
-            graph_outcome = self.graph_service.build(
+            graph_outcome = await run_in_threadpool(
+                self.graph_service.build,
                 unified_response=unified_response,
                 stage3_response=stage3_response,
                 reasoning_results=raw_reasoning_results,
@@ -403,6 +435,7 @@ class PipelineOrchestrator:
                 pair_id=matched_pid or f"pair_{run_id[:12]}",
                 include_graph=include_graph,
                 skill_importance_output=skill_importance_payload,
+                export_pyg=include_compatibility_score or include_graph,
             )
         except GraphIntegrityError as graph_error:
             duration = graph_error.duration_ms
@@ -473,7 +506,8 @@ class PipelineOrchestrator:
         overall_pipeline_status = "completed"
         if include_compatibility_score:
             await report_async_step(Phase.MATCHING, Step.SCORE_MATCH)
-            inference_outcome = self.inference_service.infer(
+            inference_outcome = await run_in_threadpool(
+                self.inference_service.infer,
                 graph=pyg_data,
                 graph_mode=graph_mode,
                 pair_id=matched_pid or f"pair_{run_id[:12]}",

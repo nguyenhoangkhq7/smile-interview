@@ -468,7 +468,7 @@ public class StudyPlanService {
     }
 
     private ApplicationProfile ownedProfile(UUID id, User user, boolean write) {
-        var profile = (write ? profiles.lockById(id) : profiles.findById(id))
+        var profile = (write ? profiles.lockById(id) : profiles.findById(id)).filter(p -> !p.isDraft())
                 .orElseThrow(() -> notFound("Application profile not found"));
         if (user == null || !profile.getUserId().equals(user.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This application profile belongs to another user");

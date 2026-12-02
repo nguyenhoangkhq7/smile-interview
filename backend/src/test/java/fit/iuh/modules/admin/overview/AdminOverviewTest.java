@@ -52,17 +52,13 @@ class AdminOverviewTest {
         session(another, today.minusDays(7), "COMPLETED", "Platform Engineer");
         session(another, today, "NOT_STARTED", "Unstarted Engineer");
 
+        UUID p1 = profile(candidate, today);
+        UUID p2 = profile(another, today);
         db.update("""
-                INSERT INTO session_analyses(session_id, input_key, runtime_revision, skill_gap_json, gap_report_json, analyzed_at)
-                VALUES (?, 'k1', 0, CAST(? AS jsonb), '{}'::jsonb, ?)
-                """, current, """
-                [{"jd_skill_id":"sql","jd_skill_name":"SQL","semantic_alignment":"MISSING"},
-                 {"jd_skill_id":"git","jd_skill_name":"Git","semantic_alignment":"MATCH"}]
-                """, today);
-        db.update("""
-                INSERT INTO session_analyses(session_id, input_key, runtime_revision, skill_gap_json, gap_report_json, analyzed_at)
-                VALUES (?, 'k2', 0, '[]'::jsonb, '{}'::jsonb, ?)
-                """, otherCompleted, today);
+                INSERT INTO profile_skills(id, application_profile_id, skill_code, skill_name, semantic_alignment, sort_order)
+                VALUES (?, ?, 'sql', 'SQL', 'MISSING', 0),
+                       (?, ?, 'git', 'Git', 'MATCH', 1)
+                """, UUID.randomUUID(), p1, UUID.randomUUID(), p1);
 
         run(current, "VOICE", "QUESTION_BUDGET", new String[][]{
                 {"obj-sql", "sql", "DEMONSTRATED_BELOW_TARGET"},
@@ -72,8 +68,8 @@ class AdminOverviewTest {
                 {"obj-sql", "sql", "NOT_DEMONSTRATED"}
         });
 
-        job(candidate, current, "SUCCEEDED");
-        job(candidate, stopped, "FAILED");
+        job(candidate, p1, "SUCCEEDED");
+        job(another, p2, "FAILED");
         var result = overview.load(OverviewRange.WEEK);
         assertThat(result.kpis().interviews()).isEqualTo(baseline.kpis().interviews() + 3);
         assertThat(result.kpis().completedInterviews()).isEqualTo(baseline.kpis().completedInterviews() + 2);
@@ -152,8 +148,19 @@ class AdminOverviewTest {
         }
     }
 
-    private void job(UUID owner, UUID session, String status) {
-        db.update("INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status,created_at) VALUES (?,?,?,?,?,?)",
-                UUID.randomUUID(), session, owner, "fixture", status, today);
+    private UUID profile(UUID owner, OffsetDateTime at) {
+        UUID resume = UUID.randomUUID(), jd = UUID.randomUUID(), id = UUID.randomUUID();
+        db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
+        db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
+        db.update("""
+                INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title,gap_report_json,analyzed_at,created_at)
+                VALUES (?,?,'ACTIVE',?,?,'Profile','Platform Engineer','{}'::jsonb,?,?)
+                """, id, owner, resume, jd, at, at);
+        return id;
+    }
+
+    private void job(UUID owner, UUID profile, String status) {
+        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status,created_at) VALUES (?,?,?,?,?,?)",
+                UUID.randomUUID(), profile, owner, "fixture", status, today);
     }
 }

@@ -84,10 +84,7 @@ BEGIN
     END;
 
     INSERT INTO interview_sessions(id, user_id, resume_id, jd_id, status)
-    VALUES (s_standalone, u1, r1, jd1, 'NOT_STARTED');
-
-    INSERT INTO session_analyses(session_id, input_key, skill_gap_json, gap_report_json)
-    VALUES (s_standalone, 'abc123', '[]'::jsonb, '{}'::jsonb);
+    VALUES (s_standalone, u1, r1, jd1, 'IN_PROGRESS');
 
     INSERT INTO interview_sessions(id, user_id, application_profile_id, attempt_number, status, interaction_mode, state_version, config_json, snapshot_json, public_json)
     VALUES (s_attempt1, u1, p1, 1, 'IN_PROGRESS', 'TEXT', 1, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb);
@@ -131,13 +128,13 @@ BEGIN
     INSERT INTO study_task_checklist_items(task_id, source_profile_criterion_id, source_session_id, content)
     VALUES (task_id, crit1, s_attempt1, 'Practice EXPLAIN ANALYZE');
 
-    -- 8. Skill gap job composite FK ensures owner_id matches session owner.
-    INSERT INTO skill_gap_jobs(id, session_id, owner_id, input_key, status)
-    VALUES ('95000000-0000-0000-0000-000000000001', s_standalone, u1, 'abc123', 'PENDING');
+    -- 8. Skill gap job composite FK ensures owner_id matches application profile owner.
+    INSERT INTO skill_gap_jobs(id, application_profile_id, owner_id, input_key, status)
+    VALUES ('95000000-0000-0000-0000-000000000001', p1, u1, 'abc123', 'PENDING');
 
     BEGIN
-        INSERT INTO skill_gap_jobs(id, session_id, owner_id, input_key, status)
-        VALUES ('95000000-0000-0000-0000-000000000002', s_standalone, u2, 'abc123', 'PENDING');
+        INSERT INTO skill_gap_jobs(id, application_profile_id, owner_id, input_key, status)
+        VALUES ('95000000-0000-0000-0000-000000000002', p1, u2, 'abc123', 'PENDING');
         RAISE EXCEPTION 'cross-user skill_gap_job accepted';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;

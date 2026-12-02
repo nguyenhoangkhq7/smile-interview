@@ -17,7 +17,6 @@ import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.SessionService;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +35,6 @@ import java.util.*;
 public class SessionServiceImpl implements SessionService {
 
     private final SessionRepository sessionRepository;
-    private final SessionAnalysisRepository sessionAnalysisRepository;
     private final ProfileRubricSyncService rubricSyncService;
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
@@ -152,12 +150,6 @@ public class SessionServiceImpl implements SessionService {
         if (session.getApplicationProfile() != null) {
             skillGapJson = rubricSyncService.reconstructSkillsNode(session.getApplicationProfile().getId()).toString();
             gapReportJson = session.getApplicationProfile().getGapReportJson();
-        } else {
-            var analysis = sessionAnalysisRepository.findById(session.getId()).orElse(null);
-            if (analysis != null) {
-                skillGapJson = analysis.getSkillGapJson();
-                gapReportJson = analysis.getGapReportJson();
-            }
         }
         var response = SessionResponse.from(session, turns, skillGapJson, gapReportJson);
         boolean unstartedUploadDraft = session.getStatus() == SessionStatus.IN_PROGRESS

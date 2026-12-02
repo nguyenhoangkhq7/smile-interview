@@ -15,6 +15,7 @@ Strict invariants:
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import numpy as np
 
@@ -23,83 +24,137 @@ from matching_cv.research.skill_importance.config import JSIConfig, default_jsi_
 from matching_cv.research.skill_importance.models import JobSalienceResult
 
 
+@dataclass(frozen=True)
+class SalienceContext:
+    """Immutable per-request context eliminating race conditions on singleton scorer instances."""
+
+    job_title: Optional[str]
+    title_embedding: Optional[np.ndarray]
+    requirement_sentences: Tuple[str, ...]
+    req_embeddings: Optional[np.ndarray]
+    full_centroid: Optional[np.ndarray]
+
+
 class JobSalienceScorer:
     """Estimates the macro-level salience of a skill relative to the entire job."""
 
     def __init__(self, config: Optional[JSIConfig] = None) -> None:
         self.config = config or default_jsi_config
-        self.sbert = semantic_embedding_service._get_model()
+        self._sbert_override: Optional[Any] = None
 
-        # Context state
+        # Legacy single-threaded context state (used only when prepare_context() is invoked directly)
         self._job_title: Optional[str] = None
         self._title_embedding: Optional[np.ndarray] = None
         self._requirement_sentences: List[str] = []
         self._req_embeddings: Optional[np.ndarray] = None  # Shape: (N, 768)
         self._full_centroid: Optional[np.ndarray] = None    # Shape: (768,)
 
+    @property
+    def sbert(self) -> Any:
+        if self._sbert_override is not None:
+            return self._sbert_override
+        return semantic_embedding_service._get_model()
+
+    @sbert.setter
+    def sbert(self, value: Any) -> None:
+        self._sbert_override = value
+
+    def build_context(
+        self,
+        job_title: Optional[str],
+        requirement_sentences: Sequence[str],
+        precomputed_embeddings: Optional[Dict[str, np.ndarray]] = None,
+    ) -> SalienceContext:
+        """Build an immutable thread-safe SalienceContext with batched SBERT encoding."""
+        clean_title = job_title.strip() if job_title else None
+        valid_sentences = [s.strip() for s in requirement_sentences if s and len(s.strip()) > 3]
+
+        emb_lookup: Dict[str, np.ndarray] = dict(precomputed_embeddings or {})
+        texts_to_encode: List[str] = []
+        seen_missing: Set[str] = set()
+
+        if clean_title and clean_title not in emb_lookup and clean_title not in seen_missing:
+            texts_to_encode.append(clean_title)
+            seen_missing.add(clean_title)
+        for sent in valid_sentences:
+            if sent not in emb_lookup and sent not in seen_missing:
+                texts_to_encode.append(sent)
+                seen_missing.add(sent)
+
+        if texts_to_encode:
+            encoded = self.sbert.encode(texts_to_encode, normalize_embeddings=True)
+            for txt, vec in zip(texts_to_encode, encoded):
+                emb_lookup[txt] = np.asarray(vec, dtype=np.float32)
+
+        title_embedding = emb_lookup.get(clean_title) if clean_title else None
+        if valid_sentences:
+            req_embeddings = np.stack([emb_lookup[s] for s in valid_sentences], axis=0).astype(np.float32)
+            raw_centroid = np.mean(req_embeddings, axis=0)
+            norm = float(np.linalg.norm(raw_centroid))
+            full_centroid = (raw_centroid / norm) if norm > 1e-12 else raw_centroid
+        else:
+            req_embeddings = None
+            full_centroid = None
+
+        return SalienceContext(
+            job_title=clean_title,
+            title_embedding=title_embedding,
+            requirement_sentences=tuple(valid_sentences),
+            req_embeddings=req_embeddings,
+            full_centroid=full_centroid,
+        )
+
     def prepare_context(
         self,
         job_title: Optional[str],
         requirement_sentences: Sequence[str],
-    ) -> None:
+        precomputed_embeddings: Optional[Dict[str, np.ndarray]] = None,
+    ) -> SalienceContext:
         """
         Precompute SBERT embeddings for Job Title and requirement sentences.
-        Calculates the full requirements centroid.
+        Updates instance context for backward compatibility and returns a thread-safe SalienceContext.
         """
-        # Job Title
-        clean_title = job_title.strip() if job_title else None
-        if clean_title:
-            self._job_title = clean_title
-            emb = self.sbert.encode(clean_title, normalize_embeddings=True)
-            self._title_embedding = np.asarray(emb, dtype=np.float32)
-        else:
-            self._job_title = None
-            self._title_embedding = None
-
-        # Requirement sentences
-        valid_sentences = [s.strip() for s in requirement_sentences if s and len(s.strip()) > 3]
-        self._requirement_sentences = valid_sentences
-
-        if valid_sentences:
-            embs = self.sbert.encode(valid_sentences, normalize_embeddings=True)
-            self._req_embeddings = np.asarray(embs, dtype=np.float32)
-            # Full centroid: average of all requirement vectors
-            raw_centroid = np.mean(self._req_embeddings, axis=0)
-            norm = float(np.linalg.norm(raw_centroid))
-            if norm > 1e-12:
-                self._full_centroid = raw_centroid / norm
-            else:
-                self._full_centroid = raw_centroid
-        else:
-            self._req_embeddings = None
-            self._full_centroid = None
+        ctx = self.build_context(
+            job_title=job_title,
+            requirement_sentences=requirement_sentences,
+            precomputed_embeddings=precomputed_embeddings,
+        )
+        self._job_title = ctx.job_title
+        self._title_embedding = ctx.title_embedding
+        self._requirement_sentences = list(ctx.requirement_sentences)
+        self._req_embeddings = ctx.req_embeddings
+        self._full_centroid = ctx.full_centroid
+        return ctx
 
     def _compute_loo_centroid(
         self,
         excluded_sentences: Sequence[str],
+        context: Optional[SalienceContext] = None,
     ) -> Optional[np.ndarray]:
         """
         Compute Leave-One-Out (LOO) centroid vector by omitting sentences matching excluded_sentences.
         If no sentences remain, falls back to full centroid.
         """
-        if self._req_embeddings is None or len(self._requirement_sentences) == 0:
+        req_embeddings = context.req_embeddings if context is not None else self._req_embeddings
+        req_sentences = context.requirement_sentences if context is not None else self._requirement_sentences
+        full_centroid = context.full_centroid if context is not None else self._full_centroid
+
+        if req_embeddings is None or len(req_sentences) == 0:
             return None
 
         excluded_set: Set[str] = {s.strip().lower() for s in excluded_sentences if s}
         if not excluded_set:
-            return self._full_centroid
+            return full_centroid
 
-        # Identify indices to keep
         keep_indices: List[int] = [
-            i for i, s in enumerate(self._requirement_sentences)
+            i for i, s in enumerate(req_sentences)
             if s.lower() not in excluded_set
         ]
 
         if not keep_indices:
-            # All sentences excluded; fall back to full centroid
-            return self._full_centroid
+            return full_centroid
 
-        loo_subset = self._req_embeddings[keep_indices]
+        loo_subset = req_embeddings[keep_indices]
         raw_centroid = np.mean(loo_subset, axis=0)
         norm = float(np.linalg.norm(raw_centroid))
         if norm > 1e-12:
@@ -122,15 +177,17 @@ class JobSalienceScorer:
         skill_display_name: str,
         evidence_sentences: Optional[Sequence[str]] = None,
         skill_embedding: Optional[np.ndarray] = None,
+        context: Optional[SalienceContext] = None,
     ) -> JobSalienceResult:
         """
         Compute Job-level salience for a skill entity.
-        Calculates:
-        - title_similarity (if title available)
-        - requirements_similarity (full centroid)
-        - loo_requirements_similarity (LOO centroid omitting skill evidence)
-        - job_salience
+        Uses explicit SalienceContext when supplied (thread-safe), falling back to instance state.
         """
+        title_embedding = context.title_embedding if context is not None else self._title_embedding
+        req_embeddings = context.req_embeddings if context is not None else self._req_embeddings
+        req_sentences = context.requirement_sentences if context is not None else self._requirement_sentences
+        full_centroid = context.full_centroid if context is not None else self._full_centroid
+
         clean_skill = skill_display_name.strip()
         if skill_embedding is None:
             emb = self.sbert.encode(clean_skill, normalize_embeddings=True)
@@ -139,41 +196,35 @@ class JobSalienceScorer:
             skill_vec = np.asarray(skill_embedding, dtype=np.float32)
 
         # 1. Title Similarity
-        is_title_avail = self._title_embedding is not None
+        is_title_avail = title_embedding is not None
         title_sim: Optional[float] = None
         if is_title_avail:
-            _, t_sim = self._cosine_to_sim(skill_vec, self._title_embedding)
+            _, t_sim = self._cosine_to_sim(skill_vec, title_embedding)
             title_sim = round(t_sim, 6)
 
         # 2. Requirements Centroid Similarity (Full)
-        if self._full_centroid is not None:
-            _, full_req_sim = self._cosine_to_sim(skill_vec, self._full_centroid)
+        if full_centroid is not None:
+            _, full_req_sim = self._cosine_to_sim(skill_vec, full_centroid)
             req_sim = round(full_req_sim, 6)
         else:
-            # No requirements sentences found in JD
             req_sim = 0.50
 
         # 3. LOO Requirements Similarity
         loo_req_sim: Optional[float] = None
-        if self._req_embeddings is not None and len(self._requirement_sentences) > 0:
-            loo_centroid = self._compute_loo_centroid(evidence_sentences or [])
+        if req_embeddings is not None and len(req_sentences) > 0:
+            loo_centroid = self._compute_loo_centroid(evidence_sentences or [], context=context)
             if loo_centroid is not None:
                 _, loo_sim = self._cosine_to_sim(skill_vec, loo_centroid)
                 loo_req_sim = round(loo_sim, 6)
 
-        # Effective requirements similarity to use for S_job:
-        # Prefer LOO similarity to avoid self-influence; fall back to full if LOO unavailable
         effective_req_sim = loo_req_sim if loo_req_sim is not None else req_sim
 
         # 4. Aggregation into S_job
         if is_title_avail and title_sim is not None:
-            # Both Title and Requirements available
             w_title = self.config.job_title_weight
             w_req = self.config.job_req_weight
-            # Ensure proper proportion
             job_score = (w_title * title_sim) + (w_req * effective_req_sim)
         else:
-            # Title unavailable: renormalize 100% to requirements
             job_score = effective_req_sim
 
         job_score = max(0.0, min(1.0, job_score))

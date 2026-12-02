@@ -1,12 +1,15 @@
 """Verifies strictly decoupled one-way Module 1 -> Module 2 pipeline contract.
 
 Ensures:
-1. POST /api/v1/pipeline/analyze executes Module 1 once with `include_compatibility_score=True`
-   so Module 1 computes S_semantic (`matching_score`) self-contained without waiting for Module 2.
-2. Module 2 runs strictly downstream on Module 1 outputs and NEVER injects proficiencies back
+1. Module 2 runs strictly downstream on Module 1 outputs and NEVER injects proficiencies back
    into Module 1's graph or GNN (`apply_module2_proficiencies` is never invoked).
-3. `report.matching_score` equals Module 1's `S_semantic` directly, and no `S_readiness` or
-   score-fusion fields are added to `report` (strictly `{"matching_score", "degraded", "cv_skills"}`).
+2. `report` keys remain strictly `{"matching_score", "degraded", "cv_skills"}` (plus optional
+   `eligibility`), preserving full Backend/Frontend contract stability.
+3. In default product mode (`PRODUCT_MATCHING_SCORE_MODE="skill_gap_readiness"`), Module 1 skips
+   uncalibrated GNN regression (`include_compatibility_score=False`) and `report.matching_score`
+   equals the transparent weighted readiness score computed from Module 1+2 outputs.
+4. In research mode (`PRODUCT_MATCHING_SCORE_MODE="gnn"`), Module 1 computes S_semantic
+   (`include_compatibility_score=True`) and `report.matching_score` equals Module 1's S_semantic directly.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from fastapi.testclient import TestClient
 from app.analysis_progress import Phase, Step, report_async_step
 from main import create_app
 from matching_cv.app.container import MatchedDocuments
+from matching_cv.app.core.config import settings as matching_settings
 from matching_cv.app.schemas.module1 import Module1Output
 from matching_cv.research.paper_aligned_gnn.graph_builder import PaperAlignedGraphBuilder
 from skill_gap.adapters.config import AppConfig
@@ -25,8 +29,9 @@ from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, MatchRes
 from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 
 
+@pytest.mark.parametrize("score_mode", ["skill_gap_readiness", "gnn"])
 @pytest.mark.parametrize("stream", [False, True])
-def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score(monkeypatch, stream):
+def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, score_mode, stream):
     captured: dict[str, object] = {}
 
     def fail_if_backward_injection_called(*args, **kwargs):
@@ -81,9 +86,10 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
                     ),
                 ],
             ),
-            matching_score=0.7314,
+            matching_score=0.7314 if include_compatibility_score else None,
         )
 
+    monkeypatch.setattr(matching_settings, "PRODUCT_MATCHING_SCORE_MODE", score_mode)
     monkeypatch.setattr("matching_cv.app.api.v1.endpoints.unified.match_documents", fake_match_documents)
     monkeypatch.setattr(PaperAlignedGraphBuilder, "apply_module2_proficiencies", fail_if_backward_injection_called)
 
@@ -95,7 +101,7 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
         "/api/v1/pipeline/analyze",
         headers={"Accept": "application/x-ndjson"} if stream else {},
         json={
-            "analysis_id": "decoupled-m1-m2-01",
+            "analysis_id": f"decoupled-m1-m2-{score_mode}",
             "cv_text": (
                 "Jane Smith - DevOps Engineer\n"
                 "Công ty CloudNine (01/2021 - 01/2024)\n"
@@ -121,7 +127,12 @@ def test_pipeline_analyze_is_strictly_one_way_and_uses_s_semantic_as_match_score
         ]
     else:
         body = res.json()
-    assert captured.get("include_compatibility_score") is True
+
     assert set(body["report"].keys()) == {"matching_score", "degraded", "cv_skills"}
-    assert body["report"]["matching_score"] == 0.7314
     assert len(body["skills"]) == 2
+    if score_mode == "gnn":
+        assert captured.get("include_compatibility_score") is True
+        assert body["report"]["matching_score"] == 0.7314
+    else:
+        assert captured.get("include_compatibility_score") is False
+        assert 0.0 < body["report"]["matching_score"] <= round(0.85 / (0.85 + 0.60), 4)

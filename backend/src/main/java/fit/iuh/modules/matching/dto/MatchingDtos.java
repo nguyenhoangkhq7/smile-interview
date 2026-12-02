@@ -30,13 +30,14 @@ public final class MatchingDtos {
             @JsonProperty("evidence_spans") List<String> evidenceSpans
     ) {}
 
-    /** soft_match comes from SBERT; w_j (JD skill importance) comes from the GNN. */
+    /** Semantic similarity, verified equivalence, and JD skill importance from Module 1. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record MatchResultDto(
             @JsonProperty("jd_skill_id") String jdSkillId,
             @JsonProperty("w_j") double wJ,
             @JsonProperty("matched_cv_skill_id") String matchedCvSkillId,
-            @JsonProperty("soft_match") double softMatch
+            @JsonProperty("soft_match") double softMatch,
+            @JsonProperty("verified_equivalent") Boolean verifiedEquivalent
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)

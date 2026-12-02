@@ -75,78 +75,109 @@ class PipelineInputValidator:
         top_k: int,
         reasoning_max_pairs: Optional[int],
         reasoning_selection_strategy: Optional[str],
+        cv_text: Optional[str] = None,
+        jd_text: Optional[str] = None,
     ) -> ValidatedPipelineInput:
-        """Validate files and options, restoring upload streams for downstream consumers."""
+        """Validate files (or raw text) and options, restoring upload streams for downstream consumers."""
         started_at = time.perf_counter()
 
-        if cv_file is None or not getattr(cv_file, "filename", None):
-            self._raise(
-                started_at,
-                "MISSING_FILE",
-                "Tệp CV ('cv_file') là bắt buộc.",
-                "Missing CV file",
-            )
-        if jd_file is None or not getattr(jd_file, "filename", None):
-            self._raise(
-                started_at,
-                "MISSING_FILE",
-                "Tệp JD ('jd_file') là bắt buộc.",
-                "Missing JD file",
-            )
-
-        cv_ext = os.path.splitext(cv_file.filename.lower())[1]
-        jd_ext = os.path.splitext(jd_file.filename.lower())[1]
-        allowed_extensions = self._settings.PIPELINE_ALLOWED_EXTENSIONS
-        if cv_ext not in allowed_extensions or jd_ext not in allowed_extensions:
-            self._raise(
-                started_at,
-                "UNSUPPORTED_FILE_TYPE",
-                (
-                    f"Định dạng tệp không được hỗ trợ (cv: '{cv_ext}', jd: '{jd_ext}'). "
-                    f"Chỉ chấp nhận các tệp có đuôi: {allowed_extensions}"
-                ),
-                f"Unsupported file format (cv='{cv_ext}', jd='{jd_ext}')",
-            )
-
-        try:
-            cv_content = await cv_file.read()
-            jd_content = await jd_file.read()
-
-            if not cv_content:
+        using_raw_text = cv_file is None and jd_file is None and (cv_text is not None or jd_text is not None)
+        if using_raw_text:
+            cv_raw = (cv_text or "").strip()
+            jd_raw = (jd_text or "").strip()
+            if not cv_raw:
                 self._raise(
                     started_at,
                     "EMPTY_FILE",
-                    f"Tệp CV '{cv_file.filename}' rỗng hoặc không có dữ liệu.",
-                    "Empty CV file",
+                    "Nội dung CV không được rỗng.",
+                    "Empty CV text",
                 )
-            if not jd_content:
+            if not jd_raw:
                 self._raise(
                     started_at,
                     "EMPTY_FILE",
-                    f"Tệp JD '{jd_file.filename}' rỗng hoặc không có dữ liệu.",
-                    "Empty JD file",
+                    "Nội dung JD không được rỗng.",
+                    "Empty JD text",
                 )
-
             max_bytes = self._settings.PIPELINE_MAX_FILE_SIZE_BYTES
-            if len(cv_content) > max_bytes or len(jd_content) > max_bytes:
+            if len(cv_raw.encode("utf-8")) > max_bytes or len(jd_raw.encode("utf-8")) > max_bytes:
                 self._raise(
                     started_at,
                     "FILE_SIZE_EXCEEDED",
-                    f"Kích thước tệp vượt quá giới hạn tối đa cho phép ({max_bytes} bytes).",
+                    f"Kích thước văn bản vượt quá giới hạn tối đa cho phép ({max_bytes} bytes).",
                     "File size exceeded",
                 )
+            cv_ext = ".txt"
+            jd_ext = ".txt"
+        else:
+            if cv_file is None or not getattr(cv_file, "filename", None):
+                self._raise(
+                    started_at,
+                    "MISSING_FILE",
+                    "Tệp CV ('cv_file') là bắt buộc.",
+                    "Missing CV file",
+                )
+            if jd_file is None or not getattr(jd_file, "filename", None):
+                self._raise(
+                    started_at,
+                    "MISSING_FILE",
+                    "Tệp JD ('jd_file') là bắt buộc.",
+                    "Missing JD file",
+                )
 
-            await cv_file.seek(0)
-            await jd_file.seek(0)
-        except PipelineInputValidationError:
-            raise
-        except Exception as read_error:
-            self._raise(
-                started_at,
-                "READ_ERROR",
-                f"Lỗi khi đọc dữ liệu tệp tải lên: {str(read_error)}",
-                str(read_error),
-            )
+            cv_ext = os.path.splitext(cv_file.filename.lower())[1]
+            jd_ext = os.path.splitext(jd_file.filename.lower())[1]
+            allowed_extensions = self._settings.PIPELINE_ALLOWED_EXTENSIONS
+            if cv_ext not in allowed_extensions or jd_ext not in allowed_extensions:
+                self._raise(
+                    started_at,
+                    "UNSUPPORTED_FILE_TYPE",
+                    (
+                        f"Định dạng tệp không được hỗ trợ (cv: '{cv_ext}', jd: '{jd_ext}'). "
+                        f"Chỉ chấp nhận các tệp có đuôi: {allowed_extensions}"
+                    ),
+                    f"Unsupported file format (cv='{cv_ext}', jd='{jd_ext}')",
+                )
+
+            try:
+                cv_content = await cv_file.read()
+                jd_content = await jd_file.read()
+
+                if not cv_content:
+                    self._raise(
+                        started_at,
+                        "EMPTY_FILE",
+                        f"Tệp CV '{cv_file.filename}' rỗng hoặc không có dữ liệu.",
+                        "Empty CV file",
+                    )
+                if not jd_content:
+                    self._raise(
+                        started_at,
+                        "EMPTY_FILE",
+                        f"Tệp JD '{jd_file.filename}' rỗng hoặc không có dữ liệu.",
+                        "Empty JD file",
+                    )
+
+                max_bytes = self._settings.PIPELINE_MAX_FILE_SIZE_BYTES
+                if len(cv_content) > max_bytes or len(jd_content) > max_bytes:
+                    self._raise(
+                        started_at,
+                        "FILE_SIZE_EXCEEDED",
+                        f"Kích thước tệp vượt quá giới hạn tối đa cho phép ({max_bytes} bytes).",
+                        "File size exceeded",
+                    )
+
+                await cv_file.seek(0)
+                await jd_file.seek(0)
+            except PipelineInputValidationError:
+                raise
+            except Exception as read_error:
+                self._raise(
+                    started_at,
+                    "READ_ERROR",
+                    f"Lỗi khi đọc dữ liệu tệp tải lên: {str(read_error)}",
+                    str(read_error),
+                )
 
         if top_k < 1 or top_k > self._settings.PIPELINE_MAX_TOP_K:
             self._raise(

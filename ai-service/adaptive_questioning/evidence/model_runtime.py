@@ -8,14 +8,16 @@ from typing import Callable, TypeVar
 
 from dspy.utils.exceptions import LMTransportError
 
-from app.provider_routing import provider_status
+from app.provider_routing import BACKGROUND, provider_status, workload_limit
 
 from .errors import ProviderUnavailableError
 from .telemetry import event
 
 T = TypeVar("T")
 LIVE_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_LIVE_CONCURRENCY", "6")))
-BLUEPRINT_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_BLUEPRINT_CONCURRENCY", "4")))
+BLUEPRINT_CONCURRENCY = min(
+    workload_limit(BACKGROUND), max(1, int(os.getenv("EVIDENCE_BLUEPRINT_CONCURRENCY", "4"))),
+)
 MODEL_CONCURRENCY = LIVE_CONCURRENCY
 RETRY_DELAYS = (1.0, 3.0)
 TRANSPORT_RETRY_DELAYS = (*RETRY_DELAYS, 8.0, 16.0)

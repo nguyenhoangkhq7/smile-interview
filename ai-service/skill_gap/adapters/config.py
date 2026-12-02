@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 class ThresholdsConfig(BaseModel):
     identity_threshold: float = Field(
         default=0.85,
-        description="Ngưỡng soft_match tối thiểu để xác nhận là MATCH hoàn toàn"
+        description="Ngưỡng lịch sử được giữ trong cấu hình thực nghiệm"
     )
     floor_threshold: float = Field(
         default=0.40,

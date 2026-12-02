@@ -59,17 +59,18 @@ try {
       subscribedJob = JSON.parse(request.postData()).jobId;
       return send({});
     }
-    if (path.endsWith('/analyze-gap')) {
+    if (path.endsWith('/analysis')) {
       if (url.searchParams.get('forceRefresh') !== 'true')
         return send({ analysis_id: 'prepared', skills, report: analysis });
       analysisCalls++;
       return send({ job_id: 'fixture-job', status: 'PENDING', result: null }, 202);
     }
-    if (path.endsWith('/analyze-gap/fixture-job')) return send({
+    if (path.endsWith('/analysis/fixture-job')) return send({
       job_id: 'fixture-job', status: jobReady ? 'SUCCEEDED' : jobStatus, phase: jobPhase, step: jobStep,
       result: jobReady ? { analysis_id: 'prepared', skills, report: analysis } : null,
     });
-    if (path === '/api/v1/application-profiles' && request.method() === 'POST') {
+    if (path === '/api/v1/application-profiles/drafts') return send([]);
+    if (path.endsWith('/activate') && request.method() === 'POST') {
       creationPayload = JSON.parse(request.postData());
       profile = { id: profileId, title: creationPayload.title, company: creationPayload.company,
         roleTitle: 'Backend Developer', cvFilename: 'Backend CV.pdf', jdTitle: 'Backend Developer',
@@ -131,7 +132,7 @@ try {
   };
   const historyTab = () => page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].find(e => e.textContent.includes('Lịch sử phỏng vấn')).click());
   await visit('/applications'); await text('Bạn đang chuẩn bị ứng tuyển ở đâu?');
-  await visit('/interview/new?sessionId=prepared'); await text('Đặt tên hồ sơ ứng tuyển');
+  await visit('/interview/new?profileId=prepared'); await text('Đặt tên hồ sơ ứng tuyển');
   await click('Phân tích lại');
   await text('Đã nhận hồ sơ');
   await text('Nhận thông báo khi phân tích xong?');

@@ -1,6 +1,7 @@
 package fit.iuh.modules.study.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.application.ApplicationProfileService;
 import fit.iuh.modules.application.ProfileRubricSyncService;
@@ -11,12 +12,9 @@ import fit.iuh.modules.auth.security.JwtService;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
-import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionAnalysis;
 import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +51,6 @@ class StudyPlanHttpTest {
     @Autowired ResumeRepository resumes;
     @Autowired JobDescriptionRepository descriptions;
     @Autowired SessionRepository sessions;
-    @Autowired SessionAnalysisRepository analyses;
     @Autowired ApplicationProfileService applicationService;
     @Autowired ApplicationProfileRepository profiles;
     @Autowired ProfileRubricSyncService rubricSync;
@@ -75,15 +72,26 @@ class StudyPlanHttpTest {
                 .rawText("CV baseline").createdAt(Instant.now()).build());
         jd = descriptions.save(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("Backend")
                 .rawText("JD baseline").createdAt(Instant.now()).build());
-        sessionId = UUID.randomUUID();
-        sessions.save(Session.builder().id(sessionId).userId(owner.getId()).resume(resume).jobDescription(jd)
-                .roleTitle("Backend").status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
-        analyses.save(SessionAnalysis.builder().sessionId(sessionId).inputKey("fixture")
-                .skillGapJson("""
-                        [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
-                         {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
-                        """).gapReportJson("{}").analyzedAt(Instant.now()).build());
-        profileId = applicationService.create(owner, new ApplicationProfileService.Create(sessionId, "Backend", null)).id();
+        UUID draftId = UUID.randomUUID();
+        var draft = new ApplicationProfile();
+        draft.setId(draftId);
+        draft.setUserId(owner.getId());
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle("Backend");
+        draft.setRoleTitle("Backend");
+        draft.setResume(resume);
+        draft.setJobDescription(jd);
+        draft.setInputKey("fixture");
+        draft.setGapReportJson("{}");
+        draft.setAnalyzedAt(Instant.now());
+        profiles.saveAndFlush(draft);
+        rubricSync.syncSkills(draftId, json.read("""
+                [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
+                 {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
+                """));
+        var activated = applicationService.activate(owner, draftId, new ApplicationProfileService.Activate("Backend", null));
+        profileId = activated.id();
+        sessionId = activated.attempts().getFirst().id();
         var profile = profiles.findById(profileId).orElseThrow();
         String blueprint = "{\"objectives\":[" + OBJECTIVE + "]}";
         profile.setBlueprintJson(blueprint);

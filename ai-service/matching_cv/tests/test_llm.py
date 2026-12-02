@@ -1,9 +1,26 @@
 """Unit and integration tests for LLM integration endpoints."""
 from unittest.mock import AsyncMock, MagicMock, patch
+from collections import OrderedDict
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from matching_cv.app.main import app
+
+
+@pytest.mark.anyio
+async def test_shared_matching_client_uses_explicit_httpx_transport():
+    from matching_cv.app.services.llm_service import get_shared_async_openai_client
+
+    with patch("matching_cv.app.services.llm_service._SHARED_CLIENTS", OrderedDict()):
+        client = get_shared_async_openai_client(
+            api_key="test-key", base_url="https://provider.example/api/v1", timeout=12,
+        )
+        async with client:
+            assert isinstance(client._client, httpx.AsyncClient)
+            assert client._client.timeout == httpx.Timeout(12)
+            assert client._client.follow_redirects
 
 
 @pytest.fixture
@@ -166,6 +183,7 @@ async def test_extract_explicit_skills_routes_to_dspy_by_default():
     fake_dspy_service.prompt_sha256 = "dspy-module-digest"
 
     with patch("matching_cv.app.core.config.settings.OPENROUTER_API_KEY", "sk-mock-key"), \
+         patch("matching_cv.app.core.config.settings.OPENROUTER_MODEL", "test/primary"), \
          patch("matching_cv.app.core.config.settings.MATCHING_CV_DSPY_EXPLICIT_ENABLED", True), \
          patch(
              "matching_cv.app.services.dspy_explicit_skill_service.dspy_explicit_skill_service",
@@ -173,7 +191,7 @@ async def test_extract_explicit_skills_routes_to_dspy_by_default():
          ):
         result = await LLMService().extract_explicit_skills("Yêu cầu Python.", "JD")
 
-    fake_dspy_service.extract.assert_awaited_once_with("Yêu cầu Python.", "JD")
+    fake_dspy_service.extract.assert_awaited_once_with("Yêu cầu Python.", "JD", model="test/primary")
     metadata = result["extraction_meta"]
     assert metadata["prompt_sha256"] == "dspy-module-digest"
     assert metadata["prompt_variant"] == "dspy_explicit_v1"

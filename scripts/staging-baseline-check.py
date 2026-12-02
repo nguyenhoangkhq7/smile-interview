@@ -185,8 +185,8 @@ def run_authz_suite(base_url: str, email_a: str, pass_a: str, email_b: str, pass
         check("User B POST /sessions/{sessA}/clone -> 403", http_json(base_url, "POST", f"/api/v1/sessions/{session_id}/clone", token_b), {403})
         check("User B PUT /auth/profile defaultResumeId=A -> 403",
               http_json(base_url, "PUT", "/api/auth/profile", token_b, {"defaultResumeId": resume_id}), {403})
-        check("User B POST /sessions/{sessA}/documents -> 403",
-              http_multipart(base_url, f"/api/v1/sessions/{session_id}/documents", token_b, {"cvText": "x", "jdText": "y"}), {403})
+        check("User B POST /application-profiles/drafts?resumeId=A -> 403",
+              http_multipart(base_url, f"/api/v1/application-profiles/drafts?resumeId={resume_id}", token_b, {"jdText": "y"}), {403})
     finally:
         # Cleanup User A's test artifacts
         http_json(base_url, "DELETE", f"/api/v1/sessions/{session_id}", token_a)
@@ -211,33 +211,33 @@ class AnalysisTiming:
 
 
 def run_one_analysis(base_url: str, token: str, cv_bytes: bytes, cv_name: str, jd_bytes: bytes, jd_name: str) -> AnalysisTiming:
-    session_id = f"bench-{uuid.uuid4().hex[:10]}"
     ingest = http_multipart(
         base_url,
-        f"/api/v1/sessions/{session_id}/documents",
+        "/api/v1/application-profiles/drafts",
         token,
-        {"roleTitle": "Backend Engineer", "interviewType": "Technical"},
+        {"roleTitle": "Backend Engineer"},
         files={
             "cvFile": (cv_name, cv_bytes, "application/pdf"),
             "jdFile": (jd_name, jd_bytes, "application/pdf"),
         },
     )
-    if ingest.status != 200:
+    if ingest.status != 200 or not isinstance(ingest.json_data, dict):
         raise RuntimeError(f"Ingest failed: HTTP {ingest.status} {ingest.body[:200]}")
 
+    profile_id = ingest.json_data["profileId"]
     started = time.perf_counter()
-    submit = http_json(base_url, "POST", f"/api/v1/sessions/{session_id}/analyze-gap?forceRefresh=true", token)
+    submit = http_json(base_url, "POST", f"/api/v1/application-profiles/{profile_id}/analysis?forceRefresh=true", token)
     if submit.status == 200:
-        return AnalysisTiming(session_id, "CACHED", (time.perf_counter() - started) * 1000.0, 0)
+        return AnalysisTiming(profile_id, "CACHED", (time.perf_counter() - started) * 1000.0, 0)
     if submit.status != 202 or not isinstance(submit.json_data, dict):
-        return AnalysisTiming(session_id, f"SUBMIT_ERR_{submit.status}", (time.perf_counter() - started) * 1000.0, 0)
+        return AnalysisTiming(profile_id, f"SUBMIT_ERR_{submit.status}", (time.perf_counter() - started) * 1000.0, 0)
 
     job_id = submit.json_data["job_id"]
     polls: list[float] = []
     status = "TIMEOUT"
     deadline = time.perf_counter() + 240.0
     while time.perf_counter() < deadline:
-        res = http_json(base_url, "GET", f"/api/v1/sessions/{session_id}/analyze-gap/{job_id}", token)
+        res = http_json(base_url, "GET", f"/api/v1/application-profiles/{profile_id}/analysis/{job_id}", token)
         polls.append(res.elapsed_ms)
         if res.status == 200 and isinstance(res.json_data, dict):
             st = res.json_data.get("status")
@@ -246,8 +246,8 @@ def run_one_analysis(base_url: str, token: str, cv_bytes: bytes, cv_name: str, j
                 break
         time.sleep(1.5)
     total_ms = (time.perf_counter() - started) * 1000.0
-    http_json(base_url, "DELETE", f"/api/v1/sessions/{session_id}", token)
-    return AnalysisTiming(session_id, status, total_ms, len(polls), polls)
+    http_json(base_url, "DELETE", f"/api/v1/application-profiles/drafts/{profile_id}", token)
+    return AnalysisTiming(profile_id, status, total_ms, len(polls), polls)
 
 
 def percentile(values: list[float], p: float) -> float:

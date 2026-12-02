@@ -39,7 +39,7 @@ try {
   await page.close();
   assert.ok(!(await browser.pages()).some(tab => tab.url().startsWith(origin)));
   await cdp.send('ServiceWorker.deliverPushMessage', {
-    origin, registrationId: id, data: JSON.stringify({ sessionId: 'demo', jobId: 'test-job' }),
+    origin, registrationId: id, data: JSON.stringify({ profileId: 'demo', jobId: 'test-job' }),
   });
   const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().startsWith(origin));
   const worker = await target.worker();
@@ -51,7 +51,7 @@ try {
     });
     if (!seen) await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.deepEqual(seen, { title: 'Phân tích CV/JD đã hoàn tất', path: '/interview/new?sessionId=demo&jobId=test-job' });
+  assert.deepEqual(seen, { title: 'Phân tích CV/JD đã hoàn tất', path: '/interview/new?profileId=demo&jobId=test-job' });
   console.log('PASS: closed-tab push event shows a notification linked to the completed job.');
 } finally {
   await browser?.close();

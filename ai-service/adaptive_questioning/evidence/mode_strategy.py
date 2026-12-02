@@ -54,6 +54,17 @@ def question_guidance_for(
         else:
             parts.append("Make the prerequisite observable with a small new case at the required depth.")
         parts.append("Do not ask why the candidate struggled or switch to an unrelated topic.")
+    if action == Action.VERIFY:
+        parts.append(
+            "State both conflicting claims neutrally only as needed. Ask which decision applies in one "
+            "discriminating case and why. Leave both choices open. Do not suggest a correct choice, "
+            "add a new requirement, or ask for an optimization beyond resolving the conflict."
+        )
+    if action in {Action.FOLLOW_UP, Action.VERIFY, Action.DEEPER}:
+        parts.append(
+            "Ask for ONE result, decision, or change. Brief reasoning for that same decision may be "
+            "included. Do not tack on a separate code change, second design, or optional extra task."
+        )
     if mode == Mode.CODING:
         parts.extend(_coding_guidance(
             action, interaction_mode, has_history, prior_coding_partial_failure, prior_coding_zero_pass,
@@ -67,7 +78,7 @@ def question_guidance_for(
                 "candidate to identify."
             )
     elif mode == Mode.DESIGN:
-        parts.extend(_design_guidance(action, has_history, interaction_mode))
+        parts.extend(_design_guidance(action, has_history, depth, interaction_mode))
     elif mode == Mode.BEHAVIORAL:
         parts.extend(_behavioral_guidance(action, has_history))
     elif mode == Mode.TECHNICAL_EXPLANATION:
@@ -157,7 +168,7 @@ def _debugging_guidance(
     return parts
 
 
-def _design_guidance(action: Action, has_history: bool, interaction_mode: str = "TEXT") -> list[str]:
+def _design_guidance(action: Action, has_history: bool, depth: int, interaction_mode: str) -> list[str]:
     text_budget = (
         " In TEXT mode, up to ~110 Vietnamese words of prose is acceptable when needed to specify concrete "
         "scale, latency, or consistency constraints cleanly."
@@ -173,10 +184,14 @@ def _design_guidance(action: Action, has_history: bool, interaction_mode: str = 
             f"or why the design choice fits it. Naming a component or storage location is insufficient.{text_budget}"
         ]
     if action in {Action.FOLLOW_UP, Action.DEEPER}:
+        decision = (
+            "how the candidate adapts one design decision to a constraint, including its trade-off"
+            if action == Action.DEEPER or depth == 4
+            else "one concrete mechanism or decision at the assigned depth, with a brief reason when needed"
+        )
         return [
-            "Maintain continuity with the system architecture already discussed in history. Introduce ONE concrete "
-            "scaling, failure-mode, consistency, or cost constraint and ask how the candidate adapts the design "
-            f"and evaluates the resulting trade-off.{text_budget}"
+            "Maintain continuity with the system architecture already discussed in history. "
+            f"Ask for {decision}.{text_budget}"
         ]
     return []
 

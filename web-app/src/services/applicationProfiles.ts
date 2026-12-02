@@ -86,6 +86,15 @@ export interface ApplicationDocuments {
   cvFilename: string; cvFileUrl: string | null; cvText: string;
   jdTitle: string; jdFilename: string; jdFileUrl: string | null; jdText: string;
 }
+export interface ApplicationDraft {
+  id: string;
+  title: string;
+  roleTitle: string;
+  cvFilename: string;
+  jdTitle: string;
+  createdAt: string;
+  analyzed: boolean;
+}
 export interface ApplicationTrashEntry {
   profile: ApplicationProfile; deletedAt: string; expiresAt: string;
 }
@@ -99,6 +108,12 @@ export const applicationProfiles = {
     return (await axiosClient.get(`${base}/${id}/competency`, { signal })).data;
   },
   async list(signal?: AbortSignal): Promise<ApplicationProfile[]> { return (await axiosClient.get(base, { signal })).data; },
+  async listDrafts(signal?: AbortSignal): Promise<ApplicationDraft[]> {
+    return (await axiosClient.get(`${base}/drafts`, { signal })).data;
+  },
+  async deleteDraft(id: string): Promise<void> {
+    await axiosClient.delete(`${base}/drafts/${encodeURIComponent(id)}`);
+  },
   async get(id: string, signal?: AbortSignal): Promise<ApplicationProfile> {
     return (await axiosClient.get(`${base}/${encodeURIComponent(id)}`, { signal })).data;
   },
@@ -114,8 +129,8 @@ export const applicationProfiles = {
   async restore(id: string): Promise<void> {
     await axiosClient.post(`${base}/${encodeURIComponent(id)}/restore`);
   },
-  async create(sourceSessionId: string, title: string, company: string): Promise<ApplicationProfile> {
-    return (await axiosClient.post(base, { sourceSessionId, title, company })).data;
+  async activate(id: string, title: string, company: string): Promise<ApplicationProfile> {
+    return (await axiosClient.post(`${base}/${encodeURIComponent(id)}/activate`, { title, company })).data;
   },
   async newAttempt(id: string): Promise<InterviewAttempt> {
     return (await axiosClient.post(`${base}/${id}/attempts`)).data;

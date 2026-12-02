@@ -6,6 +6,7 @@ import pytest
 
 from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
 from adaptive_questioning.evidence.models import Action, RequirementCheck
+from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import AlignmentReviewWithChecks, DSPyAssessmentProvider
 from adaptive_questioning.evidence.requirements import freeze_requirements
 from test_evidence_workflow import answer, setup, start
@@ -166,3 +167,50 @@ def test_real_provider_returns_checks_and_numbered_evidence_in_one_grading_call(
     assert [(part.requirement_id, part.status) for part in result.requirement_checks] == [(1, "PRESENT"), (2, "MISSING")]
     assert result.requirement_checks[0].response_line_range == (1, 1)
     assert len(lm.history) == 1
+
+
+def test_grounded_single_anchor_routes_to_extension_without_a_second_grade(setup, monkeypatch):
+    provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=True)
+    initial = start(engine).snapshot
+    state = next(iter(initial.objectives.values()))
+    state.objective.extension_depth = state.objective.target_depth + 1
+    criterion_id = initial.pending_turn.question.criterion_ids[0]
+    lm = dspy.utils.DummyLM([{"reasoning": "Đã chứng minh mốc hỏi.", "assessment": {"observations": [{
+        "criterion_id": criterion_id, "observation": "SUPPORTS", "performance": "AT_TARGET",
+        "rationale": "Ứng viên chỉ ra đúng lỗi so sánh.", "response_line_range": [1, 1],
+    }]}, "clarification_draft": ""}])
+    lm.adapter = dspy.JSONAdapter()
+    grading_provider = DSPyAssessmentProvider(lm=lm)
+
+    def judge(context):
+        fields = json.loads(build_judge_stage1_inputs(context)["turn_context"])
+        assert fields["active_anchor"] == state.objective.criteria[0].at_target
+        assert "required_answer_checks" not in fields
+        return grading_provider.judge(context)
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, initial, CAUSE).snapshot
+    judgment = result.turns[-1].judgment
+    assert judgment.requirement_checks == [check(1, "PRESENT", CAUSE)]
+    assert not judgment.observations[0].unresolved_aspects
+    assert result.pending_turn.action == Action.DEEPER
+    assert result.pending_turn.question_depth == state.objective.extension_depth
+    assert len(lm.history) == 1
+
+
+def test_single_anchor_clarification_keeps_the_specific_missing_detail(setup, monkeypatch):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    original = provider.judge
+
+    def judge(context):
+        judgment = original(context)
+        judgment.requirement_checks = [check(1, "MISSING")]
+        judgment.observations[0].unresolved_aspects = [CHECKS[1]]
+        return judgment
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine).snapshot, CAUSE).snapshot
+    assert result.turns[-1].judgment.observations[0].unresolved_aspects == [CHECKS[1]]
+    assert result.pending_turn.action == Action.CLARIFY

@@ -83,7 +83,7 @@
       }
     ],
     "signature": {
-      "instructions": "Analyze each CV evidence span for a given candidate skill (or batch of skills) and classify its contextual richness into `RICH_CONTEXT`, `LIST_ONLY`, or `AMBIGUOUS`.\n\nStrict Classification Rubric:\n1. RICH_CONTEXT:\n   - The span describes concrete project application, real engineering tasks, architectural actions, production scale/metrics, or specific problem-solving using the skill (e.g., 'Thiết kế và vận hành hạ tầng Kubernetes cho 50+ microservices', 'Xây dựng hệ thống event streaming với Kafka 2 năm').\n2. LIST_ONLY:\n   - The span is merely a keyword list (e.g., 'Kỹ năng: Docker, Kubernetes, Helm', 'React, Vue, Angular') OR a generic, ungrounded self-claim without any project/task action (e.g., 'Proficient in Java Core', 'Thành thạo Python').\n3. AMBIGUOUS:\n   - The span mentions the skill in a vague, passive, or peripheral support statement where real hands-on project depth is unclear (e.g., 'Tham gia hỗ trợ môi trường Linux cơ bản', 'Làm quen với quy trình CI/CD của team').\n4. Verbatim Span Preservation:\n   - Return an entry in `analyses` for EVERY input span in `spans_text`, copying the `span` text verbatim without the leading '- ' bullet.",
+      "instructions": "Analyze each CV evidence span for a given candidate skill (or batch of skills) and classify its contextual richness into `RICH_CONTEXT`, `LIST_ONLY`, or `AMBIGUOUS`.\n\nStrict Classification Rubric:\n1. RICH_CONTEXT:\n   - The span describes concrete project application, real engineering tasks, architectural actions, production scale/metrics, or specific problem-solving using the skill (e.g., 'Thiết kế và vận hành hạ tầng Kubernetes cho 50+ microservices', 'Xây dựng hệ thống event streaming với Kafka 2 năm').\n2. LIST_ONLY:\n   - The span is merely a keyword list (e.g., 'Kỹ năng: Docker, Kubernetes, Helm', 'React, Vue, Angular') OR a generic, ungrounded self-claim without any project/task action (e.g., 'Proficient in Java Core', 'Thành thạo Python').\n3. AMBIGUOUS:\n   - The span mentions the skill in a vague, passive, or peripheral support statement where real hands-on project depth is unclear (e.g., 'Tham gia hỗ trợ môi trường Linux cơ bản', 'Làm quen với quy trình CI/CD của team').\n4. Span identity:\n   - For a JSON object mapping IDs to evidence, return one analysis for every key. Set the span field to the exact ID and do not repeat the evidence text.\n   - For a legacy bulleted list, copy the span text verbatim without the leading '- ' bullet.",
       "fields": [
         {
           "prefix": "Skill Id:",
@@ -91,7 +91,7 @@
         },
         {
           "prefix": "Spans Text:",
-          "description": "Bulleted list of verbatim CV evidence spans to classify"
+          "description": "JSON object mapping span IDs to verbatim CV evidence, or a legacy bulleted list"
         },
         {
           "prefix": "Reasoning:",

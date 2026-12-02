@@ -159,6 +159,40 @@ class BlueprintDraft(BaseModel):
     objectives: list[ObjectiveDraft] = Field(min_length=1, max_length=100)
 
 
+class TaskOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: str = Field(min_length=3, max_length=360)
+    evidence: str = Field(min_length=3, max_length=600)
+    source: str = Field(min_length=3)
+    modes: list[Mode] = Field(min_length=1)
+
+
+class TaskMinimum(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    requirement_id: str
+    depth: int = Field(ge=1, le=4)
+    depth_rationale: str = Field(min_length=3, max_length=360)
+    outcomes: list[TaskOutcome] = Field(min_length=1, max_length=5)
+
+
+class OutcomeAnchors(BaseModel):
+    below_target: str = Field(min_length=3)
+    above_target: str = Field(min_length=3)
+
+
+class TaskAnchors(BaseModel):
+    requirement_id: str
+    anchors: list[OutcomeAnchors] = Field(min_length=1, max_length=5)
+    extension_depth: int | None = Field(default=None, ge=2, le=4)
+
+
+class BlueprintReview(BaseModel):
+    rubric_corrections: dict[str, str] = Field(default_factory=dict)
+    minimum_corrections: dict[str, str] = Field(default_factory=dict)
+
+
 class Objective(ObjectiveDraft):
     model_config = ConfigDict(extra="forbid")
     objective_id: str = ""

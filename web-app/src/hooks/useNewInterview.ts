@@ -86,9 +86,12 @@ export function useNewInterview() {
 
   const refreshActiveSessions = useCallback(async (isMounted?: () => boolean) => {
     try {
-      const sessions = await historyService.getHistory();
+      const [sessions, drafts] = await Promise.all([
+        historyService.getHistory(),
+        applicationProfiles.listDrafts(),
+      ]);
       if (isMounted && !isMounted()) return;
-      setActiveSessions(classifyActiveSessions(sessions));
+      setActiveSessions(classifyActiveSessions(sessions, drafts));
     } catch (e) {
       console.error('[useNewInterview] sessions', e);
     }
@@ -130,9 +133,9 @@ export function useNewInterview() {
   }, [token, refreshActiveSessions]);
 
   const handleRunAssessment = useCallback(
-    async (forceRefresh = false, overrideSessionId?: string | null, previousJob?: string) => {
-      const targetSessionId = overrideSessionId || sessionId;
-      if (!targetSessionId) return;
+    async (forceRefresh = false, overrideProfileId?: string | null, previousJob?: string) => {
+      const targetProfileId = overrideProfileId || sessionId;
+      if (!targetProfileId) return;
       analysisRequest.current?.abort();
       const request = new AbortController();
       analysisRequest.current = request;
@@ -144,16 +147,16 @@ export function useNewInterview() {
         const onAccepted = (id: string) => {
           if (request.signal.aborted) return;
           const url = new URL(window.location.href);
-          url.searchParams.set('sessionId', targetSessionId);
+          url.searchParams.set('profileId', targetProfileId);
           url.searchParams.set('jobId', id);
           if (pendingJobKey) {
-            try { sessionStorage.setItem(pendingJobKey, new URLSearchParams({ sessionId: targetSessionId, jobId: id }).toString()); }
+            try { sessionStorage.setItem(pendingJobKey, new URLSearchParams({ profileId: targetProfileId, jobId: id }).toString()); }
             catch { /* The URL still identifies the job when storage is unavailable. */ }
           }
           window.history.replaceState(null, '', url);
           setAcceptedJob(true);
         };
-        const result = await cvJdMatchingService.analyzeSkillGap(targetSessionId, {
+        const result = await cvJdMatchingService.analyzeSkillGap(targetProfileId, {
           forceRefresh, signal: request.signal, previousJob, onAccepted,
           onProgress: progress => {
             if (!request.signal.aborted) {
@@ -164,7 +167,7 @@ export function useNewInterview() {
         });
         if (request.signal.aborted) return;
         setAnalysis(result);
-        setSessionId(targetSessionId);
+        setSessionId(targetProfileId);
         if (pendingJobKey) {
           try { sessionStorage.removeItem(pendingJobKey); } catch { /* Storage is optional. */ }
         }
@@ -183,15 +186,11 @@ export function useNewInterview() {
   const handleViewAssessment = useCallback(
     async (id: string, previousJob?: string) => {
       try {
-        const session = await historyService.getSessionById(id);
-        if (!session && !previousJob) {
-          setApiError('Không tải được thông tin phiên. Vui lòng mở lại phiên từ lịch sử.');
-          return;
-        }
+        const draft = activeSessions.find((item) => item.kind === 'draft' && item.sessionId === id);
         setSessionId(id);
-        if (session) {
-          setRoleTitle(session.roleTitle);
-          setProfileTitle(session.roleTitle);
+        if (draft) {
+          setRoleTitle(draft.roleTitle);
+          setProfileTitle(draft.roleTitle);
         }
         setIngested(true);
         await handleRunAssessment(false, id, previousJob);
@@ -199,7 +198,7 @@ export function useNewInterview() {
         console.error('[useNewInterview] viewAssessment', e);
       }
     },
-    [handleRunAssessment]
+    [activeSessions, handleRunAssessment]
   );
 
   useEffect(() => {
@@ -207,19 +206,19 @@ export function useNewInterview() {
     if (!token || !pendingJobKey || analysisRequest.current || initialSession.current) return;
     const url = new URL(window.location.href);
     const params = url.searchParams;
-    if (!params.has('sessionId')) {
+    if (!params.has('profileId')) {
       try {
         const pending = new URLSearchParams(sessionStorage.getItem(pendingJobKey) ?? '');
-        const session = pending.get('sessionId');
+        const profile = pending.get('profileId');
         const job = pending.get('jobId');
-        if (session && job) {
-          params.set('sessionId', session);
+        if (profile && job) {
+          params.set('profileId', profile);
           params.set('jobId', job);
           window.history.replaceState(null, '', url);
         }
-      } catch { /* A new session can still start without browser storage. */ }
+      } catch { /* A new draft can still start without browser storage. */ }
     }
-    const id = params.get('sessionId');
+    const id = params.get('profileId');
     if (token && id && !analysisRequest.current && initialSession.current !== id) {
       initialSession.current = id;
       void handleViewAssessment(id, params.get('jobId') ?? undefined);
@@ -378,6 +377,7 @@ export function useNewInterview() {
         try { sessionStorage.removeItem(pendingJobKey); } catch { /* Storage is optional. */ }
       }
       const url = new URL(window.location.href);
+      url.searchParams.delete('profileId');
       url.searchParams.delete('sessionId');
       url.searchParams.delete('jobId');
       window.history.pushState({}, '', url.toString());
@@ -390,7 +390,7 @@ export function useNewInterview() {
       if (deletingSessionId || deletingAllDrafts) return;
       setDeletingSessionId(id);
       try {
-        await historyService.deleteSession(id);
+        await applicationProfiles.deleteDraft(id);
         setActiveSessions((prev) => prev.filter((item) => item.sessionId !== id));
         if (sessionId === id) {
           handleReset();
@@ -410,7 +410,7 @@ export function useNewInterview() {
     if (!draftIds.length || deletingAllDrafts || deletingSessionId) return;
     setDeletingAllDrafts(true);
     try {
-      const results = await Promise.allSettled(draftIds.map((id) => historyService.deleteSession(id)));
+      const results = await Promise.allSettled(draftIds.map((id) => applicationProfiles.deleteDraft(id)));
       const deletedIds = new Set(
         draftIds.filter((_, index) => results[index]?.status === 'fulfilled')
       );
@@ -432,12 +432,12 @@ export function useNewInterview() {
   }, [activeSessions, deletingAllDrafts, deletingSessionId, sessionId, handleReset]);
 
   const handleStartInterview = useCallback(async () => {
-    const targetSessionId = sessionId || analysis?.analysis_id;
-    if (!targetSessionId) return;
+    const targetProfileId = sessionId || analysis?.analysis_id;
+    if (!targetProfileId) return;
     setGenerating(true);
     setApiError(null);
     try {
-      const profile = await applicationProfiles.create(targetSessionId, profileTitle.trim() || roleTitle, company.trim());
+      const profile = await applicationProfiles.activate(targetProfileId, profileTitle.trim() || roleTitle, company.trim());
       router.push(`/applications/${profile.id}`);
     } catch (cause) { setApiError(interviewError(cause)); }
     finally { setGenerating(false); }
@@ -463,13 +463,11 @@ export function useNewInterview() {
         ? jdFile.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
         : 'Software Engineer');
 
-    const newSessionId = crypto.randomUUID();
     setRoleTitle(initialRole);
     setProfileTitle(initialRole);
 
     try {
-      await cvJdMatchingService.ingestCvJd(
-        newSessionId,
+      const { profileId } = await cvJdMatchingService.ingestCvJd(
         cvSource === 'upload' ? cvFile : null,
         jdSource === 'upload' ? jdFile : null,
         jdSource === 'text' ? jdText : null,
@@ -481,10 +479,10 @@ export function useNewInterview() {
       setUploadProgress(100);
       setUploading(false);
       setAnalyzing(true);
-      setSessionId(newSessionId);
+      setSessionId(profileId);
       setIngested(true);
 
-      await handleRunAssessment(false, newSessionId);
+      await handleRunAssessment(false, profileId);
     } catch (cause) {
       const error = documentUploadError(cause);
       if (error?.field === 'cv') setCvError(error.message);

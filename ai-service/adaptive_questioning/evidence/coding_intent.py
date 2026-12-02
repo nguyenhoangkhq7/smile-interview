@@ -6,7 +6,8 @@ from .models import Criterion, GroundedRequirement
 
 # Match an authoring action and its object together. A language, a cloud product,
 # or an isolated verb such as "implement" is insufficient evidence.
-_AUTHOR = r"(?:writ(?:e|ing)|implement(?:ing)?|develop(?:ing)?|build(?:ing)?|creat(?:e|ing)|author(?:ing)?)"
+_AUTHOR = (r"(?:writ(?:e|ing)(?:\s+and\s+optimi[sz](?:e|ing))?|implement(?:ing)?|develop(?:ing)?|"
+           r"build(?:ing)?|creat(?:e|ing)|author(?:ing)?)")
 _LANGUAGE = r"(?:python|java|javascript|typescript|go|golang|sql|bash|powershell|c\+\+|c#|ruby|rust|scala|kotlin|php)"
 _QUALIFIER = (
     r"(?:an?|the|new|custom|reusable|maintainable|automated|automation|unit|integration|sorting|web|mobile|"
@@ -15,7 +16,7 @@ _QUALIFIER = (
 )
 _ARTIFACT = (
     r"(?:code|software|scripts?|functions?|programs?|algorithms?|queries|query|endpoints?|apis?|"
-    r"modules?|helpers?|librar(?:y|ies)|microservices?|applications?|unit tests?|integration tests?)"
+    r"modules?|helpers?|utilit(?:y|ies)|librar(?:y|ies)|microservices?|applications?|unit tests?|integration tests?)"
 )
 CODING_PATTERN = (
     rf"\b{_AUTHOR}\s+(?:{_QUALIFIER}\s+){{0,5}}{_ARTIFACT}\b"
@@ -24,7 +25,7 @@ CODING_PATTERN = (
     rf"|\bimplement(?:ing)?\s+[\w -]{{1,55}}?\s+(?:using|in)\s+{_LANGUAGE}(?!\w)"
     rf"|\b(?:code|coding|program|programming)\s+in\s+{_LANGUAGE}(?!\w)"
     r"|\bcài đặt\s+(?:(?:một|các)\s+)?(?:thuật toán|hàm)\b"
-    r"|\b(?:viết|lập trình|xây dựng|phát triển)\s+(?:(?:một|các|đoạn)\s+){0,2}"
+    r"|\b(?:viết(?:\s+và\s+tối ưu)?|lập trình|xây dựng|phát triển)\s+(?:(?:một|các|đoạn)\s+){0,2}"
     r"(?:mã nguồn|code|script|tập lệnh|(?:câu )?lệnh SQL|hàm|thuật toán|truy vấn|ứng dụng|"
     r"chương trình(?!\s+(?:đào tạo|tiếp thị))|api|endpoint|thư viện|module)\b"
     r"|\bviết mã\b(?!\s+(?:định danh|số|vùng|hàng|sản phẩm))"

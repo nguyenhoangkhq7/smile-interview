@@ -30,9 +30,9 @@ export function getTokenExpiresAt(token: string): number | null {
 
 export function analysisResultSearch(): string {
   const params = new URLSearchParams(window.location.search);
-  const sessionId = params.get('sessionId');
+  const profileId = params.get('profileId');
   const jobId = params.get('jobId');
-  return sessionId && jobId ? '?' + new URLSearchParams({ sessionId, jobId }) : '';
+  return profileId && jobId ? '?' + new URLSearchParams({ profileId, jobId }) : '';
 }
 
 export function loginPath(): string {

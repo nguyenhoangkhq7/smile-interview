@@ -11,9 +11,10 @@ import json
 from time import monotonic
 from pydantic import ValidationError
 
+from .blueprint_scope import JDOutcome, jd_outcomes_by_id
 from .models import (
-    Blueprint, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
-    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode,
+    Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
+    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum,
 )
 from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, ground_depth
 from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
@@ -27,13 +28,13 @@ logger = logging.getLogger(__name__)
 
 BLUEPRINT_BATCH_SIZE = 3
 BLUEPRINT_WORKERS = 3
-BLUEPRINT_BATCH_ATTEMPTS = 2
+BLUEPRINT_BATCH_ATTEMPTS = 3
 MAX_JD_DOMAIN_SUMMARY_CHARS = 300
 MASTERED_PRIOR_ASSESSMENTS = frozenset({"DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET"})
 ALL_COMPATIBLE_SKILLS_MASTERED = "ALL_COMPATIBLE_SKILLS_MASTERED"
 
 MODE_PATTERNS: dict[str, str] = {
-    "DEBUGGING": r"\b(debug|diagnos\w*|troubleshoot\w*|optimi[sz]\w*)\b|chẩn đoán|tối ưu|sửa lỗi",
+    "DEBUGGING": r"\b(debug|diagnos\w*|troubleshoot\w*|optimi[sz]\w*)\b|chẩn đoán|tối ưu|(?<!bản )sửa lỗi",
     "DESIGN": (
         r"\b(design|architect(?:ing|ed)?|trade.?offs?|scalab\w*|high\s+availability|data\s+model\w*|schema\s+design)\b"
         r"|thiết kế|kiến trúc|đánh đổi|phân tán"
@@ -41,7 +42,8 @@ MODE_PATTERNS: dict[str, str] = {
     "CODING": CODING_PATTERN,
     "TECHNICAL_EXPLANATION": r"\b(explain|define|describe)\b|giải thích|định nghĩa|mô tả",
     "BEHAVIORAL": (
-        r"\b(collaborat\w*|mentor\w*|stakeholders?)\b|phối hợp|hướng dẫn|"
+        r"\b(?:collaborat\w*|mentor (?:a|an|other|junior|team)|work with stakeholders)\b|phối hợp|"
+        r"hướng dẫn (?:đồng đội|đồng nghiệp|thành viên|người mới)|"
         r"kể (?:lại |về )?(?:một|lần)|\bbất\s+đồng\b(?!\s+bộ\b)|xung đột (?:trong nhóm|với đồng nghiệp)"
     ),
 }
@@ -50,7 +52,84 @@ _PAST_STORY = re.compile(
     re.IGNORECASE,
 )
 _DESIGN_TRADEOFF = re.compile(r"đánh đổi|trade[ -]?offs?", re.IGNORECASE)
-_REMEDIATION = re.compile(r"\b(?:đề xuất|khắc phục|sửa|ngăn|fix|repair|prevent|remediat\w*)\b", re.IGNORECASE)
+_DESIGN_DISCUSSION = re.compile(r"tham gia thảo luận thiết kế|participat\w* in (?:system )?design discussions?", re.I)
+_SIMPLE_DEBUG = re.compile(r"\b(?:simple|basic|straightforward)\b|đơn giản|cơ bản", re.IGNORECASE)
+_COLLABORATION_ACTION = re.compile(
+    r"^(?:(?:hỗ trợ|help(?:\s+to)?)\s+)?(?:phối hợp|collaborat\w*|work with (?:stakeholders|the team))\b", re.I,
+)
+_DIAGNOSIS_ACTION = re.compile(
+    r"^(?:chẩn đoán|điều tra nguyên nhân|tìm nguyên nhân|diagnos\w*|troubleshoot\w*|investigat\w+ (?:the )?cause)\b", re.I,
+)
+_FOUNDATION = re.compile(
+    r"\b(?:basic (?:understanding|knowledge)|fundamentals of|familiarity with|exposure to)\b|"
+    r"kiến thức (?:nền|cơ bản)|có tiếp xúc với|^quen thuộc với", re.IGNORECASE,
+)
+_OPERATIONAL_ASSESSMENT = re.compile(
+    r"thực thi ca kiểm thử|kiểm (?:tra|thử) lại|ghi nhận (?:và theo dõi )?lỗi|báo cáo lỗi|"
+    r"\b(?:execute manual tests?|verify (?:a |the )?(?:bug )?fix(?:es)?|report (?:bugs|defects))\b",
+    re.IGNORECASE,
+)
+_REMEDIATION = re.compile(
+    r"\b(?:khắc phục|sửa|ngăn|tối ưu|xử lý sự cố|fix|repair|resolve|prevent|remediat\w*|optimi[sz]\w*)\b", re.I,
+)
+_DIAGNOSE_AND_RESOLVE = re.compile(
+    r"\b(?:chẩn đoán và (?:xử lý|khắc phục|sửa)|(?:debug|diagnose)\s*,?\s+and (?:fix|repair|resolve))\b", re.I,
+)
+_REMEDIATION_LEAD = re.compile(
+    r"^(?:đề xuất\s+(?:(?:cách|giải pháp|phương án|biện pháp)\s+)?|(?:propose|suggest)\s+(?:a |an |the )?)?",
+    re.IGNORECASE,
+)
+_DEFECT_TRACKING_TASK = re.compile(
+    r"ghi nhận và theo dõi (?:các )?lỗi|\b(?:record|report|document) and track (?:bugs|defects)\b", re.I,
+)
+_DEFECT_TRACKING_OUTCOME = re.compile(r"theo dõi trạng thái|cập nhật trạng thái|\b(?:track|update) (?:the )?status\b", re.I)
+_SQL_OPTIMIZATION = re.compile(r"tối ưu truy vấn|optimi[sz]\w* (?:sql )?quer(?:y|ies)", re.I)
+_SQL_OPTIMIZATION_METHOD = re.compile(r"chỉ mục|kế hoạch thực thi|\b(?:index(?:es)?|execution plan|explain plan)\b", re.I)
+_ILLUSTRATION = re.compile(r"\(\s*(?:ví dụ|for example|e\.g\.)[^()]*\)", re.I)
+_PERFORMANCE_CAUSE = re.compile(r"(?:nguyên nhân|cause).{0,35}(?:chậm|mất ổn định|slow|unstabl|flak)", re.I)
+_CI_STABILITY = re.compile(r"duy trì độ ổn định|(?:keep|maintain).{0,35}(?:stable|stability)", re.I)
+_OUTCOME_LIST = re.compile(r"kiến thức nền về|trọng tâm là|\b(?:fundamentals of|with a focus on)\b", re.I)
+_TEST_SCENARIO_REVIEW = re.compile(
+    r"(?:(?:hỗ trợ )?rà soát yêu cầu để xác định tình huống kiểm thử(?: từ sớm)?|"
+    r"(?:help )?review requirements to identify test scenarios(?: early)?)[.!]?", re.I,
+)
+_CLARIFY_AND_COLLECT = re.compile(r"(?:hiểu|làm rõ) yêu cầu và thu thập phản hồi|understand requirements and gather feedback", re.I)
+_USE_FEEDBACK = re.compile(r"(?:sử dụng|xử lý|áp dụng|ưu tiên) phản hồi|\b(?:act on|apply|use|prioritize) (?:the )?feedback\b", re.I)
+_WRITE_AND_OPTIMIZE = re.compile(r"viết và tối ưu truy vấn|\bwrite and optimi[sz]e (?:sql )?queries\b", re.I)
+_OPEN_QUERY_OPTIMIZATION = re.compile(
+    r"(?:viết và tối ưu truy vấn SQL|write and optimi[sz]e SQL queries)"
+    r"(?: (?:phục vụ|cho|for|to support) (?P<scope>[^.;]+))?[.!]?", re.I,
+)
+_ADDITIONAL_QUERY_SCOPE = re.compile(r"\b(?:và|and|sau đó|đồng thời|then)\b", re.I)
+_REQUIRED_TEST_ARTIFACT = re.compile(r"(?:kèm minh chứng|đính kèm|attach).{0,35}(?:màn hình|ảnh|video|screenshot)", re.I)
+_WEB_AND_API_TESTS = re.compile(
+    r"kiểm thử thủ công cho (?:ứng dụng )?web và API|manual test(?:s| cases?)? for (?:both )?web and API", re.I,
+)
+_MANUAL_TEST_EXECUTION = re.compile(
+    r"(?:thực (?:thi|hiện) (?:các )?ca kiểm thử thủ công (?:cho|trên) (?:ứng dụng )?|"
+    r"(?:execute|run) manual test(?:s| cases?)? (?:for|on) (?:both )?)"
+    r"(?:web (?:và|and) API|web(?: applications?)?|API(?:s)?)[.!]?", re.I,
+)
+_PIPELINE_APPLICATION = re.compile(
+    r"(?:hỗ trợ xây dựng quy trình (?:ETL(?: hoặc ELT)?|ELT) để thu thập, biến đổi và tổ chức dữ liệu|"
+    r"(?:help build|support (?:building|the development of)) (?:an? )?(?:ETL(?: or ELT)?|ELT) "
+    r"(?:pipeline|process)(?: to collect, transform,? and organi[sz]e data)?)[.!]?", re.I,
+)
+_EXPLANATION_TASK = re.compile(r"giải thích|mô tả|trình bày|\b(?:explain|describe|document)\b", re.I)
+_EXTRA_CODE_ARTIFACT = re.compile(r"(?:kèm|;|và|with|and)\s+(?:mô tả|giải thích|a description|an explanation)", re.I)
+_DISPLAY_SIZES = re.compile(r"kích thước màn hình|\b(?:screen|viewport) sizes?\b", re.I)
+_DISPLAY_SIZE_QUOTA = re.compile(r"(?:ba|bốn|năm|[3-9]|three|four|five) (?:kích thước màn hình|screen sizes?)", re.I)
+_ACCESSIBILITY_TASK = re.compile(r"khả năng tiếp cận|\baccessibility\b", re.I)
+_ACCESSIBLE_STATUS = re.compile(r"thông báo trạng thái|aria-live|\blive regions?\b", re.I)
+_ACCESSIBILITY_TOOL_CHECK = re.compile(
+    r"kiểm tra (?:khả năng )?tiếp cận (?:tự động|thủ công)|vượt qua kiểm tra tự động|automated accessibility test", re.I,
+)
+_TEST_STRUCTURE = re.compile(r"tham số hóa|\b(?:page objects?|fixtures?|parameteri[sz]\w*)\b", re.I)
+_CODED_TEST = re.compile(r"kiểm thử (?:E2E|tự động)|\b(?:automated|end-to-end|E2E) tests?\b", re.I)
+_ALTERNATIVE = re.compile(r"\b(?:hoặc|or)\b", re.I)
+_COMPARE = re.compile(r"phân biệt|so sánh|\b(?:compare|distinguish)\b", re.I)
+_PICK_ONE = re.compile(r"một trong|\bone of\b", re.I)
+_MULTIPLE_OPTIONS = re.compile(r"(?:hai|nhiều|two|several) (?:công nghệ|lựa chọn|technologies|options)", re.I)
 _ACCOUNT_REQUIREMENT = re.compile(r"tài khoản|đăng nhập|\bsign[ -]?in|\blog[ -]?in\b|\baccounts?\b", re.IGNORECASE)
 _CROSS_DEVICE = re.compile(r"đổi thiết bị|thiết bị khác|cross[ -]device|different device", re.IGNORECASE)
 _LOCAL_STORAGE = re.compile(r"(?:lưu|lưu trữ) (?:trên|tại) thiết bị|\blocal storage\b", re.IGNORECASE)
@@ -67,15 +146,82 @@ def task_intent_modes(description: str) -> list[Mode]:
              if re.search(pattern, description, re.IGNORECASE)]
     if Mode.BEHAVIORAL in modes and _PAST_STORY.search(description):
         modes = [mode for mode in modes if mode != Mode.TECHNICAL_EXPLANATION]
+    if not modes and (_FOUNDATION.search(description) or _OPERATIONAL_ASSESSMENT.search(description)):
+        return [Mode.TECHNICAL_EXPLANATION]
     return modes
 
 
+def explicit_task_depth(description: str, modes: list[Mode]) -> tuple[int, str] | None:
+    if Mode.DESIGN in modes and _DESIGN_TRADEOFF.search(description):
+        return 4, "Nhiệm vụ yêu cầu thiết kế giải pháp và phân tích đánh đổi."
+    if Mode.DESIGN in modes and _DESIGN_DISCUSSION.search(description):
+        return 3, "Nhiệm vụ yêu cầu góp ý và lập luận trong thảo luận thiết kế."
+    if Mode.DEBUGGING in modes and not _SIMPLE_DEBUG.search(description) and (
+        Mode.DESIGN not in modes or _DIAGNOSIS_ACTION.match(description.strip())
+    ):
+        return 3, "Nhiệm vụ yêu cầu phân tích dữ kiện để chẩn đoán hoặc tối ưu."
+    if modes == [Mode.TECHNICAL_EXPLANATION] and _FOUNDATION.search(description):
+        return 1, "Nhiệm vụ yêu cầu nhận biết hoặc giải thích kiến thức nền."
+    if modes == [Mode.TECHNICAL_EXPLANATION] and _OPERATIONAL_ASSESSMENT.search(description):
+        return 2, "Nhiệm vụ yêu cầu thực hiện thao tác kỹ thuật trong tình huống cụ thể."
+    return None
+
+
+def explicit_outcome_mode(action: str, *, can_code: bool) -> Mode | None:
+    if _COLLABORATION_ACTION.match(action.strip()):
+        return Mode.BEHAVIORAL
+    if _DIAGNOSIS_ACTION.match(action.strip()):
+        return Mode.DEBUGGING
+    if can_code and requests_code(action):
+        return Mode.CODING
+    return None
+
+
+def explicit_task_outcomes(task: str) -> list[str]:
+    """Identify scoped lists or compound actions whose outcomes can be checked independently."""
+    if _TEST_SCENARIO_REVIEW.fullmatch(task.strip()):
+        return ["Xác định tình huống kiểm thử từ yêu cầu được cung cấp."]
+    if _DEFECT_TRACKING_TASK.search(task):
+        return ["Ghi nhận lỗi rõ ràng.", "Theo dõi hoặc cập nhật trạng thái lỗi."]
+    if _DIAGNOSE_AND_RESOLVE.search(task):
+        return ["Chẩn đoán nguyên nhân dựa trên dữ kiện.", "Đưa ra hoặc thực hiện biện pháp xử lý tương ứng."]
+    if _CLARIFY_AND_COLLECT.search(task):
+        return ["Làm rõ yêu cầu với các bên liên quan.", "Thu thập phản hồi từ các bên liên quan."]
+    if _WRITE_AND_OPTIMIZE.search(task):
+        return ["Viết truy vấn SQL cho kết quả theo yêu cầu.", "Tối ưu truy vấn mà vẫn giữ kết quả đúng."]
+    if _WEB_AND_API_TESTS.search(task):
+        return ["Thực thi một ca kiểm thử thủ công trên web.", "Thực thi một ca kiểm thử thủ công cho API."]
+    match = _OUTCOME_LIST.search(task)
+    if match is None:
+        return []
+    scope = task[match.end():].strip().rstrip(".")
+    topics = [topic.strip() for topic in re.split(r",\s*(?:và\s+|and\s+)?|\s+(?:và|and)\s+", scope, flags=re.I)]
+    return topics if 2 <= len(topics) <= 5 and all(topics) and not re.search(r"\b(?:hoặc|or)\b", scope, re.I) else []
+
+
+def open_query_optimization(requirement: GroundedRequirement) -> bool:
+    description = requirement["description"].strip()
+    match = _OPEN_QUERY_OPTIMIZATION.fullmatch(description)
+    return bool(match and not _ADDITIONAL_QUERY_SCOPE.search(match.group("scope") or "")
+                and coding_task(requirement) and not any(
+                    _SQL_OPTIMIZATION_METHOD.search(span) for span in [description, *requirement["jd_evidence_spans"]]
+                ))
+
+
+def _matches_whole_task(requirement: GroundedRequirement, pattern: re.Pattern[str]) -> bool:
+    """Use a fixed rubric only when the JD evidence supports its full, bounded scope."""
+    return requirement["has_task"] and all(
+        pattern.fullmatch(span.strip()) for span in [requirement["description"], *requirement["jd_evidence_spans"]]
+    )
+
+
 def diagnosis_only(task: str) -> bool:
-    return Mode.DEBUGGING in task_intent_modes(task) and not _REMEDIATION.search(task)
+    return (Mode.DEBUGGING in task_intent_modes(task)
+            and not (_REMEDIATION.search(task) or _DIAGNOSE_AND_RESOLVE.search(task)))
 
 
 def asks_for_remediation(text: str) -> bool:
-    return bool(_REMEDIATION.match(text.strip()))
+    return bool(_REMEDIATION.match(_REMEDIATION_LEAD.sub("", text.strip(), count=1)))
 
 
 def async_filter_diagnosis(task: str) -> bool:
@@ -213,19 +359,17 @@ class BlueprintBuilder:
         requirements: dict[str, GroundedRequirement],
         domain: dict[str, str] | None = None,
     ) -> dict[str, object]:
-        prompt_requirements = {
-            key: {k: v for k, v in req.items() if k != "has_task"}
-            for key, req in requirements.items()
-        }
+        prompt_requirements = {key: {k: v for k, v in req.items() if k != "has_task"} | {
+            "inferred": not req["has_task"], "proficiency_inferred": req["inferred"],
+        } for key, req in requirements.items()}
+        modes = {key: task_intent_modes(req["description"]) for key, req in requirements.items() if req["has_task"]}
+        depths = {key: explicit_task_depth(requirements[key]["description"], hints) for key, hints in modes.items()}
+        outcomes = {key: explicit_task_outcomes(requirements[key]["description"]) for key in modes}
         payload: dict[str, object] = {
             "requirements": prompt_requirements,
-            "task_intent_modes": {key: task_intent_modes(req["description"]) for key, req in requirements.items()
-                                  if req["has_task"]},
-            "explicit_design_depths": {
-                key: 4 for key, req in requirements.items()
-                if req["has_task"] and Mode.DESIGN in task_intent_modes(req["description"])
-                and _DESIGN_TRADEOFF.search(req["description"])
-            },
+            "task_intent_modes": modes,
+            "explicit_target_depths": {key: result[0] for key, result in depths.items() if result is not None},
+            "explicit_task_outcomes": {key: values for key, values in outcomes.items() if values},
             "open_draft_recovery_design": [
                 key for key, req in requirements.items() if req["has_task"] and open_draft_recovery_design(req["description"])
             ],
@@ -249,9 +393,8 @@ class BlueprintBuilder:
     ) -> str:
         return encode_context(self._batch_payload(requirements, domain))
 
-    def _generate_batch(self, base_payload: dict[str, object], requirements: dict[str, GroundedRequirement]) -> Blueprint:
-        # A bounded JD with these two explicit outcomes can use the same observable standard
-        # without asking the generator to choose extra architecture or scoring dimensions.
+    def _fixed_objectives(self, base_payload, requirements) -> dict[str, Objective]:
+        # Exact, bounded tasks already have a minimum and anchors defined in code.
         accepted = {
             key: self._open_draft_recovery_rubric(key, requirements[key])
             for key in base_payload["open_draft_recovery_design"]
@@ -262,33 +405,64 @@ class BlueprintBuilder:
             if requirement["has_task"] and async_filter_diagnosis(requirement["description"]):
                 accepted[key] = self._async_filter_rubric(key, requirement)
                 event("blueprint.async_filter_rubric", requirement_id=key)
+            elif open_query_optimization(requirement):
+                accepted[key] = self._open_query_optimization_rubric(key, requirement)
+                event("blueprint.query_optimization_rubric", requirement_id=key)
+            elif _matches_whole_task(requirement, _MANUAL_TEST_EXECUTION):
+                accepted[key] = self._manual_test_rubric(key, requirement)
+                event("blueprint.manual_test_rubric", requirement_id=key)
+            elif _matches_whole_task(requirement, _PIPELINE_APPLICATION):
+                accepted[key] = self._pipeline_application_rubric(key, requirement)
+                event("blueprint.pipeline_application_rubric", requirement_id=key)
+        return accepted
+
+    def _generate_batch(self, base_payload: dict[str, object], requirements: dict[str, GroundedRequirement]) -> Blueprint:
+        base_payload = {**base_payload, "jd_outcomes": self._reference_outcomes(base_payload)}
+        accepted = self._fixed_objectives(base_payload, requirements)
+        try:
+            fixed_review = self._review_batch({**base_payload, "task_minima": {}}, accepted)
+            corrections = fixed_review.rubric_corrections
+        except (ValidationError, ValueError):
+            logger.warning("Blueprint template review did not return a valid verdict")
+            corrections = dict.fromkeys(accepted, "Draft and review the criterion against its exact JD outcome.")
+        for key in corrections:
+            accepted.pop(key)
         if set(accepted) == set(requirements):
-            return Blueprint(objectives=list(accepted.values()))
+            return Blueprint(objectives=[accepted[key] for key in requirements])
         last_error: Exception | None = None
-        corrections: dict[str, str] = {}
-        review = getattr(self.provider, "review_blueprint", None)
+        minima: dict[str, TaskMinimum] = {}
+        minimum_corrections = dict(corrections)
+        retried_rubrics: set[str] = set()
         for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
             pending = {key: req for key, req in requirements.items() if key not in accepted}
-            payload = self._pending_blueprint_payload(base_payload, pending, corrections, last_error)
             try:
-                objectives, corrections = self._ground_batch(
-                    payload, pending, final_attempt=attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS,
+                new_tasks = {key: req for key, req in pending.items() if req["has_task"] and key not in minima}
+                minimum_feedback = {
+                    key: minimum_corrections[key] for key in new_tasks if key in minimum_corrections
+                }
+                minimum_payload = self._pending_blueprint_payload(base_payload, new_tasks, {}, last_error)
+                prepared, rejected_minima = self._prepare_task_minima(minimum_payload, new_tasks, minimum_feedback)
+                minima.update(prepared)
+                draftable = {key: req for key, req in pending.items() if key not in rejected_minima}
+                objectives, corrections, feedback = self._draft_and_review(
+                    self._pending_blueprint_payload(base_payload, draftable, corrections, last_error),
+                    draftable, minima, final_attempt=attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS,
                 )
-                corrections.update(self._objective_corrections(payload, pending, objectives))
-                reviewable = {key: obj for key, obj in objectives.items() if key not in corrections}
-                if callable(review) and reviewable:
-                    reviewed = review(encode_context({
-                        "entries": [{"requirement": payload["requirements"][key], "objective": obj}
-                                    for key, obj in reviewable.items()],
-                    }), tuple(reviewable))
-                    if reviewed.keys() - reviewable.keys():
-                        raise ValueError("Blueprint reviewer returned an unknown requirement")
-                    corrections.update(reviewed)
-                accepted.update((key, obj) for key, obj in objectives.items() if key not in corrections)
-                if not corrections:
+                # An anchor-only retry cannot fix a rejected action or threshold. Give a
+                # repeatedly rejected task a new minimum before the remaining draft attempt.
+                for key in feedback.rubric_corrections.keys() & minima.keys() & retried_rubrics:
+                    feedback.minimum_corrections.setdefault(key, feedback.rubric_corrections.pop(key))
+                retried_rubrics.update(feedback.rubric_corrections)
+                corrections.update(feedback.rubric_corrections)
+                minimum_corrections = rejected_minima | feedback.minimum_corrections
+                for key in minimum_corrections:
+                    minima.pop(key, None)
+                rejected = corrections.keys() | minimum_corrections.keys()
+                accepted.update((key, obj) for key, obj in objectives.items() if key not in rejected)
+                if not rejected:
                     return Blueprint(objectives=[accepted[key] for key in requirements])
                 last_error = ValueError("Blueprint rubric did not match one or more JD requirements")
-                event("blueprint.rubric_rejected", count=len(corrections))
+                event("blueprint.rubric_rejected", count=len(rejected))
             except (ValidationError, ValueError) as exc:
                 last_error = exc
             logger.warning("Invalid blueprint batch (attempt %s/%s): %s",
@@ -298,10 +472,108 @@ class BlueprintBuilder:
             raise ValueError(str(last_error)) from last_error
         raise last_error
 
+    def _reference_outcomes(self, payload: dict) -> dict[str, list[JDOutcome]]:
+        extract = getattr(self.provider, "extract_blueprint_outcomes", None)
+        tasks = {key: {**req, "explicit_task_outcomes": payload["explicit_task_outcomes"].get(key, [])}
+                 for key, req in payload["requirements"].items() if not req["inferred"]}
+        if not tasks or not callable(extract):
+            return {}
+        context = {"requirements": tasks, "role_title": payload.get("role_title", "")}
+        for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
+            try:
+                return jd_outcomes_by_id(extract(encode_context(context)), tasks)
+            except (ValidationError, ValueError) as error:
+                if attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS:
+                    raise ValueError("Could not establish all source-backed JD outcomes") from error
+                context["validation_error"] = str(error)
+        raise AssertionError("Unreachable JD outcome extraction state")
+
+    def _draft_and_review(self, payload, pending, minima, *, final_attempt: bool):
+        if not pending:
+            return {}, {}, BlueprintReview()
+        payload["task_minima"] = {key: minima[key] for key in pending if key in minima}
+        objectives, corrections = self._ground_batch(payload, pending, final_attempt=final_attempt)
+        scope_issues = self._objective_corrections(payload["explicit_task_outcomes"], pending, objectives)
+        rejected = corrections.keys() | scope_issues.minimum_corrections.keys() | scope_issues.rubric_corrections.keys()
+        reviewable = {key: obj for key, obj in objectives.items() if key not in rejected}
+        feedback = self._review_batch(payload, reviewable)
+        feedback.rubric_corrections.update(scope_issues.rubric_corrections)
+        for key, issue in scope_issues.minimum_corrections.items():
+            target = feedback.minimum_corrections if key in minima else feedback.rubric_corrections
+            target[key] = issue
+        return objectives, corrections, feedback
+
+    def _prepare_task_minima(self, payload, tasks, feedback) -> tuple[dict[str, TaskMinimum], dict[str, str]]:
+        prepare = getattr(self.provider, "prepare_task_minima", None)
+        if not tasks or not callable(prepare):
+            return {}, {}
+        payload["minimum_corrections"] = feedback
+        minima = prepare(encode_context(payload))
+        by_id = {item.requirement_id: item for item in minima}
+        if len(by_id) != len(minima) or by_id.keys() != tasks.keys():
+            raise ValueError("Task minima must cover each requested task exactly once")
+        rejected = {}
+        for key, minimum in tuple(by_id.items()):
+            try:
+                self._validate_task_minimum(minimum, tasks[key], payload)
+            except ValueError as error:
+                rejected[key] = str(error)
+                by_id.pop(key)
+        event("blueprint.task_minima_prepared", count=len(by_id))
+        return by_id, rejected
+
+    @staticmethod
+    def _validate_task_minimum(minimum: TaskMinimum, task: GroundedRequirement, payload: dict) -> None:
+        key = minimum.requirement_id
+        spans = [task["description"], *task["jd_evidence_spans"]]
+        reference = payload["jd_outcomes"].get(key)
+        expected = [item.outcome for item in reference] if reference else payload["explicit_task_outcomes"].get(key)
+        if expected and len(expected) != len(minimum.outcomes):
+            raise ValueError(f"Draft one minimum per JD outcome, in order: {'; '.join(expected)}")
+        target_depth = payload["explicit_target_depths"].get(key)
+        if target_depth is not None and minimum.depth != target_depth:
+            raise ValueError(f"Use target depth L{target_depth} for this explicit JD action and align the evidence with it.")
+        can_code = key in payload["coding_eligible_requirements"]
+        for outcome in minimum.outcomes:
+            if not any(outcome.source in span for span in spans):
+                raise ValueError("Task minimum requires a verbatim excerpt from its own requirement")
+            if len(outcome.modes) != len(set(outcome.modes)):
+                raise ValueError("Task minimum contains duplicate modes")
+            if Mode.CODING in outcome.modes and not can_code:
+                raise ValueError("Task minimum requires code without a supported code deliverable")
+            source_action = task["description"] if len(minimum.outcomes) == 1 else outcome.source
+            source_mode = explicit_outcome_mode(source_action, can_code=can_code)
+            action_mode = explicit_outcome_mode(outcome.action, can_code=can_code)
+            if source_mode and action_mode and source_mode != action_mode and source_action == task["description"]:
+                raise ValueError(f"Keep the criterion action grounded in the JD's {source_mode.value} outcome.")
+            required_mode = action_mode or source_mode
+            if required_mode and outcome.modes != [required_mode]:
+                raise ValueError(f"Use only {required_mode.value} for the explicitly scoped outcome: {outcome.action}")
+
+    def _review_batch(self, payload: dict, objectives: dict[str, Objective]) -> BlueprintReview:
+        review = getattr(self.provider, "review_blueprint", None)
+        if not callable(review) or not objectives:
+            return BlueprintReview()
+        minima = payload["task_minima"]
+        reviewed = review(encode_context({
+            "role_title": payload.get("role_title", ""),
+            "jd_domain_summary": payload.get("jd_domain_summary", ""),
+            "entries": [{"requirement": payload["requirements"][key], "objective": obj,
+                         "explicit_task_outcomes": payload["explicit_task_outcomes"].get(key, []),
+                         "jd_outcomes": payload["jd_outcomes"].get(key, []),
+                         "task_minimum": minima.get(key)} for key, obj in objectives.items()],
+        }), tuple(objectives))
+        feedback = reviewed if isinstance(reviewed, BlueprintReview) else BlueprintReview(rubric_corrections=reviewed)
+        if (feedback.rubric_corrections.keys() | feedback.minimum_corrections.keys()) - objectives.keys():
+            raise ValueError("Blueprint reviewer returned an unknown requirement")
+        for key in feedback.minimum_corrections.keys() - minima.keys():
+            feedback.rubric_corrections[key] = feedback.minimum_corrections.pop(key)
+        return feedback
+
     @staticmethod
     def _pending_blueprint_payload(base, pending, corrections, last_error) -> dict:
         payload = dict(base)
-        for field in ("requirements", "task_intent_modes", "explicit_design_depths"):
+        for field in ("requirements", "task_intent_modes", "explicit_target_depths", "explicit_task_outcomes", "jd_outcomes"):
             payload[field] = {key: value for key, value in base[field].items() if key in pending}
         payload["coding_eligible_requirements"] = [key for key in base["coding_eligible_requirements"] if key in pending]
         payload.pop("open_draft_recovery_design", None)
@@ -315,19 +587,74 @@ class BlueprintBuilder:
         return payload
 
     @staticmethod
-    def _objective_corrections(payload, pending, objectives) -> dict[str, str]:
+    def _objective_corrections(outcomes, pending, objectives) -> BlueprintReview:
         problems = {}
+        anchors = {}
         for key, objective in objectives.items():
             task = pending[key]["description"]
-            target = " ".join(f"{c.expected_evidence} {c.at_target}" for c in objective.criteria if c.essential)
-            if key in payload["explicit_design_depths"] and objective.target_depth != 4:
-                problems[key] = "The JD explicitly asks for design and trade-offs. Draft and justify an L4 rubric."
-            elif (diagnosis_only(task) and any(criterion.essential and asks_for_remediation(criterion.description)
-                          for criterion in objective.criteria)):
-                problems[key] = "The JD asks only for diagnosis. Remove a separate required fix or prevention criterion."
+            essential = {index for index, item in enumerate(objective.criteria) if item.essential}
+            covered = {index for mode in objective.suitable_modes
+                       for index in (mode.criterion_indices or range(len(objective.criteria)))}
+            criteria = [item for item in objective.criteria if item.essential]
+            target = " ".join(f"{c.expected_evidence} {c.at_target}" for c in criteria)
+            minimum = " ".join(f"{c.description} {c.at_target}" for c in criteria)
+            if key in outcomes and len(essential) != len(outcomes[key]):
+                problems[key] = "Use exactly one essential criterion per listed explicit_task_outcomes item."
+            elif pending[key]["has_task"] and not essential <= covered:
+                problems[key] = "Every essential criterion must be covered by a suitable mode."
+            elif diagnosis_only(task) and _REMEDIATION.search(minimum):
+                problems[key] = "The JD asks only for diagnosis. Require a cause grounded in evidence; remove fix or prevention."
+            elif diagnosis_only(task) and objective.extension_depth and any(_REMEDIATION.search(c.above_target) for c in criteria):
+                anchors[key] = "Keep the advanced anchor on comparing competing causes or verifying the diagnosis."
             elif "http 400" in task.casefold() and not _ERROR_BODY.search(task) and _ERROR_BODY.search(target):
                 problems[key] = "Require HTTP 400 as specified. Treat response body, annotations and error payload as examples."
-        return problems
+            elif _DEFECT_TRACKING_TASK.search(task) and not _DEFECT_TRACKING_OUTCOME.search(minimum):
+                problems[key] = "Keep separate criteria for writing a defect report and tracking its status."
+            elif _SQL_OPTIMIZATION.search(task) and not _SQL_OPTIMIZATION_METHOD.search(task) and (
+                _SQL_OPTIMIZATION_METHOD.search(_ILLUSTRATION.sub("", minimum)) or _PERFORMANCE_CAUSE.search(minimum)
+            ):
+                problems[key] = "Assess a justified query improvement preserving results; leave method and diagnosis open."
+            elif _SQL_OPTIMIZATION.search(task) and not _SQL_OPTIMIZATION_METHOD.search(task) and (
+                objective.extension_depth and any(
+                    _SQL_OPTIMIZATION_METHOD.search(_ILLUSTRATION.sub("", c.above_target)) for c in criteria
+                )
+            ):
+                anchors[key] = "Accept equivalent ways to improve the query in the advanced anchor."
+            elif _CI_STABILITY.search(task) and not _PERFORMANCE_CAUSE.search(task) and _PERFORMANCE_CAUSE.search(minimum):
+                problems[key] = "Assess a concrete way to keep CI tests stable. Do not require root-cause diagnosis."
+            elif _OPERATIONAL_ASSESSMENT.search(task) and not _REQUIRED_TEST_ARTIFACT.search(task) and (
+                _REQUIRED_TEST_ARTIFACT.search(target)
+            ):
+                problems[key] = "Accept the observed result as evidence. A screenshot or video is not required."
+            elif not _EXPLANATION_TASK.search(task) and any(
+                requests_code(c.description) and _EXTRA_CODE_ARTIFACT.search(c.at_target) for c in criteria
+            ):
+                problems[key] = "Grade the authored artifact by its behavior. Do not require separate instructions or prose."
+            elif _DISPLAY_SIZES.search(task) and not _DISPLAY_SIZE_QUOTA.search(task) and _DISPLAY_SIZE_QUOTA.search(target):
+                problems[key] = "Check layout at the sizes supplied by the exercise, without prescribing an extra numeric quota."
+            elif _ACCESSIBILITY_TASK.search(task) and not _ACCESSIBLE_STATUS.search(task) and (
+                _ACCESSIBLE_STATUS.search(_ILLUSTRATION.sub("", target))
+            ):
+                problems[key] = "Grade accessibility requirements relevant to the given UI, without a mandatory status announcement."
+            elif _ACCESSIBILITY_TASK.search(task) and not _ACCESSIBILITY_TOOL_CHECK.search(task) and any(
+                _ACCESSIBILITY_TOOL_CHECK.search(c.above_target) for c in criteria if objective.extension_depth
+            ):
+                anchors[key] = "Evaluate improved accessibility behavior and accept equivalent ways to demonstrate it."
+            elif _CODED_TEST.search(task) and not _TEST_STRUCTURE.search(task) and any(
+                _TEST_STRUCTURE.search(_ILLUSTRATION.sub("", c.above_target)) for c in criteria if objective.extension_depth
+            ):
+                anchors[key] = "Accept any equivalent way to make the test more robust or reusable."
+            elif _ALTERNATIVE.search(task) and not _COMPARE.search(task) and any(
+                _COMPARE.search(c.below_target) and not _COMPARE.search(c.at_target) for c in criteria
+            ):
+                anchors[key] = "An allowed alternative can meet the target on its own. Align the below-target anchor."
+            elif _PICK_ONE.search(task) and objective.extension_depth and any(
+                _MULTIPLE_OPTIONS.search(c.above_target) for c in criteria
+            ):
+                anchors[key] = "For the extension, go deeper on the candidate's chosen option only."
+            elif _CLARIFY_AND_COLLECT.search(task) and not _USE_FEEDBACK.search(task) and _USE_FEEDBACK.search(target):
+                problems[key] = "Assess obtaining and recording feedback. Do not require deciding how to use it."
+        return BlueprintReview(minimum_corrections=problems, rubric_corrections=anchors)
 
     def _open_draft_recovery_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
         objective = Objective(
@@ -370,6 +697,72 @@ class BlueprintBuilder:
         self._ground(objective, requirement)
         return objective
 
+    def _open_query_optimization_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
+        correct = "Truy vấn chạy được và trả đúng tập kết quả theo các điều kiện của đề."
+        improve = "Đưa ra một thay đổi có căn cứ giúp truy vấn hiệu quả hơn và giữ nguyên kết quả đúng."
+        objective = Objective(
+            requirement_id=key, skill_id=requirement["skill_id"], claim=requirement["description"],
+            target_depth=3, depth_basis="TASK_INTERPRETATION", depth_evidence_spans=[requirement["description"]],
+            depth_rationale="Nhiệm vụ yêu cầu viết truy vấn đúng và phân tích một cách cải thiện hiệu năng.",
+            extension_depth=4 if self.policy.allow_extension_probes else None,
+            estimated_seconds=default_estimated_seconds(Mode.CODING),
+            suitable_modes=[SuitableMode(mode=Mode.CODING), SuitableMode(mode=Mode.DEBUGGING, criterion_indices=[1])],
+            criteria=[
+                Criterion(description="Viết truy vấn SQL cho kết quả theo yêu cầu.", expected_evidence=correct,
+                          at_target=correct, below_target="Truy vấn không chạy được hoặc trả kết quả sai điều kiện.",
+                          above_target="Giữ kết quả đúng khi xử lý thêm một ca biên và giải thích vì sao ngữ nghĩa được bảo toàn."),
+                Criterion(description="Tối ưu truy vấn mà vẫn giữ kết quả đúng.", expected_evidence=improve,
+                          at_target=improve, below_target="Thay đổi làm sai kết quả hoặc thiếu căn cứ về cải thiện hiệu năng.",
+                          above_target="So sánh lợi ích và đánh đổi của các cách tối ưu tương đương dựa trên dữ kiện của đề."),
+            ],
+        )
+        self._ground(objective, requirement)
+        return objective
+
+    def _manual_test_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
+        task = requirement["description"].casefold()
+        criteria = [self._manual_test_criterion(surface) for surface in ("web", "API") if surface.casefold() in task]
+        return self._application_rubric(key, requirement, criteria)
+
+    @staticmethod
+    def _manual_test_criterion(surface: str) -> Criterion:
+        target = f"Thực hiện các bước của ca kiểm thử {surface} và đối chiếu kết quả quan sát với kết quả mong đợi."
+        return Criterion(
+            description=f"Thực thi ca kiểm thử thủ công cho {surface}.", expected_evidence=target, at_target=target,
+            below_target="Bỏ qua thao tác cần thiết hoặc kết luận mà chưa đối chiếu kết quả quan sát với kỳ vọng.",
+            above_target=(
+                "So sánh bằng chứng từ ca gốc và một biến thể chỉ đổi một điều kiện. "
+                "Chỉ ra điều kiện nào làm hành vi thay đổi hoặc giải thích vì sao kết luận kiểm thử vẫn giữ nguyên."
+            ),
+        )
+
+    def _pipeline_application_rubric(self, key: str, requirement: GroundedRequirement) -> Objective:
+        target = (
+            "Cho thấy một bước trong luồng được giao xử lý dữ liệu đầu vào đã cho như thế nào, "
+            "và xác định kết quả đầu ra đúng với yêu cầu và vị trí của bước đó trong luồng."
+        )
+        criterion = Criterion(
+            description="Áp dụng một bước xử lý vào dữ liệu cụ thể trong luồng được giao.",
+            expected_evidence=target, at_target=target,
+            below_target="Chỉ gọi tên hoặc giải thích bước xử lý chung chung, hay đưa ra đầu ra sai với dữ liệu đề cho.",
+            above_target=(
+                "Dựa trên dữ liệu mẫu, giải thích bằng kết quả cụ thể vì sao thay đổi một điều kiện xử lý "
+                "sẽ ảnh hưởng đến đầu ra hoặc vì sao đầu ra vẫn đúng."
+            ),
+        )
+        return self._application_rubric(key, requirement, [criterion])
+
+    def _application_rubric(self, key: str, requirement: GroundedRequirement, criteria: list[Criterion]) -> Objective:
+        objective = Objective(
+            requirement_id=key, skill_id=requirement["skill_id"], claim=requirement["description"],
+            target_depth=2, depth_basis="TASK_INTERPRETATION", depth_evidence_spans=[requirement["description"]],
+            depth_rationale="Nhiệm vụ yêu cầu thực hiện thao tác cụ thể và đối chiếu kết quả với dữ kiện của đề.",
+            extension_depth=3 if self.policy.allow_extension_probes else None,
+            suitable_modes=[SuitableMode(mode=Mode.TECHNICAL_EXPLANATION)], criteria=criteria,
+        )
+        self._ground(objective, requirement)
+        return objective
+
     def _ground_batch(
         self, payload: dict, pending: dict[str, GroundedRequirement], *, final_attempt: bool,
     ) -> tuple[dict[str, Objective], dict[str, str]]:
@@ -382,6 +775,24 @@ class BlueprintBuilder:
         for item in draft.objectives:
             requirement = pending[item.requirement_id]
             objective = Objective.model_validate(item.model_dump() | {"claim": requirement["description"]})
+            minimum = payload["task_minima"].get(item.requirement_id)
+            if minimum:
+                if len(objective.criteria) != len(minimum.outcomes) or not all(c.essential for c in objective.criteria):
+                    corrections[item.requirement_id] = "Draft exactly one essential criterion per locked outcome, in order."
+                    continue
+                self._apply_task_minimum(objective, minimum)
+            depth = None if minimum else explicit_task_depth(
+                objective.claim, payload["task_intent_modes"].get(item.requirement_id, []),
+            )
+            if depth is not None:
+                target_depth, rationale = depth
+                objective.target_depth = target_depth
+                objective.depth_basis = "TASK_INTERPRETATION"
+                objective.depth_rationale = rationale
+                objective.depth_evidence_spans = [objective.claim]
+                extension = objective.extension_depth
+                if extension is not None and extension <= target_depth and extension != 4:
+                    objective.extension_depth = None  # L4 may retain a distinct stretch anchor at L4.
             try:
                 self._ground(objective, requirement)
             except DepthProvenanceError:
@@ -400,7 +811,24 @@ class BlueprintBuilder:
             objectives[item.requirement_id] = objective
         return objectives, corrections
 
-    def validate(self, blueprint: Blueprint, skills: list[InterviewSkill]) -> Blueprint:
+    @staticmethod
+    def _apply_task_minimum(objective: Objective, minimum: TaskMinimum) -> None:
+        objective.target_depth = minimum.depth
+        objective.depth_basis = "TASK_INTERPRETATION"
+        objective.depth_rationale = minimum.depth_rationale
+        objective.depth_evidence_spans = list(dict.fromkeys(outcome.source for outcome in minimum.outcomes))
+        extension = objective.extension_depth
+        if extension is not None and extension <= minimum.depth and extension != 4:
+            objective.extension_depth = None
+        modes: dict[Mode, list[int]] = {}
+        for index, (criterion, outcome) in enumerate(zip(objective.criteria, minimum.outcomes, strict=True)):
+            criterion.description = outcome.action
+            criterion.expected_evidence = criterion.at_target = outcome.evidence
+            for mode in outcome.modes:
+                modes.setdefault(mode, []).append(index)
+        objective.suitable_modes = [SuitableMode(mode=mode, criterion_indices=indices) for mode, indices in modes.items()]
+
+    def validate(self, blueprint: Blueprint, skills: list[InterviewSkill], *, reuse_saved: bool = False) -> Blueprint:
         requirements = requirements_for(skills)
         # Drop ephemeral synthesized behavioral objectives if persisted in a legacy profile blueprint.
         filtered = [
@@ -413,10 +841,10 @@ class BlueprintBuilder:
         if len(ids) != len(set(ids)) or set(ids) != set(requirements):
             raise ValueError("Blueprint must cover every requirement exactly once")
         for objective in blueprint.objectives:
-            self._ground(objective, requirements[objective.requirement_id])
+            self._ground(objective, requirements[objective.requirement_id], reuse_saved=reuse_saved)
         return blueprint
 
-    def _ground(self, objective: Objective, requirement: GroundedRequirement) -> None:
+    def _ground(self, objective: Objective, requirement: GroundedRequirement, *, reuse_saved: bool = False) -> None:
         if objective.skill_id != requirement["skill_id"]:
             raise ValueError("Blueprint changed the requirement skill")
         objective.objective_id = str(uuid5(NAMESPACE_URL, objective.requirement_id))
@@ -426,10 +854,12 @@ class BlueprintBuilder:
         if not self.policy.allow_extension_probes:
             objective.extension_depth = None
         ground_depth(objective, requirement, self.policy)
-        self._validate_modes(objective, requirement)
+        self._validate_modes(objective, requirement, reuse_saved=reuse_saved)
         self._ground_criteria(objective)
 
-    def _validate_modes(self, objective: Objective, requirement: GroundedRequirement) -> None:
+    def _validate_modes(
+        self, objective: Objective, requirement: GroundedRequirement, *, reuse_saved: bool = False,
+    ) -> None:
         if len({item.mode for item in objective.suitable_modes}) != len(objective.suitable_modes):
             raise ValueError("Duplicate suitable modes")
         for item in objective.suitable_modes:
@@ -444,6 +874,11 @@ class BlueprintBuilder:
         if eligible and requirement["has_task"]:
             task_modes.append(Mode.CODING)
         if task_modes and not any(item.mode in task_modes for item in objective.suitable_modes):
+            if (reuse_saved and task_modes == [Mode.TECHNICAL_EXPLANATION] and _FOUNDATION.search(objective.claim)
+                    and [item.mode for item in objective.suitable_modes] == [Mode.DESIGN]):
+                # Older blueprints used hypothetical design for general familiarity with a technology.
+                objective.suitable_modes[0].mode = Mode.TECHNICAL_EXPLANATION
+                return
             raise ValueError("Suitable modes do not cover the JD task intent")
 
     @staticmethod

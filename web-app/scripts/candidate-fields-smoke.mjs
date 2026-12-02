@@ -64,9 +64,10 @@ try {
     if (request.method() === 'OPTIONS') return send({});
     if (url.pathname.endsWith('/interview')) return send({}, 404);
     if (url.pathname === '/api/auth/me') return send({ username: 'Test', role: 'USER' });
-    if (url.pathname.endsWith('/analyze-gap')) return send({
+    if (url.pathname.endsWith('/analysis')) return send({
       analysis_id: 'candidate', skills, report: { matching_score: audit.matching_score, degraded },
     });
+    if (url.pathname === '/api/v1/application-profiles/drafts') return send([]);
     if (url.pathname === '/api/v1/resumes' || url.pathname === '/api/v1/job-descriptions') return send([]);
     if (url.pathname === '/api/v1/sessions/user') return send([]);
     if (url.pathname === '/api/v1/application-profiles/candidate/documents') {
@@ -117,7 +118,7 @@ try {
     return `${row} + [role="region"]`;
   };
   await page.setViewport({ width: 1365, height: 1000 });
-  await visit('/interview/new?sessionId=candidate');
+  await visit('/interview/new?profileId=candidate');
   await checkAnalysis();
   await page.screenshot({ path: '.next/candidate-analysis-desktop.png', fullPage: true });
   await page.setViewport({ width: 390, height: 844 });

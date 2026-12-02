@@ -37,7 +37,7 @@ class BrowserPushTest {
         var publicKey = base64.encodeToString(Utils.encode((ECPublicKey) pair.getPublic()));
         var privateKey = base64.encodeToString(Utils.encode((org.bouncycastle.jce.interfaces.ECPrivateKey) pair.getPrivate()));
         var sender = new BrowserPush(new ObjectMapper(), publicKey, privateKey, "mailto:test@example.org");
-        var delivery = new PushDeliveries.Delivery(UUID.randomUUID(), UUID.randomUUID(), 1, "session",
+        var delivery = new PushDeliveries.Delivery(UUID.randomUUID(), UUID.randomUUID(), 1, "profile",
                 endpoint, publicKey, base64.encodeToString(new byte[16]));
         var http = sender.request(delivery);
         assertThat(http.headers().firstValue("Authorization").orElseThrow()).startsWith("vapid ");
@@ -47,11 +47,16 @@ class BrowserPushTest {
     }
 
     @Test void optInAfterCompletionIsIdempotentAndExpiredDevicesAreRemoved() throws Exception {
-        UUID session = UUID.randomUUID();
+        UUID profile = UUID.randomUUID();
+        UUID resume = UUID.randomUUID();
+        UUID jd = UUID.randomUUID();
         UUID job = UUID.randomUUID();
-        db.update("INSERT INTO interview_sessions(id,user_id) VALUES (?,?)", session, owner);
-        db.update("INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status) VALUES (?,?,?,'hash','SUCCEEDED')",
-                job, session, owner);
+        db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
+        db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
+        db.update("INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title) VALUES (?,?,'DRAFT',?,?,'Draft','Backend')",
+                profile, owner, resume, jd);
+        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status) VALUES (?,?,?,'hash','SUCCEEDED')",
+                job, profile, owner);
         var sender = mock(BrowserPush.class);
         when(sender.publicKey()).thenReturn("configured");
         var subscriptions = new PushSubscriptions(db, sender);

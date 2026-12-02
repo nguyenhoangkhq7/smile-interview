@@ -22,6 +22,7 @@ PAIR_CACHE_DIR = _PACKAGE_ROOT / "data/cache/stage6b3_live"
 CANONICAL_MAPPING_PATH = _PACKAGE_ROOT / "docs/verification/stage6d2r/canonical_pair_label_mapping.json"
 COHORT_MANIFEST_PATH = _PACKAGE_ROOT / "docs/verification/stage6c3a/cohort100_manifest.json"
 DSPY_EXTRACTOR_VERSION = "explicit_dspy_v1"
+SUPPORTED_DSPY_EXTRACTOR_VERSIONS = frozenset({DSPY_EXTRACTOR_VERSION, "dspy_explicit_v1"})
 
 
 class CachedExtractionService:
@@ -171,13 +172,13 @@ class CachedExtractionService:
         """Avoid serving pre-DSPy extraction records after the new extractor is enabled."""
         if not settings.MATCHING_CV_DSPY_EXPLICIT_ENABLED:
             return True
-        if payload.get("extractor_version") == DSPY_EXTRACTOR_VERSION:
+        if payload.get("extractor_version") in SUPPORTED_DSPY_EXTRACTOR_VERSIONS:
             return True
         documents = [payload.get("cv"), payload.get("jd")]
         return bool(documents) and all(
             isinstance(document, dict)
             and document.get("explicit", {}).get("extraction_meta", {}).get("schema_version")
-            == DSPY_EXTRACTOR_VERSION
+            in SUPPORTED_DSPY_EXTRACTOR_VERSIONS
             for document in documents
         )
 

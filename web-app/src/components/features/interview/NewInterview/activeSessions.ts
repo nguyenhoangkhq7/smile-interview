@@ -1,4 +1,5 @@
 import type { SessionHistoryItem } from '@/services/historyService';
+import type { ApplicationDraft } from '@/services/applicationProfiles';
 
 export type SessionStage = 'UPLOADED' | 'ASSESSED' | 'INTERVIEWING';
 export type SessionKind = 'draft' | 'interview';
@@ -40,10 +41,28 @@ function normalizeText(value?: string | null): string {
   return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-export function classifyActiveSessions(sessions: readonly SessionHistoryItem[]): ActiveSession[] {
-  return sessions
+export function classifyActiveSessions(
+  sessions: readonly SessionHistoryItem[],
+  drafts: readonly ApplicationDraft[] = []
+): ActiveSession[] {
+  const draftItems: ActiveSession[] = drafts.map((d) => ({
+    sessionId: d.id,
+    kind: 'draft',
+    roleTitle: d.roleTitle,
+    cvFilename: d.cvFilename || 'cv_text.txt',
+    jdFilename: d.jdTitle || 'jd_text.txt',
+    status: 'Not started',
+    date: d.createdAt,
+    hasAssessment: d.analyzed,
+    hasQuestions: false,
+    stage: d.analyzed ? 'ASSESSED' : 'UPLOADED',
+    answeredCount: 0,
+    totalQuestions: 0,
+    canDelete: true,
+  }));
+
+  const sessionItems = sessions
     .filter((s) => ['Not started', 'In progress'].includes(s.status))
-    .sort((a, b) => timestampOf(b.date) - timestampOf(a.date))
     .flatMap<ActiveSession>((s) => {
       const hasAssessment = Boolean(s.skillGapResults && s.skillGapReport);
       const questions = s.questions || [];
@@ -104,6 +123,9 @@ export function classifyActiveSessions(sessions: readonly SessionHistoryItem[]):
         },
       ];
     });
+
+  return (draftItems.length ? sessionItems.concat(draftItems) : sessionItems)
+    .sort((a, b) => timestampOf(b.date) - timestampOf(a.date));
 }
 
 export function hasDistinctJdLabel(roleTitle?: string | null, jdFilename?: string | null): boolean {

@@ -10,11 +10,9 @@ import fit.iuh.modules.evidence.InterviewTurnRepository;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionAnalysis;
 import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.impl.SessionServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -34,14 +32,13 @@ import static org.mockito.Mockito.when;
 
 class SessionServiceImplTest {
     private final SessionRepository sessions = mock(SessionRepository.class);
-    private final SessionAnalysisRepository analyses = mock(SessionAnalysisRepository.class);
     private final ProfileRubricSyncService rubricSync = mock(ProfileRubricSyncService.class);
     private final ResumeRepository resumes = mock(ResumeRepository.class);
     private final JobDescriptionRepository jds = mock(JobDescriptionRepository.class);
     private final InterviewTurnRepository turns = mock(InterviewTurnRepository.class);
     private final EvidenceJson json = new EvidenceJson(new ObjectMapper());
     private final SessionServiceImpl service = new SessionServiceImpl(
-            sessions, analyses, rubricSync, resumes, jds, turns, json);
+            sessions, rubricSync, resumes, jds, turns, json);
 
     @Test
     void getSessionsByUserNormalizesUploadDraftsAndPropagatesRunAndCompany() {
@@ -84,8 +81,6 @@ class SessionServiceImplTest {
 
         when(sessions.findActiveUserSessionsOrderByCreatedAtDesc(userId))
                 .thenReturn(List.of(staleDraft, activeV2));
-        when(analyses.findAllById(List.of(draftId))).thenReturn(List.of(
-                SessionAnalysis.builder().sessionId(draftId).skillGapJson("[]").gapReportJson("{}").build()));
         when(rubricSync.reconstructSkillsNode(profileId)).thenReturn((ArrayNode) json.read("[]"));
 
         var result = service.getSessionsByUser(userId);

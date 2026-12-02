@@ -1,5 +1,8 @@
 import datetime
+import json
+import logging
 import threading
+from collections import defaultdict
 from typing import List, Dict, Optional, Tuple, Protocol
 from pydantic import BaseModel
 from app.provider_routing import ProviderUnavailable
@@ -9,6 +12,8 @@ from skill_gap.domain.models import ExtractedCVSkill, SpanMapping, JobBlock, Pro
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
 from skill_gap.services.structured_logger import global_audit_logger, SkillAuditLog
+
+logger = logging.getLogger(__name__)
 
 class ProficiencyEstimating(Protocol):
     """
@@ -83,20 +88,9 @@ class ProficiencyEstimator:
         if not uncached_spans:
             return pre_analyzed + cached_analyses
 
-        spans_text = "\n".join([f"- {s}" for s in uncached_spans])
-        prompt = f"""
-Analyze the following evidence spans for the skill "{skill.skill_id}".
-For each span, determine its richness label:
-- RICH_CONTEXT: The span describes actual project context, practical tasks, or system application.
-- LIST_ONLY: The span is just a comma-separated or bulleted keyword list of skills without project context.
-- AMBIGUOUS: Unclear if it's applied in a real project or just mentioned.
-
-Spans:
-{spans_text}
-"""
         try:
-            llm_result = self.llm_client.complete(prompt, SpanAnalysisList)
-            matched = self._cache_analyses(uncached_spans, llm_result.analyses)
+            analysis = self._request_richness(skill.skill_id, uncached_spans)
+            matched = self._cache_analyses(uncached_spans, analysis)
             return pre_analyzed + cached_analyses + matched
         except ProviderUnavailable:
             raise
@@ -110,13 +104,44 @@ Spans:
             ]
             return pre_analyzed + cached_analyses + fallback
 
-    def _cache_analyses(self, spans: List[str], analyses: List[SpanRichness]) -> List[SpanRichness]:
-        by_span = {analysis.span: analysis for analysis in analyses}
+    def _classify_spans(self, skill_ids: str, spans: List[str]) -> Dict[str, SpanRichness]:
+        by_id = {f"span_{i}": span for i, span in enumerate(spans, 1)}
+        output = self.llm_client.complete(
+            f'Analyze CV evidence for skill "{skill_ids}". Label concrete project work RICH_CONTEXT, '
+            "bare keywords or generic claims LIST_ONLY, and unclear or peripheral work AMBIGUOUS. "
+            "Return one analysis per input ID and set the span field to that ID.\n\n"
+            f"Spans:\n{json.dumps(by_id, ensure_ascii=False)}",
+            SpanAnalysisList,
+        )
+        # Older LLM adapters may echo the quote, with line wrapping changed.
+        by_quote = {" ".join(span.split()): span for span in spans}
+        labels = defaultdict(set)
+        for entry in output.analyses:
+            source = by_id.get(entry.span) or by_quote.get(" ".join(entry.span.split()))
+            if source is not None:
+                labels[source].add(entry.richness_label)
+        return {
+            span: SpanRichness(span=span, richness_label=next(iter(values)))
+            for span, values in labels.items() if len(values) == 1
+        }
+
+    def _request_richness(self, skill_ids: str, spans: List[str]) -> Dict[str, SpanRichness]:
+        analyses = self._classify_spans(skill_ids, spans)
+        pending = [span for span in spans if span not in analyses]
+        if pending:
+            try:
+                analyses.update(self._classify_spans(skill_ids, pending))
+            except Exception as error:
+                logger.warning("Richness retry failed for %d CV spans (%s)", len(pending), type(error).__name__)
+        return analyses
+
+    def _cache_analyses(self, spans: List[str], by_span: Dict[str, SpanRichness]) -> List[SpanRichness]:
         with self._cache_lock:
             for span in spans:
                 if span in by_span:
+                    self._degraded_spans.discard(span)
                     self._span_cache[span] = by_span[span]
-                else:
+                elif span not in self._span_cache or span in self._degraded_spans:
                     self._degraded_spans.add(span)
                     self._span_cache[span] = SpanRichness(span=span, richness_label=RichnessLabel.LIST_ONLY)
             return [self._span_cache[span] for span in spans]
@@ -141,35 +166,21 @@ Spans:
         with self._cache_lock:
             for sk in skills:
                 for sp in sk.evidence_spans:
-                    if sp in assigned_spans_set and sp not in self._span_cache and sp not in seen:
+                    if sp in assigned_spans_set and sp not in seen and (
+                        sp not in self._span_cache or sp in self._degraded_spans
+                    ):
                         seen.add(sp)
                         unique_uncached_spans.append(sp)
 
         if unique_uncached_spans:
             skill_ids_str = ", ".join(s.skill_id for s in skills)
-            spans_text = "\n".join([f"- {s}" for s in unique_uncached_spans])
-            prompt = f"""
-Analyze the following evidence spans for the skill "{skill_ids_str}".
-For each span, determine its richness label:
-- RICH_CONTEXT: The span describes actual project context, practical tasks, or system application.
-- LIST_ONLY: The span is just a comma-separated or bulleted keyword list of skills without project context.
-- AMBIGUOUS: Unclear if it's applied in a real project or just mentioned.
-
-Spans:
-{spans_text}
-"""
             try:
-                llm_result = self.llm_client.complete(prompt, SpanAnalysisList)
-                self._cache_analyses(unique_uncached_spans, llm_result.analyses)
+                analysis = self._request_richness(skill_ids_str, unique_uncached_spans)
+                self._cache_analyses(unique_uncached_spans, analysis)
             except ProviderUnavailable:
                 raise
             except Exception:
-                with self._cache_lock:
-                    self._degraded_spans.update(unique_uncached_spans)
-                    for sp in unique_uncached_spans:
-                        self._span_cache[sp] = SpanRichness(
-                            span=sp, richness_label=RichnessLabel.LIST_ONLY, modifier_score=None
-                        )
+                self._cache_analyses(unique_uncached_spans, {})
 
         return [self.estimate(skill=sk, mappings=mappings, job_blocks=job_blocks) for sk in skills]
 

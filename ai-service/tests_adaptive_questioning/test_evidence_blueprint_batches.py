@@ -7,13 +7,36 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.models import Mode
-from adaptive_questioning.evidence.planning import BlueprintBuilder, requirements_for, task_intent_modes
+from adaptive_questioning.evidence.blueprint_review import RequirementReview, review_feedback
+from adaptive_questioning.evidence.blueprint_scope import RequirementConditions, attach_thresholds, threshold_input
+from adaptive_questioning.evidence.models import BlueprintReview, Mode, TaskMinimum
+from adaptive_questioning.evidence.planning import (
+    BlueprintBuilder, asks_for_remediation, explicit_task_depth, explicit_task_outcomes, requirements_for,
+    task_intent_modes,
+)
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import BlueprintSignature, DSPyAssessmentProvider
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from test_evidence_workflow import ScriptedProvider, skill
+
+
+def criterion_verdict(source, **overrides):
+    return {
+        "criterion": 1, "source": source, "required_depth": 2, "allowed_modes": ["TECHNICAL_EXPLANATION"],
+        "target_ok": True, "anchors_ok": True, "correction": "", "conditions": [],
+    } | overrides
+
+
+def threshold_response(*targets):
+    return {"entries": [{"entry": 1, "criteria": [
+        {"criterion": index, "target_segments": [text], "evidence_segments": []}
+        for index, text in enumerate(targets, 1)
+    ]}]}
+
+
+def supported_condition(index=1):
+    return {"condition": index, "justified": True, "correction": ""}
 
 
 def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
@@ -22,9 +45,32 @@ def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
         "task_id": "optimize", "description": description, "required_level": 3,
         "requirement_kind": "OPTIONAL", "level_basis": "EXPLICIT", "evidence_spans": [description],
     }])]
-    requirements = requirements_for(skills)
-    draft = ScriptedProvider().blueprint(json.dumps({"requirements": requirements})).model_dump(mode="json")
-    lm = dspy.utils.DummyLM([{"blueprint": draft}, {"corrections": []}])
+    standard = {
+        "requirement_id": "postgresql:optimize", "depth": 3,
+        "depth_rationale": "Nhiệm vụ yêu cầu cải thiện truy vấn dựa trên dữ kiện.",
+        "outcomes": [{
+            "action": "Đề xuất cải tiến cho truy vấn đã cho.",
+            "evidence": "Cải tiến có căn cứ làm truy vấn hiệu quả hơn và giữ nguyên kết quả đúng.",
+            "source": description, "modes": ["DEBUGGING"],
+        }],
+    }
+    anchors = {
+        "requirement_id": standard["requirement_id"],
+        "anchors": [{"below_target": "Thay đổi tập kết quả đúng.",
+                     "above_target": "So sánh tác động của hai cải tiến phù hợp."}],
+    }
+    target = standard["outcomes"][0]["evidence"]
+    reference = {"requirement_id": standard["requirement_id"], "outcomes": [
+        {"outcome": description, "source": description},
+    ]}
+    review = {
+        "entry": 1, "coverage_ok": True, "correction": "",
+        "criteria": [criterion_verdict(description, required_depth=3, allowed_modes=["DEBUGGING"],
+                                      conditions=[supported_condition()])],
+        "outcomes": [{"outcome": 1, "criterion": 1, "conditions": [1]}],
+    }
+    lm = dspy.utils.DummyLM([{"entries": [reference]}, {"minima": [standard]}, {"rubrics": [anchors]},
+                             threshold_response(target), {"entries": [review]}])
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm)
     objective = BlueprintBuilder(provider).build(skills).objectives[0]
@@ -42,6 +88,208 @@ def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
     assert {"inferred", "extension_criterion_ids", "rubric_version"}.isdisjoint(objective.model_dump())
     assert objective.jd_evidence_spans == [description]
     assert objective.criteria[0].criterion_id == f"{objective.objective_id}:c1"
+    assert objective.target_depth == 3
+    assert objective.criteria[0].description == standard["outcomes"][0]["action"]
+    assert objective.criteria[0].at_target == standard["outcomes"][0]["evidence"]
+    assert objective.criteria[0].expected_evidence == objective.criteria[0].at_target
+
+
+@pytest.mark.parametrize(("task", "depth", "modes", "repair_depth", "repair_modes", "feedback"), [
+    ("Chẩn đoán nguyên nhân truy vấn trả về bản ghi trùng.", 2, ["DEBUGGING"], 3, ["DEBUGGING"], "L3"),
+    ("Phối hợp với đồng đội để thống nhất yêu cầu.", 2, ["BEHAVIORAL", "DESIGN"], 2, ["BEHAVIORAL"], "BEHAVIORAL"),
+    ("Viết truy vấn SQL cho báo cáo.", 2, ["TECHNICAL_EXPLANATION"], 2, ["CODING"], "CODING"),
+])
+def test_clear_jd_intent_replans_the_minimum_before_drafting(task, depth, modes, repair_depth, repair_modes, feedback):
+    class RetryingMinimum(ScriptedProvider):
+        def __init__(self):
+            super().__init__()
+            self.prepared = []
+            self.drafted = []
+
+        def prepare_task_minima(self, context):
+            self.prepared.append(json.loads(context)["minimum_corrections"])
+            first = len(self.prepared) == 1
+            return [TaskMinimum(
+                requirement_id="sql:main", depth=depth if first else repair_depth,
+                depth_rationale="Áp dụng độ sâu cho hành động đã nêu.",
+                outcomes=[{
+                    "action": task, "evidence": "Cho thấy kết quả của nhiệm vụ dựa trên dữ kiện đã cho.",
+                    "source": task, "modes": modes if first else repair_modes,
+                }],
+            )]
+
+        def blueprint(self, context):
+            self.drafted.append(json.loads(context))
+            return super().blueprint(context)
+
+    provider = RetryingMinimum()
+    skills = [skill("sql", job_tasks=[{
+        "task_id": "main", "description": task, "evidence_spans": [task], "required_level": 2,
+    }])]
+    objective, = BlueprintBuilder(provider).build(skills).objectives
+    assert provider.prepared[0] == {}
+    assert feedback in provider.prepared[1]["sql:main"]
+    assert len(provider.drafted) == 1
+    assert objective.target_depth == repair_depth
+    assert [mode.mode.value for mode in objective.suitable_modes] == repair_modes
+
+
+@pytest.mark.parametrize("broken", ["missing", "duplicate", "scope", "source", "depth", "modes", "target", "anchors"])
+def test_review_requires_affirmative_grounded_verdicts_for_each_criterion(broken):
+    source = "Viết script xuất báo cáo và kiểm tra tệp đầu ra."
+    checks = [
+        criterion_verdict("Viết script", allowed_modes=["CODING"]),
+        criterion_verdict("kiểm tra tệp đầu ra", criterion=2),
+    ]
+    anchors = [
+        {"modes": [mode], "at_target": "Tệp đúng.", "below_target": "Tệp sai.", "essential": True, "conditions": []}
+        for mode in ("CODING", "TECHNICAL_EXPLANATION")
+    ]
+    entry = {"requirement": {"description": source, "jd_evidence_spans": [source], "inferred": False},
+             "target_depth": 2, "criteria": anchors, "jd_outcomes": []}
+    coverage = broken != "scope"
+    if broken == "missing":
+        checks.pop()
+    elif broken == "duplicate":
+        checks[1]["criterion"] = 1
+    elif broken == "source":
+        checks[1]["source"] = "Bắt buộc Python"
+    elif broken == "depth":
+        checks[1]["required_depth"] = 3
+    elif broken == "modes":
+        anchors[1]["modes"].append("DESIGN")
+    elif broken != "scope":
+        checks[1][f"{broken}_ok"] = False
+        checks[1]["correction"] = "Giữ đúng phạm vi của việc kiểm tra tệp."
+    verdict = RequirementReview(entry=1, coverage_ok=coverage, correction="", criteria=checks, outcomes=[])
+    if broken in {"missing", "duplicate"}:
+        with pytest.raises(ValueError, match="every criterion exactly once"):
+            review_feedback([verdict], [entry], ("script:main",))
+        return
+    result = review_feedback([verdict], [entry], ("script:main",))
+    if broken == "anchors":
+        assert "Criterion 2" in result.rubric_corrections["script:main"]
+        assert not result.minimum_corrections
+    else:
+        assert result.minimum_corrections.keys() == {"script:main"}
+        assert not result.rubric_corrections
+
+
+@pytest.mark.parametrize("extra_field", ["at_target", "expected_evidence"])
+def test_omitted_resolution_and_added_threshold_condition_are_both_rejected(extra_field):
+    task = "Chẩn đoán và xử lý sự cố trên nền tảng dữ liệu."
+    diagnosis = "Nêu nguyên nhân có căn cứ từ các log được cho."
+    extra = "Nộp biên bản theo mẫu nội bộ."
+    criterion = {"criterion": 1, "modes": ["DEBUGGING"], "essential": True, "below_target": "Nêu triệu chứng.",
+                 "at_target": diagnosis, "expected_evidence": diagnosis}
+    criterion[extra_field] += f" {extra}"
+    entry = {"requirement": {"description": task, "jd_evidence_spans": [task], "inferred": False},
+             "target_depth": 3, "criteria": [criterion], "jd_outcomes": [
+                 {"outcome": "Chẩn đoán nguyên nhân.", "source": "Chẩn đoán"},
+                 {"outcome": "Thực hiện biện pháp xử lý tương ứng.", "source": "xử lý sự cố"},
+             ]}
+    assert "jd_outcomes" not in threshold_input([entry])
+    target, evidence = ([diagnosis, extra], [diagnosis]) if extra_field == "at_target" else ([diagnosis], [diagnosis, extra])
+    thresholds = RequirementConditions(entry=1, criteria=[
+        {"criterion": 1, "target_segments": target, "evidence_segments": evidence},
+    ])
+    attach_thresholds([entry], [thresholds])
+    unsupported = 2 if extra_field == "at_target" else 3
+    conditions = [supported_condition(index) for index in range(1, 4)]
+    conditions[unsupported - 1]["justified"] = False
+    verdict = RequirementReview(
+        entry=1, coverage_ok=True, correction="",
+        criteria=[criterion_verdict(task, required_depth=3, allowed_modes=["DEBUGGING"], conditions=conditions)],
+        outcomes=[{"outcome": 1, "criterion": 1, "conditions": [1]},
+                  {"outcome": 2, "criterion": 0, "conditions": []}],
+    )
+    correction = review_feedback([verdict], [entry], ("incident:main",)).minimum_corrections["incident:main"]
+    assert "Thực hiện biện pháp xử lý tương ứng." in correction
+    assert extra in correction
+    assert len(explicit_task_outcomes(task)) == 2
+
+
+def test_threshold_extraction_cannot_drop_required_words():
+    entries = [{"criteria": [{"criterion": 1, "at_target": "Complete the task and attach a video.",
+                              "expected_evidence": "Complete the task and attach a video."}]}]
+    thresholds = [RequirementConditions.model_validate(threshold_response("Complete the task.")["entries"][0])]
+    with pytest.raises(ValueError, match="preserve every word"):
+        attach_thresholds(entries, thresholds)
+
+
+def test_mapping_cannot_use_evidence_outside_at_target():
+    task = "Xử lý sự cố."
+    criterion = {"criterion": 1, "modes": ["DEBUGGING"], "essential": True, "below_target": "Nêu triệu chứng.",
+                 "at_target": "Nêu được nguyên nhân.", "expected_evidence": "Áp dụng biện pháp xử lý."}
+    entry = {
+        "requirement": {"description": task, "jd_evidence_spans": [task], "inferred": False},
+        "target_depth": 3, "criteria": [criterion], "jd_outcomes": [{"outcome": task, "source": task}],
+    }
+    attach_thresholds([entry], [RequirementConditions(entry=1, criteria=[{
+        "criterion": 1, "target_segments": [criterion["at_target"]], "evidence_segments": [criterion["expected_evidence"]],
+    }])])
+    verdict = RequirementReview(
+        entry=1, coverage_ok=True, correction="",
+        criteria=[criterion_verdict(task, required_depth=3, allowed_modes=["DEBUGGING"],
+                                    conditions=[supported_condition(1), supported_condition(2)])],
+        outcomes=[{"outcome": 1, "criterion": 1, "conditions": [2]}],
+    )
+    result = review_feedback([verdict], [entry], ("incident:main",))
+    assert task in result.minimum_corrections["incident:main"]
+
+
+@pytest.mark.parametrize("misclassified", [False, True])
+def test_minimum_review_replans_only_the_rejected_task_and_keeps_rubric_only_minima(misclassified):
+    class ReviewingProvider(ScriptedProvider):
+        def __init__(self):
+            super().__init__()
+            self.prepared = []
+            self.reviewed = []
+
+        def prepare_task_minima(self, context):
+            payload = json.loads(context)
+            self.prepared.append(payload)
+            return [TaskMinimum(
+                requirement_id=key, depth=2, depth_rationale="Áp dụng quy tắc trên mẫu.",
+                outcomes=[{
+                    "action": req["description"], "source": req["description"],
+                    "evidence": f"Áp dụng trên dữ liệu mẫu và chỉ ra đầu ra {len(self.prepared)}.",
+                    "modes": [Mode.TECHNICAL_EXPLANATION],
+                }],
+            ) for key, req in payload["requirements"].items()]
+
+        def review_blueprint(self, context, keys):
+            entries = json.loads(context)["entries"]
+            self.reviewed.append({entry["objective"]["requirement_id"]: entry for entry in entries})
+            if len(self.reviewed) == 1:
+                corrections = BlueprintReview(
+                    rubric_corrections={keys[1]: "Mô tả thiếu sót ở mốc dưới chuẩn."}
+                )
+                rejected = corrections.rubric_corrections if misclassified else corrections.minimum_corrections
+                rejected[keys[0]] = "Kiểm tra đầu ra cụ thể."
+                return corrections
+            if misclassified and len(self.reviewed) == 2:
+                return BlueprintReview(rubric_corrections={keys[0]: "Kiểm tra đầu ra cụ thể."})
+            return BlueprintReview()
+
+    skills = [
+        skill(name, job_tasks=[{
+            "task_id": "apply", "description": task, "required_level": 2, "evidence_spans": [task],
+        }])
+        for name, task in [("parse", "Chuẩn hóa tên khách hàng."), ("load", "Nạp dữ liệu vào kho.")]
+    ]
+    provider = ReviewingProvider()
+    result = BlueprintBuilder(provider).build(skills)
+
+    assert [list(payload["requirements"]) for payload in provider.prepared] == [
+        ["parse:apply", "load:apply"], ["parse:apply"],
+    ]
+    assert provider.prepared[1]["minimum_corrections"] == {"parse:apply": "Kiểm tra đầu ra cụ thể."}
+    assert provider.reviewed[0]["load:apply"]["task_minimum"] == provider.reviewed[1]["load:apply"]["task_minimum"]
+    if misclassified:
+        assert list(provider.reviewed[2]) == ["parse:apply"]
+    assert result.objectives[0].criteria[0].at_target.endswith("đầu ra 2.")
+    assert result.objectives[1].criteria[0].at_target.endswith("đầu ra 1.")
 
 
 def test_large_profile_prepares_all_requirements_in_bounded_parallel_calls():
@@ -78,6 +326,140 @@ def test_past_story_and_technical_conflict_have_different_intents():
         Mode.BEHAVIORAL,
     ]
     assert task_intent_modes("Thiết kế cơ chế xử lý xung đột phiên bản") == [Mode.DESIGN]
+
+
+@pytest.mark.parametrize(("task", "expected_mode", "expected_depth"), [
+    ("Kiểm tra lại bản sửa lỗi hoạt động như kỳ vọng.", Mode.TECHNICAL_EXPLANATION, 2),
+    ("Chẩn đoán sự cố backend với hướng dẫn của kỹ sư.", Mode.DEBUGGING, 3),
+    ("Có tiếp xúc với Redis hoặc Kafka.", Mode.TECHNICAL_EXPLANATION, 1),
+])
+def test_task_intent_distinguishes_technical_work_from_prior_experience(task, expected_mode, expected_depth):
+    modes = task_intent_modes(task)
+    assert modes == [expected_mode]
+    assert explicit_task_depth(task, modes)[0] == expected_depth
+
+
+def test_explicit_task_with_inferred_proficiency_stays_specific_and_preserves_coding():
+    description = "Viết và tối ưu truy vấn SQL cho báo cáo tuần."
+    skills = [skill("sql", job_tasks=[{
+        "task_id": "reports", "description": description, "evidence_spans": [description],
+        "required_level": 2, "level_basis": "INFERRED",
+    }])]
+    payload = json.loads(BlueprintBuilder(ScriptedProvider())._batch_context(requirements_for(skills)))
+    assert payload["requirements"]["sql:reports"]["inferred"] is False
+    assert payload["requirements"]["sql:reports"]["proficiency_inferred"] is True
+    assert payload["coding_eligible_requirements"] == ["sql:reports"]
+    assert payload["explicit_target_depths"] == {"sql:reports": 3}
+
+
+def test_diagnosis_criteria_may_propose_an_investigation_without_proposing_a_fix():
+    assert not asks_for_remediation("Đề xuất cách kiểm chứng giả thuyết về nguyên nhân.")
+    assert asks_for_remediation("Đề xuất cách sửa lỗi sau khi tìm ra nguyên nhân.")
+    assert asks_for_remediation("Propose a fix for the observed failure.")
+
+
+def test_explicit_outcomes_keep_conjunctive_topics_and_respect_alternatives():
+    assert explicit_task_outcomes("Giải thích kiến thức nền về HTTP, DNS và TLS.") == ["HTTP", "DNS", "TLS"]
+    assert explicit_task_outcomes("Giải thích kiến thức nền về MySQL hoặc SQL Server.") == []
+    assert explicit_task_outcomes("Rà soát yêu cầu để xác định tình huống kiểm thử và ghi nhận lỗi.") == []
+
+
+def test_open_sql_rubric_checks_correct_results_and_performance_without_prescribing_a_method():
+    class UnusedProvider(ScriptedProvider):
+        def blueprint(self, _):
+            pytest.fail("An open SQL writing and optimization task has two well-defined outcomes")
+
+    description = "Viết và tối ưu truy vấn SQL cho báo cáo tuần."
+    skills = [skill("sql", job_tasks=[{
+        "description": description, "evidence_spans": [description], "required_level": 3,
+    }])]
+    objective, = BlueprintBuilder(UnusedProvider()).build(skills).objectives
+    assert objective.target_depth == 3 and objective.extension_depth == 4
+    assert [mode.mode for mode in objective.suitable_modes] == [Mode.CODING, Mode.DEBUGGING]
+    correct, improve = objective.criteria
+    assert "tập kết quả" in correct.at_target and "hiệu quả hơn" in improve.at_target
+    assert all("chỉ mục" not in criterion.above_target for criterion in objective.criteria)
+
+
+@pytest.mark.parametrize("allow_extension", [True, False])
+def test_manual_test_rubric_uses_a_controlled_variant_for_higher_evidence(allow_extension, monkeypatch):
+    description = "Thực hiện các ca kiểm thử thủ công trên ứng dụng web và API."
+    skills = [skill("qa", job_tasks=[{
+        "description": description, "evidence_spans": ["Run manual test cases for both web and API."], "required_level": 2,
+    }])]
+    provider = ScriptedProvider()
+    monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("The manual-test rubric should be fixed"))
+    policy = InterviewPolicy(allow_extension_probes=allow_extension)
+    builder = BlueprintBuilder(provider, policy)
+    objective, = builder.build(skills).objectives
+
+    assert objective.target_depth == 2 and objective.extension_depth == (3 if allow_extension else None)
+    assert [item.mode for item in objective.suitable_modes] == [Mode.TECHNICAL_EXPLANATION]
+    assert [item.description for item in objective.criteria] == [
+        "Thực thi ca kiểm thử thủ công cho web.", "Thực thi ca kiểm thử thủ công cho API.",
+    ]
+    for criterion in objective.criteria:
+        assert criterion.expected_evidence == criterion.at_target
+        assert "biến thể chỉ đổi một điều kiện" in criterion.above_target
+        assert "biến thể" not in criterion.at_target
+
+
+def test_pipeline_rubric_requires_applying_a_step_to_input_and_getting_the_right_output(monkeypatch):
+    description = "Support the development of an ETL or ELT pipeline to collect, transform and organize data."
+    skills = [skill("pipeline", job_tasks=[{
+        "description": description, "evidence_spans": [description], "required_level": 2,
+    }])]
+    provider = ScriptedProvider()
+    monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("The pipeline rubric should be fixed"))
+    objective, = BlueprintBuilder(provider).build(skills).objectives
+    criterion, = objective.criteria
+
+    assert objective.target_depth == 2 and objective.extension_depth == 3
+    assert [item.mode for item in objective.suitable_modes] == [Mode.TECHNICAL_EXPLANATION]
+    assert criterion.expected_evidence == criterion.at_target
+    assert "dữ liệu đầu vào đã cho" in criterion.at_target and "kết quả đầu ra đúng" in criterion.at_target
+    assert "Chỉ gọi tên" in criterion.below_target
+
+
+def test_built_in_blueprint_also_requires_review():
+    task = "Run manual test cases for both web and API."
+    skills = [skill("qa", job_tasks=[{
+        "task_id": "main", "description": task, "evidence_spans": [task], "required_level": 2,
+    }])]
+    objective, = BlueprintBuilder(ScriptedProvider()).build(skills).objectives
+    targets = [item.at_target for item in objective.criteria]
+    reference = {"requirement_id": "qa:main", "outcomes": [
+        {"outcome": label, "source": task} for label in explicit_task_outcomes(task)
+    ]}
+    review = {
+        "entry": 1, "coverage_ok": True, "correction": "",
+        "criteria": [criterion_verdict(task, criterion=index, conditions=[supported_condition()]) for index in (1, 2)],
+        "outcomes": [{"outcome": index, "criterion": index, "conditions": [1]} for index in (1, 2)],
+    }
+    lm = dspy.utils.DummyLM([{"entries": [reference]}, threshold_response(*targets), {"entries": [review]}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    objective, = BlueprintBuilder(provider).build(skills).objectives
+    assert len(objective.criteria) == 2
+    assert len(lm.history) == 3
+
+
+def test_manual_test_with_additional_jd_duty_still_uses_the_drafter():
+    description = "Run manual tests for web and API."
+    source = "Run manual tests for web and API, then report results to the release lead."
+    skills = [skill("qa", job_tasks=[{"description": description, "evidence_spans": [source], "required_level": 2}])]
+
+    class RecordingProvider(ScriptedProvider):
+        calls = 0
+
+        def blueprint(self, context):
+            self.calls += 1
+            return super().blueprint(context)
+
+    provider = RecordingProvider()
+    provider.criterion_count = 2
+    BlueprintBuilder(provider).build(skills)
+    assert provider.calls == 1
 
 
 def test_blueprint_repair_only_resubmits_the_rejected_requirement():

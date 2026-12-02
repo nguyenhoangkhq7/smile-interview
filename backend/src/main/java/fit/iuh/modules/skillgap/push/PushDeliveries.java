@@ -15,7 +15,7 @@ public class PushDeliveries {
     private final JdbcTemplate db;
     private final BrowserPush push;
 
-    record Delivery(UUID job, UUID subscription, int attempt, String session, String endpoint, String key, String auth) {}
+    record Delivery(UUID job, UUID subscription, int attempt, String profile, String endpoint, String key, String auth) {}
 
     @Scheduled(fixedDelayString = "${app.push.poll-ms:1500}")
     public void deliver() {
@@ -29,7 +29,7 @@ public class PushDeliveries {
                 FROM candidate c WHERE d.job_id=c.job_id AND d.subscription_id=c.subscription_id
                 RETURNING d.*
             )
-            SELECT c.job_id,s.id,c.attempts,j.session_id::text,s.endpoint,s.p256dh,s.auth_key
+            SELECT c.job_id,s.id,c.attempts,j.application_profile_id::text,s.endpoint,s.p256dh,s.auth_key
             FROM claimed c JOIN skill_gap_jobs j ON j.id=c.job_id
             JOIN analysis_push_subscriptions s ON s.id=c.subscription_id AND s.owner_id=j.owner_id
             """, (rs,n) -> new Delivery(rs.getObject(1,UUID.class), rs.getObject(2,UUID.class), rs.getInt(3),

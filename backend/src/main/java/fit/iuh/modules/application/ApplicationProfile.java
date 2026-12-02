@@ -48,9 +48,31 @@ public class ApplicationProfile {
     @Column(name = "analysis_degraded", nullable = false)
     private boolean analysisDegraded;
 
+    public static final String STATUS_DRAFT = "DRAFT";
+    public static final String STATUS_ACTIVE = "ACTIVE";
+
+    /** DRAFT while CV/JD are being prepared and analyzed; ACTIVE once the user saved the profile. */
+    @Column(name = "status", nullable = false, length = 16)
+    private String status = STATUS_ACTIVE;
+
+    @Column(name = "input_key", length = 64)
+    private String inputKey;
+
+    @Column(name = "runtime_revision", nullable = false)
+    private long runtimeRevision;
+
+    @Column(name = "analyzed_at")
+    private Instant analyzedAt;
+
+    /** Null until the analysis of a DRAFT profile completes. */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "gap_report_json", columnDefinition = "jsonb", nullable = false)
+    @Column(name = "gap_report_json", columnDefinition = "jsonb")
     private String gapReportJson;
+
+    @Transient
+    public boolean isDraft() {
+        return STATUS_DRAFT.equals(status);
+    }
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "blueprint_json", columnDefinition = "jsonb")

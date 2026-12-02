@@ -214,6 +214,10 @@ class EmbeddingGenerateRequest(BaseModel):
         default=True,
         description="Whether to compute cosine similarity matrices and Top-K retrievals",
     )
+    encode_evidences_and_requirements: bool = Field(
+        default=True,
+        description="Whether to encode CV evidence sentences and JD requirement sentences in addition to skill nodes",
+    )
     skill_definition_dict: Optional[Dict[str, str]] = Field(
         default=None,
         description="Optional pre-versioned skill definitions map: {skill_name: definition_text}",

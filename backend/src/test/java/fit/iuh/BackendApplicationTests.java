@@ -1,12 +1,12 @@
 package fit.iuh;
 
+import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.evidence.InterviewTurn;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionAnalysis;
 import fit.iuh.modules.session.entity.SessionStatus;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -46,20 +46,23 @@ class BackendApplicationTests {
         entityManager.persist(jd);
         entityManager.flush();
 
+        ApplicationProfile profile = new ApplicationProfile();
+        profile.setId(UUID.randomUUID());
+        profile.setUserId(user.getId());
+        profile.setStatus(ApplicationProfile.STATUS_ACTIVE);
+        profile.setTitle("Backend profile");
+        profile.setRoleTitle("Backend developer");
+        profile.setResume(resume);
+        profile.setJobDescription(jd);
+        profile.setGapReportJson("{}");
+        profile.setCreatedAt(Instant.now());
+        entityManager.persist(profile);
+
         Session session = Session.builder().id(UUID.randomUUID()).userId(user.getId())
-                .resume(resume).jobDescription(jd).status(SessionStatus.IN_PROGRESS)
+                .applicationProfile(profile).attemptNumber(1).status(SessionStatus.IN_PROGRESS)
                 .stateVersion(1L).configJson("{}").snapshotJson("{}").publicJson("{}")
                 .createdAt(Instant.now()).startedAt(Instant.now()).build();
         entityManager.persist(session);
-
-        SessionAnalysis analysis = SessionAnalysis.builder()
-                .sessionId(session.getId())
-                .inputKey("fixture")
-                .skillGapJson("[]")
-                .gapReportJson("{}")
-                .analyzedAt(Instant.now())
-                .build();
-        entityManager.persist(analysis);
 
         InterviewTurn turn = InterviewTurn.builder()
                 .id(UUID.randomUUID())
@@ -77,20 +80,13 @@ class BackendApplicationTests {
         assertThat(entityManager.find(Resume.class, resume.getId()).isDefault()).isTrue();
         assertThat(entityManager.find(Resume.class, resume.getId()).getRawText()).isEqualTo("Java and PostgreSQL");
         assertThat(entityManager.find(JobDescription.class, jd.getId()).getRawText()).isEqualTo("Java required");
-        assertThat(entityManager.find(SessionAnalysis.class, session.getId()).getSkillGapJson()).isEqualTo("[]");
+        assertThat(entityManager.find(ApplicationProfile.class, profile.getId()).getGapReportJson()).isEqualTo("{}");
         assertThat(entityManager.find(InterviewTurn.class, turn.getId()).getAnswerText()).isEqualTo("An atomic unit of work");
-
-        entityManager.createNativeQuery("DELETE FROM resumes WHERE id = :id")
-                .setParameter("id", resume.getId()).executeUpdate();
-        entityManager.clear();
-        assertThat(entityManager.find(Resume.class, resume.getId())).isNull();
-        assertThat(entityManager.find(Session.class, session.getId()).getResume()).isNull();
 
         entityManager.createNativeQuery("DELETE FROM interview_sessions WHERE id = :id")
                 .setParameter("id", session.getId()).executeUpdate();
         entityManager.clear();
         assertThat(entityManager.find(InterviewTurn.class, turn.getId())).isNull();
-        assertThat(entityManager.find(SessionAnalysis.class, session.getId())).isNull();
     }
 
 }

@@ -1,19 +1,97 @@
 """LLM Service utilizing AsyncOpenAI client compatible with OpenRouter API."""
+from collections import OrderedDict
 from datetime import datetime, timezone
 import hashlib
 import json
 import logging
 import os
+import threading
+import httpx
 
 from app.ai_runtime import model_value, openrouter_id
+from app.openrouter_transport import openrouter_async_http_client
 from app.provider_routing import ProviderUnavailable, background_chat, background_key
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from openai import AsyncOpenAI
 
 from matching_cv.app.core.config import settings
+from matching_cv.app.services.model_routing import run_explicit_extraction, run_matching_model
 
 logger = logging.getLogger(__name__)
+
+_MAX_CACHED_CLIENTS = 8
+_MATCHING_HTTP_LIMITS = httpx.Limits(max_connections=1000, max_keepalive_connections=100)
+_CLIENT_CACHE_LOCK = threading.Lock()
+_SHARED_CLIENTS: "OrderedDict[Tuple[int, str, str, float, Tuple[Tuple[str, str], ...]], AsyncOpenAI]" = OrderedDict()
+_UNSUPPORTED_PARAM_HINTS = (
+    "reasoning",
+    "extra_body",
+    "unknown",
+    "unsupported",
+    "unrecognized",
+    "invalid parameter",
+    "additional properties",
+)
+
+
+def get_shared_async_openai_client(
+    *,
+    api_key: str,
+    base_url: str,
+    timeout: float,
+    default_headers: Optional[Dict[str, str]] = None,
+) -> AsyncOpenAI:
+    """Return a cached AsyncOpenAI client keyed by credentials and connection config."""
+    headers_key = tuple(sorted((default_headers or {}).items()))
+    cache_key = (id(AsyncOpenAI), api_key, base_url, float(timeout), headers_key)
+    with _CLIENT_CACHE_LOCK:
+        client = _SHARED_CLIENTS.get(cache_key)
+        if client is not None:
+            _SHARED_CLIENTS.move_to_end(cache_key)
+            return client
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            default_headers=default_headers or None,
+            max_retries=0,
+            timeout=timeout,
+            # Keep the transport explicit across OpenAI SDK versions.
+            http_client=openrouter_async_http_client(base_url, timeout, _MATCHING_HTTP_LIMITS),
+        )
+        _SHARED_CLIENTS[cache_key] = client
+        while len(_SHARED_CLIENTS) > _MAX_CACHED_CLIENTS:
+            _SHARED_CLIENTS.popitem(last=False)
+        return client
+
+
+def is_reasoning_param_unsupported(exc: Exception) -> bool:
+    """Return True only when the provider rejected optional reasoning/extra_body parameters (400/422)."""
+    if isinstance(exc, ProviderUnavailable):
+        return False
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+    if status_code not in (400, 422):
+        return False
+    message = str(exc).lower()
+    return any(hint in message for hint in _UNSUPPORTED_PARAM_HINTS)
+
+
+async def matching_json_chat(client, model: str, messages: list[dict[str, str]]):
+    kwargs = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.0,
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        return await background_chat(client, **kwargs, extra_body={"reasoning": {"effort": "none"}})
+    except Exception as error:
+        if not is_reasoning_param_unsupported(error):
+            raise
+        return await background_chat(client, **kwargs)
 
 
 class ProvenanceMismatchError(ValueError):
@@ -82,12 +160,11 @@ class LLMService:
                 "Vui lòng thiết lập key từ https://openrouter.ai/keys để thực hiện kết nối."
             )
 
-        # Refresh client credentials in case settings changed at runtime
-        client = AsyncOpenAI(
+        # Reuse shared client pool keyed by runtime credentials
+        client = get_shared_async_openai_client(
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
-            max_retries=0,
             timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
@@ -108,9 +185,9 @@ class LLMService:
                     max_tokens=150,
                     extra_body={"reasoning": {"effort": "none"}},
                 )
-            except ProviderUnavailable:
-                raise
-            except Exception:
+            except Exception as exc:
+                if not is_reasoning_param_unsupported(exc):
+                    raise
                 # Fallback: standard call if model doesn't support reasoning parameter
                 chat_completion = await background_chat(client,
                     model=model_to_use,
@@ -189,22 +266,26 @@ class LLMService:
             from matching_cv.app.services.extraction_recovery import request_stage_context_var
 
             request_stage_context_var.set("explicit")
-            result = await dspy_explicit_skill_service.extract(text, document_type)
+            result, actual_model = await run_explicit_extraction(
+                text,
+                document_type,
+                lambda section, model: dspy_explicit_skill_service.extract(section, document_type, model=model),
+                primary_model=settings.OPENROUTER_MODEL or self.model,
+            )
             result["extraction_meta"] = {
                 "prompt_sha256": dspy_explicit_skill_service.prompt_sha256,
                 "prompt_variant": "dspy_explicit_v1",
-                "model_configured": settings.OPENROUTER_MODEL,
+                "model_configured": actual_model,
                 "temperature": 0.0,
                 "schema_version": "dspy_explicit_v1",
                 "extracted_at": datetime.now(timezone.utc).isoformat(),
             }
             return result
 
-        client = AsyncOpenAI(
+        client = get_shared_async_openai_client(
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
-            max_retries=0,
             timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
@@ -216,11 +297,6 @@ class LLMService:
         else:
             prompt_content = EXPLICIT_SKILL_SYSTEM_PROMPT
         prompt_sha256 = hashlib.sha256(prompt_content.encode("utf-8")).hexdigest()
-        messages = [
-            {"role": "system", "content": prompt_content},
-            {"role": "user", "content": f"Document Type: {document_type}\n\nText:\n{text}"},
-        ]
-
         from matching_cv.app.services.extraction_recovery import request_stage_context_var
         request_stage_context_var.set("explicit")
 
@@ -229,75 +305,18 @@ class LLMService:
         )
 
         try:
-            try:
-                response = await background_chat(client,
-                    model=model_to_use,
-                    messages=messages,
-                    temperature=0.0,
-                    response_format={"type": "json_object"},
-                    extra_body={"reasoning": {"effort": "none"}},
-                )
-            except ProviderUnavailable:
-                raise
-            except Exception:
-                response = await background_chat(client,
-                    model=model_to_use,
-                    messages=messages,
-                    temperature=0.0,
-                    response_format={"type": "json_object"},
-                )
+            async def extract(section: str, model: str) -> Dict[str, Any] | list[Any]:
+                messages = [
+                    {"role": "system", "content": prompt_content},
+                    {"role": "user", "content": f"Document Type: {document_type}\n\nText:\n{section}"},
+                ]
+                response = await matching_json_chat(client, model, messages)
+                return self._parse_explicit_response(response)
 
-            # Safely retrieve response string
-            result_str = ""
-            if response.choices and len(response.choices) > 0:
-                first_msg = response.choices[0].message
-                if getattr(first_msg, "content", None):
-                    result_str = str(first_msg.content).strip()
-                elif getattr(first_msg, "reasoning", None):
-                    result_str = str(first_msg.reasoning).strip()
-                elif getattr(first_msg, "reasoning_content", None):
-                    result_str = str(first_msg.reasoning_content).strip()
-
-            # Clean markdown code block if wrapped in ```json ... ```
-            if result_str.startswith("```json"):
-                result_str = result_str[7:]
-            elif result_str.startswith("```"):
-                result_str = result_str[3:]
-
-            if result_str.endswith("```"):
-                result_str = result_str[:-3]
-
-            result_str = result_str.strip()
-
-            if not result_str:
-                raise ValueError("Mô hình LLM trả về phản hồi rỗng.")
-
-            try:
-                parsed_json = json.loads(result_str)
-                from matching_cv.app.services.extraction_recovery import (
-                    explicit_recovery_diag_var,
-                    last_recovery_diag_var,
-                )
-                explicit_recovery_diag_var.set(None)
-                last_recovery_diag_var.set(None)
-            except Exception as json_err:
-                from matching_cv.app.services.extraction_recovery import (
-                    attempt_json_truncation_recovery,
-                    explicit_recovery_diag_var,
-                    last_recovery_diag_var,
-                )
-
-                logger.warning(
-                    f"Direct json.loads failed ({json_err}). Attempting multi-tier truncation recovery..."
-                )
-                repaired, diag = attempt_json_truncation_recovery(result_str)
-                if repaired is not None and diag.get("success"):
-                    parsed_json = repaired
-                    parsed_json["_recovery_diagnostics"] = diag
-                    explicit_recovery_diag_var.set(diag)
-                    last_recovery_diag_var.set(diag)
-                else:
-                    raise json_err
+            parsed_json, actual_model = await run_explicit_extraction(
+                text, document_type, extract,
+                primary_model=model_to_use,
+            )
             if isinstance(parsed_json, dict):
                 variant_name = (
                     prompt_variant
@@ -307,7 +326,7 @@ class LLMService:
                 parsed_json["extraction_meta"] = {
                     "prompt_sha256": prompt_sha256,
                     "prompt_variant": variant_name,
-                    "model_configured": model_to_use,
+                    "model_configured": actual_model,
                     "temperature": 0.0,
                     "schema_version": "1.0.0",
                     "extracted_at": datetime.now(timezone.utc).isoformat(),
@@ -316,7 +335,39 @@ class LLMService:
 
         except Exception as exc:
             logger.error(f"Error during explicit skill extraction: {str(exc)}", exc_info=True)
-            raise exc
+            raise
+
+    @staticmethod
+    def _parse_explicit_response(response) -> Dict[str, Any] | list[Any]:
+        from matching_cv.app.services.extraction_recovery import (
+            attempt_json_truncation_recovery,
+            explicit_recovery_diag_var,
+            last_recovery_diag_var,
+        )
+
+        message = response.choices[0].message if response.choices else None
+        content = (
+            getattr(message, "content", None)
+            or getattr(message, "reasoning", None)
+            or getattr(message, "reasoning_content", None)
+        )
+        result_str = str(content or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        if not result_str:
+            raise ValueError("Mô hình LLM trả về phản hồi rỗng.")
+        try:
+            parsed = json.loads(result_str)
+        except json.JSONDecodeError as error:
+            logger.warning("Direct json.loads failed (%s). Attempting truncation recovery.", error)
+            repaired, diag = attempt_json_truncation_recovery(result_str)
+            if repaired is None or not diag.get("success"):
+                raise
+            repaired["_recovery_diagnostics"] = diag
+            explicit_recovery_diag_var.set(diag)
+            last_recovery_diag_var.set(diag)
+            return repaired
+        explicit_recovery_diag_var.set(None)
+        last_recovery_diag_var.set(None)
+        return parsed
 
     async def extract_implicit_skills(
         self,
@@ -400,11 +451,10 @@ class LLMService:
                 "OPENROUTER_API_KEY chưa được cấu hình hợp lệ trong file .env."
             )
 
-        client = AsyncOpenAI(
+        client = get_shared_async_openai_client(
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
-            max_retries=0,
             timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
@@ -453,9 +503,9 @@ class LLMService:
                     response_format={"type": "json_object"},
                     extra_body={"reasoning": {"effort": "none"}},
                 )
-            except ProviderUnavailable:
-                raise
-            except Exception:
+            except Exception as exc:
+                if not is_reasoning_param_unsupported(exc):
+                    raise
                 response = await background_chat(client,
                     model=model_to_use,
                     messages=messages,
@@ -634,11 +684,10 @@ class LLMService:
                 "OPENROUTER_API_KEY chưa được cấu hình hợp lệ trong file .env."
             )
 
-        client = AsyncOpenAI(
+        client = get_shared_async_openai_client(
             api_key=current_key,
             base_url=settings.OPENROUTER_BASE_URL,
             default_headers=self.default_headers,
-            max_retries=0,
             timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 

@@ -3,12 +3,12 @@ package fit.iuh.modules.skillgap;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import fit.iuh.config.AppProperties;
+import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.evidence.EvidenceAiClient;
 import fit.iuh.modules.evidence.EvidenceInputs;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionAnalysis;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
@@ -92,12 +92,13 @@ class SkillGapHttpContractTest {
                     .isEqualTo(original.path("skills").get(0).path("job_tasks"));
             assertThat(mapper.readTree(analysisRequest.get()).path("analysis_id").asText()).isEqualTo("test");
             var json = new EvidenceJson(mapper);
-            UUID sid = UUID.randomUUID();
-            var session = Session.builder().id(sid).build();
-            var analyses = mock(SessionAnalysisRepository.class);
-            when(analyses.findById(sid)).thenReturn(Optional.of(SessionAnalysis.builder()
-                    .sessionId(sid).skillGapJson(roundtrip.path("skills").toString()).gapReportJson("{}").build()));
-            var interviewSkills = new EvidenceInputs(gaps, analyses, null, json).skills(session);
+            UUID profileId = UUID.randomUUID();
+            var profile = new ApplicationProfile();
+            profile.setId(profileId);
+            var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
+            var rubricSync = mock(ProfileRubricSyncService.class);
+            when(rubricSync.reconstructSkillsNode(profileId)).thenReturn((com.fasterxml.jackson.databind.node.ArrayNode) roundtrip.path("skills"));
+            var interviewSkills = new EvidenceInputs(gaps, rubricSync, json).skills(session);
             new EvidenceAiClient(properties, json)
                     .compute("start", java.util.Map.of("session_id", "test", "skills", interviewSkills));
             var interviewSkill = mapper.readTree(interviewRequest.get()).path("skills").get(0);

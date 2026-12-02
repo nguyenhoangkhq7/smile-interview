@@ -466,8 +466,10 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "skill_id": objective.get("skill_id", ""),
         "claim": objective.get("claim", ""),
         "target_depth": objective.get("target_depth"),
-        "extension_depth": objective.get("extension_depth"),
-        "criteria": objective.get("criteria", []),
+        "extension_depth": objective.get("extension_depth") if action == "PROBE_DEEPER" else None,
+        "criteria": [{key: value for key, value in item.items()
+                      if key != "above_target" or action == "PROBE_DEEPER"}
+                     for item in objective.get("criteria", [])],
     }))
     guidance = str(data.get("question_guidance") or "").strip()
     jd_excerpt, use_cv = required_framing(data)
@@ -481,6 +483,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "question_guidance": guidance or None,
         "required_source_framing": framing or None,
         "probe_instruction": data.get("probe_instruction"),
+        "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
     rejected_drafts = data.get("rejected_drafts")
     rejected_draft = None if rejected_drafts else data.get("rejected_draft")
@@ -550,7 +553,8 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "question": _compact_question_for_judge(turn.get("question", {})),
         "turn_clarifications": clarifications,
         "case_notes": data.get("case_notes"),
-        "required_answer_checks": requirements,
+        "required_answer_checks": None if data.get("assess_single_anchor") else requirements,
+        "active_anchor": requirements[0]["check"] if requirements and data.get("assess_single_anchor") else None,
         "previously_demonstrated": data.get("prior_demonstrated_requirements"),
         "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
@@ -746,6 +750,17 @@ class ReflectiveJudgeModule(dspy.Module):
         )
         draft = getattr(stage1, "clarification_draft", "") or ""
         missing_id, separator, question = draft.partition("|")
+        checks = getattr(stage1, "requirement_checks", None)
+        if data.get("assess_single_anchor") and len(assessment.observations) == 1:
+            observation = assessment.observations[0]
+            status = {
+                ("SUPPORTS", "AT_TARGET"): "PRESENT", ("SUPPORTS", "ABOVE"): "PRESENT",
+                ("CONTRADICTS", "BELOW"): "INCORRECT",
+            }.get((observation.observation, observation.performance), "MISSING")
+            checks = [RequirementCheck(
+                requirement_id=data["assessment_requirements"][0]["requirement_id"], status=status,
+                response_excerpt=observation.response_excerpt, response_line_range=observation.response_line_range,
+            )]
         judgment = Judgment(
             observations=assessment.observations,
             secondary_observations=assessment.secondary_observations,
@@ -755,7 +770,7 @@ class ReflectiveJudgeModule(dspy.Module):
             feedback_contains_hint=contains_hint,
             clarification_draft=(question.strip() if separator else draft.strip()) or None,
             missing_evidence_id=int(missing_id) if separator and missing_id.isascii() and missing_id.isdecimal() else None,
-            requirement_checks=getattr(stage1, "requirement_checks", None),
+            requirement_checks=checks,
         )
         return dspy.Prediction(
             judgment=judgment,
@@ -763,12 +778,20 @@ class ReflectiveJudgeModule(dspy.Module):
         )
 
     def _assess_runtime(self, inputs: dict[str, str], data: dict[str, Any]) -> dspy.Prediction:
-        checks = data.get("assessment_requirements")
+        checks = not data.get("assess_single_anchor") and data.get("assessment_requirements")
         draft = data.get("draft_clarification")
-        if not checks and not draft:
+        if not checks and not draft and not data.get("assess_single_anchor"):
             return self.assess(**inputs)
         predictor = self.assess if self.indexed else self.assess.predict
         signature = predictor.signature
+        if data.get("assess_single_anchor"):
+            signature = signature.append_instructions(
+                "Grade the single active_anchor in turn_context by the answer to the current question. "
+                "Only use the higher standard for PROBE_DEEPER. If the answer demonstrates the active anchor, "
+                "return SUPPORTS with the matching level and cite the full passage covering its parts. "
+                "Do not mark missing details that are optional, implicit in an equivalent correct approach, "
+                "or outside the actual question. If a concrete relevant proposal is wrong, cite it as CONTRADICTS."
+            )
         if checks:
             signature = signature.append(
                 "requirement_checks", dspy.OutputField(desc="A check for every required_answer_checks ID."),
@@ -785,7 +808,9 @@ class ReflectiveJudgeModule(dspy.Module):
                 "a response on a different platform is MISSING for that part. INCORRECT requires a quote "
                 "containing a wrong technical assertion or proposed behavior about the task. An explicit "
                 "same-task proposal to retry forever while keeping requests waiting is INCORRECT for failure "
-                "isolation, even if the answer never names the intended technique. Merely omitting a "
+                "isolation, even if the answer never names the intended technique. The same applies to an "
+                "explicitly insufficient substitute remedy or assumption in place of isolating the failure. "
+                "Do not classify it as MISSING just because it says no isolation is needed. Merely omitting a "
                 "part, or explaining another platform without a claim about the required one, is MISSING. "
                 "For MISSING use no excerpt. Never quote prior turns; a check proved only earlier is MISSING "
                 "in this response and the server carries that evidence. Judge each ID independently."

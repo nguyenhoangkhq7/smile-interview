@@ -1,6 +1,10 @@
 """Checks for decision boundaries, provenance and partial extraction."""
 import unittest
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from openai import APIConnectionError
 
 from matching_cv.app.eligibility.models import (
     Education, Experience, GPA, Grade, Observations, Period, Requirements, Study,
@@ -49,6 +53,49 @@ class EligibilityRulesTest(unittest.TestCase):
 
 
 class EligibilityExtractionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_degree_or_equivalent_experience_remains_a_manual_condition(self):
+        jd = "Bachelor's degree in Computer Science or equivalent practical experience"
+        extract = AsyncMock(return_value=Requirements(conditions=[
+            Education(type="education", priority="required", quote=jd, degree="Computer Science"),
+        ]))
+
+        report = await check_eligibility("CV", jd, extract)
+
+        self.assertEqual(report.state, "complete")
+        self.assertEqual(report.results[0].type, "manual")
+        self.assertEqual(report.results[0].jd_quote, jd)
+        extract.assert_awaited_once()
+
+    async def test_connection_failure_recovers_both_eligibility_stages(self):
+        from matching_cv.app.core.config import settings
+
+        jd = "At least 12 months backend."
+        cv = "Backend development for 14 months."
+        condition = Experience(type="experience", priority="required", quote=jd,
+                               domain="backend", months=12, operator=">=")
+        observed = role(cv, 14).model_copy(update={"condition_id": "C1"})
+        request = httpx.Request("POST", "https://provider.example/chat/completions")
+        responses = [
+            SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=payload.model_dump_json()))])
+            for payload in (Requirements(conditions=[condition]), Observations(records=[observed]))
+        ]
+        create = AsyncMock(side_effect=[APIConnectionError(request=request), responses[0],
+                                       APIConnectionError(request=request), responses[1]])
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with (
+            patch.object(settings, "OPENROUTER_API_KEY", "fixture-key"),
+            patch.object(settings, "OPENROUTER_MODEL", "test/primary"),
+            patch.object(settings, "MATCHING_CV_FALLBACK_MODEL", "test/fallback"),
+            patch.object(settings, "MATCHING_CV_DOC_CACHE_ENABLED", False),
+            patch("matching_cv.app.services.llm_service.get_shared_async_openai_client", return_value=client),
+        ):
+            report = await check_eligibility(cv, jd)
+
+        self.assertEqual(report.state, "complete")
+        self.assertEqual(report.results[0].status, "met")
+        self.assertEqual([c.kwargs["model"] for c in create.await_args_list],
+                         ["test/primary", "test/fallback", "test/primary", "test/fallback"])
+
     async def test_discussed_cv_and_jd(self):
         jd = "Only students enrolled at ABC. GPA > 3.0/4. At least 12 months backend."
         cv = "Đang học tại ABC. GPA 2,9/4. Backend 6 tháng. Sau đó phát triển phần mềm 8 tháng."
