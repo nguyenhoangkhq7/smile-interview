@@ -10,8 +10,8 @@ import java.util.*;
 
 public interface ApplicationProfileRepository extends JpaRepository<ApplicationProfile, UUID> {
     List<ApplicationProfile> findByUserIdOrderByCreatedAtDesc(UUID userId);
-    List<ApplicationProfile> findByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId);
-    List<ApplicationProfile> findByUserIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(UUID userId);
+    List<ApplicationProfile> findByUserIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId, String status);
+    List<ApplicationProfile> findByUserIdAndStatusAndDeletedAtIsNotNullOrderByDeletedAtDesc(UUID userId, String status);
     boolean existsByResumeId(UUID resumeId);
     boolean existsByJobDescriptionId(UUID jobDescriptionId);
 

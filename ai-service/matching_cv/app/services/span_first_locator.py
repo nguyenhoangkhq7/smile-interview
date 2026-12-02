@@ -51,10 +51,78 @@ class GroundedMention:
         }
 
 
+_BENEFITS_SECTION_KEYWORDS = (
+    "benefit",
+    "perk",
+    "compensation",
+    "salary",
+    "quyền lợi",
+    "phúc lợi",
+    "đãi ngộ",
+    "thu nhập",
+)
+
+_CV_NEGATION_PATTERNS = (
+    re.compile(r"\bno\s+(?:prior\s+)?(?:experience|exposure|knowledge|background)\s+(?:with|in|of)\b", re.IGNORECASE),
+    re.compile(r"\b(?:never|haven't|have\s+not|didn't|did\s+not)\s+(?:used|worked\s+with|built|migrated|reduced)\b", re.IGNORECASE),
+    re.compile(r"\b(?:lack(?:ing)?|without)\s+(?:experience|knowledge)\s+(?:with|in|of)\b", re.IGNORECASE),
+    re.compile(r"(?:chưa\s+có\s+kinh\s+nghiệm|chưa\s+từng\s+(?:sử\s+dụng|dùng|làm\s+việc\s+với)|không\s+có\s+kinh\s+nghiệm)", re.IGNORECASE),
+)
+
+_JD_NEGATION_PATTERNS = (
+    re.compile(r"\b(?:not\s+required|no\s+prior\s+experience\s+(?:required|needed)|not\s+needed|we\s+do\s+not\s+use|no\s+longer\s+use)\b", re.IGNORECASE),
+    re.compile(r"(?:không\s+yêu\s+cầu|không\s+cần\s+thiết|không\s+sử\s+dụng|không\s+dùng)", re.IGNORECASE),
+)
+
+
+def is_benefits_section_name(section: Optional[str]) -> bool:
+    """Return True when a section tag represents JD perks/benefits rather than skill requirements."""
+    if not section:
+        return False
+    lowered = section.casefold()
+    return any(kw in lowered for kw in _BENEFITS_SECTION_KEYWORDS)
+
+
+def is_negated_skill_sentence(sentence: str, mention: str, doc_type: str = "CV") -> bool:
+    """Detect explicit negation of a skill mention within its local clause (EN & VI)."""
+    if not sentence or not mention:
+        return False
+    # Inspect the local clause containing the mention to avoid false negation from unrelated clauses
+    clauses = re.split(r"[;.]|\b(?:but|however|nhưng|tuy nhiên)\b", sentence, flags=re.IGNORECASE)
+    mention_cf = mention.casefold()
+    target_clauses = [c for c in clauses if mention_cf in c.casefold()] or [sentence]
+    patterns = _JD_NEGATION_PATTERNS if doc_type.upper() == "JD" else _CV_NEGATION_PATTERNS
+    for clause in target_clauses:
+        # Preserve optional/nice-to-have cues in JD ("không bắt buộc" is optional, not negated)
+        if doc_type.upper() == "JD" and "không bắt buộc" in clause.casefold():
+            continue
+        if any(pat.search(clause) for pat in patterns):
+            return True
+    return False
+
+
+def filter_grounded_mentions_by_context(
+    grounded_mentions: List[GroundedMention],
+    mention: str,
+    doc_type: str = "CV",
+) -> List[GroundedMention]:
+    """Filter out JD benefits-only spans and negated-clause spans from grounded mentions."""
+    valid: List[GroundedMention] = []
+    for gm in grounded_mentions:
+        if not gm.offset_resolved or not gm.sentence:
+            continue
+        if doc_type.upper() == "JD" and is_benefits_section_name(gm.section):
+            continue
+        if is_negated_skill_sentence(gm.sentence, gm.surface_form or mention, doc_type=doc_type):
+            continue
+        valid.append(gm)
+    return valid
+
+
 def _build_word_boundary_pattern(mention: str, case_sensitive: bool = True) -> Optional[re.Pattern]:
     """
-    Constructs regex pattern matching mention with boundary lookarounds.
-    Handles trailing/leading symbols (e.g., 'C++', 'C#', '.NET') where \\b fails.
+    Constructs Unicode-safe regex pattern matching mention with boundary lookarounds.
+    Handles Vietnamese diacritics and symbols (e.g., 'C++', 'C#', '.NET') where \\b fails.
     """
     clean = mention.strip()
     if not clean:
@@ -62,16 +130,26 @@ def _build_word_boundary_pattern(mention: str, case_sensitive: bool = True) -> O
 
     escaped = re.escape(clean)
 
-    # Left boundary
-    left_boundary = r"(?<![A-Za-z0-9_])" if re.match(r"^\w", clean) else r"(?<!\S)"
-    # Right boundary - avoid matching 'C' inside 'C++' or 'C#'
-    if clean.upper() == "C":
-        right_boundary = r"(?![A-Za-z0-9_+#])"
+    # Left boundary: Unicode-aware word boundary or punctuation-safe symbol boundary
+    if clean.startswith("."):
+        left_boundary = r"(?<![\w.])"
+    elif re.match(r"^\w", clean, flags=re.UNICODE):
+        left_boundary = r"(?<!\w)"
     else:
-        right_boundary = r"(?!\w)" if re.search(r"\w$", clean) else r"(?!\S)"
+        left_boundary = r"(?<![\w+#])"
+
+    # Right boundary: avoid matching 'C' inside 'C++'/'C#', and allow trailing punctuation like ',' or ')'
+    if clean.upper() == "C":
+        right_boundary = r"(?![\w+#])"
+    elif clean[-1] in "+#":
+        right_boundary = r"(?![\w+#])"
+    elif re.search(r"\w$", clean, flags=re.UNICODE):
+        right_boundary = r"(?!\w)"
+    else:
+        right_boundary = r"(?!\w)"
 
     pattern_str = f"{left_boundary}{escaped}{right_boundary}"
-    flags = 0 if case_sensitive else re.IGNORECASE
+    flags = re.UNICODE | (0 if case_sensitive else re.IGNORECASE)
     try:
         return re.compile(pattern_str, flags)
     except re.error:
@@ -100,52 +178,68 @@ def _build_whitespace_pattern(mention: str, case_sensitive: bool = True) -> Opti
         return None
 
 
-def _derive_sentence_bounds(text: str, m_start: int, m_end: int, max_window: int = 300) -> Tuple[int, int]:
+_SENTENCE_BOUNDARY_BACK_RE = re.compile(
+    r"\n\n|[.!?]\s+|(?<=[.!?:])\s*\n|\n(?=\s*(?:[-•*+▪▫▸►]|\d+[\.\)])\s+)"
+    r"|(?<=[A-Za-z]{2})[.!?](?=[A-Z][a-z]{2})|(?<=\))[.!?](?=[A-Z][a-z]{2})"
+    r"|(?<=[A-Za-z]{2})[.!?](?=\d+\+?\s+(?:years?|yrs?|months?|năm))"
+)
+_SENTENCE_BOUNDARY_FWD_RE = re.compile(
+    r"\n\n|[.!?](?:\s|\Z)|(?<=[.!?:])\s*\n|\n(?=\s*(?:[-•*+▪▫▸►]|\d+[\.\)])\s+)"
+    r"|(?<=[A-Za-z]{2})[.!?](?=[A-Z][a-z]{2})|(?<=\))[.!?](?=[A-Z][a-z]{2})"
+    r"|(?<=[A-Za-z]{2})[.!?](?=\d+\+?\s+(?:years?|yrs?|months?|năm))"
+)
+
+
+def _derive_sentence_bounds(
+    text: str,
+    m_start: int,
+    m_end: int,
+    max_window: int = 300,
+    min_bound: int = 0,
+    max_bound: Optional[int] = None,
+) -> Tuple[int, int]:
     """
     Derives sentence boundary offsets [start, end] around a mention span.
-    Uses punctuation, newline boundaries, or list delimiters.
+    Always picks the nearest boundary among paragraph breaks, bullet line breaks,
+    and sentence terminators while keeping PDF soft-wrapped lines intact and
+    respecting optional section [min_bound, max_bound] clamps.
     """
     doc_len = len(text)
+    lower_bound = max(0, min(min_bound, m_start))
+    upper_bound = doc_len if max_bound is None else min(doc_len, max(max_bound, m_end))
 
-    # 1. Look back for sentence start
-    back_limit = max(0, m_start - max_window)
+    # 1. Look back for nearest sentence/bullet/paragraph start
+    back_limit = max(lower_bound, m_start - max_window)
     pre_window = text[back_limit:m_start]
 
-    # Look for paragraph break, bullet point, or sentence terminators (.!?)
     sent_start = back_limit
-    # Check for paragraph break \n\n or newline before list items
-    last_pbreak = pre_window.rfind("\n\n")
-    if last_pbreak != -1:
-        sent_start = back_limit + last_pbreak + 2
-    else:
-        # Check for sentence terminal followed by whitespace: [.!?]\s+
-        term_matches = list(re.finditer(r"[.!?]\s+|\n", pre_window))
-        if term_matches:
-            last_term = term_matches[-1]
-            sent_start = back_limit + last_term.end()
+    back_matches = list(_SENTENCE_BOUNDARY_BACK_RE.finditer(pre_window))
+    if back_matches:
+        sent_start = max(sent_start, back_limit + back_matches[-1].end())
 
-    # 2. Look forward for sentence end
-    fwd_limit = min(doc_len, m_end + max_window)
+    # 2. Look forward for nearest sentence/bullet/paragraph end
+    fwd_limit = min(upper_bound, m_end + max_window)
     post_window = text[m_end:fwd_limit]
 
     sent_end = fwd_limit
-    first_pbreak = post_window.find("\n\n")
-    if first_pbreak != -1:
-        sent_end = m_end + first_pbreak
-    else:
-        term_match = re.search(r"[.!?](?:\s|\Z)|\n", post_window)
-        if term_match:
-            sent_end = m_end + term_match.end()
+    fwd_match = _SENTENCE_BOUNDARY_FWD_RE.search(post_window)
+    if fwd_match:
+        match_text = fwd_match.group(0)
+        # Keep trailing terminal punctuation (.!?) inside the sentence, exclude newline/bullet break
+        if match_text.startswith("\n"):
+            sent_end = min(sent_end, m_end + fwd_match.start())
+        else:
+            sent_end = min(sent_end, m_end + fwd_match.end())
 
-    # Expand slightly if boundary cuts inside whitespace
+    # Trim leading/trailing whitespace around the span
     while sent_start < m_start and text[sent_start].isspace():
         sent_start += 1
     while sent_end > m_end and text[sent_end - 1].isspace():
         sent_end -= 1
 
     # Guarantee validity
-    sent_start = max(0, min(sent_start, m_start))
-    sent_end = min(doc_len, max(sent_end, m_end))
+    sent_start = max(lower_bound, min(sent_start, m_start))
+    sent_end = min(upper_bound, max(sent_end, m_end))
 
     return sent_start, sent_end
 
@@ -268,8 +362,44 @@ class SpanFirstLocator:
         for local_m_start, local_m_end in target_spans:
             exact_surface = document_text[local_m_start:local_m_end]
 
+            # Section lookup
+            matched_section = "header"
+            matched_section_span: Optional[SectionSpan] = None
+            for span in section_spans:
+                if span.start <= local_m_start < span.end:
+                    matched_section = span.name
+                    matched_section_span = span
+                    break
+
+            # Clamp sentence window to the active section body (excluding heading lines),
+            # and keep structured header metadata lines isolated to a single line.
+            min_bound = 0
+            max_bound = len(document_text)
+            if matched_section_span is not None:
+                min_bound = matched_section_span.start
+                max_bound = matched_section_span.end
+                if matched_section_span.heading_text:
+                    heading_nl = document_text.find(
+                        "\n", matched_section_span.start, matched_section_span.end
+                    )
+                    if heading_nl != -1 and local_m_start > heading_nl:
+                        min_bound = heading_nl + 1
+                elif matched_section_span.name == "header" and len(section_spans) > 1:
+                    prev_nl = document_text.rfind("\n", matched_section_span.start, local_m_start)
+                    if prev_nl != -1:
+                        min_bound = prev_nl + 1
+                    next_nl = document_text.find("\n", local_m_end, matched_section_span.end)
+                    if next_nl != -1:
+                        max_bound = next_nl
+
             # Derive sentence window
-            local_s_start, local_s_end = _derive_sentence_bounds(document_text, local_m_start, local_m_end)
+            local_s_start, local_s_end = _derive_sentence_bounds(
+                document_text,
+                local_m_start,
+                local_m_end,
+                min_bound=min_bound,
+                max_bound=max_bound,
+            )
             sentence_text = document_text[local_s_start:local_s_end].strip()
 
             # Global offsets
@@ -277,13 +407,6 @@ class SpanFirstLocator:
             global_m_end = chunk_offset_start + local_m_end
             global_s_start = chunk_offset_start + local_s_start
             global_s_end = chunk_offset_start + local_s_end
-
-            # Section lookup
-            matched_section = "header"
-            for span in section_spans:
-                if span.start <= local_m_start < span.end:
-                    matched_section = span.name
-                    break
 
             # Verbatim check: exact match against original document
             verbatim_ok = (exact_surface.strip().lower() == clean_mention.lower()) or (

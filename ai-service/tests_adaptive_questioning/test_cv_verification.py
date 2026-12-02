@@ -93,6 +93,28 @@ def test_mixed_interview_verifies_jd_skills_and_keeps_synthesized_behavioral_obj
     assert snapshot.conversation.message is not None
 
 
+def test_skill_only_jd_starts_with_verified_cv_work():
+    broad_jd = "Có kiến thức về HTTP API."
+    provider = VerificationProvider()
+    request = StartRequest(
+        session_id="skill-only-jd",
+        skills=[skill("api_http", jd_skill_name="HTTP API", semantic_alignment="MATCH",
+                      jd_evidence_spans=[broad_jd], cv_evidence_spans=[CV])],
+        verification_sources={"jd": {broad_jd: broad_jd}, "cv": {CV: SOURCE_CV}},
+    )
+
+    result = EvidenceWorkflow(provider).start(request)
+
+    assert provider.batches[0][0]["jd_spans"] == []
+    context = provider.questions[0]
+    assert context["cv_evidence"] == [SOURCE_CV]
+    assert context["verification_context"] == {"detail_to_verify": DETAIL}
+    _, inputs = build_question_inputs(json.dumps(context))
+    assert json.loads(inputs["question_contract"])["required_source_framing"] == ["CV"]
+    assert "Trong CV" in result.public.pending_turn.question
+    assert result.public.report.objectives[0].criteria[0].assessment == Assessment.NOT_ASSESSED
+
+
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
 def test_first_question_and_clarification_use_their_own_evidence(interaction_mode):
     provider = VerificationProvider()

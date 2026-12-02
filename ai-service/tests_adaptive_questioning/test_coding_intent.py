@@ -159,3 +159,17 @@ def test_legacy_endpoint_task_keeps_its_behavior_after_mode_conversion(setup):
     criterion = result.snapshot.objectives[turn.objective_id].objective.criteria[0]
     assert "endpoint" in criterion.description and "HTTP request" in criterion.expected_evidence
     assert turn.mode == Mode.TECHNICAL_EXPLANATION
+
+
+def test_legacy_cloud_exposure_blueprint_reuses_criterion_in_explanation_mode(setup, monkeypatch):
+    provider, engine, _ = setup
+    dataset = Path(__file__).resolve().parents[1] / "adaptive_questioning/optimization/results/module3_100_cases.json"
+    case = next(c for c in json.loads(dataset.read_text(encoding="utf-8"))["cases"] if c["case_id"] == "m3_case_023")
+    request = StartRequest(session_id="legacy-cloud", skills=[case["interview_skill"]], blueprint=case["blueprint"])
+    original = request.blueprint.objectives[0]
+    assert original.suitable_modes[0].mode == Mode.DESIGN
+    monkeypatch.setattr(provider, "blueprint", lambda *_: pytest.fail("A mode repair must reuse the saved rubric"))
+    snapshot = engine.start(request).snapshot
+    turn = snapshot.pending_turn
+    assert turn.mode == Mode.TECHNICAL_EXPLANATION
+    assert snapshot.objectives[turn.objective_id].objective.criteria == original.criteria

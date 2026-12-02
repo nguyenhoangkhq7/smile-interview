@@ -63,6 +63,10 @@ def _collect_candidates(
         eligible = set(eligible_criteria(state))
         criteria = [criterion for criterion in objective.criteria if criterion.criterion_id in eligible]
         if cv_spans and criteria:
+            if not skill.job_tasks:
+                # A skill mention without a task does not need a JD lead-in.
+                verification.jd_by_objective.pop(objective.objective_id, None)
+                jd_spans = []
             candidates.append(VerificationCandidate(objective, criteria, cv_spans, jd_spans))
     return candidates
 

@@ -18,9 +18,16 @@ public class ApplicationProfileController {
     public String list(@AuthenticationPrincipal User user) { return json.tree(service.list(user)).toString(); }
     @GetMapping("/trash")
     public String trash(@AuthenticationPrincipal User user) { return json.tree(service.trash(user)).toString(); }
-    @PostMapping
-    public String create(@AuthenticationPrincipal User user,
-            @Valid @RequestBody ApplicationProfileService.Create request) { return json.tree(service.create(user, request)).toString(); }
+    @GetMapping("/drafts")
+    public String drafts(@AuthenticationPrincipal User user) { return json.tree(service.listDrafts(user)).toString(); }
+    @DeleteMapping("/drafts/{id}")
+    public ResponseEntity<Void> discardDraft(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        service.deleteDraft(id, user);
+        return ResponseEntity.noContent().build();
+    }
+    @PostMapping("/{id}/activate")
+    public String activate(@PathVariable UUID id, @AuthenticationPrincipal User user,
+            @Valid @RequestBody ApplicationProfileService.Activate request) { return json.tree(service.activate(user, id, request)).toString(); }
     @GetMapping("/{id}")
     public String get(@PathVariable UUID id, @AuthenticationPrincipal User user) { return json.tree(service.get(id, user)).toString(); }
     @GetMapping("/{id}/documents")

@@ -3,13 +3,12 @@ package fit.iuh.modules.session;
 import fit.iuh.common.service.S3StorageService;
 import fit.iuh.exception.DocumentValidationException;
 import fit.iuh.exception.GlobalExceptionHandler;
+import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.controller.DocumentUploadController;
 import fit.iuh.modules.session.controller.DocumentValidationController;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
-import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.DocumentContentValidator;
 import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -71,23 +70,19 @@ class DocumentValidationTest {
     }
 
     @Test
-    void invalidSecondDocumentDoesNotStoreTheFirstOrCreateASession() throws Exception {
-        var sessions = mock(SessionRepository.class);
-        var analyses = mock(SessionAnalysisRepository.class);
+    void invalidSecondDocumentDoesNotStoreTheFirstOrCreateAProfile() throws Exception {
+        var profiles = mock(ApplicationProfileRepository.class);
         var resumes = mock(ResumeRepository.class);
         var jobs = mock(JobDescriptionRepository.class);
         var storage = mock(S3StorageService.class);
-        var controller = new DocumentUploadController(sessions, analyses, resumes, jobs, storage, validator);
+        var controller = new DocumentUploadController(profiles, resumes, jobs, storage, validator);
         var user = User.builder().id(UUID.randomUUID()).build();
-        UUID sessionId = UUID.randomUUID();
-        var exception = assertThrows(DocumentValidationException.class, () -> controller.uploadDocuments(
-                sessionId, pdf("cv.pdf", CV), pdf("jd.pdf", CV),
-                null, JD, null, null, "Backend Engineer", null, user));
+        var exception = assertThrows(DocumentValidationException.class, () -> controller.createDraft(
+                pdf("cv.pdf", CV), pdf("jd.pdf", CV),
+                null, JD, null, null, "Backend Engineer", user));
 
         assertEquals("jd", exception.getField());
-        verify(sessions).lockById(sessionId);
-        verifyNoMoreInteractions(sessions);
-        verifyNoInteractions(analyses, resumes, jobs, storage);
+        verifyNoInteractions(profiles, resumes, jobs, storage);
     }
 
     private MockMultipartFile pdf(String name, String text) throws IOException {

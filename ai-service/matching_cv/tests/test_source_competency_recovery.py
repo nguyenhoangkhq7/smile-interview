@@ -9,6 +9,7 @@ from matching_cv.research.data.canonical_skill_normalizer import normalize_canon
 @pytest.mark.parametrize(("text", "expected"), [
     ("Key responsibilities\n• Own data modeling and query performance for PostgreSQL services.",
      {"data-modeling", "query-performance"}),
+    ("Requirements\n• Strong expertise with PostgreSQL including indexing and schema design.", {"schema-design"}),
     ("Key responsibilities\n• Help extend our internal design system.\n"
      "• Optimize page load performance and Core\nWeb Vitals across the portals.",
      {"design-system", "core-web-vitals"}),
@@ -66,9 +67,45 @@ def test_cv_recovers_model_serving_as_a_separate_practice_from_deployment():
     assert evidence.offset_resolved and evidence.verbatim_ok
 
 
+def test_cv_recovers_missing_microservices_and_indexing_with_verbatim_evidence():
+    text = (
+        "Experience\n• Built APIs serving mobile apps, third-party integrations, and microservices.\n"
+        "• Optimized database performance with indexing strategies.\n"
+        "• Built a separate app without using microservices."
+    )
+    result = skill_postprocessor.process_extraction([], text=text, document_type="CV")
+    assert {skill.skill_id for skill in result.skills} == {"microservices", "indexing"}
+    for skill in result.skills:
+        evidence, = skill.evidences
+        assert text[evidence.start:evidence.end] == evidence.sentence
+        assert text[evidence.mention_start:evidence.mention_end] == evidence.surface_form
+    assert normalize_canonical_skill("indexing strategies") == "indexing"
+
+
+def test_microservices_can_be_recovered_under_a_custom_cv_heading():
+    text = (
+        "Skills\nCI/CD\n3 years\nUsed automated delivery workflows.\n\n"
+        "RESTful APIs\n5 years\nBuilt APIs serving mobile apps and microservices.\n"
+    )
+    result = skill_postprocessor.process_extraction([], text=text, document_type="CV")
+    assert [skill.skill_id for skill in result.skills] == ["microservices"]
+    evidence, = result.skills[0].evidences
+    assert evidence.sentence.endswith("Built APIs serving mobile apps and microservices.")
+    assert text[evidence.start:evidence.end] == evidence.sentence
+
+
+def test_cv_recovery_does_not_add_a_broader_jd_skill_beside_the_architecture_requirement():
+    requirement = "Microservices architecture design and implementation."
+    result = skill_postprocessor.process_extraction([
+        {"mention": "Microservices architecture", "kind": "skill", "sentence": requirement},
+    ], text=f"Requirements\n{requirement}", document_type="JD")
+    assert [skill.skill_id for skill in result.skills] == ["microservices-architecture"]
+
+
 def test_context_negation_and_proxy_metrics_do_not_create_the_missing_skills():
     jd = ("About the role\nWe use Core Web Vitals and data-quality dashboards.\n"
           "Requirements\n• No data modeling is required.\n• Query performance is not required.\n"
+          "• Schema design is not required.\n"
           "Benefits\nDesign systems training budget.")
     cv = ("Skills\nGreat Expectations and Lighthouse.\nExperience\n"
           "• Improved the Lighthouse performance score.\n• Built shared components in Storybook.\n"

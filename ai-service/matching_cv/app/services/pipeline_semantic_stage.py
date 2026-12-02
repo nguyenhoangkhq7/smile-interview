@@ -45,6 +45,7 @@ class PipelineSemanticStage:
         cv_text: str,
         jd_text: str,
         top_k: int,
+        encode_evidences_and_requirements: bool = True,
     ) -> SemanticStageOutcome:
         started_at = time.perf_counter()
         try:
@@ -54,6 +55,7 @@ class PipelineSemanticStage:
                 jd_text=jd_text,
                 include_vectors=True,
                 compute_similarity=True,
+                encode_evidences_and_requirements=encode_evidences_and_requirements,
                 top_k=top_k,
                 on_overlength="segment",
             )

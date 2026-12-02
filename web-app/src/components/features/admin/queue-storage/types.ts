@@ -4,7 +4,7 @@ export interface SkillGapJobItem {
   id: string;
   candidateName: string;
   roleTitle: string | null;
-  sessionId: string;
+  profileId: string;
   status: QueueJobStatus;
   attempts: number;
   createdAt: string;

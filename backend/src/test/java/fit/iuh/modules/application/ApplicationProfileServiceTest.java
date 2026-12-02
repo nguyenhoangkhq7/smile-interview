@@ -16,16 +16,16 @@ import static org.mockito.Mockito.*;
 class ApplicationProfileServiceTest {
     private final ApplicationProfileRepository profiles = mock(ApplicationProfileRepository.class);
     private final SessionRepository sessions = mock(SessionRepository.class);
-    private final SessionAnalysisRepository analyses = mock(SessionAnalysisRepository.class);
     private final ProfileRubricSyncService rubricSync = mock(ProfileRubricSyncService.class);
     private final EvidenceJson json = new EvidenceJson(new ObjectMapper());
-    private final ApplicationProfileService service = new ApplicationProfileService(profiles, sessions, analyses, rubricSync, json);
+    private final ApplicationProfileService service = new ApplicationProfileService(profiles, sessions, rubricSync, json);
     private final User owner = User.builder().id(UUID.randomUUID()).build();
     private final String defaultSkillsJson = "[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]";
 
     private ApplicationProfile profile() {
         ApplicationProfile profile = new ApplicationProfile();
         profile.setId(UUID.randomUUID()); profile.setUserId(owner.getId());
+        profile.setStatus(ApplicationProfile.STATUS_ACTIVE);
         profile.setRoleTitle("Backend");
         profile.setResume(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf").rawText("CV").build());
         profile.setJobDescription(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("JD").rawText("JD text").build());
@@ -33,27 +33,20 @@ class ApplicationProfileServiceTest {
         return profile;
     }
 
-    @Test void createsProfileFromOwnedAnalysisAndIsIdempotent() {
+    @Test void activatesDraftProfileAndIsIdempotent() {
         when(profiles.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(rubricSync.reconstructSkillsNode(any(UUID.class))).thenReturn((ArrayNode) json.read(defaultSkillsJson));
-        var template = profile();
-        UUID sourceId = UUID.randomUUID();
-        var source = Session.builder().id(sourceId).userId(owner.getId()).resume(template.getResume())
-                .jobDescription(template.getJobDescription()).roleTitle("Backend").status(SessionStatus.NOT_STARTED).build();
-        when(sessions.lockById(sourceId)).thenReturn(Optional.of(source));
-        when(analyses.findById(sourceId)).thenReturn(Optional.of(SessionAnalysis.builder()
-                .sessionId(sourceId).skillGapJson(defaultSkillsJson).gapReportJson("{}").build()));
-        var request = new ApplicationProfileService.Create(sourceId, "Company A", "A");
-        var result = service.create(owner, request);
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        var request = new ApplicationProfileService.Activate("Company A", "A");
+        var result = service.activate(owner, draft.getId(), request);
         assertThat(result.title()).isEqualTo("Company A");
-        assertThat(source.getAttemptNumber()).isEqualTo(1);
-        assertThat(source.getResume()).isNull();
-        assertThat(source.getJobDescription()).isNull();
-        assertThat(source.getApplicationProfile().getCvText()).isEqualTo("CV");
-        assertThat(service.create(owner, request).id()).isEqualTo(result.id());
+        assertThat(draft.isDraft()).isFalse();
+        verify(sessions, times(1)).save(argThat(s -> s.getApplicationProfile() == draft && s.getAttemptNumber() == 1));
+        assertThat(service.activate(owner, draft.getId(), request).id()).isEqualTo(result.id());
         verify(profiles, times(1)).saveAndFlush(any());
-        verify(rubricSync, times(1)).syncSkills(any(), any());
-        verify(analyses, times(1)).deleteById(sourceId);
+        verify(sessions, times(1)).save(any());
     }
 
     @Test void newAttemptLinksProfileWithoutDuplicatingDocumentsAndReusesPendingAttempt() {
@@ -100,7 +93,7 @@ class ApplicationProfileServiceTest {
                 [{"jd_skill_id":"sql","job_tasks":[],"jd_evidence_spans":["Tối ưu SQL"],
                   "importance_weight":1,"candidate_proficiency":3,"suggested_strategy":"PROBE_DEPTH"}]
                 """));
-        var skills = new EvidenceInputs(gaps, analyses, rubricSync, json).skills(session);
+        var skills = new EvidenceInputs(gaps, rubricSync, json).skills(session);
         assertThat(skills).isEqualTo(json.read("""
                 [{"jd_skill_id":"sql","job_tasks":[],"jd_evidence_spans":["Tối ưu SQL"],"importance_weight":1}]
                 """));
@@ -108,16 +101,17 @@ class ApplicationProfileServiceTest {
     }
 
     @Test void missingAnalysisAndForeignSourceAreRejected() {
-        UUID sourceId = UUID.randomUUID();
-        Session source = Session.builder().id(sourceId).userId(owner.getId()).build();
-        when(sessions.lockById(sourceId)).thenReturn(Optional.of(source));
-        when(analyses.findById(sourceId)).thenReturn(Optional.empty());
-        var request = new ApplicationProfileService.Create(sourceId, "Profile", null);
-        assertThatThrownBy(() -> service.create(owner, request)).isInstanceOfSatisfying(ResponseStatusException.class,
-                ex -> assertThat(ex.getStatusCode().value()).isEqualTo(422));
-        assertThatThrownBy(() -> service.create(User.builder().id(UUID.randomUUID()).build(), request))
+        var unanalyzedDraft = profile();
+        unanalyzedDraft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        unanalyzedDraft.setGapReportJson(null);
+        when(profiles.lockById(unanalyzedDraft.getId())).thenReturn(Optional.of(unanalyzedDraft));
+        when(rubricSync.reconstructSkillsNode(unanalyzedDraft.getId())).thenReturn((ArrayNode) json.read("[]"));
+        var request = new ApplicationProfileService.Activate("Profile", null);
+        assertThatThrownBy(() -> service.activate(owner, unanalyzedDraft.getId(), request))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(422));
+        assertThatThrownBy(() -> service.activate(User.builder().id(UUID.randomUUID()).build(), unanalyzedDraft.getId(), request))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
-        verifyNoInteractions(profiles);
+        verify(profiles, never()).saveAndFlush(any());
     }
 
     @Test void preservesRichModule2ContextAndPrewarmsBlueprintConditionally() {
@@ -133,7 +127,7 @@ class ApplicationProfileServiceTest {
                 """);
         when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn(richSkills);
         var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
-        var evidenceInputs = new EvidenceInputs(gaps, analyses, rubricSync, json);
+        var evidenceInputs = new EvidenceInputs(gaps, rubricSync, json);
         var skills = evidenceInputs.enrichPersonalization(evidenceInputs.skills(session), session);
         var first = skills.get(0);
         assertThat(first.path("jd_skill_name").asText()).isEqualTo("Spring Boot");
@@ -144,15 +138,12 @@ class ApplicationProfileServiceTest {
         EvidenceAiClient ai = mock(EvidenceAiClient.class);
         var blueprint = json.read("{\"objectives\":[{\"objective_id\":\"obj-1\",\"skill_id\":\"spring_boot\"}]}");
         when(ai.blueprint(any())).thenReturn(blueprint);
-        when(profiles.savePrewarmedBlueprintIfAbsent(eq(profile.getId()), any())).thenReturn(1);
-        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
 
-        var prewarmService = new ApplicationProfileService(profiles, sessions, analyses, rubricSync, json, ai);
+        var prewarmService = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
         var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
         prewarmService.prewarmBlueprint(profile.getId(), payload);
 
         verify(ai).blueprint(payload);
-        verify(profiles).savePrewarmedBlueprintIfAbsent(profile.getId(), blueprint.toString());
-        verify(rubricSync).syncBlueprint(profile.getId(), blueprint);
+        verify(rubricSync).savePrewarmedBlueprintIfAbsent(profile.getId(), blueprint);
     }
 }

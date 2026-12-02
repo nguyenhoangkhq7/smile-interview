@@ -14,15 +14,17 @@ def test_gap_detector_layers():
     detector = GapDetector(llm_client=llm, config=config)
     
     # 1. Semantic alignment test
-    assert detector.compute_semantic_alignment(0.9) == SemanticAlignment.MATCH
+    assert detector.compute_semantic_alignment(0.9, verified_equivalent=True) == SemanticAlignment.MATCH
+    assert detector.compute_semantic_alignment(0.9) == SemanticAlignment.PARTIAL
     assert detector.compute_semantic_alignment(0.6) == SemanticAlignment.PARTIAL
     assert detector.compute_semantic_alignment(0.2) == SemanticAlignment.MISSING
     
     # 2. Substitution factor test (công thức mới: dùng soft_match trực tiếp trong PARTIAL)
-    assert detector.compute_substitution_factor(0.85) == 1.0   # MATCH → full credit
+    assert detector.compute_substitution_factor(0.85, verified_equivalent=True) == 1.0
     assert detector.compute_substitution_factor(0.40) == pytest.approx(0.40, 1e-9)  # floor PARTIAL → s = soft_match (không còn = 0)
     assert detector.compute_substitution_factor(0.60) == pytest.approx(0.60, 1e-9)  # mid PARTIAL → s = soft_match
-    assert detector.compute_substitution_factor(0.95) == 1.0   # above identity → clipped to 1.0
+    assert detector.compute_substitution_factor(0.95) == 0.95
+    assert detector.compute_substitution_factor(1.0) < 1.0
     assert detector.compute_substitution_factor(0.20) == 0.0   # MISSING → no credit
     
     # 3. Gap magnitude test (normalized over 4.0 scale width)
@@ -106,3 +108,28 @@ def test_substitution_at_floor_boundary():
     assert r.is_substituted is True
     # s=0.40: effective = 0.40 * 3.111 = 1.244 → gap = (3.0 - 1.244) / 4.0 ≈ 0.439
     assert r.gap_magnitude == pytest.approx(0.439, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("cv_id", "score", "verified", "alignment", "gap"),
+    [
+        ("django", 0.8517, False, SemanticAlignment.PARTIAL, 0.111225),
+        ("django", 1.0, None, SemanticAlignment.PARTIAL, 0.0075),
+        ("django-orm", 1.0, False, SemanticAlignment.PARTIAL, 0.0075),
+        ("django-orm", 0.95, None, SemanticAlignment.MATCH, 0.0),
+        ("django-orm-alias", 0.35, True, SemanticAlignment.MATCH, 0.0),
+        ("none", 1.0, True, SemanticAlignment.MISSING, 1.0),
+    ],
+)
+def test_full_credit_requires_verified_equivalence(cv_id, score, verified, alignment, gap):
+    match = MatchResult(
+        jd_skill_id="django-orm", matched_cv_skill_id=cv_id, w_j=0.8, soft_match=score,
+        verified_equivalent=verified,
+    )
+    result, = GapDetector().detect(
+        [JDRequirement(jd_skill_id="django-orm", required_level=3.0, reasoning="ORM experience")],
+        [ProficiencyResult(skill_id=cv_id, proficiency=3.0, c_evidence=0.9, effective_months=24.0)],
+        [match],
+    )
+    assert result.semantic_alignment == alignment
+    assert result.gap_magnitude == pytest.approx(gap)

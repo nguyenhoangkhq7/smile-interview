@@ -1,0 +1,339 @@
+[
+  {
+    "id": "astera-diagnostics",
+    "split": "holdout",
+    "company": "Astera Labs",
+    "role": "Platform Software Diagnostics Intern",
+    "source": "https://job-boards.greenhouse.io/asteraearlycareer2027/jobs/4724492005",
+    "requirements": [
+      {
+        "id": "hardware-diagnosis",
+        "skill": "Chẩn đoán phần cứng",
+        "task": "Chẩn đoán vấn đề phần cứng dựa trên tài liệu kỹ thuật và kết quả kiểm thử.",
+        "jd_quotes": [
+          "expected hardware behavior and diagnose issues"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Đối chiếu ít nhất một dữ kiện cụ thể với hành vi kỳ vọng và dùng chênh lệch để kết luận hoặc thu hẹp nguyên nhân."
+      },
+      {
+        "id": "python-utility",
+        "skill": "Tiện ích Python",
+        "task": "Viết mã tiện ích Python hỗ trợ việc kiểm chứng hoặc thu thập dữ liệu có thể lặp lại.",
+        "jd_quotes": [
+          "Write Python utilities and test automation"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "CODING"
+        ],
+        "outcomes": "Mã Python áp dụng được vào tình huống kiểm chứng hoặc thu thập dữ liệu đã cho và cho thấy kết quả có thể lặp lại."
+      },
+      {
+        "id": "ci-regression",
+        "skill": "Hồi quy và hạ tầng kiểm thử",
+        "task": "Có thể đóng góp một hạng mục hồi quy hoặc hạ tầng kiểm thử, chẳng hạn hỗ trợ unit test, pytest hoặc quy trình Jenkins.",
+        "jd_quotes": [
+          "regression and infrastructure projects",
+          "such as unit-test or pytest enablement, Jenkins workflows"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "CODING"
+        ],
+        "outcomes": "Cho thấy một đóng góp phù hợp trên ca đã cho và kết quả quan sát được. Các công cụ kể tên là ví dụ.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  },
+  {
+    "id": "gemini-software",
+    "split": "holdout",
+    "company": "Gemini",
+    "role": "Software Engineering Intern (Winter 2027)",
+    "source": "https://job-boards.greenhouse.io/gemini/jobs/8214272",
+    "requirements": [
+      {
+        "id": "design-discussion",
+        "skill": "Thảo luận thiết kế",
+        "task": "Đóng góp ý tưởng hoặc giải pháp kỹ thuật trong buổi lập kế hoạch và thảo luận thiết kế.",
+        "jd_quotes": [
+          "during planning and design discussions"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DESIGN"
+        ],
+        "outcomes": "Đưa ra một đề xuất có căn cứ gắn với ràng buộc hoặc tác động của tình huống trong phạm vi góp ý của thực tập sinh."
+      },
+      {
+        "id": "code-review",
+        "skill": "Review mã",
+        "task": "Review và nhận xét đoạn mã dựa trên tính đúng, hiệu năng và bảo mật.",
+        "jd_quotes": [
+          "Review and critique code with a focus on correctness, performance, and security"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Đưa ra nhận xét có căn cứ từ mã về ba khía cạnh, có thể xác nhận khía cạnh đã đáp ứng. Không bắt buộc sửa hay viết lại mã."
+      },
+      {
+        "id": "incident-support",
+        "skill": "Hỗ trợ xử lý lỗi",
+        "task": "Tham gia hỗ trợ chẩn đoán và xử lý cảnh báo hoặc lỗi ở hệ thống đang vận hành.",
+        "jd_quotes": [
+          "helping diagnose and resolve alerts or bugs"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Dựa trên dữ kiện để khoanh vùng một cảnh báo hoặc một lỗi và đưa ra hành động xử lý phù hợp trong phạm vi hỗ trợ."
+      }
+    ]
+  },
+  {
+    "id": "engelhart-data",
+    "split": "holdout",
+    "company": "Engelhart",
+    "role": "Data Engineer Intern (sandwich placement year)",
+    "source": "https://job-boards.greenhouse.io/engelhart/jobs/8430171",
+    "requirements": [
+      {
+        "id": "data-quality",
+        "skill": "Chất lượng dữ liệu",
+        "task": "Triển khai kiểm tra chất lượng dữ liệu tự động và xác thực lược đồ.",
+        "jd_quotes": [
+          "Implement automated data quality checks, schema validation"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "CODING"
+        ],
+        "outcomes": "Áp dụng các kiểm tra lên mẫu, xác định kết quả chất lượng và kết quả hợp lệ theo lược đồ. Chấp nhận cách tự động hóa tương đương."
+      },
+      {
+        "id": "tool-evaluation",
+        "skill": "Đánh giá công cụ dữ liệu",
+        "task": "Đánh giá độ phù hợp của công cụ data engineering hoặc orchestration với mục đích sử dụng trong môi trường có quy định.",
+        "jd_quotes": [
+          "assessing fitness for purpose in a regulated, IP-sensitive environment"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "DESIGN"
+        ],
+        "outcomes": "Đưa ra nhận định có căn cứ dựa trên nhu cầu và ràng buộc của tình huống. Không bắt buộc một sản phẩm cụ thể."
+      },
+      {
+        "id": "platform-familiarity",
+        "skill": "Kiến thức nền về nền tảng",
+        "task": "Có kiến thức nhập môn về ít nhất một trong các nhóm sau: khái niệm hoặc dịch vụ cloud, container, API REST. AWS là ưu tiên trong nhóm cloud.",
+        "jd_quotes": [
+          "(preference for AWS), containerisation (Docker), or REST APIs"
+        ],
+        "depths": [
+          1
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Giải thích đúng mục đích hoặc khái niệm nền của một lựa chọn. Không đòi dùng AWS hay trình bày cả ba nhóm."
+      }
+    ]
+  },
+  {
+    "id": "nyt-frontend",
+    "split": "holdout",
+    "company": "The New York Times",
+    "role": "Frontend Engineering Intern",
+    "source": "https://job-boards.greenhouse.io/thenewyorktimes/jobs/4751909005",
+    "requirements": [
+      {
+        "id": "cross-functional",
+        "skill": "Phối hợp liên chức năng",
+        "task": "Phối hợp trong nhóm có người làm thiết kế, sản phẩm và biên tập.",
+        "jd_quotes": [
+          "peers from design, product and often editors"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Cho thấy hành động cụ thể để phối hợp và kết quả của việc phối hợp. Không chấm thiết kế kỹ thuật."
+      },
+      {
+        "id": "architecture-contribution",
+        "skill": "Góp ý kiến trúc",
+        "task": "Đóng góp ý kiến trong các buổi thảo luận kiến trúc trong tổ chức.",
+        "jd_quotes": [
+          "contribute to broader architectural discussions"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DESIGN"
+        ],
+        "outcomes": "Đưa ra một nhận xét hoặc lựa chọn có lý do gắn với ràng buộc cụ thể. Không đòi tự sở hữu kiến trúc toàn hệ thống."
+      },
+      {
+        "id": "share-work",
+        "skill": "Chia sẻ kết quả công việc",
+        "task": "Được khuyến khích chia sẻ công việc tại hội nghị hoặc trên blog kỹ thuật của công ty.",
+        "jd_quotes": [
+          "share your work at conferences and the Times Open blog"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "BEHAVIORAL",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Trình bày công việc và kết quả có thể hiểu được với một đối tượng phù hợp. Không yêu cầu đã đăng bài hoặc phát biểu công khai.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  },
+  {
+    "id": "dept-frontend",
+    "split": "holdout",
+    "company": "DEPT",
+    "role": "Intern Frontend Developer",
+    "source": "https://job-boards.greenhouse.io/dept/jobs/8364818",
+    "requirements": [
+      {
+        "id": "a11y-awareness",
+        "skill": "Nhận biết A11y",
+        "task": "Biết A11y có nghĩa gì trong phát triển giao diện.",
+        "jd_quotes": [
+          "Know what A11y means"
+        ],
+        "depths": [
+          1
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Giải thích A11y là khả năng tiếp cận và mục đích giúp nhiều người sử dụng giao diện. Không bắt buộc triển khai công cụ."
+      },
+      {
+        "id": "semantic-html",
+        "skill": "HTML ngữ nghĩa",
+        "task": "Biết cách triển khai cấu trúc HTML ngữ nghĩa.",
+        "jd_quotes": [
+          "Know how to implement semantic HTML"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "CODING"
+        ],
+        "outcomes": "Áp dụng lựa chọn phần tử ngữ nghĩa phù hợp cho nội dung cụ thể. Có thể chỉ ra cấu trúc hoặc viết mẫu HTML."
+      },
+      {
+        "id": "rendering-concepts",
+        "skill": "SSR và CSR",
+        "task": "Phân biệt Server Side Rendering (SSR) và Client Side Rendering (CSR).",
+        "jd_quotes": [
+          "difference is between Server Side Rendering (SSR) and Client Side Rendering (CSR)"
+        ],
+        "depths": [
+          1
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Chỉ ra nơi tạo HTML ban đầu trong hai phương thức. Không bắt buộc chọn kiến trúc hay triển khai framework."
+      }
+    ]
+  },
+  {
+    "id": "instead-software",
+    "split": "holdout",
+    "company": "Instead",
+    "role": "Software Engineering Intern",
+    "source": "https://job-boards.greenhouse.io/instead/jobs/7761472003",
+    "requirements": [
+      {
+        "id": "ai-component",
+        "skill": "Xây dựng và kiểm thử thành phần AI",
+        "task": "Xây dựng và kiểm thử thành phần AI, chẳng hạn một bước trong luồng suy luận hoặc kỹ thuật xây dựng prompt.",
+        "jd_quotes": [
+          "Build and test AI-powered components"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "CODING"
+        ],
+        "outcomes": "Một thành phần áp dụng được trên tình huống hữu hạn và kết quả kiểm thử có đối chiếu. Có thể cho thấy kết quả bằng hai tiêu chí riêng."
+      },
+      {
+        "id": "web-fundamentals",
+        "skill": "Nền tảng phát triển web",
+        "task": "Quen thuộc với phát triển web frontend hoặc backend. Bất kỳ framework hiện đại phù hợp nào đều được chấp nhận.",
+        "jd_quotes": [
+          "Experience with any modern framework counts"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Thể hiện hiểu biết cơ bản hoặc kinh nghiệm phù hợp về một phía. Không bắt buộc cả hai phía hoặc framework cụ thể."
+      },
+      {
+        "id": "ai-assistance",
+        "skill": "Công cụ hỗ trợ viết mã",
+        "task": "Kinh nghiệm với công cụ AI hỗ trợ viết mã là một điểm cộng. Cursor, Claude Code hoặc GitHub Copilot là ví dụ.",
+        "jd_quotes": [
+          "Experience with AI coding tools",
+          "is a plus"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Nêu cách dùng một công cụ để hỗ trợ một công việc viết mã cụ thể. Chấp nhận công cụ tương đương.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  }
+]

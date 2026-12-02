@@ -466,6 +466,9 @@ def criterion_action(
     evidence = [e for e in state.evidence_history if e.criterion_id == key]
     last = evidence[-1] if evidence else None
     active_mode = mode or state.selected_mode
+    if last and last.observation == "NO_EVIDENCE" and active_mode == Mode.BEHAVIORAL:
+        return _probe(state, key, Action.FOLLOW_UP,
+                      "Invite one comparable example from work, coursework, or a personal project")
     if _should_offer_code_repair(last_turn, key) and not progress.clarification_spent:
         return _probe(
             state, key, Action.CLARIFY,

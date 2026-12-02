@@ -48,6 +48,7 @@ INLINE_HEADING_PATTERNS = [
     (re.compile(r"(?<=[a-z0-9\.\!\?])\s+(Preferred\s+Qualifications?|Desired\s+Skills?|Nice\s+to\s+Have)\b", re.IGNORECASE), r"\n\n\1:\n"),
     (re.compile(r"(?<=[a-z0-9\.\!\?])\s+(Key\s+Responsibilities?|Responsibilities?\s+Include|Core\s+Duties?|What\s+You\s+Will\s+Do)\b", re.IGNORECASE), r"\n\n\1:\n"),
     (re.compile(r"(?<=[a-z0-9\.\!\?])\s+(Benefits?|What\s+We\s+Offer|Perks)\b", re.IGNORECASE), r"\n\n\1:\n"),
+    (re.compile(r"(?<=[\w\.\!\?])\s+(Mô\s+tả\s+công\s+việc|Trách\s+nhiệm\s+công\s+việc|Yêu\s+cầu\s+công\s+việc|Yêu\s+cầu\s+ứng\s+viên|Yêu\s+cầu\s+chuyên\s+môn|Ưu\s+tiên|Quyền\s+lợi|Phúc\s+lợi|Về\s+chúng\s+tôi)\b", re.IGNORECASE), r"\n\n\1:\n"),
 ]
 
 

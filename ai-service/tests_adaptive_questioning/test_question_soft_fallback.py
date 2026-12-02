@@ -6,10 +6,11 @@ import dspy
 import pytest
 
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
+from adaptive_questioning.evidence.dspy_modules import build_question_inputs
 from adaptive_questioning.evidence.models import Action, JobTask, Mode, Question
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, _judge_reasoning_effort
 from adaptive_questioning.evidence.question_validation import (
-    VOICE_MAX_WORDS, VOICE_SOFT_MAX_WORDS, validate_question,
+    VOICE_MAX_WORDS, VOICE_SOFT_MAX_WORDS, single_question, validate_question,
 )
 from test_evidence_workflow import answer, setup, skill, start
 
@@ -69,6 +70,68 @@ def test_clarify_insufficient_evidence_requires_an_approved_replacement(setup, m
     assert second.snapshot.pending_turn.action == Action.CLARIFY
     assert len(reviews) == 3
     assert second.snapshot.pending_turn.question.text == reviews[-1]
+
+
+@pytest.mark.parametrize("verdict", ["WRONG_DEPTH", "MULTIPLE_TASKS"])
+def test_followup_rejects_scope_violations_instead_of_using_soft_fallback(setup, monkeypatch, verdict):
+    provider, engine, _ = setup
+    provider.criterion_count = 2
+    first = start(engine)
+    reviews = []
+
+    def review(context):
+        reviews.append(json.loads(context))
+        return verdict
+
+    monkeypatch.setattr(provider, "review_question", review)
+    with pytest.raises(QuestionUnavailableError):
+        answer(engine, first.snapshot)
+    assert [item["action"] for item in reviews] == ["FOLLOW_UP"] * 3
+    assert all("above_target" not in item["criterion"] for item in reviews)
+
+
+def test_only_extension_generation_receives_the_higher_anchor():
+    objective = {"target_depth": 3, "extension_depth": 4, "criteria": [
+        {"criterion_id": "x:c1", "at_target": "mốc L3", "above_target": "đánh đổi L4"},
+    ]}
+    for action in (Action.FOLLOW_UP, Action.VERIFY, Action.DEEPER):
+        payload = {"action": action, "objective": objective}
+        _, fields = build_question_inputs(json.dumps(payload))
+        target = json.loads(fields["target_criterion"])
+        assert ("above_target" in target["criteria"][0]) == (action == Action.DEEPER)
+
+
+def test_result_and_query_change_are_separate_tasks():
+    assert not single_question("Hai nhóm NULL cho kết quả gì và bạn có đổi truy vấn không?")
+    assert single_question("Hai nhóm NULL cho kết quả gì và vì sao?")
+
+
+@pytest.mark.parametrize("text", [
+    "So sánh kết quả khi dùng `WHERE` và `HAVING` cho tổng của từng nhóm.",
+    "Bạn chọn (A) lọc từng đơn, hay (B) lọc trên tổng của cả nhóm?",
+])
+def test_easier_probe_cannot_supply_the_method_or_labeled_answers(text):
+    contract = {"mode": Mode.TECHNICAL_EXPLANATION, "depth": 1, "criterion_ids": ["c1"]}
+    question = Question(text=text, criterion_ids=["c1"], mode=Mode.TECHNICAL_EXPLANATION,
+                        depth=1, evidence_scope="sales")
+    context = {"action": Action.EASIER, "required_question_contract": contract,
+               "answer_terms_to_withhold": ["having"]}
+    assert validate_question(question, context).hard_errors
+
+
+def test_native_ui_task_respects_the_selected_platform_when_jd_allows_both():
+    contract = {"mode": Mode.CODING, "depth": 2, "criterion_ids": ["c1"]}
+    context = {"required_question_contract": contract, "objective": {"criteria": [
+        {"description": "Hiển thị danh sách.", "expected_evidence": "Dùng SwiftUI hoặc UIKit."},
+    ]}}
+    question = Question(
+        text="JD chấp nhận iOS hoặc Android. Hãy viết Adapter cho RecyclerView hiển thị tên.",
+        criterion_ids=["c1"], mode=Mode.CODING, depth=2, evidence_scope="list-view",
+    )
+    assert validate_question(question, context).hard_errors
+    accepted = question.model_copy(update={"text": "JD chấp nhận iOS hoặc Android. "
+                                                  "Hãy viết một View SwiftUI hiển thị tên."})
+    assert not validate_question(accepted, context).hard_errors
 
 
 def test_exhausted_clarification_can_use_a_fresh_case_at_the_same_depth(setup, monkeypatch):

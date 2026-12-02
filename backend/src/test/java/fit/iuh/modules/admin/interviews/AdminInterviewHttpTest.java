@@ -113,14 +113,14 @@ class AdminInterviewHttpTest {
         UUID candidate = account("USER");
         UUID id = session(candidate, "Quality test", "COMPLETED", true);
         insertRun(id, true, "SENSITIVE ANSWER");
-        UUID cv = UUID.randomUUID(), jd = UUID.randomUUID();
+        UUID cv = UUID.randomUUID(), jd = UUID.randomUUID(), profile = UUID.randomUUID();
         db.update("INSERT INTO resumes(id, user_id, file_name, raw_text) VALUES (?,?,?,?)", cv, candidate, "cv.pdf", "SENSITIVE CV");
         db.update("INSERT INTO job_descriptions(id, user_id, title, raw_text) VALUES (?,?,?,?)", jd, candidate, "Job", "SENSITIVE JD");
-        db.update("UPDATE interview_sessions SET resume_id=?, jd_id=? WHERE id=?", cv, jd, id);
         db.update("""
-                INSERT INTO session_analyses(session_id, input_key, runtime_revision, skill_gap_json, gap_report_json)
-                VALUES (?, 'k1', 0, '[]'::jsonb, '{"matching_score":0.4}'::jsonb)
-                """, id);
+                INSERT INTO application_profiles(id, user_id, status, title, role_title, resume_id, jd_id, gap_report_json, created_at)
+                VALUES (?, ?, 'ACTIVE', 'Quality Profile', 'Backend', ?, ?, '{"matching_score":0.4}'::jsonb, now())
+                """, profile, candidate, cv, jd);
+        db.update("UPDATE interview_sessions SET application_profile_id=?, attempt_number=1 WHERE id=?", profile, id);
 
         String endpoint = PATH + "/quality";
         mvc.perform(get(endpoint).param("id", id.toString())).andExpect(status().isUnauthorized());

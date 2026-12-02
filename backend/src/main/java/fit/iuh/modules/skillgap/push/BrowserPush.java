@@ -65,7 +65,7 @@ public class BrowserPush {
 
     HttpRequest request(PushDeliveries.Delivery d) throws Exception {
         if (!supportedEndpoint(URI.create(d.endpoint()))) throw new IllegalArgumentException("Invalid push provider");
-        byte[] payload = json.writeValueAsBytes(Map.of("sessionId", d.session(), "jobId", d.job().toString()));
+        byte[] payload = json.writeValueAsBytes(Map.of("profileId", d.profile(), "jobId", d.job().toString()));
         var notification = new Notification(d.endpoint(), d.key(), d.auth(), payload, 86400);
         return encoder.request(notification);
     }

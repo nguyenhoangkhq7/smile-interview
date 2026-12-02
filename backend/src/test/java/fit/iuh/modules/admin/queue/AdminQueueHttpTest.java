@@ -30,15 +30,20 @@ class AdminQueueHttpTest {
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         UUID owner = account("USER");
         String admin = authorization(account("ADMIN"));
-        UUID session = UUID.randomUUID();
+        UUID profile = UUID.randomUUID(), resume = UUID.randomUUID(), jd = UUID.randomUUID();
         UUID old = UUID.randomUUID();
         UUID latest = UUID.randomUUID();
         UUID claim = UUID.randomUUID();
-        db.update("INSERT INTO interview_sessions(id,user_id,role_title) VALUES (?,?,'Platform Engineer')", session, owner);
+        db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
+        db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
         db.update("""
-                INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status,claim_token,created_at)
+                INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,?,'DRAFT',?,?,'Platform Profile','Platform Engineer')
+                """, profile, owner, resume, jd);
+        db.update("""
+                INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status,claim_token,created_at)
                 VALUES (?,?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,?,'same','RUNNING',?,now())
-                """, old, session, owner, latest, session, owner, claim);
+                """, old, profile, owner, latest, profile, owner, claim);
 
         String path = "/api/v1/admin/queue/jobs";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

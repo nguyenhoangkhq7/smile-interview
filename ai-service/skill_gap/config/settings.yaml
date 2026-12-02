@@ -1,7 +1,7 @@
 # Cấu hình Chuẩn hóa Module Skill-Gap Detection (Clean Architecture & Parsimonious)
 
 thresholds:
-  identity_threshold: 0.85
+  identity_threshold: 0.85  # Kept for historical experiment manifests
   floor_threshold: 0.40
 
 seniority_weights:

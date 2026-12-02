@@ -16,7 +16,7 @@ export default function QueueJobDetailDialog({ detail, error, onRefresh, onClose
         {!job ? <p className="mt-4 text-sm" role={error ? 'alert' : 'status'}>{error ?? 'Đang tải chi tiết job…'}</p> : (
           <dl className="mt-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
             <dt>Mã job</dt><dd className="break-all font-mono text-xs">{job.id}</dd>
-            <dt>Phiên</dt><dd className="break-all font-mono text-xs">{job.sessionId}</dd>
+            <dt>Hồ sơ</dt><dd className="break-all font-mono text-xs">{job.profileId}</dd>
             <dt>Ứng viên</dt><dd>{job.candidateName}</dd>
             <dt>Vị trí</dt><dd>{job.roleTitle ?? '—'}</dd>
             <dt>Trạng thái</dt><dd>{job.status}</dd>

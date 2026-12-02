@@ -26,6 +26,7 @@ public class ProfileRubricSyncService {
     );
     private static final Set<String> ALIGNMENTS = Set.of("MATCH", "PARTIAL", "MISSING");
 
+    private final ApplicationProfileRepository profiles;
     private final ProfileSkillRepository skills;
     private final ProfileObjectiveRepository objectives;
     private final ProfileCriterionRepository criteria;
@@ -118,6 +119,15 @@ public class ProfileRubricSyncService {
             array.add(node);
         }
         return array;
+    }
+
+    @Transactional
+    public boolean savePrewarmedBlueprintIfAbsent(UUID profileId, JsonNode blueprint) {
+        if (profiles.savePrewarmedBlueprintIfAbsent(profileId, blueprint.toString()) == 0) {
+            return false;
+        }
+        syncBlueprint(profileId, blueprint);
+        return true;
     }
 
     @Transactional

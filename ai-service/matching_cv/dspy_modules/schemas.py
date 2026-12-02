@@ -105,3 +105,64 @@ class ExplicitSkillMentionList(list):
         )
 
 
+class CompactExplicitSkillMention(BaseModel):
+    """Compact deduplicated explicit skill mention localized deterministically offline."""
+
+    mention: str = Field(description="Exact verbatim skill name from the source document")
+    kind: SkillKind = Field(
+        default="skill",
+        description="Entity kind: 'skill', 'domain', or 'certification'",
+    )
+    category: Optional[SkillCategory] = Field(
+        default=None,
+        description="One of the six supported extraction categories",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_non_skill_category(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            kind = data.get("kind")
+            category = data.get("category")
+            if kind in NON_SKILL_KINDS and category not in VALID_CATEGORIES:
+                data = dict(data)
+                data["category"] = None
+        return data
+
+    @model_validator(mode="after")
+    def validate_category_for_skills(self) -> "CompactExplicitSkillMention":
+        if self.kind not in NON_SKILL_KINDS and self.category is None:
+            raise ValueError(f"category is required when kind is '{self.kind}'")
+        return self
+
+
+def filter_valid_compact_explicit_mentions(value: Any) -> Any:
+    """Drop only individual malformed compact mention items rather than failing the whole output."""
+    if not isinstance(value, list):
+        return value
+    valid_items: List[CompactExplicitSkillMention] = []
+    for item in value:
+        if isinstance(item, CompactExplicitSkillMention):
+            valid_items.append(item)
+            continue
+        try:
+            valid_items.append(CompactExplicitSkillMention.model_validate(item))
+        except ValidationError as exc:
+            logger.warning("Dropping invalid compact skill mention item %r: %s", item, exc)
+    return valid_items
+
+
+class CompactExplicitSkillMentionList(list):
+    """List of CompactExplicitSkillMention dropping only individual invalid items."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source_type: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        list_schema = handler.generate_schema(List[CompactExplicitSkillMention])
+        return core_schema.no_info_before_validator_function(
+            filter_valid_compact_explicit_mentions,
+            list_schema,
+        )
+
+

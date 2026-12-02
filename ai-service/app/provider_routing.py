@@ -10,6 +10,7 @@ from threading import BoundedSemaphore, Lock
 from time import monotonic
 
 import httpx
+from openai import APIConnectionError
 
 log = logging.getLogger(__name__)
 INTERVIEW = "interview"
@@ -17,13 +18,24 @@ BACKGROUND = "background"
 VOICE = "voice"
 _LIMITS = {
     INTERVIEW: ("EVIDENCE_LIVE_CONCURRENCY", 6),
-    BACKGROUND: ("AI_BACKGROUND_CONCURRENCY", 3),
+    BACKGROUND: ("AI_BACKGROUND_CONCURRENCY", 8),
     VOICE: ("AI_VOICE_CONCURRENCY", 2),
 }
-CAPACITY_WAIT_SECONDS = 10.0
+_DEFAULT_CAPACITY_WAIT_SECONDS = 10.0
+CAPACITY_WAIT_SECONDS = _DEFAULT_CAPACITY_WAIT_SECONDS
+BACKGROUND_CAPACITY_WAIT_SECONDS = 30.0
+BACKGROUND_RETRY_DELAYS_SECONDS = (1.0, 2.5)
 DEEPSEEK_FLASH_RELEASE_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 DEEPSEEK_FLASH_API_MODEL = "deepseek/deepseek-flash"
 _registry_lock = Lock()
+
+
+def _slot_wait_seconds(workload: str) -> float:
+    if CAPACITY_WAIT_SECONDS != _DEFAULT_CAPACITY_WAIT_SECONDS:
+        return max(0.0, CAPACITY_WAIT_SECONDS)
+    if workload == BACKGROUND:
+        return max(0.0, float(os.getenv("AI_BACKGROUND_WAIT_SECONDS", str(BACKGROUND_CAPACITY_WAIT_SECONDS))))
+    return max(0.0, CAPACITY_WAIT_SECONDS)
 
 
 class ProviderUnavailable(RuntimeError):
@@ -40,7 +52,7 @@ def provider_status(error: Exception) -> int | None:
             return status
         if isinstance(cause, httpx.HTTPStatusError):
             return cause.response.status_code
-        if isinstance(cause, (TimeoutError, ConnectionError, httpx.TransportError)) or getattr(cause, "code", None) == "transport":
+        if isinstance(cause, (TimeoutError, ConnectionError, httpx.TransportError, APIConnectionError)) or getattr(cause, "code", None) == "transport":
             return 503
         cause = cause.__cause__
     return None
@@ -50,17 +62,26 @@ def is_provider_unavailable(status: int | None) -> bool:
     return status is not None and (status in {401, 402, 408, 429} or 500 <= status < 600)
 
 
+def is_retryable_provider_status(status: int | None) -> bool:
+    return is_provider_unavailable(status) and status not in {401, 402}
+
+
+def workload_limit(workload: str) -> int:
+    name, default = _LIMITS[workload]
+    return max(1, int(os.getenv(name, default)))
+
+
 @lru_cache(maxsize=len(_LIMITS))
 def _slots(workload: str) -> BoundedSemaphore:
-    name, default = _LIMITS[workload]
-    return BoundedSemaphore(max(1, int(os.getenv(name, default))))
+    return BoundedSemaphore(workload_limit(workload))
 
 
 @contextmanager
-def provider_slot(workload: str, wait: float = CAPACITY_WAIT_SECONDS):
+def provider_slot(workload: str, wait: float | None = None):
     with _registry_lock:
         slots = _slots(workload)
-    if not slots.acquire(timeout=max(0.0, wait)):
+    effective_wait = _slot_wait_seconds(workload) if wait is None else max(0.0, wait)
+    if not slots.acquire(timeout=effective_wait):
         raise ProviderUnavailable()
     try:
         yield
@@ -72,7 +93,7 @@ def provider_slot(workload: str, wait: float = CAPACITY_WAIT_SECONDS):
 async def async_provider_slot(workload: str):
     with _registry_lock:
         slots = _slots(workload)
-    deadline = monotonic() + CAPACITY_WAIT_SECONDS
+    deadline = monotonic() + _slot_wait_seconds(workload)
     while not slots.acquire(blocking=False):
         if monotonic() >= deadline:
             raise ProviderUnavailable()

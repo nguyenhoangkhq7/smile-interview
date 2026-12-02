@@ -43,6 +43,7 @@ MATRIX_KEY = "cv_entities_vs_jd_entities"
 IDENTITY_MERGE_REASONS = frozenset(
     {"same_canonical_id", "verified_alias_same_canonical_id", "verified_alias", "verified_llm_equivalent"}
 )
+_NAMED_TOOLS_REQUIRING_IDENTITY = frozenset({"sqlalchemy"})
 
 # Internal pipeline matching_status -> public status
 _STATUS_MAP: Dict[Optional[str], PublicStatus] = {
@@ -318,12 +319,18 @@ def build_proficiency_side(
         g["conf_sources"].add(src)
 
     lookup = ImportanceLookup(skill_importance_output) if (side == "JD" and skill_importance_output) else None
+    excluded_jd_cids: set[str] = set()
+    if side == "JD" and skill_importance_output:
+        from matching_cv.research.paper_aligned_gnn.graph_builder import _extract_excluded_jd_cids
+        excluded_jd_cids = _extract_excluded_jd_cids(skill_importance_output)
 
     skills: List[ProficiencySkill] = []
     conf_prov: Dict[str, str] = {}
     dropped_unsupported_implicit: List[str] = []
     for key in order:
         canon, etype = key
+        if side == "JD" and canon in excluded_jd_cids:
+            continue
         g = groups[key]
         if etype == "implicit" and len(g["spans"]) == 0:
             # Policy B2: Implicit skills without verifiable anchored evidence must NOT enter public output
@@ -403,10 +410,12 @@ def _classify_semantic_relation_category(jd_cid: str, cv_cid: Optional[str], is_
     """Classify the semantic relationship between a JD skill and its matched CV skill for audit diagnostics."""
     if not cv_cid:
         return "unmatched"
-    if is_shared or jd_cid == cv_cid:
+    norm_jd = normalize_canonical_skill(jd_cid) or jd_cid
+    norm_cv = normalize_canonical_skill(cv_cid) or cv_cid
+    if is_shared or norm_jd == norm_cv:
         return "exact_or_alias_equivalent"
 
-    pair = frozenset({jd_cid, cv_cid})
+    pair = frozenset({norm_jd, norm_cv})
     unrelated_or_confusable_pairs = {
         frozenset({"webpack", "core-web-vitals"}),
         frozenset({"zustand", "jest"}),
@@ -414,8 +423,21 @@ def _classify_semantic_relation_category(jd_cid: str, cv_cid: Optional[str], is_
         frozenset({"react", "react-router"}),
         frozenset({"react", "react-testing-library"}),
         frozenset({"java", "javascript"}),
+        frozenset({"java", "typescript"}),
         frozenset({"c", "c++"}),
         frozenset({"c", "c#"}),
+        frozenset({"c++", "c#"}),
+        frozenset({"c", "objective-c"}),
+        frozenset({"redis", "redux"}),
+        frozenset({"redis", "redux-toolkit"}),
+        frozenset({"redis", "redshift"}),
+        frozenset({"sql", "nosql"}),
+        frozenset({"rust", "rest"}),
+        frozenset({"rust", "rest-api"}),
+        frozenset({"golang", "godot"}),
+        frozenset({"next.js", "nestjs"}),
+        frozenset({"git", "github-actions"}),
+        frozenset({"git", "gitlab-ci"}),
     }
     if pair in unrelated_or_confusable_pairs:
         return "confusable_distinct_or_unrelated_guard"
@@ -568,6 +590,8 @@ def build_skill_gap(
         matched: Optional[str] = None
         soft: Optional[float] = None
         comparable = {jn.jd_canonical_id} & cv_domains if jn.jd_canonical_id in jd_domains else cv_other
+        if jn.jd_canonical_id in _NAMED_TOOLS_REQUIRING_IDENTITY:
+            comparable = comparable & {jn.jd_canonical_id}
         is_shared = jn.cv_canonical_id in comparable
 
         if is_shared:  # Priority A: shared graph node (verified identity under active merge policy)
@@ -605,6 +629,11 @@ def build_skill_gap(
                     rel_cat = _classify_semantic_relation_category(jn.jd_canonical_id, cn.cv_canonical_id, False)
                     if rel_cat == "confusable_distinct_or_unrelated_guard":
                         continue
+                    jd_cat = (getattr(jn, "category", None) or "").strip()
+                    cv_cat = (getattr(cn, "category", None) or "").strip()
+                    if jd_cat and cv_cat and jd_cat != cv_cat:
+                        if "Certification" in (jd_cat, cv_cat) or "Soft Skill" in (jd_cat, cv_cat):
+                            continue
                 if enable_directed_hierarchy_soft_match:
                     eff_val, dir_rel, dir_hops = _compute_directed_soft_match(
                         jn.jd_canonical_id,
@@ -733,6 +762,7 @@ def build_standardized_output(
         jd_order,
         threshold,
         ctx.skill_importance_output,
+        suppress_cross_category_soft_match=True,
         reasoning_results=ctx.reasoning_results,
         jd_domain_ids=_explicit_domain_ids(_get(ctx.unified_response, "jd")),
         cv_domain_ids=_explicit_domain_ids(_get(ctx.unified_response, "cv")),
@@ -813,15 +843,17 @@ def _build_match(skill: ProficiencySkill, row: Optional[SkillGapRow], *, verifie
         raise Module1OutputError(f"Missing JD skill importance for {skill.skill_id}")
     cv_id = row.matched_cv_skill_id if row else None
     score = row.soft_match if row else None
-    if verified_identity and cv_id == skill.skill_id:
+    verified_equivalent = verified_identity and cv_id not in (None, "", "none")
+    if verified_equivalent:
         score = 1.0
-    if cv_id is None or score is None or score <= 0:
+    if not cv_id or cv_id == "none" or score is None or score <= 0:
         cv_id, score = "none", 0.0
     return MatchResult(
         jd_skill_id=skill.skill_id,
         matched_cv_skill_id=cv_id,
         soft_match=min(1.0, score),
         w_j=weight,
+        verified_equivalent=verified_equivalent,
     )
 
 
@@ -844,6 +876,7 @@ def build_module1_output(ctx: PublicOutputContext) -> Module1Output:
     rows, details = build_skill_gap(
         ctx.graph_data, ctx.stage3_response, list(jd_by_id),
         settings.SKILL_GAP_MIN_SOFT_MATCH, ctx.skill_importance_output,
+        suppress_cross_category_soft_match=True,
         eligible_cv_ids=set(cv_by_id),
         reasoning_results=ctx.reasoning_results,
         jd_domain_ids=_explicit_domain_ids(ctx.unified_response.jd),

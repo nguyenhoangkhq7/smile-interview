@@ -2,15 +2,13 @@ package fit.iuh.modules.session.controller;
 
 import fit.iuh.common.service.S3StorageService;
 import fit.iuh.exception.ResourceNotFoundException;
+import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
-import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
-import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.DocumentContentValidator;
 import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
@@ -29,14 +27,19 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Stores the CV/JD of a new preparation and opens a DRAFT application profile for them.
+ * No interview session exists until the profile is activated.
+ */
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/sessions/{sessionId}/documents")
+@RequestMapping("/api/v1/application-profiles/drafts")
 @RequiredArgsConstructor
 public class DocumentUploadController {
 
-    private final SessionRepository sessionRepository;
-    private final SessionAnalysisRepository sessionAnalysisRepository;
+    private static final int MAX_TITLE_LENGTH = 200;
+
+    private final ApplicationProfileRepository profileRepository;
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
     private final S3StorageService s3StorageService;
@@ -44,8 +47,7 @@ public class DocumentUploadController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Transactional
-    public ResponseEntity<Map<String, Object>> uploadDocuments(
-            @PathVariable UUID sessionId,
+    public ResponseEntity<Map<String, Object>> createDraft(
             @RequestPart(value = "cvFile", required = false) MultipartFile cvFile,
             @RequestPart(value = "jdFile", required = false) MultipartFile jdFile,
             @RequestPart(value = "cvText", required = false) String cvText,
@@ -53,54 +55,31 @@ public class DocumentUploadController {
             @RequestParam(value = "resumeId", required = false) UUID resumeId,
             @RequestParam(value = "jdId", required = false) UUID jdId,
             @RequestParam(value = "roleTitle", required = false) String roleTitle,
-            @RequestParam(value = "interviewType", required = false) String interviewType,
             @AuthenticationPrincipal User currentUser) {
 
-        log.info("[DocumentUpload] Uploading documents for sessionId={}", sessionId);
         if (currentUser == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         UUID userId = currentUser.getId();
+        log.info("[DocumentUpload] Creating draft application profile for userId={}", userId);
 
-        Session session = sessionRepository.lockById(sessionId)
-                .orElseGet(() -> Session.builder()
-                        .id(sessionId)
-                        .userId(userId)
-                        .status(SessionStatus.NOT_STARTED)
-                        .sessionPurpose("ASSESSMENT")
-                        .roleTitle(roleTitle != null ? roleTitle : "Software Engineer")
-                        .createdAt(Instant.now())
-                        .build());
-
-        if (!Objects.equals(userId, session.getUserId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This session belongs to another user");
-        }
-        if (session.getApplicationProfile() != null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Application profile documents are fixed; prepare a new profile to change CV/JD");
-        }
-        if (roleTitle != null && !roleTitle.isBlank()) {
-            session.setRoleTitle(roleTitle);
-        }
-        if (resumeId != null && session.getResume() == null) {
-            Resume requestedResume = resumeRepository.findById(resumeId)
+        Resume resume = null;
+        if (resumeId != null) {
+            resume = resumeRepository.findById(resumeId)
                     .orElseThrow(() -> new ResourceNotFoundException("Resume not found"));
-            if (!Objects.equals(userId, requestedResume.getUserId())) {
+            if (!Objects.equals(userId, resume.getUserId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This resume belongs to another user");
             }
-            session.setResume(requestedResume);
         }
-        if (jdId != null && session.getJobDescription() == null) {
-            JobDescription requestedJd = jobDescriptionRepository.findById(jdId)
+        JobDescription jd = null;
+        if (jdId != null) {
+            jd = jobDescriptionRepository.findById(jdId)
                     .orElseThrow(() -> new ResourceNotFoundException("Job description not found"));
-            if (!Objects.equals(userId, requestedJd.getUserId())) {
+            if (!Objects.equals(userId, jd.getUserId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This job description belongs to another user");
             }
-            session.setJobDescription(requestedJd);
         }
 
-        Resume resume = session.getResume();
-        JobDescription jd = session.getJobDescription();
         boolean hasNewCv = cvFile != null || (cvText != null && !cvText.isBlank());
         boolean hasNewJd = jdFile != null || (jdText != null && !jdText.isBlank());
         String resolvedCvText = resolveText(cvFile,
@@ -131,7 +110,6 @@ public class DocumentUploadController {
                     .rawText(resolvedCvText)
                     .createdAt(Instant.now())
                     .build());
-            session.setResume(resume);
         }
 
         String jdFileName = jd != null && !hasNewJd ? jd.getTitle() : "jd_text.txt";
@@ -147,28 +125,35 @@ public class DocumentUploadController {
             }
         }
 
+        String role = roleTitle != null && !roleTitle.isBlank() ? roleTitle.strip() : null;
         if (jd == null || hasNewJd) {
             jd = jobDescriptionRepository.save(JobDescription.builder()
                     .id(UUID.randomUUID())
                     .userId(userId)
-                    .title(roleTitle != null && !roleTitle.isBlank() ? roleTitle : jdFileName)
+                    .title(role != null ? role : jdFileName)
                     .fileUrl(jdFileUrl)
                     .rawText(resolvedJdText)
                     .createdAt(Instant.now())
                     .build());
-            session.setJobDescription(jd);
         }
 
-        sessionRepository.save(session);
-        if (hasNewCv || hasNewJd) {
-            sessionAnalysisRepository.deleteById(sessionId);
-        }
+        String title = clip(role != null ? role : jd.getTitle(), MAX_TITLE_LENGTH);
+        ApplicationProfile draft = new ApplicationProfile();
+        draft.setId(UUID.randomUUID());
+        draft.setUserId(userId);
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle(title);
+        draft.setRoleTitle(role != null ? role : "Software Engineer");
+        draft.setResume(resume);
+        draft.setJobDescription(jd);
+        draft.setCreatedAt(Instant.now());
+        draft = profileRepository.save(draft);
 
-        log.info("[DocumentUpload] Success for sessionId={}: CV len={}, JD len={}",
-                sessionId, resolvedCvText.length(), resolvedJdText.length());
+        log.info("[DocumentUpload] Draft profileId={}: CV len={}, JD len={}",
+                draft.getId(), resolvedCvText.length(), resolvedJdText.length());
 
         return ResponseEntity.ok(Map.of(
-                "sessionId", sessionId.toString(),
+                "profileId", draft.getId().toString(),
                 "success", true,
                 "cvFilename", cvFileName,
                 "jdFilename", jdFileName,
@@ -179,5 +164,9 @@ public class DocumentUploadController {
 
     private String resolveText(MultipartFile file, String text, Kind kind) {
         return file != null ? validator.extractAndValidate(file, kind) : validator.validateText(text, kind);
+    }
+
+    private static String clip(String value, int max) {
+        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 }

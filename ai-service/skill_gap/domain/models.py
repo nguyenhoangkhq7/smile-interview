@@ -4,6 +4,7 @@ from matching_cv.app.eligibility.models import EligibilityReport
 from .enums import SkillType, SemanticAlignment, SeniorityLevel, RichnessLabel
 
 UNASSIGNED_JOB_ID = "UNASSIGNED"
+MAX_PARTIAL_TRANSFER = 0.99
 
 # --- Module 1 Inputs (SBERT + GNN Contracts) ---
 
@@ -26,6 +27,18 @@ class MatchResult(BaseModel):
     w_j: float = Field(ge=0.0, le=1.0, description="Trọng số tầm quan trọng của kỹ năng trong JD (từ Module 1 JSI)")
     matched_cv_skill_id: str
     soft_match: float = Field(ge=0.0, le=1.0, description="Độ tương đồng ngữ nghĩa định hướng (từ Module 1 SBERT + DAG)")
+    verified_equivalent: bool | None = Field(
+        default=None, description="Module 1 đã xác minh hai kỹ năng tương đương"
+    )
+
+    @property
+    def has_verified_equivalence(self) -> bool:
+        if self.matched_cv_skill_id in ("", "none"):
+            return False
+        if self.verified_equivalent is not None:
+            return self.verified_equivalent
+        # Older payloads supplied canonical IDs but no verification field.
+        return self.matched_cv_skill_id == self.jd_skill_id and self.soft_match > 0.0
 
 # --- Step A Models (Resume Segmenter) ---
 

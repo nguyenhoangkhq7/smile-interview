@@ -2,7 +2,10 @@
 
 import dspy
 
-from matching_cv.dspy_modules.schemas import ExplicitSkillMentionList
+from matching_cv.dspy_modules.schemas import (
+    CompactExplicitSkillMentionList,
+    ExplicitSkillMentionList,
+)
 
 
 class ExplicitSkillExtractionSignature(dspy.Signature):
@@ -88,5 +91,37 @@ class ExplicitSkillExtractionSignature(dspy.Signature):
     document_text: str = dspy.InputField(desc="Full extracted text of one CV or JD")
     explicit_skills: ExplicitSkillMentionList = dspy.OutputField(
         desc="Verbatim skill mentions only; omit academic qualifications and non-skill entities"
+    )
+
+
+class CompactExplicitSkillExtractionSignature(dspy.Signature):
+    """Extract deduplicated explicit, job-relevant competencies from a CV or JD (English or Vietnamese).
+
+    Output ONLY unique verbatim mentions (no source sentences — evidence spans are localized offline).
+
+    What to extract:
+    - Concrete technical skills: programming languages (preserve exact symbols like C++, C#, .NET),
+      frameworks, libraries, databases, cloud/DevOps/infra tools, external APIs/services (including
+      tools inside parentheses).
+    - Technical standards/protocols (REST API, GraphQL, JWT, OAuth 2.0, WebSocket, gRPC, WCAG, PWA, SSR)
+      and explicit engineering concepts/practices (OOP, Microservices, CI/CD, system design,
+      database design, query optimization, indexing, unit tests, integration tests, end-to-end tests,
+      or their Vietnamese equivalents such as "tối ưu truy vấn", "kiểm thử đơn vị", "thiết kế hệ thống").
+    - Official vendor certifications (kind="certification") and explicit core domains (kind="domain",
+      e.g. fintech, payments, e-commerce, healthcare).
+    - Split slash-joined tools into separate mentions (e.g. "ESLint/Prettier" -> "ESLint", "Prettier").
+
+    What NEVER to extract:
+    - Degrees/majors, industry headers, years of experience, job titles, generic duties, adjectives/buzzwords,
+      project feature names, online courses, or skills mentioned ONLY inside benefits/perks sections
+      ("Quyền lợi", "Benefits") or explicitly negated clauses ("no experience with X", "not required",
+      "không yêu cầu X", "chưa có kinh nghiệm X").
+    - Omit non-skill items completely; return [] if none qualify.
+    """
+
+    document_type: str = dspy.InputField(desc="CV or JD")
+    document_text: str = dspy.InputField(desc="Full extracted text of one CV or JD")
+    explicit_skills: CompactExplicitSkillMentionList = dspy.OutputField(
+        desc="Deduplicated verbatim skill mentions (mention, kind, category only)"
     )
 

@@ -26,6 +26,10 @@ _OPTIMIZE = r"optimi[sz](?:e|es|ed|ing)|improv(?:e|es|ed|ing)|tun(?:e|es|ed|ing)
 _DEPLOY = r"deploy(?:s|ed|ing)?"
 _PRODUCTIONIZE = r"productioni[sz](?:e|es|ed|ing)"
 _MODELS = r"(?:(?:ml|machine[\s-]+learning)\s+)?models?"
+SCHEMA_DESIGN_MENTION = (
+    r"schema[\s-]+design|design(?:s|ed|ing)?\s+(?:[\w-]+\s+){0,7}(?:database|relational)\s+schemas?"
+    r"|thiết\s+kế\s+(?:lược\s+đồ|schema)\s+(?:cơ\s+sở\s+dữ\s+liệu|csdl)"
+)
 _DEPLOYED_MODEL = (
     rf"(?:{_DEPLOY})\s+(?:trained|ml|machine[\s-]+learning)\s+models?"
     rf"|(?:{_DEPLOY})\s+(?:(?!\b(?:and|or|data\s+models?)\b)[^.;!?•]){{0,72}}?\bmodels?\b"
@@ -35,6 +39,7 @@ _RULES = (
     _rule("data-modeling",
           r"data[\s-]+modell?ing|(?:design(?:s|ed|ing)?|creat(?:e|es|ed|ing)|built|build(?:s|ing)?)"
           r"\s+(?:relational\s+)?data\s+models?", f"{_OWNERSHIP}|{_BUILD}"),
+    _rule("schema-design", SCHEMA_DESIGN_MENTION, f"{_OWNERSHIP}|{_BUILD}"),
     _rule("query-performance",
           r"(?:sql\s+|database\s+)?query[\s-]+performance|performance\s+of\s+(?:(?:sql|database)\s+)?queries",
           f"{_OWNERSHIP}|{_OPTIMIZE}|maintain(?:s|ed|ing)?"),
@@ -51,19 +56,27 @@ _RULES = (
           r"containeri[sz]ed[\s-]+deployments?|container[\s-]+based[\s-]+deployments?|"
           rf"(?:{_DEPLOY})\s+containeri[sz]ed\s+(?:applications?|services?|workloads?)",
           rf"{_BUILD}|{_OWNERSHIP}|{_DEPLOY}|automat(?:e|es|ed|ing)|operat(?:e|es|ed|ing)"),
+    _rule("microservices", r"microservices?|(?:kiến\s+trúc\s+)?vi\s+dịch\s+vụ",
+          rf"{_OWNERSHIP}|{_BUILD}|{_DEPLOY}|vận\s+hành|triển\s+khai|xây\s+dựng|phát\s+triển"),
+    _rule("indexing", r"(?:database|query|sql)\s+indexing|indexing\s+strategies|lập\s+chỉ\s+mục",
+          rf"{_OWNERSHIP}|{_BUILD}|{_OPTIMIZE}|tối\s+ưu|thiết\s+kế|cải\s+thiện"),
     _rule("model-serving",
           rf"{_MODELS}[\s-]+serving|serv(?:e|es|ed|ing)\s+(?:trained|ml|machine[\s-]+learning)\s+models?",
           rf"{_OWNERSHIP}|{_BUILD}|operat(?:e|es|ed|ing)|serv(?:e|es|ed|ing)|experience\s+across"),
 )
 
-_QUALIFICATION = re.compile(r"\b(?:experience|expertise|knowledge|background|familiarity|proficiency)\s+(?:in|with|of|on)\b", re.I)
-_NEGATED = re.compile(r"\b(?:no|never|not|without\s+experience|lack(?:s|ing)?|(?:didn|haven|hasn)[’']t|chưa|không)\b", re.I)
+_QUALIFICATION = re.compile(
+    r"\b(?:experience|expertise|expert|knowledge|background|familiarity|proficiency|skilled)\s+(?:in|with|of|on)\b",
+    re.I,
+)
+_NEGATED = re.compile(r"\b(?:no|never|not|without|lack(?:s|ing)?|(?:didn|haven|hasn)[’']t|chưa|không)\b", re.I)
 _ASPIRATIONAL = re.compile(r"\b(?:plan(?:s|ning)?\s+to|hop(?:e|es|ing)\s+to|want(?:s)?\s+to|looking\s+to|interested\s+in|learning|assigned\s+to)\b", re.I)
 _NOT_REQUIRED = re.compile(r"^\s*(?:(?:is|are)\s+)?not\s+required\b", re.I)
 _BOUNDARY = re.compile(r"\r?\n(?=\s*[•●▪*-]\s)|\r?\n\s*\r?\n|(?<=[.!?;])\s+")
 _START_TRIM = "•●▪*- \t\r\n"
-_CV_SECTIONS = {"skills", "summary", "experience", "projects", "header"}
+_CV_SECTIONS = {"skills", "summary", "experience", "projects", "header", "unknown"}
 _JD_SECTIONS = {"requirements", "responsibilities", "nice_to_have", "header"}
+_CV_ONLY_RECOVERY = {"microservices", "indexing"}
 
 
 def _clauses(text: str, side: str):
@@ -88,6 +101,8 @@ def _clauses(text: str, side: str):
 
 
 def _qualified(rule: CompetencyRule, phrase: re.Match[str], clause: str, section: str, side: str) -> bool:
+    if section == "unknown" and rule.skill_id not in _CV_ONLY_RECOVERY:
+        return False
     before = clause[:phrase.start()]
     claim = clause[max(0, phrase.start() - 140):phrase.end()]
     if _NEGATED.search(before) or _NOT_REQUIRED.match(clause[phrase.end():]):
@@ -106,7 +121,10 @@ def recover_engineering_competencies(entities: list[ExtractedSkill], text: str, 
         for skill in entities if skill.kind == "skill"
         and any(ev.verbatim_ok and ev.offset_resolved for ev in skill.evidences)
     }
-    missing_rules = [rule for rule in _RULES if rule.skill_id not in grounded]
+    missing_rules = [
+        rule for rule in _RULES if rule.skill_id not in grounded
+        and (side == "CV" or rule.skill_id not in _CV_ONLY_RECOVERY)
+    ]
     if not missing_rules:
         return []
 

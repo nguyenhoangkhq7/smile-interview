@@ -101,6 +101,7 @@ class ProductionSkillImportanceService:
         job_title: Optional[str] = None,
         jd_id: Optional[str] = None,
         force_enable: bool = False,
+        precomputed_embeddings: Optional[Dict[str, Any]] = None,
     ) -> ProductionSkillImportanceOutput:
         """
         Evaluate importance weights w_j for eligible JD competencies.
@@ -171,6 +172,7 @@ class ProductionSkillImportanceService:
                 implicit_skills=imp_list,
                 job_title=job_title,
                 jd_id=jd_id,
+                precomputed_embeddings=precomputed_embeddings,
             )
 
             # Step 4: Validate and Convert Records

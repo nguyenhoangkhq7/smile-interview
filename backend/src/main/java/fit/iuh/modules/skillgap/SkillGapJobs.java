@@ -44,43 +44,38 @@ public class SkillGapJobs {
                  String cachedKey, long cachedRevision, boolean fixed) {}
     public record Status(UUID job_id, String status, JsonNode result, Phase phase, String step) {}
     public record Submission(JsonNode cached, Status job) {}
-    record Claim(UUID id, UUID session, UUID owner, String key, int attempt, UUID token, long runtimeRevision) {}
+    record Claim(UUID id, UUID profile, UUID owner, String key, int attempt, UUID token, long runtimeRevision) {}
 
-    private Input input(UUID session, UUID owner) {
+    private Input input(UUID profile, UUID owner) {
         return db.query("""
             SELECT coalesce(r.raw_text, '') AS cv,
                    coalesce(d.raw_text, '') AS jd,
                    p.id AS profile_id,
-                   sa.skill_gap_json::text AS draft_skills,
-                   coalesce(p.gap_report_json::text, sa.gap_report_json::text) AS report,
-                   sa.input_key AS cached_key,
-                   coalesce(sa.runtime_revision, 0) AS cached_revision,
-                   p.id IS NOT NULL AS fixed
-            FROM interview_sessions s
-            LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-            LEFT JOIN resumes r ON r.id = coalesce(p.resume_id, s.resume_id)
-            LEFT JOIN job_descriptions d ON d.id = coalesce(p.jd_id, s.jd_id)
-            LEFT JOIN session_analyses sa ON sa.session_id = s.id
-            WHERE s.id = ? AND s.user_id = ? FOR UPDATE OF s
+                   p.gap_report_json::text AS report,
+                   p.input_key AS cached_key,
+                   p.runtime_revision AS cached_revision,
+                   p.status = 'ACTIVE' AS fixed
+            FROM application_profiles p
+            JOIN resumes r ON r.id = p.resume_id
+            JOIN job_descriptions d ON d.id = p.jd_id
+            WHERE p.id = ? AND p.user_id = ? AND p.deleted_at IS NULL FOR UPDATE OF p
             """, (rs, n) -> {
                 UUID profileId = rs.getObject("profile_id", UUID.class);
-                String skillsJson = profileId != null
-                        ? rubricSync.reconstructSkillsNode(profileId).toString()
-                        : rs.getString("draft_skills");
+                String report = rs.getString("report");
+                var skills = rubricSync.reconstructSkillsNode(profileId);
                 return new Input(
                         rs.getString("cv"),
                         rs.getString("jd"),
                         profileId,
-                        skillsJson,
-                        rs.getString("report"),
+                        report == null || skills.isEmpty() ? null : skills.toString(),
+                        report,
                         rs.getString("cached_key"),
                         rs.getLong("cached_revision"),
                         rs.getBoolean("fixed")
                 );
-            }, session, owner)
-                .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Session not found"));
+            }, profile, owner)
+                .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Application profile not found"));
     }
-
     private String key(Input input) {
         try {
             byte[] bytes = json.writeValueAsBytes(List.of(pipelineVersion, input.cv(), input.jd()));
@@ -91,20 +86,20 @@ public class SkillGapJobs {
     }
 
     @Transactional
-    public Submission submit(UUID session, UUID owner, boolean refresh) throws JsonProcessingException {
+    public Submission submit(UUID profile, UUID owner, boolean refresh) throws JsonProcessingException {
         db.query("SELECT pg_advisory_xact_lock_shared(?)", (ResultSet row) -> {}, SUBMISSION_LOCK);
-        Input in = input(session, owner);
+        Input in = input(profile, owner);
         if (refresh && in.fixed()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Profile analysis is fixed");
         long revision = aiPolicy.revision();
         String key = key(in);
         var existing = db.query("""
             SELECT id, status, result_json::text AS result_json, phase, step FROM skill_gap_jobs
-            WHERE session_id = ? AND owner_id = ? AND input_key = ? AND status IN ('PENDING', 'RUNNING')
-            """, this::statusRow, session, owner, key);
+            WHERE application_profile_id = ? AND owner_id = ? AND input_key = ? AND status IN ('PENDING', 'RUNNING')
+            """, this::statusRow, profile, owner, key);
         if (!existing.isEmpty()) return new Submission(null, existing.getFirst());
         if (!refresh && in.skills() != null && in.report() != null &&
                 (in.fixed() || revision == in.cachedRevision() && (in.cachedKey() == null || key.equals(in.cachedKey())))) {
-            var cached = json.createObjectNode().put("analysis_id", session.toString());
+            var cached = json.createObjectNode().put("analysis_id", profile.toString());
             try {
                 cached.set("skills", json.readTree(in.skills()));
                 cached.set("report", json.readTree(in.report()));
@@ -116,17 +111,17 @@ public class SkillGapJobs {
         }
         if (in.fixed()) throw new IllegalStateException("Invalid fixed profile analysis");
         UUID id = UUID.randomUUID();
-        db.update("INSERT INTO skill_gap_jobs(id, session_id, owner_id, input_key, status) VALUES (?, ?, ?, ?, 'PENDING')",
-                id, session, owner, key);
+        db.update("INSERT INTO skill_gap_jobs(id, application_profile_id, owner_id, input_key, status) VALUES (?, ?, ?, ?, 'PENDING')",
+                id, profile, owner, key);
         return new Submission(null, new Status(id, "PENDING", null, null, null));
     }
 
-    public Status status(UUID session, UUID owner, UUID job) {
+    public Status status(UUID profile, UUID owner, UUID job) {
         return db.query("""
             SELECT j.id, j.status, j.result_json::text AS result_json, j.phase, j.step
-            FROM skill_gap_jobs j JOIN interview_sessions s ON s.id = j.session_id
-            WHERE j.id = ? AND j.session_id = ? AND j.owner_id = ? AND s.user_id = ?
-            """, this::statusRow, job, session, owner, owner).stream().findFirst()
+            FROM skill_gap_jobs j
+            WHERE j.id = ? AND j.application_profile_id = ? AND j.owner_id = ?
+            """, this::statusRow, job, profile, owner).stream().findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Analysis job not found"));
     }
 
@@ -159,7 +154,7 @@ public class SkillGapJobs {
                 claim_token = ?, claimed_at = clock_timestamp(), finished_at = NULL,
                 lease_until = clock_timestamp() + make_interval(secs => ?)
             FROM candidate c WHERE j.id = c.id
-            RETURNING j.id, j.session_id, j.owner_id, j.input_key, j.attempts, j.claim_token,
+            RETURNING j.id, j.application_profile_id, j.owner_id, j.input_key, j.attempts, j.claim_token,
                       (SELECT revision FROM ai_runtime_configuration WHERE id = 1)
             """, (rs, n) -> new Claim(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
                 rs.getString(4), rs.getInt(5), rs.getObject(6, UUID.class), rs.getLong(7)),
@@ -179,7 +174,7 @@ public class SkillGapJobs {
                 SELECT EXISTS (SELECT 1 FROM skill_gap_jobs WHERE id = ? AND status = 'RUNNING'
                     AND claim_token = ? AND lease_until > clock_timestamp())
                 """, Boolean.class, job.id(), job.token()))) return null;
-        Input in = input(job.session(), job.owner());
+        Input in = input(job.profile(), job.owner());
         if (!in.fixed() && key(in).equals(job.key())) return in;
         db.update("""
                 UPDATE skill_gap_jobs SET status = 'FAILED', lease_until = NULL, claim_token = NULL,
@@ -192,7 +187,7 @@ public class SkillGapJobs {
     @Transactional(rollbackFor = Exception.class)
     public void complete(Claim job, AnalyzeWithReportResponseDto result) throws JsonProcessingException {
         if (currentInput(job) == null) return;
-        if (result == null || !job.session().toString().equals(result.analysisId())
+        if (result == null || !job.profile().toString().equals(result.analysisId())
                 || result.skills() == null || result.report() == null)
             throw new IllegalStateException("Invalid analysis response");
         int won = db.update("""
@@ -201,17 +196,17 @@ public class SkillGapJobs {
             WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_until > clock_timestamp()
             """, json.writeValueAsString(result), job.id(), job.token());
         if (won == 0) return;
+        var skillsNode = json.valueToTree(result.skills());
+        var reportNode = json.valueToTree(result.report());
+        db.update("DELETE FROM profile_skills WHERE application_profile_id = ?", job.profile());
         db.update("""
-            INSERT INTO session_analyses (session_id, input_key, runtime_revision, skill_gap_json, gap_report_json, analyzed_at)
-            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), clock_timestamp())
-            ON CONFLICT (session_id) DO UPDATE SET
-                input_key = EXCLUDED.input_key,
-                runtime_revision = EXCLUDED.runtime_revision,
-                skill_gap_json = EXCLUDED.skill_gap_json,
-                gap_report_json = EXCLUDED.gap_report_json,
-                analyzed_at = clock_timestamp()
-            """, job.session(), job.key(), job.runtimeRevision(),
-                json.writeValueAsString(result.skills()), json.writeValueAsString(result.report()));
+            UPDATE application_profiles SET input_key = ?, runtime_revision = ?, analyzed_at = clock_timestamp(),
+                gap_report_json = CAST(? AS jsonb), matching_score = ?, analysis_degraded = ?
+            WHERE id = ? AND user_id = ? AND status = 'DRAFT'
+            """, job.key(), job.runtimeRevision(), json.writeValueAsString(result.report()),
+                ProfileRubricSyncService.extractMatchingScore(reportNode),
+                ProfileRubricSyncService.extractDegraded(reportNode), job.profile(), job.owner());
+        rubricSync.syncSkills(job.profile(), skillsNode);
         db.update("""
             INSERT INTO analysis_push_deliveries(job_id, subscription_id)
             SELECT ?, id FROM analysis_push_subscriptions WHERE owner_id = ?

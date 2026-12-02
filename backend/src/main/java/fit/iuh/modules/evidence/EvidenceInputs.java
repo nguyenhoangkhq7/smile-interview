@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.repository.SessionAnalysisRepository;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -36,19 +35,12 @@ public class EvidenceInputs {
     private static final Pattern WORDS = Pattern.compile("\\S+", Pattern.UNICODE_CHARACTER_CLASS);
 
     private final SkillGapClient gaps;
-    private final SessionAnalysisRepository analyses;
     private final ProfileRubricSyncService rubricSync;
     private final EvidenceJson json;
 
     public JsonNode rawSkills(Session session) {
         if (session.getApplicationProfile() != null && rubricSync != null) {
             return rubricSync.reconstructSkillsNode(session.getApplicationProfile().getId());
-        }
-        if (analyses != null && session.getId() != null) {
-            var analysis = analyses.findById(session.getId()).orElse(null);
-            if (analysis != null && analysis.getSkillGapJson() != null && !analysis.getSkillGapJson().isBlank()) {
-                return json.read(analysis.getSkillGapJson());
-            }
         }
         return json.read("[]");
     }

@@ -5,10 +5,15 @@ import logging
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
+from time import sleep
 from typing import Optional, Type, TypeVar, Union
 from pydantic import BaseModel
 import openai
-from app.provider_routing import ProviderUnavailable, background_call, background_key
+from app.openrouter_transport import dspy_openrouter_client, openrouter_http_client
+from app.provider_routing import (
+    BACKGROUND_RETRY_DELAYS_SECONDS, ProviderUnavailable, background_call, background_key,
+    is_retryable_provider_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +31,7 @@ if hasattr(sys.stderr, 'reconfigure'):
         pass
 
 T = TypeVar('T', bound=BaseModel)
+_LLM_TIMEOUT_SECONDS = 60.0
 
 
 class LLMClient(ABC):
@@ -48,8 +54,9 @@ class OpenRouterClient(LLMClient):
         self.client = openai.OpenAI(
             base_url="https://openrouter.ai/api/v1",
             api_key=self.api_key,
-            timeout=60.0,
+            timeout=_LLM_TIMEOUT_SECONDS,
             max_retries=0,
+            http_client=openrouter_http_client(timeout=_LLM_TIMEOUT_SECONDS),
         )
         self.model = model
 
@@ -164,12 +171,13 @@ class DSPyLLMClient(LLMClient):
                 "api_key": self.api_key,
                 "temperature": 0.0,
                 "cache": False,
-                "timeout": 60,
+                "timeout": _LLM_TIMEOUT_SECONDS,
                 "num_retries": 0,
                 "extra_body": {"reasoning": {"effort": "none"}},
             }
             if self.base_url:
                 lm_kwargs["api_base"] = self.base_url
+                lm_kwargs["client"] = dspy_openrouter_client(self.base_url)
             self.dspy_lm = dspy.LM(dspy_model_name, **lm_kwargs)
 
         self.fallback_client = fallback_client or (
@@ -201,6 +209,23 @@ class DSPyLLMClient(LLMClient):
             return False
 
     def complete(self, prompt: str, schema: Type[T]) -> T:
+        """Retry only the current schema call after a transient provider failure."""
+        attempts = len(BACKGROUND_RETRY_DELAYS_SECONDS) + 1
+        for attempt in range(attempts):
+            try:
+                return self._complete_once(prompt, schema)
+            except ProviderUnavailable as error:
+                if not is_retryable_provider_status(error.status):
+                    raise
+                if attempt == attempts - 1:
+                    logger.warning("skill_gap.provider_recovery_exhausted schema=%s model=%s status=%s attempts=%d",
+                                   schema.__name__, self.model, error.status, attempts)
+                    raise
+                logger.warning("skill_gap.provider_recovery schema=%s model=%s status=%s next_attempt=%d",
+                               schema.__name__, self.model, error.status, attempt + 2)
+                sleep(BACKGROUND_RETRY_DELAYS_SECONDS[attempt])
+
+    def _complete_once(self, prompt: str, schema: Type[T]) -> T:
         import dspy
 
         if self.dspy_lm is None:

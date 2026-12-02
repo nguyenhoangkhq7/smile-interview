@@ -650,14 +650,14 @@ class ImplicitEvidenceVerifier:
 
     @classmethod
     def extract_semantic_stems(cls, text: str) -> Set[str]:
-        """Extract substantive normalized concept stems from text."""
+        """Extract substantive normalized concept stems from English or Vietnamese text."""
         norm_text = text.replace("-", " ").replace("/", " ")
-        tokens = re.findall(r"[a-zA-Z0-9_]+", norm_text)
+        tokens = re.findall(r"[^\W_]+", norm_text, flags=re.UNICODE)
         stems: Set[str] = set()
         for t in tokens:
-            t_clean = t.strip("_").lower()
+            t_clean = t.strip("_").casefold()
             if len(t_clean) >= 2 and t_clean not in SEMANTIC_STOPWORDS:
-                st = cls.stem_word(t_clean)
+                st = t_clean if not t_clean.isascii() else cls.stem_word(t_clean)
                 stems.add(st)
                 if t_clean in SEMANTIC_CONCEPT_SYNONYMS:
                     for syn in SEMANTIC_CONCEPT_SYNONYMS[t_clean]:
@@ -680,7 +680,7 @@ class ImplicitEvidenceVerifier:
         """
         raw_cand_stems = {s for s in cls.extract_semantic_stems(cand_label) if s not in SEMANTIC_FLUFF_STEMS}
         if not raw_cand_stems:
-            return 1.0, set(), set()
+            return 0.0, set(), set()
 
         specific_cand_stems = {s for s in raw_cand_stems if s not in GENERIC_ANCHOR_STEMS}
         if not specific_cand_stems:

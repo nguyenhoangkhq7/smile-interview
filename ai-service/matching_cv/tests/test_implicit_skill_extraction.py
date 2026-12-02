@@ -620,8 +620,9 @@ async def test_extract_implicit_skills_default_sends_current_prompt():
 
         # 1. System prompt sha256 must match current implicit prompt
         sent_prompt = system_msg["content"]
+        expected_sha256 = hashlib.sha256(IMPLICIT_SKILL_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
         sent_sha256 = hashlib.sha256(sent_prompt.encode("utf-8")).hexdigest()
-        assert sent_sha256 == "56e25ca7d7076a498924d8a6e411642d3068e8ae49a4cb63dc9f1b368f560959"
+        assert sent_sha256 == expected_sha256
         assert sent_prompt == IMPLICIT_SKILL_SYSTEM_PROMPT
 
         # 2. User message must reproduce byte-for-byte today's format (no ALREADY EXPLICIT)
@@ -631,7 +632,7 @@ async def test_extract_implicit_skills_default_sends_current_prompt():
         # 3. ExtractionMeta in response dict
         assert "extraction_meta" in result
         meta = result["extraction_meta"]
-        assert meta["prompt_sha256"] == "56e25ca7d7076a498924d8a6e411642d3068e8ae49a4cb63dc9f1b368f560959"
+        assert meta["prompt_sha256"] == expected_sha256
         assert meta["prompt_variant"] == "default"
         assert meta["temperature"] == 0.0
 

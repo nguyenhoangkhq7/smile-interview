@@ -108,9 +108,8 @@ class SkillGapWorkflow:
     ) -> List[ExtractedCVSkill]:
         """
         Target-Driven Active-Skill Pruning:
-        Only retain CV skills that are matched to at least one JD skill with
-        `soft_match >= floor_threshold`. Unreferenced CV skills or rejected MISSING
-        matches (`soft_match < floor_threshold`) do not need span mapping or LLM richness analysis.
+        Only retain CV skills with a verified match or a score at or above the
+        partial-match floor. These are the skills that need evidence analysis.
         """
         if not match_results:
             return cv_skills
@@ -118,7 +117,8 @@ class SkillGapWorkflow:
         active_ids = {
             m.matched_cv_skill_id
             for m in match_results
-            if m.soft_match >= floor_tau and m.matched_cv_skill_id
+            if m.matched_cv_skill_id not in ("", "none")
+            and (m.has_verified_equivalence or m.soft_match >= floor_tau)
         }
         return [s for s in cv_skills if s.skill_id in active_ids]
 
@@ -244,6 +244,13 @@ class SkillGapWorkflow:
             or jd_parser_output.flags
             or any(g.degraded for g in gap_results)
         )
+        if degraded:
+            logger.warning(
+                "Skill gap analysis degraded: resume_segmentation=%s jd_parsing=%s proficiency_skills=%d",
+                bool(segment_output and (segment_output.degraded or segment_output.flags)),
+                bool(jd_parser_output.degraded or jd_parser_output.flags),
+                sum(result.degraded for result in final_state.get("proficiencies", [])),
+            )
         return (
             gap_results,
             SkillGapReportSummary(degraded=degraded, cv_skills=cv_skills),

@@ -7,7 +7,7 @@ WITH users_by_period AS (
     SELECT count(*) FILTER (WHERE created_at >= :start) AS current_count,
            count(*) FILTER (WHERE created_at < :start) AS previous_count
     FROM application_profiles
-    WHERE created_at >= :previous AND created_at < :end AND deleted_at IS NULL
+    WHERE created_at >= :previous AND created_at < :end AND deleted_at IS NULL AND status = 'ACTIVE'
 ), interviews_by_period AS (
     SELECT count(*) FILTER (WHERE coalesce(started_at, created_at) >= :start) AS current_count,
            count(*) FILTER (WHERE coalesce(started_at, created_at) < :start) AS previous_count,

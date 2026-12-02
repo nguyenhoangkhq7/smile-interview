@@ -62,14 +62,13 @@ public class AdminInterviewRepository {
         return jdbc.query(CATALOG + """
                 SELECT c.*, cv.file_name AS cv_name, jd.title AS jd_title, p.company,
                        p.id AS profile_id,
-                       COALESCE(p.gap_report_json::text, sa.gap_report_json::text) AS gap_report,
-                       (p.id IS NOT NULL OR sa.session_id IS NOT NULL) AS has_gap,
+                       p.gap_report_json::text AS gap_report,
+                       (p.gap_report_json IS NOT NULL) AS has_gap,
                        s.public_json::text AS public_json,
                        (s.snapshot_json -> 'policy')::text AS policy_json
                 FROM catalog c
                 JOIN interview_sessions s ON s.id = c.id
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-                LEFT JOIN session_analyses sa ON sa.session_id = s.id
                 LEFT JOIN resumes cv ON cv.id = coalesce(p.resume_id, s.resume_id)
                 LEFT JOIN job_descriptions jd ON jd.id = coalesce(p.jd_id, s.jd_id)
                 WHERE c.id = :id
@@ -86,12 +85,11 @@ public class AdminInterviewRepository {
                 SELECT cv.raw_text AS cv,
                        jd.raw_text AS jd,
                        p.id AS profile_id,
-                       sa.skill_gap_json::text AS draft_skills_json,
-                       coalesce(p.gap_report_json::text, sa.gap_report_json::text) AS report_json,
+                       NULL::text AS draft_skills_json,
+                       p.gap_report_json::text AS report_json,
                        s.interaction_mode, s.config_json::text AS config_json, s.public_json::text AS public_json
                 FROM interview_sessions s
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-                LEFT JOIN session_analyses sa ON sa.session_id = s.id
                 LEFT JOIN resumes cv ON cv.id = coalesce(p.resume_id, s.resume_id)
                 LEFT JOIN job_descriptions jd ON jd.id = coalesce(p.jd_id, s.jd_id)
                 WHERE s.id = :id
@@ -120,11 +118,10 @@ public class AdminInterviewRepository {
     public Optional<MatchingRow> matching(UUID id) {
         return jdbc.query("""
                 SELECT p.id AS profile_id,
-                       sa.skill_gap_json::text AS draft_skills,
-                       coalesce(p.gap_report_json::text, sa.gap_report_json::text) AS report
+                       NULL::text AS draft_skills,
+                       p.gap_report_json::text AS report
                 FROM interview_sessions s
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-                LEFT JOIN session_analyses sa ON sa.session_id = s.id
                 WHERE s.id = :id
                 """, new MapSqlParameterSource("id", id),
                 (row, index) -> new MatchingRow(row.getObject("profile_id", UUID.class),

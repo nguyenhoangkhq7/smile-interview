@@ -153,6 +153,47 @@ def _extract_jd_importance_map(
     return weights
 
 
+def _extract_excluded_jd_cids(skill_importance_output: Optional[Any] = None) -> set[str]:
+    """Return canonical JD skill IDs explicitly excluded by JSI (negated or non-competency)."""
+    if skill_importance_output is None:
+        return set()
+    pos_recs = (
+        skill_importance_output.get("records", [])
+        if isinstance(skill_importance_output, dict)
+        else getattr(skill_importance_output, "records", [])
+    )
+    exc_recs = (
+        skill_importance_output.get("excluded_records", [])
+        if isinstance(skill_importance_output, dict)
+        else getattr(skill_importance_output, "excluded_records", [])
+    )
+    if not exc_recs or not pos_recs:
+        return set()
+
+    positive_cids: set[str] = set()
+    for rec in pos_recs:
+        raw_id = (
+            rec.get("skill_id") or rec.get("canonical_skill_id")
+            if isinstance(rec, dict)
+            else (getattr(rec, "skill_id", None) or getattr(rec, "canonical_skill_id", None))
+        )
+        if raw_id:
+            positive_cids.add(normalize_canonical_skill(str(raw_id)) or str(raw_id).strip().lower())
+
+    excluded_cids: set[str] = set()
+    for rec in exc_recs:
+        raw_id = (
+            rec.get("skill_id") or rec.get("canonical_skill_id")
+            if isinstance(rec, dict)
+            else (getattr(rec, "skill_id", None) or getattr(rec, "canonical_skill_id", None))
+        )
+        if raw_id:
+            cid = normalize_canonical_skill(str(raw_id)) or str(raw_id).strip().lower()
+            if cid and cid not in positive_cids:
+                excluded_cids.add(cid)
+    return excluded_cids
+
+
 def _build_uniform_cv_edge_weight(
     provenance_sentence: Optional[str] = None,
 ) -> Tuple[ProficiencyRecord, float]:
@@ -765,6 +806,7 @@ class PaperAlignedGraphBuilder:
                 )
             prepared_cv.append(cloned)
 
+        excluded_jd_cids = _extract_excluded_jd_cids(skill_importance_output)
         prepared_jd: List[SkillInputItem] = []
         for item in jd_items:
             if self.config.filter_unsupported_implicit and item.extraction_type == "implicit" and not item.evidence_sentences:
@@ -777,6 +819,11 @@ class PaperAlignedGraphBuilder:
                     cloned.canonical_skill_id, dim
                 )
             prepared_jd.append(cloned)
+
+        if excluded_jd_cids:
+            retained_jd = [it for it in prepared_jd if it.canonical_skill_id not in excluded_jd_cids]
+            if retained_jd:
+                prepared_jd = retained_jd
 
         # 1B. Policy B Semantic Requirement Alignment Transformation (if enabled)
         semantic_transform_audit = None

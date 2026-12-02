@@ -1,9 +1,13 @@
 """DSPy explicit extraction contract and precision-focused metric tests."""
 
+import asyncio
+from unittest.mock import AsyncMock, call
+
 import dspy
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from app.provider_routing import ProviderUnavailable
 from matching_cv.dspy_modules.dataset import get_gold_examples, get_train_val_split
 from matching_cv.dspy_modules.compiler import compile_labeled_few_shot
 from matching_cv.dspy_modules.metrics import explicit_skill_metric
@@ -14,6 +18,63 @@ from matching_cv.app.services.skill_postprocessor import skill_postprocessor
 from matching_cv.app.core.config import settings
 
 
+@pytest.mark.asyncio
+async def test_explicit_extraction_switches_models_on_provider_failure(monkeypatch):
+    from matching_cv.app.services.dspy_explicit_skill_service import dspy_explicit_skill_service
+    from matching_cv.app.services.llm_service import llm_service
+
+    monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "fixture-key")
+    monkeypatch.setattr(settings, "OPENROUTER_MODEL", "test/primary")
+    monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", "test/fallback")
+    monkeypatch.setattr(settings, "MATCHING_CV_DSPY_EXPLICIT_ENABLED", True)
+    extract = AsyncMock(side_effect=[ProviderUnavailable(503), {"explicit_skills": []}])
+    monkeypatch.setattr(dspy_explicit_skill_service, "extract", extract)
+
+    result = await llm_service.extract_explicit_skills("A job description", "JD")
+
+    assert result["extraction_meta"]["model_configured"] == "test/fallback"
+    assert extract.await_args_list == [
+        call("A job description", "JD", model="test/primary"),
+        call("A job description", "JD", model="test/fallback"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_jd_extraction_recovers_after_two_failures_when_pinned_to_one_model(monkeypatch):
+    from matching_cv.app.services.model_routing import run_explicit_extraction
+
+    model = "test/pinned"
+    monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", model)
+    backoff = AsyncMock()
+    monkeypatch.setattr("matching_cv.app.services.model_routing.asyncio.sleep", backoff)
+    expected = {"explicit_skills": [{"mention": "PostgreSQL"}]}
+    extract = AsyncMock(side_effect=[ProviderUnavailable(500), ProviderUnavailable(500), expected])
+
+    result, actual_model = await run_explicit_extraction("Need PostgreSQL", "JD", extract, primary_model=model)
+
+    assert result == expected
+    assert actual_model == model
+    assert extract.await_args_list == [call("Need PostgreSQL", model)] * 3
+    assert backoff.await_args_list == [call(1.0), call(2.5)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "attempts"), [(500, 3), (401, 1), (402, 1)])
+async def test_jd_recovery_is_bounded_and_skips_credential_errors(monkeypatch, status, attempts):
+    from matching_cv.app.services.model_routing import run_explicit_extraction
+
+    model = "test/pinned"
+    monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", model)
+    monkeypatch.setattr("matching_cv.app.services.model_routing.asyncio.sleep", AsyncMock())
+    extract = AsyncMock(side_effect=ProviderUnavailable(status))
+
+    with pytest.raises(ProviderUnavailable) as error:
+        await run_explicit_extraction("Need PostgreSQL", "JD", extract, primary_model=model)
+
+    assert error.value.status == status
+    assert extract.await_count == attempts
+
+
 def _candidate(mention: str, sentence: str, kind: str = "skill") -> ExplicitSkillMention:
     return ExplicitSkillMention(
         mention=mention,
@@ -21,6 +82,58 @@ def _candidate(mention: str, sentence: str, kind: str = "skill") -> ExplicitSkil
         category="Technology/Tool",
         source_sentence=sentence,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", ["test/primary", "test/fallback"])
+async def test_long_cv_fallback_covers_all_sections_and_resumes_retry(monkeypatch, fallback):
+    from matching_cv.app.services.model_routing import run_explicit_extraction
+
+    monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", fallback)
+    monkeypatch.setattr("matching_cv.app.services.model_routing.asyncio.sleep", AsyncMock())
+    first = "Built Python APIs.\n" + "Project details.\n" * 253 + "\n"
+    last = "Optimized database indexing and deployed microservices.\n" + "Project details.\n" * 90
+    cv = first + last
+    extract = AsyncMock(side_effect=[
+        ProviderUnavailable(503),
+        ProviderUnavailable(500),
+        {"explicit_skills": [{"mention": "Python"}]},
+        ProviderUnavailable(503),
+        [{"mention": "database indexing"}, {"mention": "microservices"}],
+    ])
+
+    output, model = await run_explicit_extraction(cv, "CV", extract, primary_model="test/primary")
+
+    assert model == fallback
+    assert extract.await_args_list == [
+        call(cv, "test/primary"), call(first, fallback), call(first, fallback),
+        call(last, fallback), call(last, fallback),
+    ]
+    assert [skill["mention"] for skill in output["explicit_skills"]] == [
+        "Python", "database indexing", "microservices",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cv_window_recovery_stops_at_the_shared_deadline(monkeypatch):
+    from matching_cv.app.services.model_routing import run_explicit_extraction
+
+    monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", "test/primary")
+    monkeypatch.setattr(settings, "PIPELINE_LLM_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr("matching_cv.app.services.model_routing.asyncio.sleep", AsyncMock())
+    cv = "Worked on PostgreSQL queries.\n" * 180
+
+    async def extract(text, model):
+        if text == cv:
+            raise ProviderUnavailable(500)
+        await asyncio.Future()
+
+    provider = AsyncMock(side_effect=extract)
+    with pytest.raises(ProviderUnavailable) as error:
+        await run_explicit_extraction(cv, "CV", provider, primary_model="test/primary")
+
+    assert error.value.status == 503
+    assert provider.await_count == 2
 
 
 def test_gold_set_covers_education_false_positive_and_real_skills():
@@ -579,5 +692,37 @@ def test_implicit_hardening_soft_skills_and_redundancy():
     assert any("superficial or concept-redundant" in reason.lower() for reason in rejection_reasons.values())
 
 
+def test_compact_dspy_grounding_respects_longest_match_negation_and_vietnamese(tmp_path):
+    from matching_cv.dspy_modules.schemas import CompactExplicitSkillMention
 
+    service = DSPyExplicitSkillService(tmp_path / "missing.json")
+    jd_text = (
+        "Yêu cầu công việc\n"
+        "- Thành thạo Java 21, Spring Boot, và tối ưu truy vấn.\n"
+        "- Write unit and end-to-end tests with ESLint/Prettier.\n"
+        "- Không yêu cầu kinh nghiệm PHP.\n"
+        "Quyền lợi\n"
+        "- Hỗ trợ chứng chỉ AWS.\n"
+    )
+    candidates = [
+        CompactExplicitSkillMention(mention="Java", kind="skill", category="Technology/Tool"),
+        CompactExplicitSkillMention(mention="Java 21", kind="skill", category="Technology/Tool"),
+        CompactExplicitSkillMention(mention="Spring Boot", kind="skill", category="Technology/Tool"),
+        CompactExplicitSkillMention(mention="tối ưu truy vấn", kind="skill", category="Engineering Practice"),
+        CompactExplicitSkillMention(mention="ESLint/Prettier", kind="skill", category="Technology/Tool"),
+        CompactExplicitSkillMention(mention="unit tests", kind="skill", category="Engineering Practice"),
+        CompactExplicitSkillMention(mention="PHP", kind="skill", category="Technology/Tool"),
+        CompactExplicitSkillMention(mention="AWS", kind="skill", category="Technology/Tool"),
+    ]
 
+    grounded = service._ground_compact_candidates(candidates, jd_text, "JD")
+    mentions = {item["mention"] for item in grounded}
+
+    assert "Java 21" in mentions
+    assert "Java" not in mentions  # Longest match 'Java 21' claimed the span first
+    assert "Spring Boot" in mentions
+    assert "tối ưu truy vấn" in mentions
+    assert "ESLint" in mentions and "Prettier" in mentions
+    assert "unit tests" in mentions
+    assert "PHP" not in mentions  # Negated JD requirement excluded
+    assert "AWS" not in mentions  # Benefits-only JD mention excluded

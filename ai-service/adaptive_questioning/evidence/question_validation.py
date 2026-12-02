@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 from difflib import SequenceMatcher
+from .clarification_preparation import contains_term
 from .models import Action, Mode, Question
 
 
@@ -36,6 +37,17 @@ _COMBINED_REQUESTS = re.compile(
     rf"\b{_DIRECTIVE}\s+{_TASK_VERB}\b[^.!?;]*?\b(?:và|rồi|sau đó|and|then)\s+"
     rf"(?:{_DIRECTIVE}\s+)?{_SECOND_WORK_PRODUCT}\b", re.IGNORECASE,
 )
+_EXTRA_CHANGE_REQUEST = re.compile(
+    r"\b(?:gì|nào|ra sao|thế nào)\b[^?!.]*\b(?:và|rồi|đồng thời)\s+(?:(?:bạn|em)\s+)?"
+    r"(?:(?:có(?:\s+cần)?|sẽ|cần)\s+(?:đổi|sửa|thay đổi|cập nhật)\b|"
+    r"(?:sẽ\s+)?(?:chọn|viết)\b|(?:mệnh đề|biểu thức)\s+nào\b)",
+    re.IGNORECASE,
+)
+_LABELED_CHOICES = re.compile(r"\(A\).+\(B\)|(?:^|\n)\s*A[.)].+\n\s*B[.)]", re.IGNORECASE | re.DOTALL)
+_NATIVE_UI = {
+    "iOS": re.compile(r"\b(?:ios|swiftui|uikit|objective-c)\b", re.IGNORECASE),
+    "Android": re.compile(r"\b(?:android|jetpack compose|recyclerview)\b", re.IGNORECASE),
+}
 _CODE_REFERENCE = re.compile(
     r"\b(?:(?:đoạn\s+)?(?:mã(?:\s+nguồn)?|code)|đoạn\s+sql)\s+"
     r"(?:[a-z][a-z0-9+#.-]*\s+)?"
@@ -244,7 +256,7 @@ def single_question(text: str) -> bool:
     prose = re.sub(r'''(["'])[^\s"']*\1''', "", prose)
     if prose.count("?") > 1:
         return False
-    if _COMBINED_REQUESTS.search(prose):
+    if _COMBINED_REQUESTS.search(prose) or _EXTRA_CHANGE_REQUEST.search(prose):
         return False
     if re.search(r"\b(?:hãy|bạn hãy)\b.+?[.!;]\s*(?:sau đó|tiếp theo),?\s*(?:bạn\s+)?hãy\b",
                  prose, re.IGNORECASE | re.DOTALL):
@@ -400,6 +412,8 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
         errors.append("mode must equal required_question_contract.mode exactly")
     if question.depth != contract["depth"]:
         errors.append("depth must equal required_question_contract.depth exactly (L1–L4, not proficiency)")
+    if question.mode == Mode.CODING and (platform := _mismatched_native_ui_platform(question.text, context)):
+        errors.append(f"Keep the selected criterion's {platform} platform. A CV or JD alternative does not change it.")
     errors.extend(_diagnostic_content_errors(question, context))
     if not question.evidence_scope.strip():
         errors.append("evidence_scope must be a nonempty stable case identifier")
@@ -418,7 +432,14 @@ def _diagnostic_content_errors(question: Question, context: dict[str, object]) -
     if question.mode == Mode.DESIGN and question.depth == 4 and _asks_only_for_design_labels(prose):
         return ["L4 design must ask how one mechanism handles a constraint. "
                 "A component name, storage location or identifier alone is insufficient."]
-    if action != Action.EASIER or question.depth != 1:
+    if action != Action.EASIER:
+        return []
+    if _LABELED_CHOICES.search(prose):
+        return ["Ask an open-ended prerequisite question without labeled answer options."]
+    if any(contains_term(question.text, term) for term in context.get("answer_terms_to_withhold", [])):
+        return ["Do not name a method from the target answer that was absent from the preceding question and answer. "
+                "Ask about the prerequisite in plain language."]
+    if question.depth != 1:
         return []
     if question.requires_code or question.coding_spec is not None or (
         question.mode in {Mode.CODING, Mode.DEBUGGING} and _AUTHOR_CODE_REQUEST.search(prose)
@@ -428,6 +449,24 @@ def _diagnostic_content_errors(question: Question, context: dict[str, object]) -
         return ["The L1 probe introduces implementation details for the preceding coding problem. "
                 "Use input data or describe the behavior without supplying the operation or worked code."]
     return []
+
+
+def _mismatched_native_ui_platform(text: str, context: dict[str, object]) -> str | None:
+    criteria = context.get("objective", {}).get("criteria", [])
+    if not criteria:
+        return None
+    expected = " ".join(criteria[0].get(key, "") for key in ("description", "expected_evidence"))
+    platforms = [name for name, rule in _NATIVE_UI.items() if rule.search(expected)]
+    if len(platforms) != 1:
+        return None
+    task = " ".join(part for part in re.split(r"(?<=[.!?])\s+|\n+", text)
+                    if not re.match(r"\s*(?:JD|mô tả công việc|trong CV|hồ sơ của bạn)\b", part, re.IGNORECASE))
+    required = platforms[0]
+    if not _NATIVE_UI[required].search(task) and any(
+        rule.search(task) for name, rule in _NATIVE_UI.items() if name != required
+    ):
+        return required
+    return None
 
 
 def _repeats_prior_request(prose: str, context: dict[str, object]) -> bool:
@@ -498,9 +537,7 @@ def validate_question(question: Question, context: dict[str, object]) -> Validat
         question.text, context.get("interaction_mode"), voice_max_words=voice_soft_limit,
     )
     for code, message in form_errors.items():
-        if code == "MULTIPLE_TASKS" or (
-            code == "LONG_VOICE_QUESTION" and len(question.text.split()) <= voice_hard_limit
-        ):
+        if code == "LONG_VOICE_QUESTION" and len(question.text.split()) <= voice_hard_limit:
             soft_errors.append(message)
         else:
             hard_errors.append(message)

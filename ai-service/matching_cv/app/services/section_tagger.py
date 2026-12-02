@@ -65,6 +65,7 @@ CV_SECTION_ALIASES = {
 JD_SECTION_ALIASES = {
     # about the role/about us/overview/about the company -> "about"
     "about the role": "about",
+    "about the team": "about",
     "about us": "about",
     "overview": "about",
     "about the company": "about",
@@ -74,6 +75,9 @@ JD_SECTION_ALIASES = {
     "key responsibilities": "responsibilities",
     "responsibilities": "responsibilities",
     "what you will do": "responsibilities",
+    "what you'll do": "responsibilities",
+    "how you will make 10x impact": "responsibilities",
+    "how you will make impact": "responsibilities",
     "job description": "responsibilities",
     "mô tả công việc": "responsibilities",
     "trách nhiệm công việc": "responsibilities",
@@ -82,6 +86,9 @@ JD_SECTION_ALIASES = {
     "requirements": "requirements",
     "qualifications": "requirements",
     "must have": "requirements",
+    "what you should have": "requirements",
+    "what you bring": "requirements",
+    "what you'll need": "requirements",
     "job requirements": "requirements",
     "yêu cầu công việc": "requirements",
     "yêu cầu ứng viên": "requirements",
@@ -91,6 +98,9 @@ JD_SECTION_ALIASES = {
     "preferred": "nice_to_have",
     "bonus": "nice_to_have",
     "preferred qualifications": "nice_to_have",
+    "i'd be great if you also have these": "nice_to_have",
+    "it'd be great if you also have these": "nice_to_have",
+    "it would be great if you also have": "nice_to_have",
     "điểm cộng": "nice_to_have",
     "ưu tiên": "nice_to_have",
     # benefits/what we offer -> "benefits"

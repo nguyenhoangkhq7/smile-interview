@@ -21,7 +21,7 @@ public class ApplicationCompetencyService {
 
     @Transactional(readOnly = true)
     public CompetencyProjection.View get(UUID id, User user) {
-        var profile = profiles.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Application profile not found"));
+        var profile = profiles.findById(id).filter(p -> !p.isDraft()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Application profile not found"));
         if (user == null || !Objects.equals(profile.getUserId(), user.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This application profile belongs to another user");
         }

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 import time
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple, Union
 from pydantic import BaseModel, Field
@@ -140,10 +141,12 @@ class JSI4ImportanceService:
         self.enable_cache = enable_cache
         self.max_cache_size = max_cache_size
         self._cache: Dict[str, JDImportanceResponse] = {}
+        self._cache_lock = threading.Lock()
 
     def clear_cache(self) -> None:
         """Clear in-memory cache entries."""
-        self._cache.clear()
+        with self._cache_lock:
+            self._cache.clear()
 
     def _compute_cache_key(
         self,
@@ -154,8 +157,14 @@ class JSI4ImportanceService:
     ) -> str:
         """Construct secure, content-addressed cache key."""
         jd_sha = hashlib.sha256(jd_text.encode("utf-8")).hexdigest()
-        exp_ids = sorted(str(s.get("canonical_skill_id") or s.get("name") or "") for s in explicit_skills)
-        imp_ids = sorted(str(s.get("canonical_skill_id") or s.get("name") or "") for s in implicit_skills)
+        exp_ids = sorted(
+            str(s.get("canonical_skill_id") or s.get("skill_id") or s.get("name") or s.get("skill_display_name") or "")
+            for s in explicit_skills
+        )
+        imp_ids = sorted(
+            str(s.get("canonical_skill_id") or s.get("skill_id") or s.get("name") or s.get("skill_display_name") or "")
+            for s in implicit_skills
+        )
         skills_sha = hashlib.sha256(f"{exp_ids}|{imp_ids}".encode("utf-8")).hexdigest()
         title_str = (job_title or "").strip().lower()
         return f"{ESTIMATOR_VERSION}::{jd_sha[:16]}::{skills_sha[:16]}::{title_str}"
@@ -168,6 +177,7 @@ class JSI4ImportanceService:
         job_title: Optional[str] = None,
         filename: Optional[str] = None,
         jd_id: Optional[str] = None,
+        precomputed_embeddings: Optional[Dict[str, Any]] = None,
     ) -> JDImportanceResponse:
         """
         Extract importance weights w_j for all eligible skills in the Job Description.
@@ -212,13 +222,14 @@ class JSI4ImportanceService:
                 status="NO_SKILLS",
             )
 
-        # Check Cache
+        # Check Cache (thread-safe)
+        cache_key: Optional[str] = None
         if self.enable_cache:
             cache_key = self._compute_cache_key(jd_text, exp_list, imp_list, job_title)
-            if cache_key in self._cache:
-                cached_resp = self._cache[cache_key]
+            with self._cache_lock:
+                cached_resp = self._cache.get(cache_key)
+            if cached_resp is not None:
                 logger.debug(f"JSI4ImportanceService: Cache hit for key {cache_key}")
-                # Return copy with updated query-specific metadata
                 return cached_resp.model_copy(update={"jd_id": jd_id or cached_resp.jd_id})
 
         # Run JSI-4 V4 Hardened Estimator
@@ -230,6 +241,7 @@ class JSI4ImportanceService:
             job_title=job_title,
             remediate_layout=True,
             variant="V4_hardened",
+            precomputed_embeddings=precomputed_embeddings,
         )
 
         detected_title = est_result.job_title_result.job_title or job_title
@@ -355,13 +367,12 @@ class JSI4ImportanceService:
             status="SUCCESS",
         )
 
-        # Update cache
-        if self.enable_cache:
-            cache_key = self._compute_cache_key(jd_text, exp_list, imp_list, job_title)
-            if len(self._cache) >= self.max_cache_size:
-                # Simple FIFO eviction
-                self._cache.pop(next(iter(self._cache)))
-            self._cache[cache_key] = resp
+        # Update cache (thread-safe)
+        if self.enable_cache and cache_key is not None:
+            with self._cache_lock:
+                if len(self._cache) >= self.max_cache_size:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[cache_key] = resp
 
         return resp
 
@@ -371,9 +382,9 @@ class JSI4ImportanceService:
         m = (raw_mod or "").strip().lower()
         if "mandatory" in m or "must" in m or "essential" in m or "required" in m:
             return "MUST_HAVE"
-        if "operational" in m or "should" in m:
+        if "operational" in m or "should" in m or "responsib" in m:
             return "SHOULD_HAVE"
-        if "preferred" in m or "nice" in m or "plus" in m or "beneficial" in m:
+        if "preferred" in m or "nice" in m or "plus" in m or "beneficial" in m or "optional" in m:
             return "NICE_TO_HAVE"
         if "context" in m or "environment" in m or "domain" in m:
             return "CONTEXT_ONLY"

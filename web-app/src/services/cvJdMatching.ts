@@ -107,16 +107,12 @@ export interface HITLReportResponse {
 }
 
 export interface IngestResponse {
-  sessionId: string;
+  profileId: string;
   success: boolean;
   cvFilename?: string;
   jdFilename?: string;
   cvTextLength?: number;
   jdTextLength?: number;
-  cvMarkdown?: string;
-  jdMarkdown?: string;
-  rawCvText?: string | null;
-  rawJdText?: string | null;
 }
 
 function getAuthHeaders(includeJsonContentType = false): Record<string, string> {
@@ -166,7 +162,6 @@ export const cvJdMatchingService = {
   },
 
   async ingestCvJd(
-    sessionId: string,
     cvFile: File | null,
     jdFile: File | null,
     jdText: string | null,
@@ -183,7 +178,7 @@ export const cvJdMatchingService = {
     if (roleTitle) formData.append('roleTitle', roleTitle);
 
     const { data } = await axiosClient.post<IngestResponse>(
-      `/api/v1/sessions/${encodeURIComponent(sessionId)}/documents`,
+      '/api/v1/application-profiles/drafts',
       formData,
       {
         headers: {
@@ -195,10 +190,10 @@ export const cvJdMatchingService = {
     return data;
   },
 
-  async analyzeSkillGap(sessionId: string, {
+  async analyzeSkillGap(profileId: string, {
     forceRefresh, signal, onAccepted, onProgress, previousJob,
   }: AnalysisOptions): Promise<AnalyzeWithReportResponse> {
-    const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}/analyze-gap`;
+    const path = `/api/v1/application-profiles/${encodeURIComponent(profileId)}/analysis`;
     const options = { headers: getAuthHeaders(), signal };
     let jobId = previousJob;
     if (!jobId) {
