@@ -1,0 +1,80 @@
+package fit.iuh.modules.study.drill;
+
+import fit.iuh.modules.auth.entity.User;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.*;
+import java.util.stream.Collectors;
+import static fit.iuh.modules.study.drill.DrillTypes.*;
+
+@Service @RequiredArgsConstructor
+class DrillService {
+    private final DrillCatalog catalog;
+    private final DrillHistory history;
+    private final DrillGenerator generator;
+
+    Workspace workspace(Task task) {
+        var templates = task.skill()==null ? List.<Template>of() : catalog.available(task.skill());
+        return new Workspace(templates,history.recent(task.id()).stream().map(e->e.view(false)).toList());
+    }
+    Attempt start(Task task, Start request) {
+        if(task.source()==null && task.skill()!=null) throw conflict("Chưa có trích dẫn JD cho mục tiêu này để tạo bài luyện.");
+        if(task.skill()==null) throw conflict("Hãy chọn một kỹ năng của JD trong đầu việc.");
+        var existing=history.find(task.id(),request.requestId()).or(()->history.open(task));
+        if(existing.isPresent()) return existing.get().view(false);
+        var template=resolve(task,request.templateId());
+        var target=new Task(task.id(),task.profileId(),task.skill(),template==null?task.objective():template.objective(),task.source());
+        var exercise=generate(target,template);
+        history.store(target,request.requestId(),template,exercise);
+        return history.find(task.id(),request.requestId()).or(()->history.open(task))
+            .orElseThrow(()->conflict("Đầu việc hoặc cấu hình đã thay đổi. Hãy tải lại.")).view(false);
+    }
+    private Template resolve(Task task, Long id) {
+        if(id==null) return null;
+        return catalog.available(task.skill()).stream().filter(t->t.id()==id).findFirst()
+            .orElseThrow(()->conflict("Mẫu luyện đã thay đổi hoặc không áp dụng cho kỹ năng này."));
+    }
+    private Exercise generate(Task task,Template template) {
+        try {
+            return generator.generate(task,template==null?Kind.GUIDED:template.kind(),focus(task));
+        } catch(ResponseStatusException ex) {
+            if(ex.getStatusCode().value()==422 && template!=null) catalog.countRejected(template.id());
+            throw ex;
+        }
+    }
+    private String focus(Task task) {
+        return history.recent(task.id()).stream().filter(e->e.answer()!=null && !"REJECTED".equals(e.review())
+            && e.skill().equals(task.skill()) && e.objective().equals(task.objective())).findFirst()
+            .map(e->e.view(false).questions().stream().filter(q->!Objects.equals(q.correct(),q.selected()))
+                .map(PublicQuestion::prompt).collect(Collectors.joining(" "))).orElse("");
+    }
+    Attempt submit(Task task,UUID id,Answer answer) {
+        var entry=history.find(task.id(),id).orElseThrow(DrillCatalog::missing);
+        if("REJECTED".equals(entry.review())) throw conflict("Bài đã được thu hồi sau đánh giá chất lượng.");
+        if(entry.answer()==null) history.submit(entry,answer,score(entry.exercise(),answer));
+        var saved=history.find(task.id(),id).orElseThrow(DrillCatalog::missing);
+        if(!answer.equals(saved.answer()) || "REJECTED".equals(saved.review())) throw conflict("Bài đã thay đổi. Hãy tải lại kết quả.");
+        return saved.view(false);
+    }
+    static Integer score(Exercise exercise,Answer answer) {
+        var qs=exercise.questions();
+        if(qs.size()!=answer.choices().size()) throw invalidAnswer();
+        if(exercise.kind()==Kind.GUIDED) {
+            if(answer.reflection()==null || answer.reflection().isBlank()) throw invalidAnswer();
+            return null;
+        }
+        int points=0;
+        for(int i=0;i<qs.size();i++) {
+            int choice=answer.choices().get(i);
+            if(choice<0 || choice>=qs.get(i).choices().size()) throw invalidAnswer();
+            if(choice==qs.get(i).correct()) points++;
+        }
+        return points;
+    }
+    private static ResponseStatusException invalidAnswer() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST,"Hãy hoàn thành tất cả các mục trước khi nộp.");
+    }
+    private static ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT,message); }
+}

@@ -8,7 +8,7 @@ type ProfileRequestState<T> =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: T };
 
-export function usePracticeRequest<T>(load: (signal: AbortSignal) => Promise<T>) {
+export function usePracticeRequest<T>(load: (signal: AbortSignal) => Promise<T>, pollMs?: number) {
   const [state, setState] = useState<ProfileRequestState<T>>({ status: 'loading' });
   const [revision, setRevision] = useState(0);
 
@@ -16,15 +16,20 @@ export function usePracticeRequest<T>(load: (signal: AbortSignal) => Promise<T>)
     const controller = new AbortController();
     const { signal } = controller;
 
-    void load(signal).then(
-      (data) => { if (!signal.aborted) setState({ status: 'ready', data }); },
-      (error: unknown) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function refresh() {
+      try {
+        const data = await load(signal);
+        if (!signal.aborted) setState({ status: 'ready', data });
+      } catch (error) {
         if (!signal.aborted) setState({ status: 'error', message: interviewError(error) });
-      },
-    );
-
-    return () => controller.abort();
-  }, [load, revision]);
+      } finally {
+        if (!signal.aborted && pollMs) timer = setTimeout(refresh, pollMs);
+      }
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [load, revision, pollMs]);
 
   function retry() {
     setState({ status: 'loading' });

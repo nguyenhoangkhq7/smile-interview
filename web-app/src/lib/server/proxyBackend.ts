@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-export async function proxyBackend(request: NextRequest, path: string, requireAuth = true) {
+export async function proxyBackend(request: NextRequest, path: string, requireAuth = true, timeoutMs = 30_000) {
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   const authorization = request.headers.get('authorization');
   if (requireAuth && !authorization) {
@@ -23,7 +23,7 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
       body: request.method === 'GET' ? undefined : await request.text() || undefined,
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]),
     });
     for (const name of ['Content-Type', 'Content-Disposition']) {
       const value = response.headers.get(name);

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { studyPlans } from '@/services/studyPlans';
 import { applicationProfiles } from '@/services/applicationProfiles';
@@ -12,68 +12,9 @@ import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
 import { recheckChecklistHref } from '@/lib/studyRecheck';
 import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
-export const modeLabels: Record<QuestionMode, string> = {
-  CODING: 'Lập trình', DEBUGGING: 'Tìm và sửa lỗi', DESIGN: 'Thiết kế hệ thống',
-  TECHNICAL_EXPLANATION: 'Giải thích kỹ thuật', BEHAVIORAL: 'Kinh nghiệm và cách ứng xử',
-};
-
-interface InterviewPreset {
-  id: string;
-  label: string;
-  detail: string;
-  focused_question_mode: QuestionMode | null;
-  minutes: number;
-  questions: number;
-  include_behavioral_in_mixed: boolean;
-}
-
-const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
-  {
-    id: 'screening',
-    label: 'Sàng lọc nhanh',
-    detail: 'Tổng hợp · 15p · 6 câu',
-    focused_question_mode: null,
-    minutes: 15,
-    questions: 6,
-    include_behavioral_in_mixed: true,
-  },
-  {
-    id: 'coding',
-    label: 'Luyện Coding',
-    detail: 'Lập trình · 30p · 4 câu',
-    focused_question_mode: 'CODING',
-    minutes: 30,
-    questions: 4,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'design',
-    label: 'Thiết kế hệ thống',
-    detail: 'Design · 30p · 5 câu',
-    focused_question_mode: 'DESIGN',
-    minutes: 30,
-    questions: 5,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'behavioral',
-    label: 'Hành vi STAR',
-    detail: 'Behavioral · 20p · 6 câu',
-    focused_question_mode: 'BEHAVIORAL',
-    minutes: 20,
-    questions: 6,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'full-mock',
-    label: 'Phỏng vấn đầy đủ',
-    detail: 'Tổng hợp · 40p · 12 câu',
-    focused_question_mode: null,
-    minutes: 40,
-    questions: 12,
-    include_behavioral_in_mixed: true,
-  },
-];
+import { modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
+import { PublishedRoundPicker } from './PublishedRoundPicker';
+export { modeLabels } from '@/lib/interviewPresets';
 
 interface FocusableSkill {
   id: string;
@@ -336,40 +277,9 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
       )}
 
       {!recheck && <div className="space-y-4 rounded-xl border bg-muted/25 p-4 sm:p-5">
-        <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-            <SlidersHorizontal size={13} aria-hidden="true" />
-            Chọn nhanh mẫu vòng phỏng vấn
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {INTERVIEW_PRESETS.map(preset => {
-              const clampedMinutes = Math.max(1, Math.min(preset.minutes, maxMinutes));
-              const clampedQuestions = Math.max(1, Math.min(preset.questions, maxQuestions));
-              const active = config.focused_question_mode === preset.focused_question_mode
-                && config.duration_seconds === clampedMinutes * 60
-                && config.max_questions === clampedQuestions;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={active}
-                  onClick={() => applyPreset(preset)}
-                  className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                    active
-                      ? 'border-brand-orange bg-brand-orange/10 text-foreground ring-1 ring-brand-orange/25'
-                      : 'border-border/80 bg-background text-foreground hover:border-foreground/25 hover:bg-muted/40'
-                  }`}
-                >
-                  <span className="block font-semibold">{preset.label}</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {preset.focused_question_mode ? modeLabels[preset.focused_question_mode] : 'Tổng hợp'} · {clampedMinutes}p · {clampedQuestions} câu
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <PublishedRoundPicker config={config} limits={limits} busy={busy || !ready}
+          apply={round => setConfig(previous => ({ ...previous, ...round }))}
+          applyDefault={applyPreset} />
 
         <div className="grid gap-4 sm:grid-cols-12">
           <label className="grid gap-1.5 sm:col-span-6">

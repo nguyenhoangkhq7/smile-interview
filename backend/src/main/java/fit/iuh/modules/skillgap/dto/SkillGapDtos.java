@@ -46,8 +46,15 @@ public final class SkillGapDtos {
             @JsonInclude(JsonInclude.Include.NON_NULL)
             @JsonProperty("cv_skills") List<ExtractedSkillDto> cvSkills,
             @JsonInclude(JsonInclude.Include.NON_NULL)
-            @JsonProperty("eligibility") EligibilityReportDto eligibility
-    ) {}
+            @JsonProperty("eligibility") EligibilityReportDto eligibility,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @JsonProperty("scoring") Map<String, Object> scoring
+    ) {
+        public SkillGapReportDto(Double matchingScore, boolean degraded, List<ExtractedSkillDto> cvSkills,
+                                 EligibilityReportDto eligibility) {
+            this(matchingScore, degraded, cvSkills, eligibility, null);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record AnalyzeWithReportResponseDto(

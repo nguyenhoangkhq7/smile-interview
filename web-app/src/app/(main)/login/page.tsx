@@ -33,6 +33,10 @@ export default function LoginPage() {
         router.replace('/admin');
         return;
       }
+      if (user.role === 'HR') {
+        router.replace('/hr');
+        return;
+      }
       const result = analysisResultSearch();
       if (result) {
         router.replace('/interview/new' + result);

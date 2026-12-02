@@ -157,6 +157,21 @@ class SkillGapResult(SkillGapSummary):
     flags: List[str] = Field(default_factory=list)
 
 
+class ScoreFactors(BaseModel):
+    estimated: float
+    similarity: float | None
+    transfer: float
+    gap: float
+    coverage: float
+
+
+class MatchingScoreEvidence(BaseModel):
+    method: str
+    weight_total: float
+    weighted_coverage: float
+    skills: dict[str, ScoreFactors]
+
+
 class SkillGapReportSummary(BaseModel):
     eligibility: EligibilityReport | None = None
 
@@ -168,10 +183,13 @@ class SkillGapReportSummary(BaseModel):
         description="Module 1 semantic & dependency GNN CV-JD match score (S_semantic) on a 0-1 scale",
     )
     degraded: bool = False
+    scoring: MatchingScoreEvidence | None = None
 
     @model_serializer(mode="wrap")
     def serialize_report(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
         if self.eligibility is None:
             data.pop("eligibility", None)
+        if self.scoring is None:
+            data.pop("scoring", None)
         return data

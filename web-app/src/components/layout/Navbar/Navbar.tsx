@@ -64,12 +64,13 @@ export default function Navbar() {
   // ── Auth state from Zustand store ──────────────────────────────
   const { user, isAuthenticated, logout } = useAuthStore();
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
+  const isHr = isAuthenticated && user?.role === 'HR';
+  const inHrWorkspace = isHr && (pathname === '/hr' || pathname.startsWith('/hr/'));
 
   const handleLogout = () => {
-    const wasAdmin = user?.role === 'ADMIN';
     logout();
     setDropdownOpen(false);
-    router.push(wasAdmin ? '/login' : '/');
+    router.push(isAdmin || inHrWorkspace ? '/login' : '/');
   };
 
   return (
@@ -77,7 +78,7 @@ export default function Navbar() {
       <div className={styles.inner}>
 
         {/* Logo */}
-        <Link href={isAdmin ? '/admin' : '/'} className={styles.logo}>
+        <Link href={isAdmin ? '/admin' : isHr ? '/hr' : '/'} className={styles.logo}>
           <Image src="/logo.png" alt="" width={64} height={64} className={styles.logoImg} unoptimized />
           <span className={styles.logoCopy}>
             <span className={styles.brandName}>Smile Interview</span>
@@ -85,8 +86,7 @@ export default function Navbar() {
           </span>
         </Link>
 
-        {/* Center Nav (hidden for Admin accounts) */}
-        {!isAdmin && (
+        {!isAdmin && !inHrWorkspace && (
           <nav className={styles.nav}>
             {navLinks.map((link) => {
               const isActive =

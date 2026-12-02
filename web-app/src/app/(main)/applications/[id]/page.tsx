@@ -130,6 +130,8 @@ function ProfileDetail({ id }: { id: string }) {
         </div>
       </header>
 
+      <p className="text-sm text-muted-foreground">Hồ sơ này được tự động nạp vào hàng đợi HR.</p>
+
       {active && tab !== 'competency' && <aside className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200/60 bg-orange-50/60 px-4 py-3 dark:border-brand-orange/25 dark:bg-accent"><div className="flex items-start gap-2.5"><Clock3 className="mt-0.5 shrink-0 text-brand-orange" size={17} /><p className="text-sm"><span className="font-medium">{active.status === 'In progress' ? `Lượt ${active.number} đang diễn ra.` : `Lượt ${active.number} đã sẵn sàng.`}</span><span className="ml-1 text-muted-foreground">{activeHint}</span></p></div>{restartAction}</aside>}
 
       <Tabs value={tab} onValueChange={value => { if (typeof value === 'string') { setTab(value); window.history.replaceState(null, '', `#${value}`); } }} className="gap-5">

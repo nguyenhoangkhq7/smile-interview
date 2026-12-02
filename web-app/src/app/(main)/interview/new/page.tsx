@@ -104,7 +104,7 @@ export default function NewInterviewPage() {
               Tạo hồ sơ ứng tuyển
             </h1>
             <p className="text-sm text-muted-foreground max-w-xl mx-auto">
-              Phân tích CV và JD một lần, sau đó phỏng vấn nhiều lượt trong cùng hồ sơ.
+              Phân tích CV và JD một lần, sau đó phỏng vấn nhiều lượt trong cùng hồ sơ. Hồ sơ được tự động nạp vào hàng đợi HR.
             </p>
             <AnalysisPushButton userId={user?.id} analyzing={analyzing && acceptedJob} key={user?.id} />
           </div>
