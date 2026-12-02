@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef } from 'react';
-import { Lightbulb } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, Lightbulb } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import styles from './practice.module.css';
 import type { StudyTask, StudyTaskUpdate } from './studyPlan';
@@ -11,6 +12,7 @@ import { StudyTaskChecklist, type StudyTaskChecklistActions } from './StudyTaskC
 import { StudyTaskResources, type StudyTaskResourceActions } from './StudyTaskResources';
 import { TaskModalHeader, TaskModalTopBar } from './TaskModalHeader';
 import { TaskModalSidebar } from './TaskModalSidebar';
+import { StudyDrillPanel } from './StudyDrillPanel';
 import { TaskNotesSection } from './TaskNotesSection';
 
 interface PracticeTaskInspectorProps {
@@ -40,6 +42,16 @@ export function PracticeTaskInspector({
   const checklistInputRef = useRef<HTMLInputElement>(null);
   const skillSelectRef = useRef<HTMLSelectElement>(null);
   const resourcesDetailsRef = useRef<HTMLDetailsElement>(null);
+
+  const [practiceView, setPracticeView] = useState<'closed' | 'open' | 'visited'>('closed');
+  const practicing = practiceView === 'open';
+  const launchRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+
+  function showDrill(open: boolean) {
+    setPracticeView(open ? 'open' : 'visited');
+    requestAnimationFrame(() => (open ? backRef : launchRef).current?.focus());
+  }
 
   function focusChecklist() {
     window.requestAnimationFrame(() => {
@@ -75,13 +87,23 @@ export function PracticeTaskInspector({
           className,
         )}
       >
-        <DialogTitle className="sr-only">Chi tiết đầu việc: {task.title}</DialogTitle>
+        <DialogTitle className="sr-only">{practicing ? 'Luyện tập' : 'Chi tiết đầu việc'} · {task.title}</DialogTitle>
         <DialogDescription className="sr-only">
-          Chỉnh sửa tiêu đề, trạng thái, ghi chú trọng tâm, danh sách kiểm tra và tài liệu ôn tập.
+          {practicing ? 'Đề bài, bài làm và kết quả ôn luyện.' : 'Chi tiết, danh sách kiểm tra và tài liệu ôn tập.'}
         </DialogDescription>
 
         {/* Modal Top Bar + Body */}
         <div data-task-inspector="true" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {practicing && <div className="flex shrink-0 items-center gap-3 border-b px-4 py-2 sm:px-6">
+            <Button ref={backRef} type="button" size="sm" variant="ghost" onClick={() => showDrill(false)}>
+              <ArrowLeft size={16} />Về đầu việc
+            </Button>
+            <span className="truncate border-l pl-3 text-sm text-muted-foreground">{task.title}</span>
+          </div>}
+          {practiceView !== 'closed' && <div hidden={!practicing} className="min-h-0 overflow-y-auto overscroll-contain">
+            <StudyDrillPanel key={task.id + ':' + task.skillId} profileId={profileId} taskId={task.id} skill={task.skillId} />
+          </div>}
+          <div hidden={practicing} className={practicing ? 'hidden' : 'flex min-h-0 flex-1 flex-col overflow-hidden'}>
           <TaskModalTopBar task={task} onClose={() => onClose?.()} />
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-6">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -117,6 +139,17 @@ export function PracticeTaskInspector({
                   </div>
                 )}
 
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <BookOpen size={20} className="shrink-0 text-(--practice-primary)" aria-hidden="true" />
+                    <div><h3 className="font-semibold">Bài luyện</h3>
+                      <p className="text-sm text-muted-foreground">{task.skillId ? skillLabel(task.skillId) : 'Chọn kỹ năng để bắt đầu luyện tập'}</p>
+                    </div>
+                  </div>
+                  <Button ref={launchRef} type="button" onClick={() => showDrill(true)}>
+                    Luyện ngay<ArrowRight size={16} />
+                  </Button>
+                </div>
                 <TaskNotesSection task={task} disabled={disabled} onUpdate={onUpdate} />
 
                 <StudyTaskChecklist
@@ -149,6 +182,7 @@ export function PracticeTaskInspector({
                 />
               </div>
             </div>
+          </div>
           </div>
         </div>
       </DialogContent>

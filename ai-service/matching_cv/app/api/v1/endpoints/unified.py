@@ -23,7 +23,9 @@ from matching_cv.app.services.unified_skill_service import unified_skill_service
 from skill_gap.api.routes import _get_orchestrator
 from skill_gap.api.schemas import AnalyzeWithReportResponse
 from skill_gap.domain.enums import SemanticAlignment
-from skill_gap.domain.models import MAX_PARTIAL_TRANSFER, MatchResult, SkillGapResult
+from skill_gap.domain.models import (
+    MAX_PARTIAL_TRANSFER, MatchResult, MatchingScoreEvidence, ScoreFactors, SkillGapResult,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["Matching CV"])
@@ -76,8 +78,13 @@ def compute_product_matching_score(
     match_results: list[MatchResult],
 ) -> float:
     """Compute transparent weighted CV-JD readiness score in [0.0, 1.0] from Module 1+2 outputs."""
-    if not skills:
-        return 0.0
+    breakdown = scoring_breakdown(skills, match_results, "WEIGHTED_COVERAGE")
+    return round(breakdown.weighted_coverage / breakdown.weight_total, 4) if breakdown.weight_total else 0.0
+
+
+def scoring_breakdown(
+    skills: list[SkillGapResult], match_results: list[MatchResult], method: str
+) -> MatchingScoreEvidence:
 
     matches_by_jd = {m.jd_skill_id: m for m in match_results}
     total_weight = sum(max(0.0, float(s.importance_weight)) for s in skills)
@@ -85,10 +92,9 @@ def compute_product_matching_score(
 
     weighted_sum = 0.0
     denom = 0.0
+    factors: dict[str, ScoreFactors] = {}
     for skill in skills:
         weight = 1.0 if use_uniform else max(0.0, float(skill.importance_weight))
-        if weight <= 0.0:
-            continue
 
         match = matches_by_jd.get(skill.jd_skill_id)
         if match is None or skill.semantic_alignment == SemanticAlignment.MISSING:
@@ -105,10 +111,12 @@ def compute_product_matching_score(
 
         weighted_sum += weight * coverage
         denom += weight
+        factors[skill.jd_skill_id] = ScoreFactors(
+            estimated=cand_level, similarity=match.soft_match if match is not None else None,
+            transfer=transfer, gap=skill.gap_magnitude, coverage=coverage,
+        )
 
-    if denom <= 1e-12:
-        return 0.0
-    return round(min(1.0, max(0.0, weighted_sum / denom)), 4)
+    return MatchingScoreEvidence(method=method, weight_total=denom, weighted_coverage=weighted_sum, skills=factors)
 
 
 @router.post("/pipeline/analyze", response_model=AnalyzeWithReportResponse, status_code=status.HTTP_200_OK)
@@ -197,10 +205,11 @@ async def analyze_gaps(request: Request, documents: MatchedDocuments, analysis_i
         match_results=match_result.match_results,
         analysis_id=analysis_id,
     )
-    if _uses_gnn_product_score():
-        report.matching_score = documents.matching_score
-    else:
-        report.matching_score = compute_product_matching_score(skills, match_result.match_results)
+    uses_gnn = _uses_gnn_product_score()
+    report.scoring = scoring_breakdown(skills, match_result.match_results, "GNN" if uses_gnn else "WEIGHTED_COVERAGE")
+    weight = report.scoring.weight_total
+    coverage = report.scoring.weighted_coverage
+    report.matching_score = documents.matching_score if uses_gnn else round(coverage / weight, 4) if weight else 0.0
     report.eligibility = match_result.eligibility
     return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=skills, report=report)
 

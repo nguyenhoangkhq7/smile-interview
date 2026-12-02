@@ -13,10 +13,6 @@ export function HeroSection() {
       />
       <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12">
         <Reveal className="lg:col-span-7" immediate>
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#dce4d9] dark:border-border bg-white/80 dark:bg-card px-3 py-1 text-[11px] font-semibold tracking-wide text-[#335d47] dark:text-emerald-300">
-            <span className="size-1.5 rounded-full bg-[#4c6450] dark:bg-emerald-400" />
-            Phỏng vấn thích nghi theo bằng chứng · CV &amp; JD
-          </p>
           <h1 className="max-w-[700px] font-sans text-[clamp(2.35rem,4.4vw,3.7rem)] leading-[1.12] tracking-[-0.01em] text-[#113426] dark:text-foreground">
             Phỏng vấn <em className="text-[#70321b] dark:text-orange-300">theo bằng chứng</em>. Chuẩn bị đúng trọng tâm cho{' '}
             <em className="text-[#70321b] dark:text-orange-300">vị trí ứng tuyển</em>.

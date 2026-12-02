@@ -128,7 +128,11 @@ def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, sc
     else:
         body = res.json()
 
-    assert set(body["report"].keys()) == {"matching_score", "degraded", "cv_skills"}
+    assert set(body["report"].keys()) == {"matching_score", "degraded", "cv_skills", "scoring"}
+    scoring = body["report"]["scoring"]
+    assert scoring["method"] == ("GNN" if score_mode == "gnn" else "WEIGHTED_COVERAGE")
+    assert len(scoring["skills"]) == 2
+    assert any(item["coverage"] == 0.0 and item["gap"] == 1.0 for item in scoring["skills"].values())
     assert len(body["skills"]) == 2
     if score_mode == "gnn":
         assert captured.get("include_compatibility_score") is True
@@ -136,3 +140,4 @@ def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, sc
     else:
         assert captured.get("include_compatibility_score") is False
         assert 0.0 < body["report"]["matching_score"] <= round(0.85 / (0.85 + 0.60), 4)
+        assert body["report"]["matching_score"] == round(scoring["weighted_coverage"] / scoring["weight_total"], 4)
