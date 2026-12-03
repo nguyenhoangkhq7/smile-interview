@@ -9,9 +9,11 @@ from typing import Literal, Protocol
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 import dspy
+from app.openrouter_transport import dspy_openrouter_client
 from app.provider_routing import (
-    BACKGROUND, CAPACITY_WAIT_SECONDS, DEEPSEEK_FLASH_API_MODEL, DEEPSEEK_FLASH_RELEASE_MODEL,
-    INTERVIEW, ProviderUnavailable, interview_backup, provider_slot, provider_status, route_interview,
+    BACKGROUND, DEEPSEEK_FLASH_API_MODEL, DEEPSEEK_FLASH_RELEASE_MODEL,
+    INTERVIEW, ProviderUnavailable, interview_backup, openrouter_extra_body, provider_slot,
+    provider_status, route_interview, slot_wait_seconds,
 )
 from dspy.utils.exceptions import AdapterParseError
 from dspy.utils.usage_tracker import track_usage
@@ -147,6 +149,8 @@ class TaskMinimumSignature(dspy.Signature):
     topics. Keep the choices in an OR and equivalent examples together. "Such as" introduces examples,
     not mandatory tools. Do not treat an optional qualification as a required part of the role.
     When jd_outcomes is supplied, draft exactly one outcome in that order for each source-backed outcome.
+    When a requirement includes source_outcomes, copy each supplied quote verbatim into the corresponding
+    outcome.source. The supplied quotes determine the target evidence; draft only depth and suitable modes.
     Use explicit_task_outcomes as scope constraints. Treat keyword-based mode/depth hints as clues.
     Each target evidence sentence must describe the smallest observable result that demonstrates the
     outcome. Omit a mandatory tool, checklist field, quantity, additional step or format unless it
@@ -1047,15 +1051,25 @@ class DSPyAssessmentProvider:
             options["demos"] = demos
 
         def invoke(model, *, route="configured"):
-            event("model.route", operation=operation, route=route, model=model.model)
-            with dspy.context(lm=model, adapter=self.structured_adapter):
+            dispatch_model = _with_openrouter_routing(model)
+            event("model.route", operation=operation, route=route, model=dispatch_model.model)
+            with dspy.context(lm=dispatch_model, adapter=self.structured_adapter):
                 return module(context=context, **options)
 
+        secondary_openrouter = (
+            _openrouter_fallback_lm(active_lm)
+            if self._managed_lm and not fallback and isinstance(active_lm, dspy.LM)
+            else None
+        )
+
         def predict():
-            budget_end = monotonic() + float(os.getenv("AI_INTERVIEW_TIMEOUT_SECONDS", "50"))
+            timeout_env = "AI_BLUEPRINT_TIMEOUT_SECONDS" if workload == BACKGROUND else "AI_INTERVIEW_TIMEOUT_SECONDS"
+            default_timeout = "90" if workload == BACKGROUND else "50"
+            budget_end = monotonic() + float(os.getenv(timeout_env, default_timeout))
             if deadline is not None:
                 budget_end = min(budget_end, deadline)
-            with provider_slot(workload, wait=min(CAPACITY_WAIT_SECONDS, budget_end - monotonic())):
+            wait_limit = min(slot_wait_seconds(workload), max(0.0, budget_end - monotonic()))
+            with provider_slot(workload, wait=wait_limit):
                 if monotonic() >= budget_end:
                     raise ProviderUnavailable()
                 if fallback:
@@ -1065,10 +1079,18 @@ class DSPyAssessmentProvider:
                                                     lambda model: invoke(model, route="fallback")),
                         primary_key=self._primary_key, deadline=budget_end,
                     )
-                return invoke(_copy_lm(active_lm, timeout=budget_end - monotonic()) if deadline else active_lm)
+                if secondary_openrouter is not None:
+                    return route_interview(
+                        operation, lambda timeout: invoke(_copy_lm(active_lm, timeout=timeout), route="primary"),
+                        lambda timeout: invoke(_copy_lm(secondary_openrouter, timeout=timeout), route="openrouter_fallback"),
+                        primary_key=self._primary_key, deadline=budget_end,
+                    )
+                return invoke(_copy_lm(active_lm, timeout=max(0.1, budget_end - monotonic())) if deadline else active_lm)
 
         try:
-            return runtime.call(operation, predict, retries=0 if fallback else retries)
+            has_failover = bool(fallback or secondary_openrouter is not None)
+            effective_retries = 0 if (has_failover and retries is None) else retries
+            return runtime.call(operation, predict, retries=effective_retries)
         except AdapterParseError as error:
             raise ValueError("Return the exact JSON output structure with all required fields") from error
 
@@ -1112,15 +1134,46 @@ def _judge_deep_reasoning_effort() -> str:
     return "low"
 
 
+def _with_openrouter_routing(model):
+    if not isinstance(model, dspy.LM) or not str(model.model).startswith("openrouter/"):
+        return model
+    extra = openrouter_extra_body(model.kwargs.get("extra_body"))
+    if extra == model.kwargs.get("extra_body"):
+        return model
+    return model.copy(extra_body=extra)
+
+
+def _openrouter_fallback_lm(primary: dspy.LM) -> dspy.LM | None:
+    if not str(primary.model).startswith("openrouter/"):
+        return None
+    raw = (
+        os.environ.get("AI_INTERVIEW_OPENROUTER_FALLBACK_MODEL", "").strip()
+        or os.environ.get("OPENROUTER_FALLBACK_MODEL", "").strip()
+    )
+    if not raw:
+        return None
+    fallback_name = raw if raw.startswith("openrouter/") else f"openrouter/{raw}"
+    if fallback_name == primary.model:
+        return None
+    base = _build_openrouter_lm(raw)
+    copy_kwargs = {}
+    for key in ("temperature", "max_tokens", "extra_body"):
+        if key in primary.kwargs:
+            copy_kwargs[key] = primary.kwargs[key]
+    return base.copy(**copy_kwargs) if copy_kwargs else base
+
+
 def _build_openrouter_lm(model: str) -> dspy.LM:
     key = credential("openRouterKey", os.environ.get("OPENROUTER_API_KEY", ""))
     if not key and not interview_backup():
         raise RuntimeError("Configure OPENROUTER_API_KEY to run evidence interviews")
     name = model if model.startswith("openrouter/") else f"openrouter/{model}"
+    api_base = "https://openrouter.ai/api/v1"
     return dspy.LM(
         name,
         api_key=key or "not_configured",
-        api_base="https://openrouter.ai/api/v1",
+        api_base=api_base,
+        client=dspy_openrouter_client(api_base),
         temperature=0,
         cache=False,
         timeout=60,

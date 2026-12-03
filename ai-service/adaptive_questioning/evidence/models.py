@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from skill_gap.domain.models import JobTask
+from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
 
@@ -20,6 +20,7 @@ class GroundedRequirement(TypedDict):
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
     jd_evidence_spans: list[str]
     cv_evidence_spans: NotRequired[list[str]]
+    source_outcomes: NotRequired[list[str]]
 
 
 class Mode(str, Enum):
@@ -122,6 +123,7 @@ class InterviewSkill(InterviewSkillContext):
     importance_weight: float = Field(default=0.0, ge=0.0, le=1.0)
     jd_evidence_spans: list[str] = Field(default_factory=list)
     job_tasks: list[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
 
 
 class CriterionDraft(BaseModel):

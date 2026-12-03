@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 _OPENROUTER_HOST = "openrouter.ai"
 _OPENROUTER_ORIGIN = f"https://{_OPENROUTER_HOST}"
 _IPV4_LOCAL_ADDRESS = "0.0.0.0"
+_DEFAULT_HTTP_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+_DEFAULT_ASYNC_CLIENT = httpx.AsyncClient
 
 
-def openrouter_http_client(*, timeout: float = 5.0) -> httpx.Client:
+def openrouter_http_client(*, timeout: float | httpx.Timeout = _DEFAULT_HTTP_TIMEOUT) -> httpx.Client:
     # A host-specific mount keeps the TLS hostname and routes OpenRouter directly over IPv4.
     return httpx.Client(
         mounts={_OPENROUTER_ORIGIN: httpx.HTTPTransport(local_address=_IPV4_LOCAL_ADDRESS)},
@@ -23,15 +25,21 @@ def openrouter_http_client(*, timeout: float = 5.0) -> httpx.Client:
     )
 
 
-def openrouter_async_http_client(base_url: str, timeout: float, limits: httpx.Limits) -> httpx.AsyncClient:
+def openrouter_async_http_client(
+    base_url: str,
+    timeout: float | httpx.Timeout,
+    limits: httpx.Limits,
+    *,
+    client_cls: type[httpx.AsyncClient] = _DEFAULT_ASYNC_CLIENT,
+) -> httpx.AsyncClient:
     mounts = None
-    if _uses_openrouter(base_url):
+    if _uses_openrouter(base_url) and client_cls is _DEFAULT_ASYNC_CLIENT:
         mounts = {
             _OPENROUTER_ORIGIN: httpx.AsyncHTTPTransport(
                 local_address=_IPV4_LOCAL_ADDRESS, limits=limits
             )
         }
-    return httpx.AsyncClient(mounts=mounts, timeout=timeout, limits=limits, follow_redirects=True)
+    return client_cls(mounts=mounts, timeout=timeout, limits=limits, follow_redirects=True)
 
 
 def dspy_openrouter_client(base_url: str | None) -> HTTPHandler | None:

@@ -11,7 +11,9 @@ import json
 from time import monotonic
 from pydantic import ValidationError
 
-from .blueprint_scope import JDOutcome, jd_outcomes_by_id
+from .blueprint_scope import (
+    JDOutcome, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets, verified_task_outcomes,
+)
 from .excerpts import verified_spans
 from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
@@ -261,6 +263,8 @@ def requirements_for(
     requirements: dict[str, GroundedRequirement] = {}
     if len({skill.jd_skill_id for skill in skills}) != len(skills):
         raise ValueError("Duplicate skill identifiers")
+    if any(skill.jd_task_coverage == "INCOMPLETE" for skill in skills):
+        raise ValueError("Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ trước khi tạo bộ tiêu chí.")
     for skill in skills:
         tasks = skill.job_tasks or [None]
         skill_display = skill.jd_skill_name.strip() if skill.jd_skill_name else skill.jd_skill_id
@@ -280,6 +284,8 @@ def requirements_for(
                 "requirement_kind": task.requirement_kind if task else "UNSPECIFIED",
                 "jd_evidence_spans": task.evidence_spans if task else skill.jd_evidence_spans,
             }
+            if task and (task.source_outcomes or skill.jd_task_coverage == "VERIFIED"):
+                requirements[key]["source_outcomes"] = verified_task_outcomes(task, verification_sources)
             if not task and skill.semantic_alignment != "MISSING" and verification_sources:
                 cv_spans = verified_spans(skill.cv_evidence_spans, verification_sources.cv)
                 if cv_spans:
@@ -298,6 +304,8 @@ class BlueprintBuilder:
         self, skills: list[InterviewSkill], opening: InterviewOpening | None = None,
         *, verification_sources: VerificationSources | None = None,
     ) -> Blueprint:
+        if verification_sources is None and any(task.source_outcomes for skill in skills for task in skill.job_tasks):
+            raise ValueError("Verified JD task outcomes require original JD excerpts")
         requirements = requirements_for(skills, verification_sources)
         domain = blueprint_domain_context(opening)
         items = list(requirements.items())
@@ -373,14 +381,16 @@ class BlueprintBuilder:
         } for key, req in requirements.items()}
         modes = {key: task_intent_modes(req["description"]) for key, req in requirements.items() if req["has_task"]}
         depths = {key: explicit_task_depth(requirements[key]["description"], hints) for key, hints in modes.items()}
-        outcomes = {key: explicit_task_outcomes(requirements[key]["description"]) for key in modes}
+        outcomes = {key: requirements[key].get("source_outcomes") or explicit_task_outcomes(
+            requirements[key]["description"]) for key in modes}
         payload: dict[str, object] = {
             "requirements": prompt_requirements,
             "task_intent_modes": modes,
             "explicit_target_depths": {key: result[0] for key, result in depths.items() if result is not None},
             "explicit_task_outcomes": {key: values for key, values in outcomes.items() if values},
             "open_draft_recovery_design": [
-                key for key, req in requirements.items() if req["has_task"] and open_draft_recovery_design(req["description"])
+                key for key, req in requirements.items()
+                if req["has_task"] and not req.get("source_outcomes") and open_draft_recovery_design(req["description"])
             ],
             "coding_eligible_requirements": [key for key, req in requirements.items() if coding_task(req)],
             "coding_instruction": (
@@ -413,6 +423,8 @@ class BlueprintBuilder:
         for key in accepted:
             event("blueprint.draft_recovery_rubric", requirement_id=key)
         for key, requirement in requirements.items():
+            if requirement.get("source_outcomes"):
+                continue
             if requirement["has_task"] and async_filter_diagnosis(requirement["description"]):
                 accepted[key] = self._async_filter_rubric(key, requirement)
                 event("blueprint.async_filter_rubric", requirement_id=key)
@@ -485,14 +497,16 @@ class BlueprintBuilder:
 
     def _reference_outcomes(self, payload: dict) -> dict[str, list[JDOutcome]]:
         extract = getattr(self.provider, "extract_blueprint_outcomes", None)
+        locked = {key: [JDOutcome(outcome=quote, source=quote) for quote in req["source_outcomes"]]
+                  for key, req in payload["requirements"].items() if req.get("source_outcomes")}
         tasks = {key: {**req, "explicit_task_outcomes": payload["explicit_task_outcomes"].get(key, [])}
-                 for key, req in payload["requirements"].items() if not req["inferred"]}
+                 for key, req in payload["requirements"].items() if not req["inferred"] and key not in locked}
         if not tasks or not callable(extract):
-            return {}
+            return locked
         context = {"requirements": tasks, "role_title": payload.get("role_title", "")}
         for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
             try:
-                return jd_outcomes_by_id(extract(encode_context(context)), tasks)
+                return locked | jd_outcomes_by_id(extract(encode_context(context)), tasks)
             except (ValidationError, ValueError) as error:
                 if attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS:
                     raise ValueError("Could not establish all source-backed JD outcomes") from error
@@ -516,6 +530,8 @@ class BlueprintBuilder:
 
     def _prepare_task_minima(self, payload, tasks, feedback) -> tuple[dict[str, TaskMinimum], dict[str, str]]:
         prepare = getattr(self.provider, "prepare_task_minima", None)
+        if not callable(prepare) and any(task.get("source_outcomes") for task in tasks.values()):
+            raise ValueError("Blueprint provider must support source-backed task minima")
         if not tasks or not callable(prepare):
             return {}, {}
         payload["minimum_corrections"] = feedback
@@ -526,6 +542,9 @@ class BlueprintBuilder:
         rejected = {}
         for key, minimum in tuple(by_id.items()):
             try:
+                if tasks[key].get("source_outcomes"):
+                    minimum = lock_task_minimum(minimum, tasks[key]["source_outcomes"])
+                    by_id[key] = minimum
                 self._validate_task_minimum(minimum, tasks[key], payload)
             except ValueError as error:
                 rejected[key] = str(error)
@@ -818,6 +837,7 @@ class BlueprintBuilder:
                 objective.extension_depth = None
                 self._ground(objective, requirement)
                 event("blueprint.depth_fallback", requirement_id=item.requirement_id, basis=objective.depth_basis)
+            validate_locked_targets(objective, requirement.get("source_outcomes", []))
             if objective.estimated_seconds == 120 and objective.suitable_modes:
                 objective.estimated_seconds = default_estimated_seconds(objective.suitable_modes[0].mode)
             objectives[item.requirement_id] = objective
@@ -853,13 +873,15 @@ class BlueprintBuilder:
         if len(ids) != len(set(ids)) or set(ids) != set(requirements):
             raise ValueError("Blueprint must cover every requirement exactly once")
         for objective in blueprint.objectives:
-            self._ground(objective, requirements[objective.requirement_id], reuse_saved=reuse_saved)
+            requirement = requirements[objective.requirement_id]
+            self._ground(objective, requirement, reuse_saved=reuse_saved)
+            validate_locked_targets(objective, requirement.get("source_outcomes", []))
         return blueprint
 
     def _ground(self, objective: Objective, requirement: GroundedRequirement, *, reuse_saved: bool = False) -> None:
         if objective.skill_id != requirement["skill_id"]:
             raise ValueError("Blueprint changed the requirement skill")
-        if (reuse_saved and requirement["has_task"]
+        if (reuse_saved and requirement["has_task"] and not requirement.get("source_outcomes")
                 and objective.jd_evidence_spans == requirement["jd_evidence_spans"]):
             # Older blueprints could ground their depth in the saved task paraphrase.
             requirement = {**requirement, "description": objective.claim}

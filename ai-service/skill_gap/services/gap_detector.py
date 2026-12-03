@@ -175,6 +175,7 @@ class GapDetector:
                 flags=flags,
                 importance_weight=match.w_j,
                 job_tasks=req.tasks,
+                jd_task_coverage=req.jd_task_coverage,
             ))
 
         return results

@@ -10,7 +10,7 @@ import httpx
 
 from app.ai_runtime import model_value, openrouter_id
 from app.openrouter_transport import openrouter_async_http_client
-from app.provider_routing import ProviderUnavailable, background_chat, background_key
+from app.provider_routing import ProviderUnavailable, background_chat, background_key, openrouter_extra_body
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from openai import AsyncOpenAI
@@ -87,7 +87,9 @@ async def matching_json_chat(client, model: str, messages: list[dict[str, str]])
         "response_format": {"type": "json_object"},
     }
     try:
-        return await background_chat(client, **kwargs, extra_body={"reasoning": {"effort": "none"}})
+        return await background_chat(
+            client, **kwargs, extra_body=openrouter_extra_body({"reasoning": {"effort": "none"}})
+        )
     except Exception as error:
         if not is_reasoning_param_unsupported(error):
             raise

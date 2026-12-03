@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import logging
 import os
+import random
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from threading import BoundedSemaphore, Lock
 from time import monotonic
@@ -28,6 +30,57 @@ BACKGROUND_RETRY_DELAYS_SECONDS = (1.0, 2.5)
 DEEPSEEK_FLASH_RELEASE_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 DEEPSEEK_FLASH_API_MODEL = "deepseek/deepseek-flash"
 _registry_lock = Lock()
+_in_prewarm: ContextVar[bool] = ContextVar("smile_ai_prewarm", default=False)
+
+ERROR_CODE_SLOT_EXHAUSTED = "AI_SLOT_EXHAUSTED"
+ERROR_CODE_RATE_LIMITED = "AI_RATE_LIMITED"
+ERROR_CODE_AUTH_OR_QUOTA = "AI_PROVIDER_AUTH_OR_QUOTA"
+ERROR_CODE_UPSTREAM_TRANSIENT = "AI_UPSTREAM_TRANSIENT"
+
+
+def classify_provider_error(status: int | None) -> str:
+    if status == 429:
+        return ERROR_CODE_RATE_LIMITED
+    if status in {401, 402}:
+        return ERROR_CODE_AUTH_OR_QUOTA
+    return ERROR_CODE_UPSTREAM_TRANSIENT
+
+
+def is_prewarm_request() -> bool:
+    return _in_prewarm.get()
+
+
+@contextmanager
+def prewarm_scope():
+    token = _in_prewarm.set(True)
+    try:
+        yield
+    finally:
+        _in_prewarm.reset(token)
+
+
+def openrouter_extra_body(base: dict | None = None) -> dict:
+    """Attach OpenRouter provider routing preferences without mutating caller dicts."""
+    body = dict(base) if base else {}
+    allow_fallbacks = os.getenv("OPENROUTER_PROVIDER_FALLBACKS", "true").strip().lower() != "false"
+    require_parameters = os.getenv("OPENROUTER_REQUIRE_PARAMETERS", "true").strip().lower() != "false"
+    if allow_fallbacks or require_parameters:
+        provider_cfg = dict(body.get("provider") or {})
+        provider_cfg.setdefault("allow_fallbacks", allow_fallbacks)
+        provider_cfg.setdefault("require_parameters", require_parameters)
+        body["provider"] = provider_cfg
+    return body
+
+
+def retry_jitter_seconds(base_delay: float) -> float:
+    ratio = max(0.0, float(os.getenv("AI_RETRY_JITTER_RATIO", "0.25")))
+    if ratio <= 0.0 or base_delay <= 0.0:
+        return 0.0
+    return random.uniform(0.0, base_delay * ratio)
+
+
+def slot_wait_seconds(workload: str) -> float:
+    return _slot_wait_seconds(workload)
 
 
 def _slot_wait_seconds(workload: str) -> float:
@@ -39,9 +92,10 @@ def _slot_wait_seconds(workload: str) -> float:
 
 
 class ProviderUnavailable(RuntimeError):
-    def __init__(self, status: int = 503):
+    def __init__(self, status: int = 503, *, code: str | None = None):
         super().__init__("Dịch vụ AI đang bận hoặc tạm thời gián đoạn. Vui lòng thử lại.")
         self.status = status
+        self.code = code or classify_provider_error(status)
 
 
 def provider_status(error: Exception) -> int | None:
@@ -80,23 +134,49 @@ def _slots(workload: str) -> BoundedSemaphore:
 def provider_slot(workload: str, wait: float | None = None):
     with _registry_lock:
         slots = _slots(workload)
-    effective_wait = _slot_wait_seconds(workload) if wait is None else max(0.0, wait)
-    if not slots.acquire(timeout=effective_wait):
-        raise ProviderUnavailable()
+    if is_prewarm_request():
+        if not slots.acquire(blocking=False):
+            log.info("ai.slot.prewarm_skipped workload=%s", workload)
+            raise ProviderUnavailable(503, code=ERROR_CODE_SLOT_EXHAUSTED)
+    else:
+        effective_wait = _slot_wait_seconds(workload) if wait is None else max(0.0, wait)
+        if not slots.acquire(timeout=effective_wait):
+            log.warning(
+                "ai.slot.exhausted workload=%s limit=%d wait_seconds=%.2f error_code=%s",
+                workload, workload_limit(workload), effective_wait, ERROR_CODE_SLOT_EXHAUSTED,
+            )
+            raise ProviderUnavailable(503, code=ERROR_CODE_SLOT_EXHAUSTED)
     try:
         yield
     finally:
         slots.release()
 
 
+@contextmanager
+def try_provider_slot(workload: str):
+    with _registry_lock:
+        slots = _slots(workload)
+    acquired = slots.acquire(blocking=False)
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            slots.release()
+
+
 @asynccontextmanager
 async def async_provider_slot(workload: str):
     with _registry_lock:
         slots = _slots(workload)
-    deadline = monotonic() + _slot_wait_seconds(workload)
+    wait_seconds = _slot_wait_seconds(workload)
+    deadline = monotonic() + wait_seconds
     while not slots.acquire(blocking=False):
         if monotonic() >= deadline:
-            raise ProviderUnavailable()
+            log.warning(
+                "ai.slot.exhausted workload=%s limit=%d wait_seconds=%.2f error_code=%s",
+                workload, workload_limit(workload), wait_seconds, ERROR_CODE_SLOT_EXHAUSTED,
+            )
+            raise ProviderUnavailable(503, code=ERROR_CODE_SLOT_EXHAUSTED)
         await asyncio.sleep(0.05)
     try:
         yield

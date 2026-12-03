@@ -12,7 +12,9 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, s
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.ai_runtime import ERROR_CODE_HEADER, active
 from app.analysis_progress import Phase, Step, listen_for_steps
+from app.stage_checkpoint import StageCheckpointStore
 from matching_cv.app.container import MatchedDocuments, match_documents
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.module1 import Module1Output
@@ -30,6 +32,12 @@ from skill_gap.domain.models import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["Matching CV"])
 PROGRESS_MEDIA_TYPE = "application/x-ndjson"
+MATCHING_ERROR_CODE = "AI_MATCHING_FAILED"
+_matching_checkpoints = StageCheckpointStore()
+
+
+def clear_matching_checkpoints() -> None:
+    _matching_checkpoints.clear()
 
 
 async def read_inputs(request: Request) -> tuple[str, str, Optional[str]]:
@@ -54,11 +62,26 @@ async def read_inputs(request: Request) -> tuple[str, str, Optional[str]]:
 
 
 async def run_matching(cv_text: str, jd_text: str, *, include_compatibility_score: bool = False):
+    revision = active.get().revision
+    cached = _matching_checkpoints.get(
+        "matching_cv", revision, include_compatibility_score, cv_text, jd_text
+    )
+    if cached is not None:
+        logger.info("matching_cv.checkpoint_hit revision=%d", revision)
+        return cached
     try:
-        return await match_documents(cv_text, jd_text, include_compatibility_score=include_compatibility_score)
+        result = await match_documents(cv_text, jd_text, include_compatibility_score=include_compatibility_score)
+        _matching_checkpoints.put(
+            "matching_cv", result, revision, include_compatibility_score, cv_text, jd_text
+        )
+        return result
     except Module1OutputError as error:
-        logger.warning("matching_cv analysis failed: %s", error)
-        raise HTTPException(status_code=503, detail="Không thể hoàn tất phân tích kỹ năng từ CV và JD.") from error
+        logger.warning("matching_cv analysis failed error_code=%s: %s", MATCHING_ERROR_CODE, error)
+        raise HTTPException(
+            status_code=503,
+            detail="Không thể hoàn tất phân tích kỹ năng từ CV và JD.",
+            headers={ERROR_CODE_HEADER: MATCHING_ERROR_CODE},
+        ) from error
 
 
 @router.post("/match", response_model=Module1Output, status_code=status.HTTP_200_OK)
@@ -187,9 +210,15 @@ async def run_streamed_analysis(
         send(json.dumps({"phase": Phase.SKILL_GAPS}))
         result = await analyze_gaps(request, documents, analysis_id)
         send(result.model_dump_json())
-    except Exception:
-        logger.exception("Streaming analysis failed")
-        send(json.dumps({"error": "ANALYSIS_FAILED"}))
+    except Exception as exc:
+        error_code = (
+            getattr(exc, "code", None)
+            or getattr(exc, "error_code", None)
+            or (getattr(exc, "headers", None) or {}).get(ERROR_CODE_HEADER)
+            or "AI_PIPELINE_FAILED"
+        )
+        logger.exception("Streaming analysis failed error_code=%s", error_code)
+        send(json.dumps({"error": "ANALYSIS_FAILED", "error_code": error_code}))
     finally:
         send(None)
 

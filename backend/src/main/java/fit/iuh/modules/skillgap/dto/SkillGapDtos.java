@@ -49,6 +49,8 @@ public final class SkillGapDtos {
             @JsonProperty("importance_weight") double importanceWeight,
             @JsonInclude(JsonInclude.Include.NON_EMPTY)
             @JsonProperty("jd_evidence_spans") List<String> jdEvidenceSpans,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @JsonProperty("jd_task_coverage") String jdTaskCoverage,
             // Keep HTTP DTOs independent of Jackson 2/3 tree implementations.
             @JsonProperty("job_tasks") List<Map<String, Object>> jobTasks
     ) {

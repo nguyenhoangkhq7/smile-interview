@@ -76,12 +76,26 @@ class SegmenterOutput(BaseModel):
 
 # --- Step B Models (JD Requirement Parser) ---
 
+JDTaskCoverage = Literal["VERIFIED", "INCOMPLETE"]
+
+
 class JobTask(BaseModel):
     task_id: str = ""
     evidence_spans: List[str] = Field(default_factory=list)
     required_level: float = Field(ge=1.0, le=5.0)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
+    source_outcomes: List[str] = Field(default_factory=list)
+    source_start: int | None = Field(default=None, ge=0)
+
+    @model_serializer(mode="wrap")
+    def serialize_task(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if not self.source_outcomes:
+            data.pop("source_outcomes", None)
+        if self.source_start is None:
+            data.pop("source_start", None)
+        return data
 
     @property
     def evidence_text(self) -> str:
@@ -96,6 +110,7 @@ class JDRequirement(BaseModel):
     required_level: float = Field(ge=1.0, le=5.0, description="Độ sâu năng lực yêu cầu P_JD trên thang chuẩn hóa 1.0 - 5.0")
     reasoning: str
     tasks: List[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
 
 class JDParserOutput(BaseModel):
     requirements: List[JDRequirement]
@@ -144,6 +159,7 @@ class SkillGapSummary(BaseModel):
     context_job: Optional[str] = Field(default=None, description="Tóm tắt công việc, chức danh và mốc thời gian")
     importance_weight: float = Field(default=0.0, ge=0.0, le=1.0)
     job_tasks: List[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
     jd_evidence_spans: List[str] = Field(default_factory=list, description="Trích dẫn JD khi chưa có nhiệm vụ cụ thể")
 
     @model_serializer(mode="wrap")
@@ -151,6 +167,8 @@ class SkillGapSummary(BaseModel):
         data = handler(self)
         if self.job_tasks or not self.jd_evidence_spans:
             data.pop("jd_evidence_spans", None)
+        if self.jd_task_coverage is None:
+            data.pop("jd_task_coverage", None)
         return data
 
 

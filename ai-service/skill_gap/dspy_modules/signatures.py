@@ -10,6 +10,7 @@ Covers the 3 genuine LLM tasks while preserving 100% deterministic math in GapDe
 from typing import List
 import dspy
 from skill_gap.domain.models import JobBlock, SpanMapping, JDRequirement, SpanRichness
+from skill_gap.services.jd_source_coverage import JDSourceAudit
 
 
 class JobBlockExtractionSignature(dspy.Signature):
@@ -94,6 +95,13 @@ class JDRequirementSignature(dspy.Signature):
     requirements: List[JDRequirement] = dspy.OutputField(
         desc="List of JDRequirement objects covering every target jd_skill_id, with required_level in [1.0, 5.0] and concise rule-grounded reasoning"
     )
+
+
+class JDSourceAuditSignature(dspy.Signature):
+    """Account for every supplied JD block using its original source text."""
+
+    context: str = dspy.InputField()
+    result: JDSourceAudit = dspy.OutputField()
 
 
 class SpanRichnessSignature(dspy.Signature):

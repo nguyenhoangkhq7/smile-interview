@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 from app.ai_runtime import openrouter_id
 from app.provider_routing import (
     BACKGROUND_RETRY_DELAYS_SECONDS, ProviderUnavailable, is_retryable_provider_status, provider_status,
+    retry_jitter_seconds,
 )
 from matching_cv.app.core.config import settings
 
@@ -64,7 +65,8 @@ async def _extract_long_cv(text: str, call: ExplicitCall, primary_model: str) ->
             "matching_cv.cv_window_recovery model=%s status=%s next_model=%s", primary_model, status, fallback,
         )
     if transient:
-        await asyncio.sleep(BACKGROUND_RETRY_DELAYS_SECONDS[0])
+        delay = BACKGROUND_RETRY_DELAYS_SECONDS[0] + retry_jitter_seconds(BACKGROUND_RETRY_DELAYS_SECONDS[0])
+        await asyncio.sleep(delay)
     return await _extract_cv_windows(text, call, fallback), fallback
 
 
@@ -129,4 +131,7 @@ async def run_matching_model(
                 operation, model, status, next_model,
             )
             if transient:
-                await asyncio.sleep(BACKGROUND_RETRY_DELAYS_SECONDS[index])
+                delay = BACKGROUND_RETRY_DELAYS_SECONDS[index] + retry_jitter_seconds(
+                    BACKGROUND_RETRY_DELAYS_SECONDS[index]
+                )
+                await asyncio.sleep(delay)

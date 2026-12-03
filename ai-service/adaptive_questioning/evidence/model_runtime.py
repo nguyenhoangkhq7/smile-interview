@@ -95,10 +95,12 @@ class ModelRuntime:
                         max_retries: int, delays: tuple[float, ...]) -> None:
         retry_after = getattr(error, "retry_after", None) or 0.0
         if status not in TRANSIENT_STATUSES or attempt >= max_retries or retry_after > MAX_RETRY_DELAY:
+            error_code = getattr(error, "code", None)
             event("model.failed", operation=operation, status=status, attempts=attempt + 1,
-                  error_type=type(error).__name__, cause=_transport_cause(error))
+                  error_type=type(error).__name__, cause=_transport_cause(error),
+                  error_code=error_code or ("AI_RATE_LIMITED" if status == 429 else "AI_UPSTREAM_TRANSIENT"))
             message = RATE_LIMIT_MESSAGE if status == 429 else UNAVAILABLE_MESSAGE
-            raise ProviderUnavailableError(message, status=status) from error
+            raise ProviderUnavailableError(message, status=status, error_code=error_code) from error
         base_delay = delays[min(attempt, len(delays) - 1)]
         extra = max(0.0, float(self._jitter())) if retry_after <= 0 else 0.0
         delay = max(base_delay + extra, retry_after)

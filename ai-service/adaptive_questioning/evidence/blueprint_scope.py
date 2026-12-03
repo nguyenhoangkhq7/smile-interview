@@ -6,6 +6,10 @@ import re
 import dspy
 from pydantic import BaseModel, ConfigDict, Field
 
+from skill_gap.domain.models import JobTask
+from skill_gap.services.jd_source_coverage import validate_source_outcomes
+from .excerpts import verified_spans
+from .models import Objective, TaskMinimum, VerificationSources
 
 _THRESHOLD_TOKEN = re.compile(r"\w+|[<>=≤≥≠%+−±*/]")
 
@@ -13,8 +17,8 @@ _THRESHOLD_TOKEN = re.compile(r"\w+|[<>=≤≥≠%+−±*/]")
 class JDOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    outcome: str = Field(min_length=3, max_length=320)
-    source: str = Field(min_length=3, max_length=500)
+    outcome: str = Field(min_length=3)
+    source: str = Field(min_length=3)
 
 
 class JDOutcomes(BaseModel):
@@ -90,6 +94,38 @@ def jd_outcomes_by_id(entries: list[JDOutcomes], requirements: dict) -> dict[str
         if expected and len(outcomes) != len(expected):
             raise ValueError(f"JD outcomes for {key} must cover these separate actions: {', '.join(expected)}")
     return by_id
+
+
+def verified_task_outcomes(task: JobTask, sources: VerificationSources | None) -> list[str]:
+    if len(task.evidence_spans) != 1 or task.source_start is None:
+        raise ValueError("A source-backed JD task must identify its full original block")
+    if sources is not None and not verified_spans(task.evidence_spans, sources.jd):
+        raise ValueError("The complete task block must be verified against the original JD")
+    validate_source_outcomes(task.evidence_spans[0], task.source_outcomes)
+    return task.source_outcomes
+
+
+def source_target(quote: str) -> str:
+    return f"Thể hiện được yêu cầu «{quote}» trong câu trả lời hoặc bài làm."
+
+
+def lock_task_minimum(minimum: TaskMinimum, quotes: list[str]) -> TaskMinimum:
+    if [outcome.source for outcome in minimum.outcomes] != quotes:
+        raise ValueError("Use each verified source outcome exactly once and in JD order")
+    outcomes = [
+        outcome.model_copy(update={"action": quote, "evidence": source_target(quote)})
+        for outcome, quote in zip(minimum.outcomes, quotes, strict=True)
+    ]
+    return minimum.model_copy(update={"outcomes": outcomes})
+
+
+def validate_locked_targets(objective: Objective, quotes: list[str]) -> None:
+    if quotes:
+        expected = [(quote, source_target(quote), source_target(quote)) for quote in quotes]
+        actual = [(item.description, item.at_target, item.expected_evidence)
+                  for item in objective.criteria if item.essential]
+        if actual != expected or len(objective.criteria) != len(expected):
+            raise ValueError("Every verified JD outcome must have its own unchanged target evidence")
 
 
 def threshold_input(entries: list[dict]) -> str:

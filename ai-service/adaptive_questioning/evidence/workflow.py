@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from app.provider_routing import ERROR_CODE_SLOT_EXHAUSTED, ProviderUnavailable, prewarm_scope
+
 from .assessment import (TERMINAL, apply_judgment, criterion_action, criterion_resolved, eligible_criteria,
                          eligible_secondary_criteria, mode_for_criterion, next_action,
                          sanitize_secondary_observations, standalone_inability, validate_judgment)
@@ -286,7 +288,8 @@ class EvidenceWorkflow:
 
         def _compute() -> Turn | None:
             try:
-                self._ask(copy, Action.INITIAL)
+                with prewarm_scope():
+                    self._ask(copy, Action.INITIAL)
                 return copy.pending_turn
             except Exception as exc:
                 logger.warning("Q1 prewarm failed for session %s (%s): %s",
@@ -333,7 +336,8 @@ class EvidenceWorkflow:
 
         def _compute() -> tuple[Turn | None, str | None, Exception | None]:
             try:
-                self._ask(copy, action)
+                with prewarm_scope():
+                    self._ask(copy, action)
                 if copy.is_finished:
                     return None, copy.termination_reason, None
                 if copy.pending_turn and copy.conversation and not copy.turns:
@@ -342,7 +346,11 @@ class EvidenceWorkflow:
                     )
                 self._prewarm_voice_turn(copy, copy.pending_turn)
                 return copy.pending_turn, None, None
-            except (QuestionUnavailableError, ProviderUnavailableError) as exc:
+            except (QuestionUnavailableError, ProviderUnavailableError, ProviderUnavailable) as exc:
+                error_code = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+                if error_code == ERROR_CODE_SLOT_EXHAUSTED:
+                    logger.info("Next-turn prewarm yielded capacity for session %s", copy.session_id)
+                    return None, None, None
                 logger.warning("Next-turn prewarm failed for session %s (%s): %s",
                                copy.session_id, type(exc).__name__, exc)
                 return None, None, exc
@@ -1064,9 +1072,10 @@ class EvidenceWorkflow:
     def _prewarm_easier_question(self, snapshot: Snapshot) -> Question | None:
         started = monotonic()
         try:
-            context = self._question_context(snapshot, Action.EASIER)
-            return self._generate_valid_question(context, snapshot, attempt_limit=1)
-        except (QuestionUnavailableError, ProviderUnavailableError, ValueError) as exc:
+            with prewarm_scope():
+                context = self._question_context(snapshot, Action.EASIER)
+                return self._generate_valid_question(context, snapshot, attempt_limit=1)
+        except (QuestionUnavailableError, ProviderUnavailableError, ProviderUnavailable, ValueError) as exc:
             event("question.easier_prepare_unavailable", error_type=type(exc).__name__)
             return None
         finally:

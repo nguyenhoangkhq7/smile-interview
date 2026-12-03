@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.admin.aipolicy.service.AiPolicyConfigService;
 import fit.iuh.modules.application.ProfileRubricSyncService;
+import fit.iuh.modules.evidence.EvidenceInputs;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
@@ -38,7 +39,7 @@ public class SkillGapJobs {
     private final AiPolicyConfigService aiPolicy;
     private final ProfileRubricSyncService rubricSync;
 
-    @Value("${app.skill-gap.pipeline-version:2}")
+    @Value("${app.skill-gap.pipeline-version:3}")
     private String pipelineVersion;
 
     record Input(String cv, String jd, UUID profileId, String skills, String report,
@@ -104,7 +105,8 @@ public class SkillGapJobs {
             try {
                 cached.set("skills", json.readTree(in.skills()));
                 cached.set("report", json.readTree(in.report()));
-                if (cached.path("skills").isArray() && cached.path("report").isObject())
+                if (cached.path("skills").isArray() && cached.path("report").isObject()
+                        && (in.fixed() || !EvidenceInputs.hasIncompleteJdCoverage(cached.path("skills"))))
                     return new Submission(cached, null);
             } catch (JsonProcessingException ex) {
                 if (in.fixed()) throw ex;
