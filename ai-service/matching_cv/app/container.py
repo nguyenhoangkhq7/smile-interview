@@ -108,9 +108,16 @@ async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score:
     score = None
     if matching is not None:
         score = matching.matching_score / 100 if matching.score_scale == "0_100" else matching.matching_score
+    output = build_module1_output(context)
+    if matching is not None:
+        output.semantic_similarity = score
+        output.score_version = matching.score_version
+        output.task_matches = matching.task_matches
+        output.per_skill_similarities = matching.per_skill_similarities
+        output.dependency_summary = matching.dependency_summary
     return MatchedDocuments(
         cv_text=context.cv_text,
         jd_text=jd_text,
-        output=build_module1_output(context),
+        output=output,
         matching_score=score,
     )

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import type { Finding, HrDetail, HrSkill } from '@/services/hrCases';
 import { SourceDocument, type DocumentView } from '../position/Controls';
 import { alignmentLabels, findingLabels, selectClass } from './Present';
+import { CaseRows } from './CaseRows';
 import styles from '../hr-workspace.module.css';
 
 interface Props {
@@ -79,8 +80,8 @@ export function CaseSkillReview({ detail, busy, save }: Props) {
           <p className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words">{text}</p>
         </details>)}
     </div>
-    <div className="divide-y">{skills.map(skill => <SkillReviewRow key={skill.id} skill={skill} documents={documents}
-      busy={busy} save={save} open={setSource} />)}</div>
+    <CaseRows preview={6}>{skills.map(skill => <SkillReviewRow key={skill.id} skill={skill} documents={documents}
+      busy={busy} save={save} open={setSource} />)}</CaseRows>
     {!skills.length && <p className="text-muted-foreground">Hồ sơ chưa có kỹ năng phân tích để duyệt.</p>}
     {toVerify.length > 0 && <div className={styles.inset}>
       <p className="font-medium">HR đề xuất xác minh khi phỏng vấn</p>

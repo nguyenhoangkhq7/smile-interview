@@ -3,7 +3,7 @@
 CREATE FUNCTION skill_gap_step_phase(current_step TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
     SELECT CASE
-        WHEN current_step IN ('VALIDATE_INPUT', 'EXTRACT_SKILLS', 'RETRIEVE_SKILLS',
+        WHEN current_step IN ('VALIDATE_INPUT', 'EXTRACT_SKILLS', 'EXTRACTION_READY', 'RETRIEVE_SKILLS',
             'WEIGHT_REQUIREMENTS', 'BUILD_GRAPH', 'SCORE_MATCH', 'ASSEMBLE_MATCH') THEN 'MATCHING'
         WHEN current_step IN ('PREPARE_EVIDENCE', 'ESTIMATE_PROFICIENCY', 'DETECT_GAPS') THEN 'SKILL_GAPS'
     END;
@@ -209,14 +209,20 @@ CREATE TABLE relational_payloads (
     snapshot_session_id UUID UNIQUE REFERENCES interview_sessions(id) ON DELETE CASCADE,
     public_session_id UUID REFERENCES interview_sessions(id) ON DELETE CASCADE,
     audit_id BIGINT UNIQUE REFERENCES admin_audit_log(id) ON DELETE CASCADE,
+    analysis_job_id UUID REFERENCES skill_gap_jobs(id) ON DELETE CASCADE,
+    analysis_kind TEXT CHECK (analysis_kind IN ('EXTRACTION', 'RESULT')),
     public_fingerprint BYTEA,
-    CONSTRAINT ck_relational_payloads_owner CHECK (num_nonnulls(snapshot_session_id, public_session_id, audit_id) = 1),
+    CONSTRAINT ck_relational_payloads_owner CHECK (
+        num_nonnulls(snapshot_session_id, public_session_id, audit_id, analysis_job_id) = 1
+    ),
+    CONSTRAINT ck_relational_payloads_analysis_kind CHECK ((analysis_job_id IS NULL) = (analysis_kind IS NULL)),
     CONSTRAINT ck_relational_payloads_fingerprint CHECK (
         (public_session_id IS NULL AND public_fingerprint IS NULL)
         OR (public_session_id IS NOT NULL AND public_fingerprint IS NOT NULL AND octet_length(public_fingerprint) = 32)
     ),
     UNIQUE (public_session_id, id),
-    UNIQUE (public_session_id, public_fingerprint)
+    UNIQUE (public_session_id, public_fingerprint),
+    UNIQUE (analysis_job_id, analysis_kind)
 );
 
 CREATE TABLE relational_payload_nodes (
@@ -425,6 +431,26 @@ $$;
 CREATE FUNCTION read_audit_detail_member_text(target BIGINT, member_path TEXT[])
 RETURNS TEXT LANGUAGE sql STABLE STRICT AS $$
     SELECT read_relational_member_text(id, member_path) FROM relational_payloads WHERE audit_id = target;
+$$;
+
+CREATE FUNCTION store_skill_gap_payload(target UUID, kind TEXT, payload JSONB)
+RETURNS VOID LANGUAGE plpgsql STRICT AS $$
+DECLARE
+    stored BIGINT;
+BEGIN
+    IF jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN
+        RAISE EXCEPTION 'Analysis payload must be a JSON object' USING ERRCODE = 'check_violation';
+    END IF;
+    DELETE FROM relational_payloads WHERE analysis_job_id = target AND analysis_kind = kind;
+    INSERT INTO relational_payloads (analysis_job_id, analysis_kind) VALUES (target, kind) RETURNING id INTO stored;
+    PERFORM store_relational_payload_nodes(stored, payload);
+END;
+$$;
+
+CREATE FUNCTION read_skill_gap_payload(target UUID, kind TEXT)
+RETURNS TEXT LANGUAGE sql STABLE STRICT AS $$
+    SELECT read_relational_payload(id)::text
+    FROM relational_payloads WHERE analysis_job_id = target AND analysis_kind = kind;
 $$;
 
 CREATE FUNCTION validate_relational_payload_edges()

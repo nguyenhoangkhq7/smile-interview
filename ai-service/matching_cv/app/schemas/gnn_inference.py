@@ -11,6 +11,16 @@ class FitCategory(str, Enum):
     UNCALIBRATED = "Uncalibrated"
 
 
+class TaskMatch(BaseModel):
+    requirement: str
+    skills: List[str]
+    evidence: Optional[str] = None
+    skill_similarity: float = Field(ge=0, le=1)
+    relation_similarity: float = Field(ge=0, le=1)
+    matched_roles: Dict[str, List[str]] = Field(default_factory=dict)
+    importance_share: float = Field(ge=0, le=1)
+
+
 class GNNInferenceResponse(BaseModel):
     """Response schema for trained PaperAlignedHybridGNN compatibility inference."""
     pair_id: Optional[str] = Field(default=None, description="Pair identifier if known")
@@ -23,6 +33,15 @@ class GNNInferenceResponse(BaseModel):
         ge=0.0,
         le=100.0,
         description="Bounded compatibility score on active score_scale ([0, 1] or [0, 100])",
+    )
+    task_matches: List[TaskMatch] = Field(default_factory=list)
+    per_skill_similarities: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Per-JD-skill dependency-aware semantic similarities produced by DepSim v5",
+    )
+    dependency_summary: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Summary of JD dependency edge counts and OR groups evaluated by GNN",
     )
     raw_score: float = Field(
         ...,

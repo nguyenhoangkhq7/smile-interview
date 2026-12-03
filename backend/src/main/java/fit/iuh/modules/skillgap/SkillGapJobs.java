@@ -177,11 +177,17 @@ public class SkillGapJobs {
                 MAX_ATTEMPTS, UUID.randomUUID(), leaseSeconds).stream().findFirst().orElse(null);
     }
 
+    @Transactional
     void updateProgress(Claim job, Progress progress) {
-        db.update("""
+        var extraction = progress.extraction();
+        int updated = db.update("""
             UPDATE skill_gap_jobs SET phase_override = NULLIF(CAST(? AS text), skill_gap_step_phase(?)), step = ?
             WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_until > clock_timestamp()
             """, progress.phase().name(), progress.step(), progress.step(), job.id(), job.token());
+        if (updated != 0 && extraction != null && extraction.isObject()) {
+            db.query("SELECT store_skill_gap_payload(?, 'EXTRACTION', CAST(? AS jsonb))",
+                    rs -> {}, job.id(), extraction.toString());
+        }
     }
 
     @Transactional
@@ -224,6 +230,8 @@ public class SkillGapJobs {
             WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_until > clock_timestamp()
             """, skillCount, matchingScore, degraded, job.id(), job.token());
         if (won == 0) return;
+        db.query("SELECT store_skill_gap_payload(?, 'RESULT', CAST(? AS jsonb))",
+                rs -> {}, job.id(), json.writeValueAsString(result));
         boolean draftOwned = Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (SELECT 1 FROM application_profiles WHERE id = ? AND resume_owner(resume_id) = ? AND status = 'DRAFT')
             """, Boolean.class, job.profile(), job.owner()));

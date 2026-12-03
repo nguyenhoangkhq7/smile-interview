@@ -11,7 +11,7 @@ from matching_cv.app.schemas.standardized_output import ProficiencySkill
 from matching_cv.app.schemas.unified_skill_extraction import DocumentUnifiedResult, UnifiedExtractFileResponse
 from matching_cv.app.services.extraction_adapter import AdaptedSkillItem, ExtractionDataAdapter
 from matching_cv.app.services.section_tagger import find_section_spans
-from matching_cv.app.services.source_competency_recovery import SCHEMA_DESIGN_MENTION
+from matching_cv.app.services.source_competency_recovery import RELATIONAL_SCHEMA_DESIGN, SCHEMA_DESIGN_MENTION
 from matching_cv.app.services.text_locator import locate_sentence, norm_casefold
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
 from skill_gap.domain.models import MatchResult
@@ -83,6 +83,7 @@ _WORK_REQUIREMENTS = {
     "query-optimization": (_QUERY, _DEMONSTRATED),
     "query-performance": (_QUERY_PERFORMANCE, _DEMONSTRATED),
     "schema-design": (_SCHEMA_DESIGN, _DEMONSTRATED),
+    "relational-schemas": (re.compile(rf"\b(?:{RELATIONAL_SCHEMA_DESIGN})\b"), _DEMONSTRATED),
 }
 _CICD_IDS = {"ci-cd", "ci-cd-pipeline", "ci-cd-pipelines"}
 _LISTABLE_REQUIREMENTS = {

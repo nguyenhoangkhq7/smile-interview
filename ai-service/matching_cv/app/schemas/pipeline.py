@@ -2,7 +2,7 @@
 from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
-from matching_cv.app.schemas.gnn_inference import FitCategory
+from matching_cv.app.schemas.gnn_inference import FitCategory, TaskMatch
 from matching_cv.app.schemas.hetero_graph import (
     GraphConstructionMode,
     HeteroGraphData,
@@ -222,6 +222,15 @@ class PipelineMatchingResult(BaseModel):
     raw_score: float = Field(
         ...,
         description="Raw continuous regression score from MLP head (unbounded; never silently clamped)",
+    )
+    task_matches: List[TaskMatch] = Field(default_factory=list)
+    per_skill_similarities: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Per-JD-skill dependency-aware semantic similarities produced by DepSim v5",
+    )
+    dependency_summary: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Summary of JD dependency edge counts and OR groups evaluated by GNN",
     )
     raw_model_score: Optional[float] = Field(
         default=None,

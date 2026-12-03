@@ -51,6 +51,7 @@ class SkillGapHttpContractTest {
             boolean streaming = "application/x-ndjson".equals(exchange.getRequestHeaders().getFirst("Accept"));
             String content = streaming ? """
                     {"phase":"MATCHING"}
+                    {"phase":"MATCHING","step":"EXTRACTION_READY","extraction":{"cv_skills":[],"jd_skills":[{"skill_id":"postgresql"}]}}
                     {"phase":"MATCHING","step":"RETRIEVE_SKILLS"}
                     {"phase":"SKILL_GAPS","step":"ESTIMATE_PROFICIENCY"}
                     """
@@ -76,6 +77,8 @@ class SkillGapHttpContractTest {
             var progress = new ArrayList<Progress>();
             var streamed = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt", progress::add);
             assertThat(progress).containsExactly(new Progress(Phase.MATCHING, null),
+                    new Progress(Phase.MATCHING, "EXTRACTION_READY",
+                            mapper.readTree("{\"cv_skills\":[],\"jd_skills\":[{\"skill_id\":\"postgresql\"}]}")),
                     new Progress(Phase.MATCHING, "RETRIEVE_SKILLS"), new Progress(Phase.SKILL_GAPS, "ESTIMATE_PROFICIENCY"));
             assertThat(mapper.valueToTree(streamed).toString()).isEqualTo(mapper.valueToTree(result).toString());
             var original = mapper.readTree(response);

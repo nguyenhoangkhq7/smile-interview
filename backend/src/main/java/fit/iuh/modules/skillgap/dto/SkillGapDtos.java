@@ -3,6 +3,7 @@ package fit.iuh.modules.skillgap.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import fit.iuh.modules.matching.dto.MatchingDtos.ExtractedSkillDto;
 import fit.iuh.modules.matching.dto.EligibilityReportDto;
@@ -20,7 +21,9 @@ public final class SkillGapDtos {
 
     public enum Phase { MATCHING, SKILL_GAPS }
 
-    public record Progress(Phase phase, String step) {}
+    public record Progress(Phase phase, String step, JsonNode extraction) {
+        public Progress(Phase phase, String step) { this(phase, step, null); }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SkillGapResultDto(

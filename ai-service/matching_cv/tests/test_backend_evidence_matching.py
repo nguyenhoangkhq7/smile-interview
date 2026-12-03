@@ -190,6 +190,24 @@ def test_backend_query_performance_enters_graph_with_anchored_project_evidence(b
     assert "query indexing and redis caching" in snippet.text.casefold()
 
 
+@pytest.mark.parametrize("passage, supported", [
+    ("Designed the PostgreSQL schema and GraphQL API for a route-planning module.", True),
+    ("Designed a MySQL schema for an order service.", True),
+    ("Used PostgreSQL to query an existing schema.", False),
+    ("Never designed the PostgreSQL schema.", False),
+    ("Designed the JSON schema for a PostgreSQL connector.", False),
+])
+def test_named_relational_engine_schema_requires_design_evidence(passage, supported):
+    from matching_cv.app.services.resume_evidence_matching import _confirmed_match, _resume_passages
+
+    passages = list(_resume_passages("Experience\n- " + passage))
+    for skill in ("schema-design", "relational-schemas"):
+        match = _confirmed_match(skill, passages, set())
+        assert bool(match) == supported
+        if match:
+            assert match.spans == (passage,)
+
+
 def test_schema_design_is_recovered_but_sql_cannot_supply_sqlalchemy(monkeypatch):
     design = "Designed and implemented a PostgreSQL database schema for billing."
     cv_text = f"Experience\n- {design}\n- Wrote SQL reports."

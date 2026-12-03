@@ -73,6 +73,7 @@ class PublicOutputContext:
     run_id: Optional[str] = None
     skill_importance_output: Optional[Any] = None
     reasoning_results: Optional[Any] = None
+    per_skill_similarities: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -528,6 +529,7 @@ def build_skill_gap(
     *,
     jd_domain_ids: Optional[set[str]] = None,
     cv_domain_ids: Optional[set[str]] = None,
+    per_skill_similarities: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[List[SkillGapRow], List[Dict[str, Any]]]:
     nodes = list(graph_data.skill_nodes.values())
     jd_nodes = [n for n in nodes if n.jd_canonical_id]
@@ -584,6 +586,13 @@ def build_skill_gap(
     cv_candidates = {node.cv_canonical_id for node in cv_nodes_sorted}
     cv_domains = cv_candidates & (cv_domain_ids or set())
     cv_other = cv_candidates - cv_domains
+    cv_node_by_cid = {node.cv_canonical_id: node for node in cv_nodes_sorted}
+    gnn_sim_by_jd: Dict[str, Dict[str, Any]] = {}
+    for rec in per_skill_similarities or []:
+        raw_jd_cid = rec.get("jd_canonical_id")
+        if raw_jd_cid:
+            norm_jd_cid = normalize_canonical_skill(str(raw_jd_cid)) or str(raw_jd_cid).strip().lower()
+            gnn_sim_by_jd[norm_jd_cid] = rec
 
     for jn in jd_nodes:
         detail: Dict[str, Any] = {"jd_skill_id": jn.jd_canonical_id, "jd_node_id": jn.node_id}
@@ -615,76 +624,141 @@ def build_skill_gap(
                     ("graph_node.cosine_similarity_if_shared" if soft is not None else "unavailable")
                 ),
             )
-        else:  # Priority B: best directed semantic candidate via reverse retrieval argmax
-            best: Optional[Tuple[float, Any, float, str, int]] = None
-            rejected: Optional[Tuple[float, Any, float, str, int]] = None
-            # Tuple: (eff_score, cv_node, raw_cos, dir_rel, dir_hops)
-            for cn in cv_nodes_sorted:
-                if cn.cv_canonical_id not in comparable:
-                    continue
-                raw_val = pair_cos.get((jn.node_id, cn.node_id))
-                if raw_val is None or not math.isfinite(raw_val):
-                    continue
-                if suppress_cross_category_soft_match:
-                    rel_cat = _classify_semantic_relation_category(jn.jd_canonical_id, cn.cv_canonical_id, False)
-                    if rel_cat == "confusable_distinct_or_unrelated_guard":
-                        continue
+        else:  # Priority B: DepSim v5 GNN per-skill similarity if available, else Stage 3 reverse retrieval
+            gnn_rec = gnn_sim_by_jd.get(normalize_canonical_skill(jn.jd_canonical_id) or jn.jd_canonical_id)
+            used_gnn_record = False
+            if gnn_rec is not None:
+                raw_cv_cid = gnn_rec.get("matched_cv_canonical_id")
+                cand_cv_cid = (
+                    normalize_canonical_skill(str(raw_cv_cid)) or str(raw_cv_cid).strip().lower()
+                    if raw_cv_cid
+                    else None
+                )
+                rel_type = str(gnn_rec.get("relation_type") or "semantic_soft")
+                gnn_val = gnn_rec.get("similarity")
+                raw_cos_val = gnn_rec.get("raw_sbert_cosine")
+                valid_gnn = (
+                    cand_cv_cid is not None
+                    and cand_cv_cid in comparable
+                    and isinstance(gnn_val, (int, float))
+                    and math.isfinite(float(gnn_val))
+                )
+                if valid_gnn and suppress_cross_category_soft_match:
+                    rel_cat = _classify_semantic_relation_category(jn.jd_canonical_id, cand_cv_cid, False)
+                    if rel_cat == "confusable_distinct_or_unrelated_guard" and rel_type not in (
+                        "cv_supersedes_jd",
+                        "cv_is_prerequisite_only",
+                    ):
+                        valid_gnn = False
+                    cn_match = cv_node_by_cid.get(cand_cv_cid)
                     jd_cat = (getattr(jn, "category", None) or "").strip()
-                    cv_cat = (getattr(cn, "category", None) or "").strip()
+                    cv_cat = (getattr(cn_match, "category", None) or "").strip() if cn_match else ""
                     if jd_cat and cv_cat and jd_cat != cv_cat:
                         if "Certification" in (jd_cat, cv_cat) or "Soft Skill" in (jd_cat, cv_cat):
-                            continue
-                if enable_directed_hierarchy_soft_match:
-                    eff_val, dir_rel, dir_hops = _compute_directed_soft_match(
-                        jn.jd_canonical_id,
-                        cn.cv_canonical_id,
-                        raw_val,
-                        reasoning_results=reasoning_results,
+                            valid_gnn = False
+                if valid_gnn:
+                    used_gnn_record = True
+                    gnn_score = float(gnn_val)
+                    gnn_thresh = (
+                        prereq_floor
+                        if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only")
+                        else float(min_soft_match)
                     )
-                else:
-                    eff_val, dir_rel, dir_hops = raw_val, "none", 0
+                    if gnn_score >= gnn_thresh:
+                        matched, soft = cand_cv_cid, gnn_score
+                        detail.update(
+                            match_type="semantic_related",
+                            similarity_source="gnn_dep_metric_v5",
+                            raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
+                            gnn_cosine=gnn_rec.get("gnn_cosine"),
+                            directed_relation=rel_type,
+                            directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
+                        )
+                    else:
+                        detail.update(
+                            match_type="no_match",
+                            similarity_source="gnn_dep_metric_v5",
+                            raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
+                            directed_relation=rel_type,
+                            directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
+                            best_below_threshold={
+                                "cv_skill_id": cand_cv_cid,
+                                "cosine": raw_cos_val,
+                                "gnn_similarity": gnn_score,
+                                "directed_relation": rel_type,
+                            },
+                        )
 
-                cand_thresh = (
-                    prereq_floor
-                    if (dir_rel == "cv_is_prerequisite_only" and dir_hops == 1)
-                    else float(min_soft_match)
-                )
-                candidate = (eff_val, cn, raw_val, dir_rel, dir_hops)
-                if eff_val >= cand_thresh:
-                    if best is None or eff_val > best[0]:  # Sorted iteration breaks ties by skill ID.
-                        best = candidate
-                elif rejected is None or eff_val > rejected[0]:
-                    rejected = candidate
+            if not used_gnn_record:
+                best: Optional[Tuple[float, Any, float, str, int]] = None
+                rejected: Optional[Tuple[float, Any, float, str, int]] = None
+                # Tuple: (eff_score, cv_node, raw_cos, dir_rel, dir_hops)
+                for cn in cv_nodes_sorted:
+                    if cn.cv_canonical_id not in comparable:
+                        continue
+                    raw_val = pair_cos.get((jn.node_id, cn.node_id))
+                    if raw_val is None or not math.isfinite(raw_val):
+                        continue
+                    if suppress_cross_category_soft_match:
+                        rel_cat = _classify_semantic_relation_category(jn.jd_canonical_id, cn.cv_canonical_id, False)
+                        if rel_cat == "confusable_distinct_or_unrelated_guard":
+                            continue
+                        jd_cat = (getattr(jn, "category", None) or "").strip()
+                        cv_cat = (getattr(cn, "category", None) or "").strip()
+                        if jd_cat and cv_cat and jd_cat != cv_cat:
+                            if "Certification" in (jd_cat, cv_cat) or "Soft Skill" in (jd_cat, cv_cat):
+                                continue
+                    if enable_directed_hierarchy_soft_match:
+                        eff_val, dir_rel, dir_hops = _compute_directed_soft_match(
+                            jn.jd_canonical_id,
+                            cn.cv_canonical_id,
+                            raw_val,
+                            reasoning_results=reasoning_results,
+                        )
+                    else:
+                        eff_val, dir_rel, dir_hops = raw_val, "none", 0
 
-            if best is not None:
-                eff_val, best_cn, raw_val, dir_rel, dir_hops = best
-                matched, soft = best_cn.cv_canonical_id, eff_val
-                sim_src = "stage3_matrix_directed_dag" if dir_rel != "none" else "stage3_matrix"
-                detail.update(
-                    match_type="semantic_related",
-                    similarity_source=sim_src,
-                    raw_cosine=round(raw_val, 6),
-                    directed_relation=dir_rel,
-                    directed_hops=dir_hops,
-                )
-            else:  # Priority C: unmatched
-                detail.update(
-                    match_type="no_match",
-                    similarity_source="stage3_matrix" if matrix_available else "unavailable",
-                    raw_cosine=round(rejected[2], 6) if rejected is not None else None,
-                    directed_relation=rejected[3] if rejected is not None else "none",
-                    directed_hops=rejected[4] if rejected is not None else 0,
-                    best_below_threshold=(
-                        {
-                            "cv_skill_id": rejected[1].cv_canonical_id,
-                            "cosine": rejected[2],
-                            "directed_soft_match": rejected[0],
-                            "directed_relation": rejected[3],
-                        }
-                        if rejected is not None
-                        else None
-                    ),
-                )
+                    cand_thresh = (
+                        prereq_floor
+                        if (dir_rel == "cv_is_prerequisite_only" and dir_hops == 1)
+                        else float(min_soft_match)
+                    )
+                    candidate = (eff_val, cn, raw_val, dir_rel, dir_hops)
+                    if eff_val >= cand_thresh:
+                        if best is None or eff_val > best[0]:  # Sorted iteration breaks ties by skill ID.
+                            best = candidate
+                    elif rejected is None or eff_val > rejected[0]:
+                        rejected = candidate
+
+                if best is not None:
+                    eff_val, best_cn, raw_val, dir_rel, dir_hops = best
+                    matched, soft = best_cn.cv_canonical_id, eff_val
+                    sim_src = "stage3_matrix_directed_dag" if dir_rel != "none" else "stage3_matrix"
+                    detail.update(
+                        match_type="semantic_related",
+                        similarity_source=sim_src,
+                        raw_cosine=round(raw_val, 6),
+                        directed_relation=dir_rel,
+                        directed_hops=dir_hops,
+                    )
+                else:  # Priority C: unmatched
+                    detail.update(
+                        match_type="no_match",
+                        similarity_source="stage3_matrix" if matrix_available else "unavailable",
+                        raw_cosine=round(rejected[2], 6) if rejected is not None else None,
+                        directed_relation=rejected[3] if rejected is not None else "none",
+                        directed_hops=rejected[4] if rejected is not None else 0,
+                        best_below_threshold=(
+                            {
+                                "cv_skill_id": rejected[1].cv_canonical_id,
+                                "cosine": rejected[2],
+                                "directed_soft_match": rejected[0],
+                                "directed_relation": rejected[3],
+                            }
+                            if rejected is not None
+                            else None
+                        ),
+                    )
 
         sem_cat = _classify_semantic_relation_category(jn.jd_canonical_id, matched, is_shared)
         detail.update(
@@ -766,6 +840,7 @@ def build_standardized_output(
         reasoning_results=ctx.reasoning_results,
         jd_domain_ids=_explicit_domain_ids(_get(ctx.unified_response, "jd")),
         cv_domain_ids=_explicit_domain_ids(_get(ctx.unified_response, "cv")),
+        per_skill_similarities=ctx.per_skill_similarities,
     )
 
     has_score = ctx.matching_score is not None
@@ -881,6 +956,7 @@ def build_module1_output(ctx: PublicOutputContext) -> Module1Output:
         reasoning_results=ctx.reasoning_results,
         jd_domain_ids=_explicit_domain_ids(ctx.unified_response.jd),
         cv_domain_ids=_explicit_domain_ids(ctx.unified_response.cv),
+        per_skill_similarities=ctx.per_skill_similarities,
     )
     by_jd_id = {row.jd_skill_id: row for row in rows}
     canonical_matches = {
