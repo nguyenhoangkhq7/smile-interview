@@ -31,7 +31,8 @@ public class PushDeliveries {
             )
             SELECT c.job_id,s.id,c.attempts,j.application_profile_id::text,s.endpoint,s.p256dh,s.auth_key
             FROM claimed c JOIN skill_gap_jobs j ON j.id=c.job_id
-            JOIN analysis_push_subscriptions s ON s.id=c.subscription_id AND s.owner_id=j.owner_id
+            JOIN analysis_push_subscriptions s ON s.id=c.subscription_id
+                AND s.owner_id=application_profile_owner(j.application_profile_id)
             """, (rs,n) -> new Delivery(rs.getObject(1,UUID.class), rs.getObject(2,UUID.class), rs.getInt(3),
                 rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)));
         if (due.isEmpty()) return;

@@ -58,7 +58,13 @@ class BlueprintReviewSignature(dspy.Signature):
     coverage_ok means the essential criteria cover every required outcome of this requirement without
     combining independently assessable actions or demanding multiple disjunctive alternatives.
 
-    Check the two directions separately:
+    An entry with source_locked=true has a verified one-to-one mapping from numbered JD outcomes to
+    essential criteria. Keep that mapping and threshold. Return coverage_ok=true, target_ok=true,
+    map each outcome to the same-numbered criterion and condition 1, and mark that condition justified.
+    For these entries, audit the anchors, modes and depth. An anchor must show how to assess the
+    supplied outcome in a concrete case, within the responsibility and alternatives stated in the JD.
+
+    For all other entries, check the two directions separately:
     - outcomes: for EVERY numbered jd_outcomes item, name the essential criterion whose at_target
       would fail a candidate omitting that outcome, and give the numbered conditions from at_target
       that prove the outcome. Use criterion 0 and [] if any required part is missing. An action named in the
@@ -100,8 +106,10 @@ class BlueprintReviewSignature(dspy.Signature):
       CODING elicits an authored code artifact, DEBUGGING investigates or fixes a fault, DESIGN makes a
       design decision, BEHAVIORAL demonstrates interpersonal actions, and TECHNICAL_EXPLANATION explains
       a concept or walks through applying a procedure, such as manual verification, to a provided case.
+      When coding_allowed is false, use a suitable non-coding mode. An applied walkthrough can show the
+      work and its outcome without requiring a submitted code artifact.
       A design team name does not imply a design decision. Reviewing an artifact is not authoring it.
-    - target_ok: the criterion action, at_target and any distinct expected_evidence measure the same observable
+    - target_ok (unless source_locked): the criterion action, at_target and any distinct expected_evidence measure the same observable
       minimum. A candidate who shows just the JD outcome must pass, and a candidate who omits it must fail.
       Reject unsupported deliverables, tools, implementation patterns, numeric quotas and extra work.
       Treat tools introduced as examples or preferences as alternatives. Compare against the depth you
@@ -164,18 +172,51 @@ def review_feedback(
         raise ValueError("Blueprint review must assess every requirement exactly once")
     feedback = BlueprintReview()
     for index, (key, entry) in enumerate(zip(requirements, entries, strict=True), 1):
-        minimum, rubric = _entry_feedback(by_entry[index], entry)
+        minimum, rubric, modes, depth = _entry_feedback(by_entry[index], entry)
         if minimum:
             feedback.minimum_corrections[key] = " ".join(minimum)
         if rubric:
             feedback.rubric_corrections[key] = " ".join(rubric)
+        if modes:
+            feedback.mode_corrections[key] = modes
+        if depth is not None:
+            feedback.depth_corrections[key] = depth
     return feedback
 
 
-def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str], list[str]]:
+def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str], list[str], dict[int, list[Mode]], int | None]:
     count = len(entry["criteria"])
     if sorted(item.criterion for item in verdict.criteria) != list(range(1, count + 1)):
         raise ValueError("Blueprint review must assess every criterion exactly once")
+    requirement = entry["requirement"]
+    source_locked = entry.get("source_locked", False)
+    minimum = [] if source_locked else _open_target_feedback(verdict, entry)
+    depth = max(item.required_depth for item in verdict.criteria if entry["criteria"][item.criterion - 1]["essential"])
+    reviewed_depth = None
+    if not requirement["inferred"] and depth != entry["target_depth"]:
+        if source_locked:
+            reviewed_depth = depth
+        else:
+            minimum.append(f"Set the target to L{depth}, the deepest essential outcome supported by the JD.")
+    rubric = []
+    modes = {}
+    for item in verdict.criteria:
+        criterion = entry["criteria"][item.criterion - 1]
+        correction = f"Criterion {item.criterion}: "
+        allowed = {mode.value for mode in item.allowed_modes}
+        if not criterion["modes"] or not set(criterion["modes"]) <= allowed:
+            if source_locked and allowed:
+                modes[item.criterion - 1] = item.allowed_modes
+            else:
+                mode_list = ", ".join(sorted(allowed))
+                minimum.append(correction + (f"Use an applicable mode from {mode_list}." if allowed else
+                                             "Rewrite the criterion around an interviewable JD outcome."))
+        if not item.anchors_ok or _repeats_target(criterion):
+            rubric.append(correction + (item.correction or "Align the anchors with the same target evidence."))
+    return minimum, rubric, modes, reviewed_depth
+
+
+def _open_target_feedback(verdict: RequirementReview, entry: dict) -> list[str]:
     requirement = entry["requirement"]
     sources = [requirement["description"], *requirement["jd_evidence_spans"]]
     cv_sources = requirement.get("cv_evidence_spans", []) if requirement["inferred"] else []
@@ -184,30 +225,18 @@ def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str],
     minimum = [] if verdict.coverage_ok else [verdict.correction or coverage]
     issues, assigned = _outcome_issues(verdict.outcomes, entry)
     minimum.extend(issues)
-    depth = max(item.required_depth for item in verdict.criteria if entry["criteria"][item.criterion - 1]["essential"])
-    if not requirement["inferred"] and depth != entry["target_depth"]:
-        minimum.append(f"Set the target to L{depth}, the deepest essential outcome supported by the JD.")
-    rubric = []
     for item in verdict.criteria:
         criterion = entry["criteria"][item.criterion - 1]
-        correction = f"Criterion {item.criterion}: "
+        minimum.extend(_condition_issues(item, criterion))
         grounded = item.criterion in assigned or (len(item.source) >= 3 and (
             any(item.source in source for source in sources)
             or any(source_excerpt(item.source, source) for source in cv_sources)
         ))
-        minimum.extend(_condition_issues(item, criterion))
         if not grounded or not item.target_ok:
             source_type = "the skill description or a verified CV excerpt" if cv_sources else "a verbatim JD excerpt"
-            minimum.append(correction + (item.correction if grounded and item.correction else
-                                         f"Align the target evidence with {source_type}."))
-        allowed = {mode.value for mode in item.allowed_modes}
-        if not criterion["modes"] or not set(criterion["modes"]) <= allowed:
-            mode_list = ", ".join(sorted(allowed))
-            minimum.append(correction + (f"Use an applicable mode from {mode_list}." if allowed else
-                                         "Rewrite the criterion around an interviewable JD outcome."))
-        if not item.anchors_ok or _repeats_target(criterion):
-            rubric.append(correction + (item.correction or "Align the anchors with the same target evidence."))
-    return minimum, rubric
+            message = item.correction if grounded and item.correction else f"Align the target evidence with {source_type}."
+            minimum.append(f"Criterion {item.criterion}: {message}")
+    return minimum
 
 
 def _outcome_issues(verdicts: list[OutcomeCoverage], entry: dict) -> tuple[list[str], set[int]]:

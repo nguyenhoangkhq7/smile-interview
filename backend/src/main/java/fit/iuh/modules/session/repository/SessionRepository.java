@@ -29,26 +29,46 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
     @Query("select s from Session s where s.id = :id")
     Optional<Session> lockById(@Param("id") UUID id);
 
-    List<Session> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    @Query("""
+            select s from Session s left join s.applicationProfile p
+            where coalesce(s.userId, p.userId) = :userId order by s.createdAt desc
+            """)
+    List<Session> findByUserIdOrderByCreatedAtDesc(@Param("userId") UUID userId);
 
     @Query("""
             select s from Session s left join s.applicationProfile p
-            where s.userId = :userId and (p is null or p.deletedAt is null)
+            where coalesce(s.userId, p.userId) = :userId and (p is null or p.deletedAt is null)
             order by s.createdAt desc
             """)
     List<Session> findActiveUserSessionsOrderByCreatedAtDesc(@Param("userId") UUID userId);
 
-    @Query("""
-            SELECT s.id AS sessionId, s.publicJson AS publicJson
-            FROM Session s WHERE s.id IN :ids AND s.publicJson IS NOT NULL
-            """)
+    @Query(value = """
+            SELECT id AS "sessionId", read_relational_payload(public_payload_id)::text AS "publicJson"
+            FROM interview_sessions WHERE id IN (:ids) AND public_payload_id IS NOT NULL
+            """, nativeQuery = true)
     List<PublicReport> findPublicReports(@Param("ids") Collection<UUID> ids);
 
     @Query(value = """
-            SELECT * FROM interview_sessions WHERE grading_due_at <= CURRENT_TIMESTAMP
+            SELECT id FROM interview_sessions WHERE grading_due_at <= CURRENT_TIMESTAMP
             ORDER BY grading_due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    Optional<Session> lockNextSubmission();
+    Optional<UUID> lockNextSubmissionId();
+
+    default Optional<Session> lockNextSubmission() {
+        return lockNextSubmissionId().flatMap(this::findById);
+    }
+
+    @Transactional
+    @Query(value = """
+            SELECT CAST(store_interview_configuration(CAST(:config AS jsonb), :id) AS text)
+            """, nativeQuery = true)
+    String storeConfiguration(@Param("id") UUID id, @Param("config") String config);
+
+    @Transactional
+    @Query(value = """
+            SELECT store_interview_payloads(:id, CAST(:snapshot AS jsonb), CAST(:visible AS jsonb))
+            """, nativeQuery = true)
+    Long storePayloads(@Param("id") UUID id, @Param("snapshot") String snapshot, @Param("visible") String visible);
 
     @Modifying
     @Transactional

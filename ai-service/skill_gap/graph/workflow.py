@@ -26,6 +26,8 @@ from skill_gap.adapters.llm_client import LLMClient
 from skill_gap.domain.models import (
     ExtractedCVSkill,
     ExtractedJDSkill,
+    JD_DUTIES_SKILL_ID,
+    JD_DUTIES_SKILL_NAME,
     JDParserOutput,
     MatchResult,
     ProficiencyResult,
@@ -35,8 +37,9 @@ from skill_gap.domain.models import (
 )
 from skill_gap.services.gap_detector import GapDetector
 from skill_gap.services.jd_requirement_parser import JDRequirementParser
+from skill_gap.services.jd_source_coverage import optional_skill_ids
 from skill_gap.services.proficiency_estimator import ProficiencyEstimator, ProficiencyEstimating
-from skill_gap.services.resume_segmenter import ResumeSegmenter
+from skill_gap.services.resume_segmenter import ResumeSegmenter, named_project_passages
 
 
 class SkillGapGraphState(TypedDict, total=False):
@@ -154,6 +157,7 @@ class SkillGapWorkflow:
         logger.info("[LangGraph] Parallel branch 1B: JD requirement parsing")
         jd_skills = state.get("jd_skills", [])
         cache_parts = (
+            4,  # JD source audit contract version
             active_runtime.get().revision,
             state["jd_text"],
             [(s.skill_id, s.skill_name, tuple(s.evidence_spans)) for s in jd_skills],
@@ -221,10 +225,20 @@ class SkillGapWorkflow:
         upstream_degraded = bool(segment_output.degraded or jd_parser_output.degraded)
         upstream_flags = list(segment_output.flags) + list(jd_parser_output.flags)
 
+        matches = state.get("match_results", [])
+        preferences = optional_skill_ids(state.get("jd_text", ""), state.get("jd_skills", []))
+        if preferences and any(m.w_j > 0 and m.jd_skill_id not in preferences for m in matches):
+            matches = [m.model_copy(update={"w_j": 0.0}) if m.jd_skill_id in preferences else m for m in matches]
+        if any(req.jd_skill_id == JD_DUTIES_SKILL_ID for req in jd_parser_output.requirements) and not any(
+            match.jd_skill_id == JD_DUTIES_SKILL_ID for match in matches
+        ):
+            matches = [*matches, MatchResult(
+                jd_skill_id=JD_DUTIES_SKILL_ID, matched_cv_skill_id="none", w_j=0, soft_match=0,
+            )]
         gap_results = self.gap_detector.detect(
             requirements=jd_parser_output.requirements,
             proficiencies=proficiencies,
-            matches=state.get("match_results", []),
+            matches=matches,
             cv_skills=state.get("cv_skills", []),
             job_blocks=segment_output.job_blocks,
             span_mappings=segment_output.span_mappings,
@@ -233,13 +247,25 @@ class SkillGapWorkflow:
         )
         jd_skills = {skill.skill_id: skill for skill in state.get("jd_skills", [])}
         cv_skills = {skill.skill_id: skill for skill in state.get("cv_skills", [])}
+        projects = named_project_passages(state.get("cv_text", ""))
         for result in gap_results:
             jd_skill = jd_skills.get(result.jd_skill_id)
             cv_skill = cv_skills.get(result.matched_cv_skill_id)
             if jd_skill and not result.job_tasks:
                 result.jd_evidence_spans = list(jd_skill.evidence_spans)
             result.jd_skill_name = jd_skill.skill_name if jd_skill else None
+            if result.jd_skill_id == JD_DUTIES_SKILL_ID:
+                result.jd_skill_name = JD_DUTIES_SKILL_NAME
             result.matched_cv_skill_name = cv_skill.skill_name if cv_skill else None
+            if cv_skill:
+                spans = [" ".join(span.casefold().split()) for span in cv_skill.evidence_spans if span.strip()]
+                titles = [name for name, passage in projects.items() if any(
+                    span in passage or name.casefold() in span for span in spans
+                )]
+                if titles:
+                    previous = result.context_job
+                    parts = [previous] if previous and previous != "Kỹ năng khác (Không thuộc dự án cụ thể)" else []
+                    result.context_job = " | ".join([*parts, *("Dự án " + name for name in titles)])
         return {"gap_results": gap_results}
 
     def invoke(

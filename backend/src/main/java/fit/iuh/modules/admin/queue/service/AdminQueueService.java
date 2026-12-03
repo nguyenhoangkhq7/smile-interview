@@ -1,7 +1,5 @@
 package fit.iuh.modules.admin.queue.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.modules.admin.audit.dto.AdminAuditDtos.Change;
 import fit.iuh.modules.admin.audit.service.AdminAuditService;
 import fit.iuh.modules.admin.queue.dto.AdminQueueDtos.*;
@@ -9,7 +7,6 @@ import fit.iuh.modules.admin.queue.model.AdminQueueFilter;
 import fit.iuh.modules.admin.queue.repository.AdminQueueRepository;
 import fit.iuh.modules.skillgap.SkillGapJobs;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -24,10 +21,8 @@ import static fit.iuh.modules.admin.audit.model.AuditAction.*;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class AdminQueueService {
     private final AdminQueueRepository queue;
-    private final ObjectMapper json;
     private final AdminAuditService audit;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -41,18 +36,7 @@ public class AdminQueueService {
 
     public Detail detail(UUID id) {
         var entry = queue.detail(id).orElseThrow(AdminQueueService::missing);
-        if (entry.resultJson() == null) return new Detail(entry.job(), null, null, null);
-        try {
-            var result = json.readTree(entry.resultJson());
-            var skills = result.path("skills");
-            var report = result.path("report");
-            return new Detail(entry.job(), skills.isArray() ? skills.size() : null,
-                    report.path("matching_score").isNumber() ? report.path("matching_score").doubleValue() : null,
-                    report.path("degraded").isBoolean() ? report.path("degraded").booleanValue() : null);
-        } catch (JsonProcessingException ex) {
-            log.warn("Could not read stored result for skill gap job {}", id);
-            return new Detail(entry.job(), null, null, null);
-        }
+        return new Detail(entry.job(), entry.skillCount(), entry.matchingScore(), entry.degraded());
     }
 
     @Transactional

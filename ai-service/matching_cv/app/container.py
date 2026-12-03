@@ -110,7 +110,7 @@ async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score:
         score = matching.matching_score / 100 if matching.score_scale == "0_100" else matching.matching_score
     return MatchedDocuments(
         cv_text=context.cv_text,
-        jd_text=context.jd_text,
+        jd_text=jd_text,
         output=build_module1_output(context),
         matching_score=score,
     )

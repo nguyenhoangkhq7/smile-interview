@@ -39,10 +39,10 @@ public class PasswordSetupService {
         RANDOM.nextBytes(random);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
         Instant expires = Instant.now().plus(LIFETIME);
-        jdbc.update("""
-                INSERT INTO user_password_setup_tokens(user_id, digest, expires_at) VALUES (?, ?, ?)
-                ON CONFLICT (user_id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at
-                """, userId, digest(token), expires.atOffset(ZoneOffset.UTC));
+        int issued = jdbc.update("""
+                UPDATE users SET password_setup_digest = ?, password_setup_expires_at = ? WHERE id = ?
+                """, digest(token), expires.atOffset(ZoneOffset.UTC), userId);
+        if (issued != 1) throw invalid();
         return new Link(token, expires);
     }
 
@@ -52,11 +52,13 @@ public class PasswordSetupService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu vượt quá 72 byte.");
         }
         String digest = digest(request.token());
-        UUID id = jdbc.query("SELECT user_id FROM user_password_setup_tokens WHERE digest = ? AND expires_at > now()",
-                (rs, row) -> rs.getObject("user_id", UUID.class), digest).stream().findFirst().orElseThrow(this::invalid);
+        UUID id = jdbc.query("""
+                SELECT id FROM users WHERE password_setup_digest = ? AND password_setup_expires_at > now()
+                """, (rs, row) -> rs.getObject("id", UUID.class), digest).stream().findFirst().orElseThrow(this::invalid);
         var user = users.findForUpdate(id).orElseThrow(this::invalid);
         int consumed = jdbc.update("""
-                DELETE FROM user_password_setup_tokens WHERE user_id = ? AND digest = ? AND expires_at > clock_timestamp()
+                UPDATE users SET password_setup_digest = NULL, password_setup_expires_at = NULL
+                WHERE id = ? AND password_setup_digest = ? AND password_setup_expires_at > clock_timestamp()
                 """, id, digest);
         if (consumed != 1) throw invalid();
         user.setPassword(encoder.encode(request.password()));

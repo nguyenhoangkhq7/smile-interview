@@ -45,7 +45,8 @@ public class EvidenceAdmission {
         }
         Long starts = jdbc.queryForObject("""
                 SELECT count(*) FROM interview_sessions
-                WHERE user_id = ? AND started_at IS NOT NULL
+                WHERE coalesce(standalone_user_id, application_profile_owner(application_profile_id)) = ?
+                    AND started_at IS NOT NULL
                   AND started_at >= date_trunc('day', now(), 'Asia/Ho_Chi_Minh')
                 """, Long.class, user);
         if (starts != null && starts >= quota) {

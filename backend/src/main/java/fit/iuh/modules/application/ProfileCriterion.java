@@ -20,14 +20,14 @@ public class ProfileCriterion {
     @Column(name = "profile_objective_id", nullable = false)
     private UUID profileObjectiveId;
 
-    @Column(name = "criterion_code", nullable = false, length = 128)
+    @Column(name = "criterion_code", columnDefinition = "text")
     private String criterionCode;
 
-    @Column(name = "description", columnDefinition = "text", nullable = false)
+    @Column(name = "description", columnDefinition = "text")
     private String description;
 
-    @Column(name = "is_essential", nullable = false)
-    private boolean isEssential;
+    @Column(name = "is_essential")
+    private Boolean isEssential;
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;

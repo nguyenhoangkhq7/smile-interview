@@ -19,12 +19,14 @@ class JDRequirementParser:
         """
         Parses JD text and skill evidence spans to determine required proficiency levels.
         """
-        if not jd_skills:
-            return JDParserOutput(requirements=[])
         audit_sources = getattr(type(self.llm_client), "supports_jd_coverage", False) is True
-        coverage = audit_jd_sources(self.llm_client, jd_text, jd_skills) if audit_sources else None
-        parsed = self._parse_skill_levels(jd_text, jd_skills, audit_sources=audit_sources)
-        return apply_jd_coverage(parsed, coverage) if coverage is not None else parsed
+        if not jd_skills:
+            parsed = JDParserOutput(requirements=[])
+        else:
+            parsed = self._parse_skill_levels(jd_text, jd_skills, audit_sources=audit_sources)
+        if audit_sources:
+            return apply_jd_coverage(parsed, audit_jd_sources(self.llm_client, jd_text, jd_skills, parsed))
+        return parsed
 
     def _parse_skill_levels(self, jd_text, jd_skills, *, audit_sources):
             

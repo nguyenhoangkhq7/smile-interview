@@ -5,10 +5,10 @@ WITH daily_events AS (
     WHERE status = 'SUCCEEDED' AND created_at >= :start AND created_at < :end
     GROUP BY 1
     UNION ALL
-    SELECT (p.analyzed_at AT TIME ZONE :zone)::date AS event_day,
+    SELECT (p.analysis_analyzed_at AT TIME ZONE :zone)::date AS event_day,
            count(*), 0
     FROM application_profiles p
-    WHERE p.analyzed_at IS NOT NULL AND p.analyzed_at >= :start AND p.analyzed_at < :end
+    WHERE p.analysis_analyzed_at >= :start AND p.analysis_analyzed_at < :end
       AND NOT EXISTS (
           SELECT 1 FROM skill_gap_jobs j
           WHERE j.application_profile_id = p.id AND j.status = 'SUCCEEDED'

@@ -141,16 +141,13 @@ class AuthorizationSecurityTest {
         draft.setRoleTitle("Senior Backend Engineer");
         draft.setResume(resumeA);
         draft.setJobDescription(jdA);
-        draft.setInputKey("fixture");
-        draft.setGapReportJson("{\"matching_score\":0.75,\"degraded\":false}");
-        draft.setAnalyzedAt(Instant.now());
         profiles.saveAndFlush(draft);
-        rubricSync.syncSkills(draftId, json.read("""
+        rubricSync.syncAnalysis(draftId, "fixture", 0L, json.read("""
                 [{"jd_skill_id":"sql","semantic_alignment":"PARTIAL","priority":0.9,
                   "importance_weight":0.8,"required_proficiency":3,"cv_evidence_spans":["PostgreSQL"],
                   "job_tasks":[{"task_id":"t1","description":"Tune SQL queries","evidence_spans":["SQL tuning"],
                   "required_level":3,"requirement_kind":"REQUIRED","level_basis":"EXPLICIT"}]}]
-                """));
+                """), json.read("{\"matching_score\":0.75,\"degraded\":false}"));
 
         profileIdA = profileService.activate(userA, draftId,
                 new ApplicationProfileService.Activate("Profile A", "Acme Corp")).id();
@@ -159,7 +156,10 @@ class AuthorizationSecurityTest {
     @AfterEach
     void tearDown() {
         jdbc.sql("DELETE FROM study_plans WHERE application_profile_id = :id").param("id", profileIdA).update();
-        jdbc.sql("DELETE FROM interview_sessions WHERE user_id IN (:a, :b)")
+        jdbc.sql("""
+                DELETE FROM interview_sessions
+                WHERE coalesce(standalone_user_id, application_profile_owner(application_profile_id)) IN (:a, :b)
+                """)
                 .param("a", userA.getId()).param("b", userB.getId()).update();
         if (profiles.existsById(profileIdA)) {
             profiles.deleteById(profileIdA);

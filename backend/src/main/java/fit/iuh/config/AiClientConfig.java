@@ -16,6 +16,10 @@ import java.time.Duration;
 public class AiClientConfig {
 
     public static ClientHttpRequestFactory createRequestFactory(AppProperties appProperties) {
+        return createRequestFactory(appProperties, null);
+    }
+
+    private static ClientHttpRequestFactory createRequestFactory(AppProperties appProperties, Duration readTimeoutOverride) {
         int connectTimeout = appProperties != null && appProperties.getAi() != null && appProperties.getAi().getFastapi() != null
                 ? appProperties.getAi().getFastapi().getConnectTimeoutSeconds()
                 : 15;
@@ -28,18 +32,22 @@ public class AiClientConfig {
                 .connectTimeout(Duration.ofSeconds(connectTimeout))
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(readTimeout));
+        requestFactory.setReadTimeout(readTimeoutOverride == null ? Duration.ofSeconds(readTimeout) : readTimeoutOverride);
         return requestFactory;
     }
 
     public static RestClient createAiRestClient(AppProperties appProperties) {
+        return createAiRestClient(appProperties, null);
+    }
+
+    public static RestClient createAiRestClient(AppProperties appProperties, Duration readTimeout) {
         String baseUrl = appProperties != null && appProperties.getAi() != null && appProperties.getAi().getFastapi() != null
                 ? appProperties.getAi().getFastapi().getBaseUrl()
                 : "http://localhost:8000";
 
         return RestClient.builder()
                 .baseUrl(baseUrl)
-                .requestFactory(createRequestFactory(appProperties))
+                .requestFactory(createRequestFactory(appProperties, readTimeout))
                 .build();
     }
 }

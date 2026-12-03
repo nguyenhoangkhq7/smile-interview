@@ -13,14 +13,14 @@ class ExtractedCVSkill(BaseModel):
     skill_id: str
     skill_name: Optional[str] = None
     type: SkillType
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
 
 class ExtractedJDSkill(BaseModel):
     skill_id: str
     skill_name: Optional[str] = None
     type: SkillType
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
 
 class MatchResult(BaseModel):
@@ -77,6 +77,8 @@ class SegmenterOutput(BaseModel):
 # --- Step B Models (JD Requirement Parser) ---
 
 JDTaskCoverage = Literal["VERIFIED", "INCOMPLETE"]
+JD_DUTIES_SKILL_ID = "jd-source-duties"
+JD_DUTIES_SKILL_NAME = "Nhiệm vụ theo mô tả công việc"
 
 
 class JobTask(BaseModel):

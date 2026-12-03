@@ -53,10 +53,10 @@ class BrowserPushTest {
         UUID job = UUID.randomUUID();
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
-        db.update("INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title) VALUES (?,?,'DRAFT',?,?,'Draft','Backend')",
-                profile, owner, resume, jd);
-        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status) VALUES (?,?,?,'hash','SUCCEEDED')",
-                job, profile, owner);
+        db.update("INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title) VALUES (?,'DRAFT',?,?,'Draft','Backend')",
+                profile, resume, jd);
+        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status) VALUES (?,?,'hash','SUCCEEDED')",
+                job, profile);
         var sender = mock(BrowserPush.class);
         when(sender.publicKey()).thenReturn("configured");
         var subscriptions = new PushSubscriptions(db, sender);

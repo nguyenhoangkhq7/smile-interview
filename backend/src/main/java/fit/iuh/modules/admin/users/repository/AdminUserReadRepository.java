@@ -35,8 +35,10 @@ public class AdminUserReadRepository {
     private static final String SUMMARY = """
             SELECT u.id, u.username, u.email, u.phone_number, u.role, u.locked_at IS NOT NULL AS locked,
                    u.created_at, u.lock_reason, u.id = :actor AS self,
-                   (SELECT count(*) FROM application_profiles p WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.status = 'ACTIVE') AS profiles,
-                   (SELECT count(*) FROM interview_sessions s WHERE s.user_id = u.id
+                   (SELECT count(*) FROM application_profiles p
+                    WHERE resume_owner(p.resume_id) = u.id AND p.deleted_at IS NULL AND p.status = 'ACTIVE') AS profiles,
+                   (SELECT count(*) FROM interview_sessions s
+                    WHERE coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) = u.id
             """ + INTERVIEW_EXISTS + ") AS interviews FROM users u ";
     private static final String ORDER = " ORDER BY u.created_at DESC, u.id DESC ";
     private static final RowMapper<Summary> SUMMARY_ROW = (rs, row) -> new Summary(
@@ -80,7 +82,7 @@ public class AdminUserReadRepository {
         return jdbc.query("""
                 SELECT id::text AS id, role_title, status, weighted_readiness_percent AS score,
                        coalesce(started_at, created_at) AS started_at, ended_at
-                FROM interview_sessions s WHERE s.user_id = :user
+                FROM interview_sessions s WHERE coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) = :user
                 """ + INTERVIEW_EXISTS + " ORDER BY coalesce(started_at, created_at) DESC, id DESC LIMIT 10",
                 new MapSqlParameterSource("user", user), (rs, row) -> new Interview(
                         rs.getString("id"),
@@ -94,7 +96,8 @@ public class AdminUserReadRepository {
     public List<Profile> recentProfiles(UUID user) {
         return jdbc.query("""
                 SELECT id, title, role_title, created_at FROM application_profiles
-                WHERE user_id = :user AND deleted_at IS NULL AND status = 'ACTIVE' ORDER BY created_at DESC, id DESC LIMIT 10
+                WHERE resume_owner(resume_id) = :user AND deleted_at IS NULL AND status = 'ACTIVE'
+                ORDER BY created_at DESC, id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) -> new Profile(rs.getObject("id", UUID.class),
                 rs.getString("title"), rs.getString("role_title"), instant(rs, "created_at")));
     }
@@ -104,7 +107,7 @@ public class AdminUserReadRepository {
                 SELECT p.id, p.title, count(t.id) AS total, count(t.id) FILTER (WHERE t.status = 'DONE') AS completed
                 FROM study_plans p JOIN application_profiles a ON a.id = p.application_profile_id
                 LEFT JOIN study_tasks t ON t.plan_id = p.id
-                WHERE a.user_id = :user AND a.deleted_at IS NULL AND a.status = 'ACTIVE' AND p.status = 'ACTIVE'
+                WHERE resume_owner(a.resume_id) = :user AND a.deleted_at IS NULL AND a.status = 'ACTIVE' AND p.status = 'ACTIVE'
                 GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) ->
                 new Plan(rs.getLong("id"), rs.getString("title"), rs.getLong("total"), rs.getLong("completed")));

@@ -19,7 +19,7 @@ public class HrSubmissionService {
     public Sharing get(UUID profile, UUID owner) {
         requireOwner(profile, owner);
         return new Sharing(Boolean.TRUE.equals(db.queryForObject("""
-            SELECT EXISTS (SELECT 1 FROM hr_submissions WHERE profile_id = ? AND withdrawn_at IS NULL)
+            SELECT EXISTS (SELECT 1 FROM application_profiles WHERE id = ? AND hr_withdrawn_at IS NULL)
             """, Boolean.class, profile)));
     }
 
@@ -31,7 +31,7 @@ public class HrSubmissionService {
     }
 
     private void requireOwner(UUID profile, UUID owner) {
-        String query = "SELECT id FROM application_profiles WHERE id = ? AND user_id = ? AND deleted_at IS NULL";
+        String query = "SELECT id FROM application_profiles WHERE id = ? AND resume_owner(resume_id) = ? AND deleted_at IS NULL";
         if (db.query(query, (rs, n) -> rs.getObject(1, UUID.class), profile, owner).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ.");
         }

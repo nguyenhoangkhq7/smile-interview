@@ -298,7 +298,7 @@ class EvidenceServiceTest {
 
         when(sessions.findById(s2Id)).thenReturn(Optional.of(attempt2));
         when(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId()))
-                .thenReturn(List.of(ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MATCH").build()));
+                .thenReturn(List.of(ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(fit.iuh.modules.application.AnalysisEnums.SemanticAlignment.MATCH).build()));
         when(inputs.skills(attempt2)).thenReturn(json.read("[{\"jd_skill_id\":\"sql\"}]"));
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId()))
                 .thenReturn(List.of(attempt2, attempt1));
@@ -365,7 +365,7 @@ class EvidenceServiceTest {
 
         when(sessions.findById(nextId)).thenReturn(Optional.of(nextAssess));
         when(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId()))
-                .thenReturn(List.of(ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MATCH").build()));
+                .thenReturn(List.of(ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(fit.iuh.modules.application.AnalysisEnums.SemanticAlignment.MATCH).build()));
         when(inputs.skills(nextAssess)).thenReturn(json.read("[{\"jd_skill_id\":\"sql\"}]"));
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId()))
                 .thenReturn(List.of(nextAssess, practice));

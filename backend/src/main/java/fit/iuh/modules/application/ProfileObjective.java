@@ -20,22 +20,22 @@ public class ProfileObjective {
     @Column(name = "application_profile_id", nullable = false)
     private UUID applicationProfileId;
 
-    @Column(name = "skill_code", nullable = false, length = 128)
+    @Column(name = "skill_code", columnDefinition = "text")
     private String skillCode;
 
-    @Column(name = "objective_code", nullable = false, length = 128)
+    @Column(name = "objective_code", columnDefinition = "text")
     private String objectiveCode;
 
-    @Column(name = "claim", columnDefinition = "text", nullable = false)
+    @Column(name = "claim", columnDefinition = "text")
     private String claim;
 
-    @Column(name = "target_depth", nullable = false)
-    private short targetDepth;
+    @Column(name = "target_depth")
+    private Short targetDepth;
 
     @Column(name = "extension_depth")
     private Short extensionDepth;
 
-    @Column(name = "rubric_fingerprint", length = 128)
+    @Column(name = "rubric_fingerprint", columnDefinition = "text")
     private String rubricFingerprint;
 
     @Column(name = "sort_order", nullable = false)

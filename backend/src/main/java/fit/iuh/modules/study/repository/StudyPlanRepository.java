@@ -44,7 +44,7 @@ public class StudyPlanRepository {
             LEFT JOIN interview_sessions s ON s.id = t.source_session_id
             """;
     private static final String CHECKLIST_SELECT = """
-            SELECT c.id, c.task_id, c.content, c.is_completed, c.sort_order,
+            SELECT c.id, c.task_id, c.content, (c.completed_at IS NOT NULL) AS is_completed, c.sort_order,
                    c.completed_at, c.created_at, c.updated_at,
                    pc.criterion_code AS source_criterion_id,
                    c.source_session_id::text AS source_session_id,
@@ -121,7 +121,7 @@ public class StudyPlanRepository {
                     count(t.id) AS total, p.target_completion_percent
                 FROM study_plans p JOIN application_profiles a ON a.id = p.application_profile_id
                 LEFT JOIN study_tasks t ON t.plan_id = p.id
-                WHERE a.user_id = :user AND a.deleted_at IS NULL AND p.status = 'ACTIVE'
+                WHERE resume_owner(a.resume_id) = :user AND a.deleted_at IS NULL AND p.status = 'ACTIVE'
                 GROUP BY p.id
                 """).param("user", userId).query(PlanTotals.class).list();
     }
@@ -234,9 +234,9 @@ public class StudyPlanRepository {
     public StudyTaskChecklistItem createChecklistItem(long taskId, ChecklistInput input,
                                                       UUID sourceProfileCriterionId, UUID sourceSessionId) {
         long itemId = checklistFields("""
-                INSERT INTO study_task_checklist_items (task_id, content, is_completed, sort_order, completed_at,
+                INSERT INTO study_task_checklist_items (task_id, content, sort_order, completed_at,
                     source_profile_criterion_id, source_session_id)
-                VALUES (:task, :content, :completed, :sort, CASE WHEN :completed THEN clock_timestamp() END,
+                VALUES (:task, :content, :sort, CASE WHEN :completed THEN clock_timestamp() END,
                     :criterion, :session)
                 RETURNING id
                 """, taskId, input)
@@ -248,7 +248,7 @@ public class StudyPlanRepository {
 
     public Optional<StudyTaskChecklistItem> updateChecklistItem(long taskId, long itemId, ChecklistInput input) {
         int updated = checklistFields("""
-                UPDATE study_task_checklist_items SET content = :content, is_completed = :completed,
+                UPDATE study_task_checklist_items SET content = :content,
                     sort_order = :sort, updated_at = clock_timestamp(),
                     completed_at = CASE WHEN :completed THEN COALESCE(completed_at, clock_timestamp()) END
                 WHERE task_id = :task AND id = :id
@@ -258,8 +258,8 @@ public class StudyPlanRepository {
 
     public Optional<StudyTaskChecklistItem> completeChecklistItem(long taskId, long itemId) {
         int updated = jdbc.sql("""
-                UPDATE study_task_checklist_items SET is_completed = TRUE,
-                    updated_at = CASE WHEN is_completed THEN updated_at ELSE clock_timestamp() END,
+                UPDATE study_task_checklist_items
+                SET updated_at = CASE WHEN completed_at IS NOT NULL THEN updated_at ELSE clock_timestamp() END,
                     completed_at = COALESCE(completed_at, clock_timestamp())
                 WHERE task_id = :task AND id = :id AND source_profile_criterion_id IS NOT NULL
                 """).param("task", taskId).param("id", itemId).update();

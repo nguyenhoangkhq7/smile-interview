@@ -31,7 +31,8 @@ class ApplicationProfileServiceTest {
         profile.setRoleTitle("Backend");
         profile.setResume(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf").rawText("CV").build());
         profile.setJobDescription(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("JD").rawText("JD text").build());
-        profile.setGapReportJson("{}");
+        when(rubricSync.hasAnalysis(profile.getId())).thenReturn(true);
+        when(rubricSync.reconstructReportNode(profile.getId())).thenReturn(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode());
         return profile;
     }
 
@@ -105,7 +106,8 @@ class ApplicationProfileServiceTest {
     @Test void missingAnalysisAndForeignSourceAreRejected() {
         var unanalyzedDraft = profile();
         unanalyzedDraft.setStatus(ApplicationProfile.STATUS_DRAFT);
-        unanalyzedDraft.setGapReportJson(null);
+        when(rubricSync.hasAnalysis(unanalyzedDraft.getId())).thenReturn(false);
+        when(rubricSync.reconstructReportNode(unanalyzedDraft.getId())).thenReturn(null);
         when(profiles.lockById(unanalyzedDraft.getId())).thenReturn(Optional.of(unanalyzedDraft));
         when(rubricSync.reconstructSkillsNode(unanalyzedDraft.getId())).thenReturn((ArrayNode) json.read("[]"));
         var request = new ApplicationProfileService.Activate("Profile", null);

@@ -66,7 +66,10 @@ class DrillFlowTest {
         UUID cv=UUID.randomUUID(),jd=UUID.randomUUID();
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','test')",cv,owner.getId());
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','Design ETL pipelines')",jd,owner.getId());
-        db.update("INSERT INTO application_profiles(id,user_id,resume_id,jd_id,title,role_title,gap_report_json) VALUES (?,?,?,?,'test','data','{}')",profile,owner.getId(),cv,jd);
+        db.update("INSERT INTO application_profiles(id,resume_id,jd_id,title,role_title) VALUES (?,?,?,'test','data')",profile,cv,jd);
+        db.update("""
+                UPDATE application_profiles SET analysis_analyzed_at=now(), analysis_runtime_revision=0, analysis_degraded=false WHERE id=?
+                """, profile);
         db.update("INSERT INTO profile_skills(id,application_profile_id,skill_code,skill_name) VALUES (?,?,'etl','ETL')",UUID.randomUUID(),profile);
         long plan=db.queryForObject("INSERT INTO study_plans(application_profile_id,title) VALUES (?,'Test') RETURNING id",Long.class,profile);
         long task=db.queryForObject("INSERT INTO study_tasks(plan_id,title,skill_code) VALUES (?,'Debug ETL','etl') RETURNING id",Long.class,plan);
@@ -126,7 +129,7 @@ class DrillFlowTest {
         assertThat(result.path("score").isNull()).isTrue();
         assertThat(result.path("reflection").asText()).isEqualTo("My learning notes");
         assertThat(call(200,"GET",staff+"/reviews",hr,null).toString()).doesNotContain("My learning notes");
-        db.update("UPDATE hr_submissions SET withdrawn_at=now() WHERE profile_id=?",profile);
+        db.update("UPDATE application_profiles SET hr_withdrawn_at=now() WHERE id=?",profile);
         assertThat(call(200,"GET",staff+"/reviews",hr,null).toString()).doesNotContain(id);
         call(409,"PUT",staff+"/reviews/"+guided,hr,Map.of("verdict","REJECTED","note","Outside scope"));
     }

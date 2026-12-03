@@ -48,7 +48,7 @@ r"(?:didn|don|doesn|haven|hasn)[’']t|no\s+(?:prior\s+)?experience|"
     r"interest(?:ed)?\s+in|"
     r"looking\s+to|want\s+to|learning|plan(?:ning)?\s+to|chưa|không)\b"
 )
-_QUERY = re.compile(r"\b(?:query (?:optimi[sz]ation|tuning|indexing)|optimi[sz](?:e|ed|ing) (?:sql )?quer(?:y|ies))\b")
+_QUERY = re.compile(r"\b(?:query (?:optimi[sz]ation|tuning|indexing)|optimi[sz](?:e|ed|ing) (?:sql )?quer(?:y|ies)|tối ưu (?:hóa )?truy vấn)\b")
 _SCHEMA_DESIGN = re.compile(rf"\b(?:{SCHEMA_DESIGN_MENTION})\b")
 _QUERY_PERFORMANCE_TECHNIQUE = (
     r"(?:query (?:indexing|tuning|optimi[sz]ation)|(?:sql|database) (?:indexing|tuning)|"
@@ -86,12 +86,18 @@ _WORK_REQUIREMENTS = {
 }
 _CICD_IDS = {"ci-cd", "ci-cd-pipeline", "ci-cd-pipelines"}
 _LISTABLE_REQUIREMENTS = {
+    "rest-api": _REST,
     "unit-tests": _UNIT_TEST,
     "unit-testing": _UNIT_TEST,
     **dict.fromkeys(_CICD_IDS, _CICD),
     "github-actions": _GITHUB_ACTIONS,
 }
-_REQUIREMENTS = {*_WORK_REQUIREMENTS, *_LISTABLE_REQUIREMENTS, "restful-microservices"}
+_TOOL_FAMILIES = {
+    "document-databases": ("mongodb", re.compile(r"\bmongodb\b")),
+    "distributed-version-control": ("git", re.compile(r"\bgit\b")),
+    "containerization": ("docker", re.compile(r"\bdocker\b")),
+}
+_REQUIREMENTS = {*_WORK_REQUIREMENTS, *_LISTABLE_REQUIREMENTS, *_TOOL_FAMILIES, "restful-microservices"}
 _GRAPH_WORK_REQUIREMENTS = {
     "indexing": re.compile(r"\b(?:query|sql|database) indexing\b"),
     "relational-databases": re.compile(r"\brelational databases?\b"),
@@ -167,6 +173,14 @@ def _confirmed_match(
         return _evidence([p.span for p in _work_passages(passages, pattern)], jd_id, score)
     if jd_id == "restful-microservices":
         return _evidence(_restful_microservice_spans(passages), jd_id, _DEMONSTRATED)
+    if jd_id in _TOOL_FAMILIES:
+        tool, pattern = _TOOL_FAMILIES[jd_id]
+        if jd_id == "containerization":
+            packaging = re.compile(r"\b(?:containeri[sz](?:e|ed|ing)|đóng gói)\b")
+            proof = [p.span for p in _work_passages(passages, pattern) if packaging.search(p.normalized)]
+            if proof:
+                return _evidence(proof, jd_id, _DIRECT)
+        return _evidence(_tool_spans(passages, pattern), tool, _RELATED_TOOL)
 
     named_skill = _evidence(_tool_spans(passages, _LISTABLE_REQUIREMENTS[jd_id]), jd_id, _DIRECT)
     if named_skill:
@@ -250,6 +264,8 @@ def enrich_verified_resume_skills(
 
 def _unsupported_match(match: MatchResult, matched_skill: ProficiencySkill | None) -> bool:
     jd_id, cv_id = match.jd_skill_id, match.matched_cv_skill_id
+    if jd_id == "query-optimization" and cv_id in {"mysql", "sql", "postgresql", "database-schema", "schema-design"}:
+        return True
     if jd_id == "github-actions" and cv_id != jd_id:
         return True
     if jd_id in ("unit-tests", "unit-testing") and cv_id == "testcontainers":
@@ -283,8 +299,11 @@ def apply_resume_evidence(
         if support is not None:
             skill = skills.get(support.cv_skill_id)
             name = (
-                jd_skills[jd_id].skill_name if support.cv_skill_id == jd_id else _TOOL_NAMES[support.cv_skill_id]
+                jd_skills[jd_id].skill_name if support.cv_skill_id == jd_id else _TOOL_NAMES.get(support.cv_skill_id, support.cv_skill_id)
             )
+            if support.cv_skill_id != jd_id and match.has_verified_equivalence:
+                resolved.append(match)
+                continue
             if skill is None:
                 skill = ProficiencySkill(skill_id=support.cv_skill_id, skill_name=name, type="implicit")
             spans: dict[str, str] = {}

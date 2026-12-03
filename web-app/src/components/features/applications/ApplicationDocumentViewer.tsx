@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, FileText } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { API_BASE_URL } from '@/lib/axiosClient';
 import { applicationProfiles, type ApplicationDocuments } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
 
@@ -19,7 +20,9 @@ function DocumentPanel({ label, name, text, fileUrl, compact }: {
   fileUrl: string | null;
   compact: boolean;
 }) {
-  const originalUrl = fileUrl && /^(?:https?:\/\/|\/(?![/\\]))/i.test(fileUrl) ? fileUrl : null;
+  const originalUrl = fileUrl?.startsWith('/uploads/')
+    ? API_BASE_URL.replace(/\/$/, '') + fileUrl
+    : fileUrl && /^(?:https?:\/\/|\/(?![/\\]))/i.test(fileUrl) ? fileUrl : null;
   const hasText = Boolean(text?.trim());
   const Heading = compact ? 'h3' : 'h2';
 

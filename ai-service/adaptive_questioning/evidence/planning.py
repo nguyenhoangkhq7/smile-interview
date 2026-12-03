@@ -12,7 +12,8 @@ from time import monotonic
 from pydantic import ValidationError
 
 from .blueprint_scope import (
-    JDOutcome, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets, verified_task_outcomes,
+    JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
+    verified_task_outcomes,
 )
 from .excerpts import verified_spans
 from .models import (
@@ -259,6 +260,7 @@ def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]
 
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
+    *, reuse_saved: bool = False,
 ) -> dict[str, GroundedRequirement]:
     requirements: dict[str, GroundedRequirement] = {}
     if len({skill.jd_skill_id for skill in skills}) != len(skills):
@@ -285,7 +287,11 @@ def requirements_for(
                 "jd_evidence_spans": task.evidence_spans if task else skill.jd_evidence_spans,
             }
             if task and (task.source_outcomes or skill.jd_task_coverage == "VERIFIED"):
-                requirements[key]["source_outcomes"] = verified_task_outcomes(task, verification_sources)
+                quotes = verified_task_outcomes(task, verification_sources)
+                outcomes = assessable_task_outcomes(quotes)
+                requirements[key]["source_outcomes"] = quotes if reuse_saved else outcomes
+                if not reuse_saved and outcomes != quotes:
+                    requirements[key]["description"] = " ".join(outcomes)
             if not task and skill.semantic_alignment != "MISSING" and verification_sources:
                 cv_spans = verified_spans(skill.cv_evidence_spans, verification_sources.cv)
                 if cv_spans:
@@ -308,16 +314,20 @@ class BlueprintBuilder:
             raise ValueError("Verified JD task outcomes require original JD excerpts")
         requirements = requirements_for(skills, verification_sources)
         domain = blueprint_domain_context(opening)
-        items = list(requirements.items())
-        batches = [dict(items[index:index + BLUEPRINT_BATCH_SIZE])
-                   for index in range(0, len(items), BLUEPRINT_BATCH_SIZE)]
-        event("blueprint.started", requirements=len(items), batches=len(batches), workers=BLUEPRINT_WORKERS)
+        batches = []
+        for has_task in (True, False):
+            items = [(key, req) for key, req in requirements.items() if req["has_task"] == has_task]
+            batches.extend(dict(items[i:i + BLUEPRINT_BATCH_SIZE]) for i in range(0, len(items), BLUEPRINT_BATCH_SIZE))
+        event("blueprint.started", requirements=len(requirements), batches=len(batches), workers=BLUEPRINT_WORKERS)
         if len(batches) <= 1:
             results = [self._prepare_batch(1, 1, requirements, domain)]
         else:
             results = self._parallel_batches(batches, domain)
         blueprint = Blueprint(objectives=[objective for batch in results for objective in batch.objectives])
-        return self.validate(blueprint, skills)
+        blueprint = self.validate(blueprint, skills)
+        order = {key: index for index, key in enumerate(requirements)}
+        blueprint.objectives.sort(key=lambda obj: order[obj.requirement_id])
+        return blueprint
 
     def _parallel_batches(
         self,
@@ -472,9 +482,10 @@ class BlueprintBuilder:
                     draftable, minima, final_attempt=attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS,
                 )
                 # An anchor-only retry cannot fix a rejected action or threshold. Give a
-                # repeatedly rejected task a new minimum before the remaining draft attempt.
+                # repeatedly rejected non-locked task a new minimum before the remaining draft attempt.
                 for key in feedback.rubric_corrections.keys() & minima.keys() & retried_rubrics:
-                    feedback.minimum_corrections.setdefault(key, feedback.rubric_corrections.pop(key))
+                    if not pending[key].get("source_outcomes"):
+                        feedback.minimum_corrections.setdefault(key, feedback.rubric_corrections.pop(key))
                 retried_rubrics.update(feedback.rubric_corrections)
                 corrections.update(feedback.rubric_corrections)
                 minimum_corrections = rejected_minima | feedback.minimum_corrections
@@ -490,6 +501,17 @@ class BlueprintBuilder:
                 last_error = exc
             logger.warning("Invalid blueprint batch (attempt %s/%s): %s",
                            attempt + 1, BLUEPRINT_BATCH_ATTEMPTS, last_error)
+        if len(requirements) > 1:
+            # Keep reviewed objectives. Give each unresolved requirement its own prompt and review.
+            for key, requirement in requirements.items():
+                if key not in accepted:
+                    single = self._build_batch({key: requirement}, {
+                        field: base_payload[field] for field in ("role_title", "company", "jd_domain_summary")
+                        if field in base_payload
+                    })
+                    objective, = single.objectives
+                    accepted[key] = objective
+            return Blueprint(objectives=[accepted[key] for key in requirements])
         assert last_error is not None
         if isinstance(last_error, ValidationError):
             raise ValueError(str(last_error)) from last_error
@@ -536,21 +558,47 @@ class BlueprintBuilder:
             return {}, {}
         payload["minimum_corrections"] = feedback
         minima = prepare(encode_context(payload))
-        by_id = {item.requirement_id: item for item in minima}
-        if len(by_id) != len(minima) or by_id.keys() != tasks.keys():
+        grouped = {}
+        for item in minima:
+            grouped.setdefault(item.requirement_id, []).append(item)
+        if grouped.keys() - tasks.keys():
             raise ValueError("Task minima must cover each requested task exactly once")
         rejected = {}
-        for key, minimum in tuple(by_id.items()):
+        by_id = {}
+        for key, task in tasks.items():
+            items = grouped.get(key, [])
             try:
-                if tasks[key].get("source_outcomes"):
-                    minimum = lock_task_minimum(minimum, tasks[key]["source_outcomes"])
-                    by_id[key] = minimum
-                self._validate_task_minimum(minimum, tasks[key], payload)
+                quotes = task.get("source_outcomes")
+                if not items or (len(items) > 1 and not quotes):
+                    raise ValueError("Task minima must cover each requested task exactly once")
+                minimum = max(items, key=lambda item: item.depth)
+                if len(items) > 1:
+                    minimum = minimum.model_copy(update={"outcomes": [outcome for item in items for outcome in item.outcomes]})
+                if quotes:
+                    minimum = lock_task_minimum(minimum, quotes)
+                    minimum = self._ground_locked_minimum(minimum, payload)
+                self._validate_task_minimum(minimum, task, payload)
+                by_id[key] = minimum
             except ValueError as error:
                 rejected[key] = str(error)
-                by_id.pop(key)
-        event("blueprint.task_minima_prepared", count=len(by_id))
+        event("blueprint.task_minima_prepared", count=len(by_id), requested=len(tasks), rejected=len(rejected))
         return by_id, rejected
+
+    @staticmethod
+    def _ground_locked_minimum(minimum: TaskMinimum, payload: dict) -> TaskMinimum:
+        key = minimum.requirement_id
+        can_code = key in payload["coding_eligible_requirements"]
+        outcomes = []
+        for outcome in minimum.outcomes:
+            modes = outcome.modes
+            if not can_code and Mode.CODING in modes:
+                modes = [mode for mode in modes if mode != Mode.CODING]
+                if not modes:
+                    modes = [Mode.DEBUGGING if Mode.DEBUGGING in task_intent_modes(outcome.source)
+                             else Mode.TECHNICAL_EXPLANATION]
+            explicit = explicit_outcome_mode(outcome.source, can_code=can_code)
+            outcomes.append(outcome.model_copy(update={"modes": [explicit] if explicit else modes}))
+        return minimum.model_copy(update={"outcomes": outcomes})
 
     @staticmethod
     def _validate_task_minimum(minimum: TaskMinimum, task: GroundedRequirement, payload: dict) -> None:
@@ -589,17 +637,66 @@ class BlueprintBuilder:
             "role_title": payload.get("role_title", ""),
             "jd_domain_summary": payload.get("jd_domain_summary", ""),
             "fallback_depth": self.policy.fallback_depth,
-            "entries": [{"requirement": payload["requirements"][key], "objective": obj,
+            "entries": [{"requirement": {**payload["requirements"][key],
+                                         "coding_allowed": key in payload["coding_eligible_requirements"]},
+                         "objective": obj,
                          "explicit_task_outcomes": payload["explicit_task_outcomes"].get(key, []),
                          "jd_outcomes": payload["jd_outcomes"].get(key, []),
                          "task_minimum": minima.get(key)} for key, obj in objectives.items()],
         }), tuple(objectives))
         feedback = reviewed if isinstance(reviewed, BlueprintReview) else BlueprintReview(rubric_corrections=reviewed)
-        if (feedback.rubric_corrections.keys() | feedback.minimum_corrections.keys()) - objectives.keys():
+        if (feedback.rubric_corrections.keys() | feedback.minimum_corrections.keys()
+                | feedback.mode_corrections.keys() | feedback.depth_corrections.keys()) - objectives.keys():
             raise ValueError("Blueprint reviewer returned an unknown requirement")
+        for key, corrections in feedback.mode_corrections.items():
+            if key in feedback.minimum_corrections or key in feedback.rubric_corrections:
+                continue
+            try:
+                self._apply_reviewed_modes(objectives[key], payload["requirements"][key], corrections)
+            except ValueError as error:
+                feedback.minimum_corrections[key] = str(error)
+        for key, depth in feedback.depth_corrections.items():
+            if key in feedback.minimum_corrections or key in feedback.rubric_corrections:
+                continue
+            if not payload["requirements"][key].get("source_outcomes") or not 1 <= depth <= 4:
+                raise ValueError("Only source-backed criteria can receive a reviewed depth")
+            objective = objectives[key]
+            reviewed_depth = payload["explicit_target_depths"].get(key, depth)
+            if reviewed_depth != objective.target_depth:
+                objective.target_depth = reviewed_depth
+                objective.depth_rationale = "Độ sâu phản ánh yêu cầu cao nhất trong các kết quả đã đối chiếu với JD."
+            if (objective.extension_depth is not None and objective.extension_depth <= reviewed_depth
+                    and not (objective.extension_depth == reviewed_depth == 4)):
+                objective.extension_depth = None
         for key in feedback.minimum_corrections.keys() - minima.keys():
             feedback.rubric_corrections[key] = feedback.minimum_corrections.pop(key)
         return feedback
+
+    def _apply_reviewed_modes(
+        self, objective: Objective, requirement: dict, corrections: dict[int, list[Mode]],
+    ) -> None:
+        if not requirement.get("source_outcomes") or any(not 0 <= index < len(objective.criteria) for index in corrections):
+            raise ValueError("Only known, source-backed criteria can receive a routing correction")
+        assigned = [
+            [item.mode for item in objective.suitable_modes if not item.criterion_indices or index in item.criterion_indices]
+            for index in range(len(objective.criteria))
+        ]
+        for index, offered in corrections.items():
+            previous = assigned[index]
+            allowed = [mode for mode in offered if mode != Mode.CODING or mode in previous]
+            explicit = explicit_outcome_mode(objective.criteria[index].description, can_code=Mode.CODING in previous)
+            if explicit:
+                allowed = [mode for mode in allowed if mode == explicit]
+            if not allowed:
+                raise ValueError(f"Criterion {index + 1} has no approved mode compatible with its JD outcome")
+            retained = [mode for mode in previous if mode in allowed]
+            assigned[index] = retained or [Mode.TECHNICAL_EXPLANATION if Mode.TECHNICAL_EXPLANATION in allowed else allowed[0]]
+        by_mode: dict[Mode, list[int]] = {}
+        for index, modes in enumerate(assigned):
+            for mode in modes:
+                by_mode.setdefault(mode, []).append(index)
+        objective.suitable_modes = [SuitableMode(mode=mode, criterion_indices=indices) for mode, indices in by_mode.items()]
+        self._validate_modes(objective, {**requirement, "has_task": True})
 
     @staticmethod
     def _pending_blueprint_payload(base, pending, corrections, last_error) -> dict:
@@ -799,11 +896,12 @@ class BlueprintBuilder:
     ) -> tuple[dict[str, Objective], dict[str, str]]:
         draft = self.provider.blueprint(encode_context(payload))
         ids = [obj.requirement_id for obj in draft.objectives]
-        if len(ids) != len(set(ids)) or set(ids) != set(pending):
-            raise ValueError("Blueprint must cover every requirement exactly once")
         objectives = {}
-        corrections = {}
+        corrections = {key: f"Return exactly one objective with requirement_id {key}."
+                       for key in pending if ids.count(key) != 1}
         for item in draft.objectives:
+            if item.requirement_id not in pending or item.requirement_id in corrections:
+                continue
             requirement = pending[item.requirement_id]
             objective = Objective.model_validate(item.model_dump() | {"claim": requirement["description"]})
             minimum = payload["task_minima"].get(item.requirement_id)
@@ -862,6 +960,7 @@ class BlueprintBuilder:
 
     def validate(self, blueprint: Blueprint, skills: list[InterviewSkill], *, reuse_saved: bool = False) -> Blueprint:
         requirements = requirements_for(skills)
+        legacy_requirements = None
         # Drop ephemeral synthesized behavioral objectives if persisted in a legacy profile blueprint.
         filtered = [
             obj for obj in blueprint.objectives
@@ -874,6 +973,11 @@ class BlueprintBuilder:
             raise ValueError("Blueprint must cover every requirement exactly once")
         for objective in blueprint.objectives:
             requirement = requirements[objective.requirement_id]
+            quotes = requirement.get("source_outcomes", [])
+            if reuse_saved and quotes and len(objective.criteria) == len(quotes) + 1:
+                if legacy_requirements is None:
+                    legacy_requirements = requirements_for(skills, reuse_saved=True)
+                requirement = legacy_requirements[objective.requirement_id]
             self._ground(objective, requirement, reuse_saved=reuse_saved)
             validate_locked_targets(objective, requirement.get("source_outcomes", []))
         return blueprint
@@ -909,6 +1013,12 @@ class BlueprintBuilder:
         eligible = coding_task(requirement)
         excluded = operational_criteria(objective.criteria) if eligible else set(range(len(objective.criteria)))
         self._restrict_coding(objective, excluded, task_modes)
+        if requirement.get("source_outcomes"):
+            covered = {index for item in objective.suitable_modes
+                       for index in (item.criterion_indices or range(len(objective.criteria)))}
+            if covered != set(range(len(objective.criteria))):
+                raise ValueError("Every verified JD criterion needs a suitable mode")
+            return
         if eligible and requirement["has_task"]:
             task_modes.append(Mode.CODING)
         if task_modes and not any(item.mode in task_modes for item in objective.suitable_modes):

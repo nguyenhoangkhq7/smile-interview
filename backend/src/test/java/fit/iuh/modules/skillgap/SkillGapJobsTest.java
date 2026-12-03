@@ -33,9 +33,9 @@ class SkillGapJobsTest {
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV text')", resume, owner);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'Backend','JD text')", jd, owner);
         db.update("""
-                INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title)
-                VALUES (?,?,'DRAFT',?,?,'Draft','Backend')
-                """, id, owner, resume, jd);
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,'DRAFT',?,?,'Draft','Backend')
+                """, id, resume, jd);
         return id;
     }
 
@@ -61,7 +61,7 @@ class SkillGapJobsTest {
         assertThat(db.queryForObject("SELECT count(*) FROM analysis_push_deliveries WHERE job_id=?",
                 Integer.class, id)).isEqualTo(1);
         assertThat(jobs.status(profile, owner, id).result().path("analysis_id").asText()).isEqualTo(profile.toString());
-        assertThat(db.queryForObject("SELECT gap_report_json IS NOT NULL FROM application_profiles WHERE id=?",
+        assertThat(db.queryForObject("SELECT analysis_analyzed_at IS NOT NULL FROM application_profiles WHERE id=?",
                 Boolean.class, profile)).isTrue();
         var other = UUID.randomUUID();
         assertThatThrownBy(() -> jobs.submit(profile, other, false)).isInstanceOf(ResourceNotFoundException.class);
@@ -92,7 +92,7 @@ class SkillGapJobsTest {
         db.update("UPDATE application_profiles SET resume_id=? WHERE id=?", resume, profile);
         jobs.complete(replacement, result());
         assertThat(jobs.status(profile, owner, id).status()).isEqualTo("FAILED");
-        assertThat(db.queryForObject("SELECT gap_report_json IS NULL FROM application_profiles WHERE id=?",
+        assertThat(db.queryForObject("SELECT analysis_analyzed_at IS NULL FROM application_profiles WHERE id=?",
                 Boolean.class, profile)).isTrue();
     }
 

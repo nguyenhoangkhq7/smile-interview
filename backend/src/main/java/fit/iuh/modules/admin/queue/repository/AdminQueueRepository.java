@@ -21,7 +21,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdminQueueRepository {
     private static final String JOIN = """
-            FROM skill_gap_jobs j JOIN users u ON u.id = j.owner_id JOIN application_profiles p ON p.id = j.application_profile_id
+            FROM skill_gap_jobs j JOIN application_profiles p ON p.id = j.application_profile_id
+            JOIN users u ON u.id = resume_owner(p.resume_id)
             """;
     private static final String FILTER = """
             WHERE (CAST(:status AS text) IS NULL OR j.status = :status)
@@ -30,7 +31,7 @@ public class AdminQueueRepository {
             """;
     private static final String SELECT_JOB = "SELECT j.id, j.application_profile_id::text AS profile_id, j.status, j.attempts, "
             + "j.created_at, j.available_at, j.claimed_at, j.lease_until, j.claim_token, j.finished_at, "
-            + "j.failure_code, j.priority_at, j.result_json::text AS result_json, u.username, p.role_title ";
+            + "j.failure_code, j.priority_at, j.skill_count, j.matching_score, j.degraded, u.username, p.role_title ";
     private static final RowMapper<Job> JOB = (rs, row) -> new Job(
             rs.getObject("id", UUID.class), rs.getString("username"), rs.getString("role_title"),
             rs.getString("profile_id"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"),
@@ -62,7 +63,13 @@ public class AdminQueueRepository {
 
     public Optional<JobResult> detail(UUID id) {
         return jdbc.query(SELECT_JOB + JOIN + " WHERE j.id = :id", new MapSqlParameterSource("id", id),
-                (row, index) -> new JobResult(JOB.mapRow(row, index), row.getString("result_json")))
+                (row, index) -> {
+                    var score = row.getBigDecimal("matching_score");
+                    return new JobResult(JOB.mapRow(row, index),
+                            row.getObject("skill_count", Integer.class),
+                            score == null ? null : score.doubleValue(),
+                            row.getObject("degraded", Boolean.class));
+                })
                 .stream().findFirst();
     }
 
@@ -102,5 +109,5 @@ public class AdminQueueRepository {
                 .addValue("status", filter.status() == null ? null : filter.status().name(), Types.VARCHAR);
     }
 
-    public record JobResult(Job job, String resultJson) {}
+    public record JobResult(Job job, Integer skillCount, Double matchingScore, Boolean degraded) {}
 }

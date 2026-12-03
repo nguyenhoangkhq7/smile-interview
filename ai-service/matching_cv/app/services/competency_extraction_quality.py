@@ -267,6 +267,11 @@ def refine_competency_entities(
     refined = []
     for entity in entities:
         for skill in _split_stack(entity, text):
+            if skill.skill_id == "container" and skill.evidences and all(
+                re.search(r"\b(?:docker|container image|containeri[sz]ation|công nghệ container)\b", ev.sentence, re.I)
+                for ev in skill.evidences
+            ):
+                skill = skill.model_copy(update={"skill_id": "containerization"})
             if is_domain_skill(skill):
                 refined.extend(_refine_domain(skill, side, text))
             else:

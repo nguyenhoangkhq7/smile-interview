@@ -26,7 +26,6 @@ public final class MatchingDtos {
             @JsonProperty("skill_id") String skillId,
             @JsonProperty("skill_name") String skillName,
             @JsonProperty("type") String type,
-            @JsonProperty("confidence") double confidence,
             @JsonProperty("evidence_spans") List<String> evidenceSpans
     ) {}
 

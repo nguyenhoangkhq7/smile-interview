@@ -224,13 +224,7 @@ public class AuthService {
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "cv.pdf";
 
         String fileUrl;
-        try {
-            String s3Key = "resumes/" + user.getId() + "/" + System.currentTimeMillis() + "_" + fileName;
-            fileUrl = s3StorageService.uploadFile(s3Key, file.getBytes(), file.getContentType());
-        } catch (Exception e) {
-            log.warn("[AuthService] S3 upload skipped or failed: {}", e.getMessage());
-            fileUrl = "/uploads/resumes/" + fileName;
-        }
+        fileUrl = s3StorageService.storeDocument(user.getId(), true, file);
 
         resumeRepository.clearDefaultByUserId(user.getId());
         Resume resume = Resume.builder()

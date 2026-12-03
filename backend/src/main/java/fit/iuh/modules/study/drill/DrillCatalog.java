@@ -43,14 +43,21 @@ class DrillCatalog {
     Task task(UUID profile,long id,User user) {
         return db.query("""
             SELECT t.id,t.skill_code, left(coalesce(o.claim,t.title),500) AS objective,
-              left(coalesce(nullif(s.details_json->'jd_evidence_spans'->>0,''),nullif(s.details_json->'job_tasks'->0->'evidence_spans'->>0,''),
-              nullif(s.context_job,''),CASE WHEN strpos(lower(j.raw_text),lower(s.skill_name))>0 THEN
-              substr(j.raw_text,greatest(1,strpos(lower(j.raw_text),lower(s.skill_name))-80),240) END),1600) AS source
+              left(coalesce(
+                nullif((SELECT e.content FROM profile_evidence_texts e
+                        WHERE e.profile_skill_id = s.id AND e.kind = 'SKILL_JD'
+                        ORDER BY e.sort_order, e.id LIMIT 1), ''),
+                nullif((SELECT te.content FROM profile_skill_tasks tk
+                        JOIN profile_evidence_texts te ON te.skill_task_id = tk.id AND te.kind = 'TASK_EVIDENCE'
+                        WHERE tk.profile_skill_id = s.id
+                        ORDER BY tk.sort_order, tk.id, te.sort_order, te.id LIMIT 1), ''),
+                nullif(s.context_job,''),CASE WHEN strpos(lower(j.raw_text),lower(s.skill_name))>0 THEN
+                substr(j.raw_text,greatest(1,strpos(lower(j.raw_text),lower(s.skill_name))-80),240) END),1600) AS source
             FROM study_tasks t JOIN study_plans p ON p.id=t.plan_id JOIN application_profiles a ON a.id=p.application_profile_id
             JOIN job_descriptions j ON j.id=a.jd_id
             LEFT JOIN profile_skills s ON s.application_profile_id=a.id AND s.skill_code=t.skill_code
             LEFT JOIN profile_objectives o ON o.id=t.source_profile_objective_id AND o.skill_code=s.skill_code
-            WHERE t.id=? AND a.id=? AND a.user_id=? AND a.deleted_at IS NULL AND p.status='ACTIVE'
+            WHERE t.id=? AND a.id=? AND resume_owner(a.resume_id)=? AND a.deleted_at IS NULL AND p.status='ACTIVE'
             """,(rs,n)->new Task(id,profile,rs.getString("skill_code"),rs.getString("objective"),rs.getString("source")),
             id,profile,user.getId()).stream().findFirst().orElseThrow(DrillCatalog::missing);
     }

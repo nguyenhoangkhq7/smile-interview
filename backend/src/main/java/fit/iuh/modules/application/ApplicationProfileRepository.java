@@ -22,17 +22,22 @@ public interface ApplicationProfileRepository extends JpaRepository<ApplicationP
     @Query("select p from ApplicationProfile p where p.id = :id")
     Optional<ApplicationProfile> lockById(@Param("id") UUID id);
 
+    boolean existsByIdAndAnalysisReportAnalyzedAtIsNotNull(UUID id);
+
+    @Query("""
+            select p.analysisReport from ApplicationProfile p
+            where p.id = :id and p.analysisReport.analyzedAt is not null
+            """)
+    Optional<ProfileAnalysisReport> findAnalysisReport(@Param("id") UUID id);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("delete from ApplicationProfile p where p.id in :ids")
     void deleteByIds(@Param("ids") Collection<UUID> ids);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query(value = """
-            UPDATE application_profiles
-            SET blueprint_json = rewrite_blueprint_evidence(CAST(:blueprintJson AS jsonb), false)
-            WHERE id = :id AND blueprint_json IS NULL
+            SELECT store_profile_blueprint_if_absent(:id, CAST(:blueprintJson AS jsonb))
             """, nativeQuery = true)
     int savePrewarmedBlueprintIfAbsent(@Param("id") UUID id, @Param("blueprintJson") String blueprintJson);
 }

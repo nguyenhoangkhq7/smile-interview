@@ -63,6 +63,15 @@ CV_SECTION_ALIASES = {
 }
 
 JD_SECTION_ALIASES = {
+    "giới thiệu vị trí": "about",
+    "thông tin tuyển dụng": "about",
+    "hồ sơ ứng tuyển": "application",
+    "how to apply": "application",
+    "yêu cầu kỹ thuật": "requirements",
+    "yêu cầu khác": "requirements",
+    "kiến thức nền tảng": "requirements",
+    "kiến thức chuyên môn": "requirements",
+    "framework và công nghệ ứng dụng": "requirements",
     # about the role/about us/overview/about the company -> "about"
     "about the role": "about",
     "about the team": "about",
@@ -127,7 +136,8 @@ def normalize_line(line: str) -> str:
     Normalize a line for heading lookup:
     strip, remove a trailing ':', casefold, collapse whitespace.
     """
-    s = line.strip()
+    s = line.strip().strip("#* ").strip()
+    s = re.sub(r"^\d+(?:\.\d+)*[.)]\s+", "", s)
     if s.endswith(":"):
         s = s[:-1].strip()
     s = re.sub(r"\s+", " ", s)

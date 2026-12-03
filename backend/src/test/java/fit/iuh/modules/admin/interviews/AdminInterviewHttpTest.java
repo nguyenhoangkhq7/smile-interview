@@ -60,18 +60,41 @@ class AdminInterviewHttpTest {
                 cv, owner, "Bản CV.pdf", cvText, cvUrl);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,?,?)", jd, owner, "JD lưu", jdText);
         db.update("""
-                INSERT INTO application_profiles(id, user_id, title, role_title, resume_id, jd_id, gap_report_json, created_at)
-                VALUES (?, ?, 'Profile', 'Backend', ?, ?, '{"matching_score":0.19,"degraded":true}'::jsonb, now())
-                """, profile, owner, cv, jd);
+                INSERT INTO application_profiles(id, title, role_title, resume_id, jd_id, created_at)
+                VALUES (?, 'Profile', 'Backend', ?, ?, now())
+                """, profile, cv, jd);
         db.update("""
-                INSERT INTO profile_skills(id, application_profile_id, skill_code, skill_name, semantic_alignment,
-                    required_proficiency, importance_weight, details_json, sort_order)
-                VALUES (?, ?, 'java', 'Java', 'PARTIAL', 3, 0.8, CAST(? AS jsonb), 0)
-                """, UUID.randomUUID(), profile, """
-                {"matched_cv_skill_id":"kotlin","cv_evidence_spans":["Đã dùng Kotlin"],
-                 "job_tasks":[{"description":"Vận hành API","requirement_kind":"REQUIRED","evidence_spans":["Nhiệm vụ JD đã lưu."]}]}
-                """);
-        db.update("UPDATE interview_sessions SET application_profile_id=?, attempt_number=1, resume_id=NULL, jd_id=NULL WHERE id=?",
+                UPDATE application_profiles SET analysis_matching_score=0.19, analysis_degraded=true,
+                    analysis_analyzed_at=now(), analysis_runtime_revision=0 WHERE id=?
+                """, profile);
+        UUID cvSkillId = UUID.randomUUID();
+        UUID skillId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO profile_cv_skills(id, application_profile_id, skill_code, skill_name, skill_type, sort_order)
+                VALUES (?, ?, 'kotlin', 'Kotlin', 'explicit', 0)
+                """, cvSkillId, profile);
+        db.update("""
+                INSERT INTO profile_evidence_texts(id, cv_skill_id, kind, content, sort_order)
+                VALUES (?, ?, 'CV_SKILL', 'Đã dùng Kotlin', 0)
+                """, UUID.randomUUID(), cvSkillId);
+        db.update("""
+                INSERT INTO profile_skills(id, application_profile_id, skill_code, skill_name, matched_cv_skill_id,
+                    semantic_alignment, required_proficiency, importance_weight, sort_order)
+                VALUES (?, ?, 'java', 'Java', ?, 'PARTIAL', 3, 0.8, 0)
+                """, skillId, profile, cvSkillId);
+        db.update("""
+                INSERT INTO profile_skill_tasks(id, profile_skill_id, task_code, requirement_kind, level_basis, sort_order)
+                VALUES (?, ?, '', 'REQUIRED', 'INFERRED', 0)
+                """, taskId, skillId);
+        db.update("""
+                INSERT INTO profile_evidence_texts(id, skill_task_id, kind, content, sort_order)
+                VALUES (?, ?, 'TASK_EVIDENCE', ?, 0)
+                """, UUID.randomUUID(), taskId, jdText);
+        db.update("""
+                UPDATE interview_sessions SET application_profile_id=?, attempt_number=1,
+                    standalone_user_id=NULL, resume_id=NULL, jd_id=NULL WHERE id=?
+                """,
                 profile, id);
 
         for (String endpoint : List.of("/document", "/document-file", "/matching")) {
@@ -117,10 +140,17 @@ class AdminInterviewHttpTest {
         db.update("INSERT INTO resumes(id, user_id, file_name, raw_text) VALUES (?,?,?,?)", cv, candidate, "cv.pdf", "SENSITIVE CV");
         db.update("INSERT INTO job_descriptions(id, user_id, title, raw_text) VALUES (?,?,?,?)", jd, candidate, "Job", "SENSITIVE JD");
         db.update("""
-                INSERT INTO application_profiles(id, user_id, status, title, role_title, resume_id, jd_id, gap_report_json, created_at)
-                VALUES (?, ?, 'ACTIVE', 'Quality Profile', 'Backend', ?, ?, '{"matching_score":0.4}'::jsonb, now())
-                """, profile, candidate, cv, jd);
-        db.update("UPDATE interview_sessions SET application_profile_id=?, attempt_number=1 WHERE id=?", profile, id);
+                INSERT INTO application_profiles(id, status, title, role_title, resume_id, jd_id, created_at)
+                VALUES (?, 'ACTIVE', 'Quality Profile', 'Backend', ?, ?, now())
+                """, profile, cv, jd);
+        db.update("""
+                UPDATE application_profiles SET analysis_matching_score=0.4, analysis_degraded=false,
+                    analysis_analyzed_at=now(), analysis_runtime_revision=0 WHERE id=?
+                """, profile);
+        db.update("""
+                UPDATE interview_sessions SET application_profile_id=?, attempt_number=1, standalone_user_id=NULL
+                WHERE id=?
+                """, profile, id);
 
         String endpoint = PATH + "/quality";
         mvc.perform(get(endpoint).param("id", id.toString())).andExpect(status().isUnauthorized());
@@ -140,7 +170,7 @@ class AdminInterviewHttpTest {
         var captured = ArgumentCaptor.forClass(QualityInput.class);
         verify(ai).quality(captured.capture());
         assertThat(captured.getValue()).isEqualTo(new QualityInput("SENSITIVE CV", "SENSITIVE JD",
-                "[]", "{\"matching_score\": 0.4}", "VOICE", List.of(new QualityQuestion("Question", "Java"))));
+                "[]", "{\"matching_score\":0.4,\"degraded\":false}", "VOICE", List.of(new QualityQuestion("Question", "Java"))));
     }
 
     @Test
@@ -204,7 +234,7 @@ class AdminInterviewHttpTest {
 
     private UUID session(UUID candidate, String role, String status, boolean ended) {
         UUID id = UUID.randomUUID();
-        db.update("INSERT INTO interview_sessions(id,user_id,role_title,status,ended_at) VALUES (?,?,?,?, CASE WHEN ? THEN now() END)",
+        db.update("INSERT INTO interview_sessions(id,standalone_user_id,role_title,status,ended_at) VALUES (?,?,?,?, CASE WHEN ? THEN now() END)",
                 id, candidate, role, status, ended);
         return id;
     }
@@ -217,11 +247,13 @@ class AdminInterviewHttpTest {
                 """.formatted(finished, answer, answer);
         db.update("""
                 UPDATE interview_sessions
-                SET state_version = 1, interaction_mode = 'VOICE',
-                    config_json = CAST(? AS jsonb), snapshot_json = CAST(? AS jsonb), public_json = CAST(? AS jsonb)
+                SET state_version = 1, interaction_mode = 'VOICE'
                 WHERE id = ?
-                """, "{\"interaction_mode\":\"VOICE\",\"max_questions\":8}",
-                "{\"policy\":{\"fallback_depth\":2},\"private\":\"PRIVATE SNAPSHOT\"}", state, id);
+                """, id);
+        db.query("SELECT store_interview_payloads(?, CAST(? AS jsonb), CAST(? AS jsonb))", rs -> {},
+                id, "{\"policy\":{\"fallback_depth\":2},\"private\":\"PRIVATE SNAPSHOT\"}", state);
+        db.query("SELECT store_interview_configuration(CAST(? AS jsonb), ?)", rs -> {},
+                "{\"interaction_mode\":\"VOICE\",\"max_questions\":8}", id);
     }
 
     private UUID account(String role) {

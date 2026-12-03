@@ -91,13 +91,7 @@ public class DocumentUploadController {
         String cvFileUrl = null;
         if (cvFile != null) {
             cvFileName = cvFile.getOriginalFilename() != null ? cvFile.getOriginalFilename() : "uploaded_cv.pdf";
-            try {
-                String s3Key = "resumes/" + userId + "/" + System.currentTimeMillis() + "_" + cvFileName;
-                cvFileUrl = s3StorageService.uploadFile(s3Key, cvFile.getBytes(), cvFile.getContentType());
-            } catch (Exception e) {
-                log.warn("[DocumentUpload] S3 upload for CV skipped or failed: {}", e.getMessage());
-                cvFileUrl = "/uploads/resumes/" + cvFileName;
-            }
+            cvFileUrl = s3StorageService.storeDocument(userId, true, cvFile);
         }
 
         // Resumes are immutable so ApplicationProfiles referencing an earlier resume are never mutated.
@@ -116,13 +110,7 @@ public class DocumentUploadController {
         String jdFileUrl = null;
         if (jdFile != null) {
             jdFileName = jdFile.getOriginalFilename() != null ? jdFile.getOriginalFilename() : "uploaded_jd.pdf";
-            try {
-                String s3Key = "jds/" + userId + "/" + System.currentTimeMillis() + "_" + jdFileName;
-                jdFileUrl = s3StorageService.uploadFile(s3Key, jdFile.getBytes(), jdFile.getContentType());
-            } catch (Exception e) {
-                log.warn("[DocumentUpload] S3 upload for JD skipped or failed: {}", e.getMessage());
-                jdFileUrl = "/uploads/jds/" + jdFileName;
-            }
+            jdFileUrl = s3StorageService.storeDocument(userId, false, jdFile);
         }
 
         String role = roleTitle != null && !roleTitle.isBlank() ? roleTitle.strip() : null;

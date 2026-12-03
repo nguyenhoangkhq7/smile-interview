@@ -32,7 +32,12 @@ public class HrInterviewPresets {
 
     @GetMapping
     public List<Saved> list() {
-        return jdbc.query("SELECT preset_key, revision, config FROM system_interview_presets ORDER BY preset_key", this::read);
+        return jdbc.query("""
+                SELECT system_preset_key AS preset_key, preset_revision AS revision, payload::text AS config
+                FROM interview_configuration_payloads
+                WHERE system_preset_key IS NOT NULL
+                ORDER BY system_preset_key
+                """, this::read);
     }
 
     @PutMapping("/{preset}")
@@ -51,19 +56,13 @@ public class HrInterviewPresets {
         }
         admission.check(config);
         String value = mapper.valueToTree(config).toString();
-        List<Saved> result = change.revision() == 0
-                ? jdbc.query("""
-                    INSERT INTO system_interview_presets(preset_key, revision, config)
-                    VALUES (?, 1, CAST(? AS jsonb)) ON CONFLICT DO NOTHING RETURNING *
-                    """, this::read, preset, value)
-                : jdbc.query("""
-                    UPDATE system_interview_presets SET config = CAST(? AS jsonb), revision = revision + 1
-                    WHERE preset_key = ? AND revision = ? RETURNING *
-                    """, this::read, value, preset, change.revision());
-        if (result.isEmpty()) {
+        Integer savedRevision = jdbc.queryForObject(
+                "SELECT save_system_interview_preset(?, ?, CAST(? AS jsonb))",
+                Integer.class, preset, change.revision(), value);
+        if (savedRevision == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Mẫu đã được người khác cập nhật. Hãy tải lại trước khi lưu.");
         }
-        return result.getFirst();
+        return new Saved(preset, savedRevision, config);
     }
 
     private Saved read(ResultSet row, int index) throws SQLException {

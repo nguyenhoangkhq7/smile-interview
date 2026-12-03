@@ -110,8 +110,9 @@ public class EvidenceStore {
         session.setPublicJson(visible.toString());
         session.setGradingDueAt(Instant.now());
         session.setGradingAttempt(0);
+        Long responsePayloadId = sessions.storePayloads(id, session.getSnapshotJson(), session.getPublicJson());
         sessions.save(session);
-        saveReceipt(new Commit(id, answer.expectedVersion(), answer.requestId(), hash, null, null), session.getPublicJson());
+        saveReceipt(new Commit(id, answer.expectedVersion(), answer.requestId(), hash, null, null), responsePayloadId);
         events.publishEvent(new GradingQueuedEvent(id));
         return json.read(session.getPublicJson());
     }
@@ -165,6 +166,7 @@ public class EvidenceStore {
         ((ObjectNode) visible.path("submission")).put("status", "FAILED");
         session.setPublicJson(visible.toString());
         session.setGradingDueAt(null);
+        sessions.storePayloads(session.getId(), null, session.getPublicJson());
         sessions.save(session);
     }
 
@@ -190,6 +192,9 @@ public class EvidenceStore {
         if (!started) admission.checkQuota(session.getUserId(), true);
 
         updateSessionState(session, input, !started);
+        if (!started) {
+            sessions.storeConfiguration(session.getId(), session.getConfigJson());
+        }
 
         var profile = session.getApplicationProfile();
         if (profile != null && profile.getBlueprintJson() == null) {
@@ -204,15 +209,16 @@ public class EvidenceStore {
             JsonNode blueprintNode = json.tree(Map.of("objectives", objectives));
             profile.setBlueprintJson(blueprintNode.toString());
             if (rubricSync != null) {
-                rubricSync.syncBlueprint(profile.getId(), blueprintNode);
+                rubricSync.savePrewarmedBlueprintIfAbsent(profile.getId(), blueprintNode);
             }
         }
 
         if (projectionSync != null) {
             projectionSync.syncFromCommit(session, input.result().path("snapshot"), input.result().path("public"));
         }
+        Long responsePayloadId = sessions.storePayloads(session.getId(), session.getSnapshotJson(), session.getPublicJson());
         sessions.save(session);
-        if (input.requestId() != null) saveReceipt(input, session.getPublicJson());
+        if (input.requestId() != null) saveReceipt(input, responsePayloadId);
         return json.read(session.getPublicJson());
     }
 
@@ -332,13 +338,13 @@ public class EvidenceStore {
         session.setGradingAttempt(0);
     }
 
-    private void saveReceipt(Commit input, String response) {
+    private void saveReceipt(Commit input, Long responsePayloadId) {
         InterviewCommand command = new InterviewCommand();
         command.setId(UUID.randomUUID());
         command.setSessionId(input.sessionId());
         command.setRequestId(input.requestId());
         command.setRequestHash(input.requestHash());
-        command.setResponseJson(response);
+        command.setResponsePayloadId(responsePayloadId);
         commands.save(command);
     }
 
