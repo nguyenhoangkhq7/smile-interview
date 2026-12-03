@@ -164,7 +164,8 @@ public class ApplicationProfileService {
         opening.put("company", clip(profile.getCompany(), MAX_COMPANY_LENGTH));
         opening.put("role_title", clip(firstNonBlank(profile.getRoleTitle(), profile.getJdTitle(), DEFAULT_ROLE_TITLE), MAX_ROLE_TITLE_LENGTH));
         opening.put("jd_summary", clip(profile.getJdText(), MAX_JD_SUMMARY_LENGTH));
-        return Map.of("skills", interviewSkills, "opening", opening);
+        return Map.of("skills", interviewSkills, "opening", opening, "verification_sources",
+                EvidenceInputs.verificationSources(interviewSkills, profile.getCvText(), profile.getJdText()));
     }
 
     Map<String, Object> buildBlueprintPayload(ApplicationProfile profile) {

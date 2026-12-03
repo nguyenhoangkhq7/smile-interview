@@ -5,6 +5,8 @@ import json
 import dspy
 from pydantic import BaseModel, ConfigDict, Field
 
+from .dspy_modules import compact_prompt_criterion
+from .excerpts import source_excerpt
 from .models import BlueprintReview, Mode
 
 
@@ -75,9 +77,17 @@ class BlueprintReviewSignature(dspy.Signature):
       Familiarity alone can be shown by explaining a concept or tool's purpose in context. Do not
       accept a required hands-on operation, mandatory example or named tool for mere familiarity.
 
-    For each criterion, copy a short verbatim excerpt from its own JD evidence or normalized description.
+    For each criterion, copy a short verbatim excerpt from its JD evidence, its normalized description,
+    or its verified CV excerpts when the requirement is inferred.
     Choose the words that support the action being graded; use an empty source when no excerpt supports it.
-    For inferred requirements, use the provided description and keep the task within the named skill.
+    For inferred requirements, keep the task within the named skill. If cv_evidence_spans describes
+    concrete work using that skill, prefer a criterion measuring the relevant application shown by
+    the excerpt. Copy a short verbatim CV excerpt for that criterion's source and set coverage_ok=false
+    if the rubric ignores suitable work in favor of an unrelated generic topic. A bare mention of
+    a skill or unrelated work warrants a general criterion sourced from the skill description.
+    Use fallback_depth for criteria based on CV work. Treat CV work as a choice of topic and accept
+    equivalent approaches in a supplied case. Reject criteria that assume unstated project details
+    or require prior experience with the particular project, tools or methods it used.
     Set each check independently:
     - required_depth: derive the needed depth from the JD outcome, even if the proposed evidence is too weak.
       L1 recognizes or explains; L2 applies to a concrete case and demonstrates the outcome of the action.
@@ -85,12 +95,13 @@ class BlueprintReviewSignature(dspy.Signature):
       assesses fitness for purpose, or justifies a contribution to a design or architecture discussion.
       An intern can demonstrate L3 on a bounded case. Use L4 for broader solution design with trade-offs.
       Assess each outcome independently; familiarity or a definition does not require applied work.
-    - allowed_modes: return only modes that can elicit the actual JD outcome for this specific criterion.
+    - allowed_modes: return modes that can elicit the JD outcome or the skill application assessed by an
+      inferred criterion.
       CODING elicits an authored code artifact, DEBUGGING investigates or fixes a fault, DESIGN makes a
       design decision, BEHAVIORAL demonstrates interpersonal actions, and TECHNICAL_EXPLANATION explains
       a concept or walks through applying a procedure, such as manual verification, to a provided case.
       A design team name does not imply a design decision. Reviewing an artifact is not authoring it.
-    - target_ok: the criterion action, expected evidence and at_target measure the same observable
+    - target_ok: the criterion action, at_target and any distinct expected_evidence measure the same observable
       minimum. A candidate who shows just the JD outcome must pass, and a candidate who omits it must fail.
       Reject unsupported deliverables, tools, implementation patterns, numeric quotas and extra work.
       Treat tools introduced as examples or preferences as alternatives. Compare against the depth you
@@ -121,7 +132,8 @@ def review_prompt(payload: dict) -> str:
 def _without_proposed_routing(entry: dict) -> dict:
     return {
         **{key: value for key, value in entry.items() if key != "target_depth"},
-        "criteria": [{key: value for key, value in item.items() if key != "modes"} for item in entry["criteria"]],
+        "criteria": [{key: value for key, value in compact_prompt_criterion(item).items() if key != "modes"}
+                     for item in entry["criteria"]],
     }
 
 
@@ -166,9 +178,10 @@ def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str],
         raise ValueError("Blueprint review must assess every criterion exactly once")
     requirement = entry["requirement"]
     sources = [requirement["description"], *requirement["jd_evidence_spans"]]
-    minimum = [] if verdict.coverage_ok else [
-        verdict.correction or "Cover each separate JD outcome with its own essential criterion.",
-    ]
+    cv_sources = requirement.get("cv_evidence_spans", []) if requirement["inferred"] else []
+    coverage = ("Assess a relevant application supported by the verified CV excerpts when available."
+                if cv_sources else "Cover each separate JD outcome with its own essential criterion.")
+    minimum = [] if verdict.coverage_ok else [verdict.correction or coverage]
     issues, assigned = _outcome_issues(verdict.outcomes, entry)
     minimum.extend(issues)
     depth = max(item.required_depth for item in verdict.criteria if entry["criteria"][item.criterion - 1]["essential"])
@@ -178,13 +191,15 @@ def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str],
     for item in verdict.criteria:
         criterion = entry["criteria"][item.criterion - 1]
         correction = f"Criterion {item.criterion}: "
-        grounded = item.criterion in assigned or (
-            len(item.source) >= 3 and any(item.source in source for source in sources)
-        )
+        grounded = item.criterion in assigned or (len(item.source) >= 3 and (
+            any(item.source in source for source in sources)
+            or any(source_excerpt(item.source, source) for source in cv_sources)
+        ))
         minimum.extend(_condition_issues(item, criterion))
         if not grounded or not item.target_ok:
+            source_type = "the skill description or a verified CV excerpt" if cv_sources else "a verbatim JD excerpt"
             minimum.append(correction + (item.correction if grounded and item.correction else
-                                         "Align the target evidence with a verbatim JD excerpt."))
+                                         f"Align the target evidence with {source_type}."))
         allowed = {mode.value for mode in item.allowed_modes}
         if not criterion["modes"] or not set(criterion["modes"]) <= allowed:
             mode_list = ", ".join(sorted(allowed))

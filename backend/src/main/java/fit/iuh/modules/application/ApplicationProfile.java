@@ -4,6 +4,7 @@ import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.ColumnTransformer;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -76,6 +77,8 @@ public class ApplicationProfile {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "blueprint_json", columnDefinition = "jsonb")
+    @ColumnTransformer(read = "rewrite_blueprint_evidence(blueprint_json, true)",
+            write = "rewrite_blueprint_evidence(CAST(? AS jsonb), false)")
     private String blueprintJson;
 
     @Column(name = "created_at", nullable = false)

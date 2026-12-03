@@ -79,6 +79,8 @@ class SkillGapHttpContractTest {
                     new Progress(Phase.MATCHING, "RETRIEVE_SKILLS"), new Progress(Phase.SKILL_GAPS, "ESTIMATE_PROFICIENCY"));
             assertThat(mapper.valueToTree(streamed).toString()).isEqualTo(mapper.valueToTree(result).toString());
             var original = mapper.readTree(response);
+            var expectedTasks = original.path("skills").get(0).path("job_tasks").deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) expectedTasks.get(0)).remove("description");
             var roundtrip = mapper.valueToTree(result);
             assertThat(roundtrip.path("skills").get(0).path("jd_skill_name").asText()).isEqualTo("Tối ưu PostgreSQL");
             assertThat(roundtrip.path("skills").get(0).path("matched_cv_skill_name").asText()).isEqualTo("Quản trị PostgreSQL");
@@ -89,7 +91,7 @@ class SkillGapHttpContractTest {
             assertThat(roundtrip.path("skills").get(0).has("jd_evidence_spans")).isFalse();
             assertThat(roundtrip.path("report")).isEqualTo(original.path("report"));
             assertThat(roundtrip.path("skills").get(0).path("job_tasks"))
-                    .isEqualTo(original.path("skills").get(0).path("job_tasks"));
+                    .isEqualTo(expectedTasks);
             assertThat(mapper.readTree(analysisRequest.get()).path("analysis_id").asText()).isEqualTo("test");
             var json = new EvidenceJson(mapper);
             UUID profileId = UUID.randomUUID();
@@ -102,7 +104,7 @@ class SkillGapHttpContractTest {
             new EvidenceAiClient(properties, json)
                     .compute("start", java.util.Map.of("session_id", "test", "skills", interviewSkills));
             var interviewSkill = mapper.readTree(interviewRequest.get()).path("skills").get(0);
-            assertThat(interviewSkill.path("job_tasks")).isEqualTo(original.path("skills").get(0).path("job_tasks"));
+            assertThat(interviewSkill.path("job_tasks")).isEqualTo(expectedTasks);
             assertThat(interviewSkill.propertyStream().map(java.util.Map.Entry::getKey)).containsExactlyInAnyOrder(
                     "jd_skill_id", "required_proficiency", "importance_weight", "priority", "job_tasks", "cv_evidence_spans");
             // Spring Boot 4's MVC and RestClient use Jackson 3 by default.
@@ -112,7 +114,7 @@ class SkillGapHttpContractTest {
             assertThat(mapper.readTree(webMapper.writeValueAsString(result)).path("skills").get(0).path("jd_skill_name").asText())
                     .isEqualTo("Tối ưu PostgreSQL");
             assertThat(mapper.readTree(webMapper.writeValueAsString(result)).path("skills").get(0).path("job_tasks"))
-                    .isEqualTo(original.path("skills").get(0).path("job_tasks"));
+                    .isEqualTo(expectedTasks);
         } finally { server.stop(0); }
     }
 }

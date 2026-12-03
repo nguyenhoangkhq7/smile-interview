@@ -100,7 +100,6 @@ export interface InterviewDocument {
 }
 
 export interface InterviewMatchingTask {
-  description: string;
   requirement: string | null;
   requiredLevel: number | null;
   evidence: string[];

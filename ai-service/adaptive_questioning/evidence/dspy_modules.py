@@ -453,6 +453,13 @@ def needs_indexed_assessment(data: dict[str, Any]) -> bool:
     )
 
 
+def compact_prompt_criterion(criterion: dict[str, Any]) -> dict[str, Any]:
+    """Omit the duplicate target text from a prompt without altering the rubric."""
+    if "at_target" in criterion and criterion.get("expected_evidence") == criterion["at_target"]:
+        return {key: value for key, value in criterion.items() if key != "expected_evidence"}
+    return criterion
+
+
 def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
     """Split raw question JSON context into explicit typed inputs and action key."""
     data = _safe_json(context)
@@ -461,6 +468,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
     depth = contract.get("depth")
     depth_def = _resolve_depth_definition(data, depth)
     action = str(data.get("action") or "INITIAL")
+    criteria = [compact_prompt_criterion(item) for item in objective.get("criteria", [])]
 
     target_criterion = _dump(_compact({
         "skill_id": objective.get("skill_id", ""),
@@ -468,10 +476,11 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "target_depth": objective.get("target_depth"),
         "extension_depth": objective.get("extension_depth") if action == "PROBE_DEEPER" else None,
         "criteria": [{key: value for key, value in item.items()
-                      if key != "above_target" or action == "PROBE_DEEPER"}
-                     for item in objective.get("criteria", [])],
+                      if key != "above_target" or action == "PROBE_DEEPER"} for item in criteria],
     }))
     guidance = str(data.get("question_guidance") or "").strip()
+    if any("at_target" in item and "expected_evidence" not in item for item in criteria):
+        guidance = f"{guidance} Use at_target as expected evidence when expected_evidence is omitted.".strip()
     jd_excerpt, use_cv = required_framing(data)
     framing = [source for source, present in (("JD", jd_excerpt), ("CV", use_cv)) if present]
     question_contract = _dump(_compact_nonempty({
@@ -532,8 +541,8 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "claim": objective.get("claim", ""),
         "target_depth": target_depth,
         "extension_depth": objective.get("extension_depth"),
-        "criteria": criteria,
-        "secondary_criteria": data.get("secondary_criteria") or None,
+        "criteria": [compact_prompt_criterion(item) for item in criteria],
+        "secondary_criteria": [compact_prompt_criterion(item) for item in data.get("secondary_criteria") or []] or None,
     }))
     turn_context = _dump(_compact_nonempty({
         "interaction_mode": data.get("interaction_mode", "TEXT"),

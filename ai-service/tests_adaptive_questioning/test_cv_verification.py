@@ -30,10 +30,15 @@ UNRESOLVED = "Trường dùng để kiểm tra trong database."
 class VerificationProvider(ScriptedProvider):
     def __init__(self):
         super().__init__()
+        self.blueprint_inputs = []
         self.batches = []
         self.questions = []
         self.reviews = []
         self.judgments = []
+
+    def blueprint(self, context):
+        self.blueprint_inputs.append(json.loads(context)["requirements"])
+        return super().blueprint(context)
 
     def prepare_verification(self, context, *, deadline):
         batch = json.loads(context)["objectives"]
@@ -105,6 +110,7 @@ def test_skill_only_jd_starts_with_verified_cv_work():
 
     result = EvidenceWorkflow(provider).start(request)
 
+    assert provider.blueprint_inputs[0]["api_http:inferred"]["cv_evidence_spans"] == [SOURCE_CV]
     assert provider.batches[0][0]["jd_spans"] == []
     context = provider.questions[0]
     assert context["cv_evidence"] == [SOURCE_CV]

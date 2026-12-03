@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from time import monotonic
 
 from .assessment import eligible_criteria
+from .excerpts import verified_spans
 from .models import (
     Criterion, InterviewVerification, Objective, ObjectiveState, StartRequest,
     VerificationBatchDraft, VerificationFocus,
@@ -51,13 +52,13 @@ def _collect_candidates(
     candidates = []
     for state in ordered:
         objective = state.objective
-        jd_spans = _verified_spans(objective.jd_evidence_spans, sources.jd)
+        jd_spans = verified_spans(objective.jd_evidence_spans, sources.jd)
         if jd_spans:
             verification.jd_by_objective[objective.objective_id] = jd_spans[0]
         skill = skills.get(objective.skill_id)
         if skill is None or skill.semantic_alignment == "MISSING" or len(candidates) >= request.config.max_questions:
             continue
-        cv_spans = _verified_spans(skill.cv_evidence_spans, sources.cv)
+        cv_spans = verified_spans(skill.cv_evidence_spans, sources.cv)
         if state.selected_mode is None and request.config.focused_question_mode is not None:
             state = state.model_copy(update={"selected_mode": request.config.focused_question_mode})
         eligible = set(eligible_criteria(state))
@@ -69,15 +70,6 @@ def _collect_candidates(
                 jd_spans = []
             candidates.append(VerificationCandidate(objective, criteria, cv_spans, jd_spans))
     return candidates
-
-
-def _verified_spans(spans: list[str], sources: dict[str, str]) -> list[str]:
-    matched = {}
-    for span in spans:
-        quote = sources.get(span)
-        if quote and quote.strip() and quote.split() == span.split():
-            matched[quote] = None
-    return list(matched)
 
 
 def _prepare_batches(

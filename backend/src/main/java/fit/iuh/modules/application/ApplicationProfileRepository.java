@@ -29,7 +29,10 @@ public interface ApplicationProfileRepository extends JpaRepository<ApplicationP
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
-    @Query(value = "UPDATE application_profiles SET blueprint_json = CAST(:blueprintJson AS jsonb) WHERE id = :id AND blueprint_json IS NULL",
-            nativeQuery = true)
+    @Query(value = """
+            UPDATE application_profiles
+            SET blueprint_json = rewrite_blueprint_evidence(CAST(:blueprintJson AS jsonb), false)
+            WHERE id = :id AND blueprint_json IS NULL
+            """, nativeQuery = true)
     int savePrewarmedBlueprintIfAbsent(@Param("id") UUID id, @Param("blueprintJson") String blueprintJson);
 }

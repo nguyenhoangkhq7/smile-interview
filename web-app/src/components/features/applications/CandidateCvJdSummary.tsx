@@ -118,7 +118,6 @@ function ProfileSkillRow({ row, group }: { row: ReturnType<typeof skillRow>; gro
           <div className="mt-3 border-t pt-3">
             <h3 className="text-xs font-semibold">Gợi ý chuẩn bị</h3>
             <p className="mt-1 font-semibold">{preparation.title}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground wrap-anywhere">Theo nhiệm vụ “{preparation.taskDescription}”</p>
             <p className="mt-1">Nếu từng làm nhiệm vụ này, {preparation.exercise}</p>
           </div>
         )}

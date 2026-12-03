@@ -546,7 +546,6 @@ def build_cases(
         req_kind = "REQUIRED" if sinfo["req_type"] == "mandatory" else "OPTIONAL"
         jtask = JobTask(
             task_id=sinfo["req_id"],
-            description=jd_spans[0],
             evidence_spans=jd_spans,
             required_level=sinfo["required_proficiency"],
             requirement_kind=req_kind,

@@ -12,9 +12,10 @@ from time import monotonic
 from pydantic import ValidationError
 
 from .blueprint_scope import JDOutcome, jd_outcomes_by_id
+from .excerpts import verified_spans
 from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
-    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum,
+    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, VerificationSources,
 )
 from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, ground_depth
 from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
@@ -254,7 +255,9 @@ def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]
     return context
 
 
-def requirements_for(skills: list[InterviewSkill]) -> dict[str, GroundedRequirement]:
+def requirements_for(
+    skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
+) -> dict[str, GroundedRequirement]:
     requirements: dict[str, GroundedRequirement] = {}
     if len({skill.jd_skill_id for skill in skills}) != len(skills):
         raise ValueError("Duplicate skill identifiers")
@@ -262,22 +265,25 @@ def requirements_for(skills: list[InterviewSkill]) -> dict[str, GroundedRequirem
         tasks = skill.job_tasks or [None]
         skill_display = skill.jd_skill_name.strip() if skill.jd_skill_name else skill.jd_skill_id
         for task in tasks:
-            if task and (not task.description.strip() or not task.evidence_spans
-                         or any(not span.strip() for span in task.evidence_spans)):
-                raise ValueError("Task requires nonempty JD evidence and description")
-            task_key = (task.task_id or str(uuid5(NAMESPACE_URL, task.description))) if task else "inferred"
+            if task and (not task.evidence_spans or any(not span.strip() for span in task.evidence_spans)):
+                raise ValueError("Task requires nonempty JD evidence")
+            task_key = (task.task_id or task.evidence_id(skill.jd_skill_id)) if task else "inferred"
             key = f"{skill.jd_skill_id}:{task_key}"
             if key in requirements:
                 raise ValueError("Duplicate task identifiers")
             requirements[key] = {
                 "skill_id": skill.jd_skill_id,
-                "description": task.description if task else f"Đánh giá kiến thức thực hành {skill_display}",
+                "description": task.evidence_text if task else f"Đánh giá kiến thức thực hành {skill_display}",
                 "required_proficiency": task.required_level if task else skill.required_proficiency,
                 "inferred": task is None or task.level_basis != "EXPLICIT",
                 "has_task": task is not None,
                 "requirement_kind": task.requirement_kind if task else "UNSPECIFIED",
                 "jd_evidence_spans": task.evidence_spans if task else skill.jd_evidence_spans,
             }
+            if not task and skill.semantic_alignment != "MISSING" and verification_sources:
+                cv_spans = verified_spans(skill.cv_evidence_spans, verification_sources.cv)
+                if cv_spans:
+                    requirements[key]["cv_evidence_spans"] = cv_spans
     return requirements
 
 
@@ -288,8 +294,11 @@ class BlueprintBuilder:
         self.policy = policy or InterviewPolicy()
         self.cache = cache
 
-    def build(self, skills: list[InterviewSkill], opening: InterviewOpening | None = None) -> Blueprint:
-        requirements = requirements_for(skills)
+    def build(
+        self, skills: list[InterviewSkill], opening: InterviewOpening | None = None,
+        *, verification_sources: VerificationSources | None = None,
+    ) -> Blueprint:
+        requirements = requirements_for(skills, verification_sources)
         domain = blueprint_domain_context(opening)
         items = list(requirements.items())
         batches = [dict(items[index:index + BLUEPRINT_BATCH_SIZE])
@@ -382,6 +391,8 @@ class BlueprintBuilder:
             "depth_definitions": DEPTH_DEFINITIONS,
             "allow_extension_probes": self.policy.allow_extension_probes,
         }
+        if any(req.get("cv_evidence_spans") for req in requirements.values()):
+            payload["fallback_depth"] = self.policy.fallback_depth
         if domain:
             payload.update(domain)
         return payload
@@ -558,6 +569,7 @@ class BlueprintBuilder:
         reviewed = review(encode_context({
             "role_title": payload.get("role_title", ""),
             "jd_domain_summary": payload.get("jd_domain_summary", ""),
+            "fallback_depth": self.policy.fallback_depth,
             "entries": [{"requirement": payload["requirements"][key], "objective": obj,
                          "explicit_task_outcomes": payload["explicit_task_outcomes"].get(key, []),
                          "jd_outcomes": payload["jd_outcomes"].get(key, []),
@@ -847,6 +859,10 @@ class BlueprintBuilder:
     def _ground(self, objective: Objective, requirement: GroundedRequirement, *, reuse_saved: bool = False) -> None:
         if objective.skill_id != requirement["skill_id"]:
             raise ValueError("Blueprint changed the requirement skill")
+        if (reuse_saved and requirement["has_task"]
+                and objective.jd_evidence_spans == requirement["jd_evidence_spans"]):
+            # Older blueprints could ground their depth in the saved task paraphrase.
+            requirement = {**requirement, "description": objective.claim}
         objective.objective_id = str(uuid5(NAMESPACE_URL, objective.requirement_id))
         objective.claim = requirement["description"]
         objective.jd_evidence_spans = requirement["jd_evidence_spans"]

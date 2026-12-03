@@ -63,6 +63,7 @@ class JDRequirementSignature(dspy.Signature):
 
     Extract concrete job tasks for each skill into requirements[].tasks. Include exact
     JD evidence_spans, required_level, requirement_kind and level_basis for each task.
+    Choose verbatim excerpts specific to each task.
     Never infer proficiency from optional/nice-to-have wording. Task complexity and
     explicit expectations override years; seniority is only a fallback. If only a skill
     name is supplied, return tasks=[] rather than inventing responsibilities.

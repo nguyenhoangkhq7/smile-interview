@@ -112,8 +112,7 @@ public class AdminInterviewService {
     private static MatchingSkill matchingSkill(JsonNode entry) {
         var tasks = new ArrayList<MatchingTask>();
         for (var task : entry.path("job_tasks")) {
-            String description = text(task, "description");
-            if (description != null) tasks.add(new MatchingTask(description, text(task, "requirement_kind"),
+            if (task.isObject()) tasks.add(new MatchingTask(text(task, "requirement_kind"),
                     decimal(task, "required_level"), strings(task.path("evidence_spans"))));
         }
         String cvSkill = text(entry, "matched_cv_skill_name");

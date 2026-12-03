@@ -1,6 +1,15 @@
-"""Resolve formatting-only quote differences back to the original answer text."""
+"""Resolve formatting-only quote differences back to source text."""
 import re
 import unicodedata
+
+
+def verified_spans(spans: list[str], sources: dict[str, str]) -> list[str]:
+    matched = {}
+    for span in spans:
+        quote = sources.get(span)
+        if quote and quote.strip() and quote.split() == span.split():
+            matched[quote] = None
+    return list(matched)
 
 
 def evidence_passages(answer: str) -> list[str]:

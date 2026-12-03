@@ -1,7 +1,7 @@
 """Internal snapshots and public contracts for evidence interviewing V2."""
 from datetime import datetime
 from enum import Enum
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
@@ -19,6 +19,7 @@ class GroundedRequirement(TypedDict):
     has_task: bool
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
     jd_evidence_spans: list[str]
+    cv_evidence_spans: NotRequired[list[str]]
 
 
 class Mode(str, Enum):
@@ -490,6 +491,7 @@ class StartRequest(BaseModel):
 class BlueprintRequest(BaseModel):
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     opening: "InterviewOpening | None" = None
+    verification_sources: VerificationSources | None = None
 
 
 MAX_OPENING_SUMMARY_LENGTH = 2000
