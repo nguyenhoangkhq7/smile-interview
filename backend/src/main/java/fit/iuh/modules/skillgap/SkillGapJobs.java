@@ -166,10 +166,12 @@ public class SkillGapJobs {
     }
 
     void updateProgress(Claim job, Progress progress) {
+        var extraction = progress.extraction();
+        String snapshot = extraction != null && extraction.isObject() ? extraction.toString() : null;
         db.update("""
-            UPDATE skill_gap_jobs SET phase = ?, step = ?
+            UPDATE skill_gap_jobs SET phase = ?, step = ?, extraction_json = COALESCE(CAST(? AS jsonb), extraction_json)
             WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_until > clock_timestamp()
-            """, progress.phase().name(), progress.step(), job.id(), job.token());
+            """, progress.phase().name(), progress.step(), snapshot, job.id(), job.token());
     }
 
     @Transactional

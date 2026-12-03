@@ -23,7 +23,9 @@ public final class SkillGapDtos {
 
     public enum Phase { MATCHING, SKILL_GAPS }
 
-    public record Progress(Phase phase, String step) {}
+    public record Progress(Phase phase, String step, JsonNode extraction) {
+        public Progress(Phase phase, String step) { this(phase, step, null); }
+    }
 
     public static void removeLegacyTaskDescriptions(JsonNode skill) {
         if (skill instanceof ObjectNode object && object.path("job_tasks") instanceof ArrayNode tasks) {

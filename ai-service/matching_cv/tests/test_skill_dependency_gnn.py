@@ -350,3 +350,10 @@ def test_checkpoints_v1_bipartite_and_v2_dependency_both_load_and_predict():
         res_v4 = svc_v4.predict_graph(pyg)
         assert 0.0 <= res_v4.matching_score <= 1.0
         assert res_v4.model_version == "semantic-importance-dependency-gnn-v4"
+
+    v5_path = ckpt_dir / "paper_aligned_hybrid_gnn_v5_dep_metric.pt"
+    if v5_path.is_file():
+        svc_v5 = GNNInferenceService(checkpoint_path=str(v5_path))
+        res_v5 = svc_v5.predict_graph(pyg)
+        assert 0.0 <= res_v5.matching_score <= 1.0
+        assert res_v5.model_version == "dependency-metric-gnn-v5"

@@ -7,10 +7,40 @@ from typing import Optional, Protocol, Tuple
 
 from fastapi import UploadFile
 
-from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
+from app.analysis_progress import ExtractedSkillSnapshot
+from matching_cv.app.schemas.unified_skill_extraction import DocumentUnifiedResult, UnifiedExtractFileResponse
 from matching_cv.app.services.skill_postprocessor import skill_postprocessor
 
 logger = logging.getLogger(__name__)
+
+
+def extracted_skill_snapshots(document: DocumentUnifiedResult | None) -> list[ExtractedSkillSnapshot] | None:
+    if document is None or document.explicit is None:
+        return None
+
+    snapshots: list[ExtractedSkillSnapshot] = [
+        {
+            "skill_id": skill.skill_id,
+            "skill_name": next(iter(skill.surface_forms), skill.skill_id),
+            "type": skill.type,
+            "confidence": skill.confidence,
+            "evidence_spans": list(dict.fromkeys(item.sentence for item in skill.evidences if item.sentence.strip())),
+        }
+        for skill in document.explicit.skills
+    ]
+    snapshots.extend(
+        {
+            "skill_id": skill.skill_id,
+            "skill_name": skill.label,
+            "type": skill.type,
+            "confidence": skill.confidence,
+            "evidence_spans": list(dict.fromkeys(
+                item.inferred_from for item in skill.evidences if item.inferred_from.strip()
+            )),
+        }
+        for skill in document.validation.accepted_implicit_skills
+    )
+    return snapshots
 
 
 class ExtractionCache(Protocol):

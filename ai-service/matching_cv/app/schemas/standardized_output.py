@@ -117,9 +117,9 @@ class StandardizedPipelineOutput(BaseModel):
     match_score: Optional[float] = Field(
         default=None,
         description=(
-            "Actual output of a verified trained PaperAlignedHybridGNN checkpoint (the model's "
+            "Semantic similarity using a verified GNN checkpoint and task-conditioned SBERT evidence (the model's "
             "`matching_score`, scale documented in score_scale of the internal result). "
-            "Null until such a checkpoint exists. Never a heuristic or cosine average."
+            "Null until such a checkpoint exists. Task evidence contributes only for recognized joint requirements."
         ),
     )
     status: PublicStatus = Field(..., description="Why match_score is or is not present")

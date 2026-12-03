@@ -1,8 +1,10 @@
 package fit.iuh.modules.hr.controller;
 
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.hr.dto.HrAiRunDtos;
 import fit.iuh.modules.hr.dto.HrDtos.*;
 import fit.iuh.modules.hr.repository.HrCaseRepository;
+import fit.iuh.modules.hr.service.HrAiRunService;
 import fit.iuh.modules.hr.service.HrCaseService;
 import fit.iuh.modules.hr.service.HrComparisonService;
 import jakarta.validation.Valid;
@@ -21,6 +23,7 @@ public class HrCaseController {
     private final HrCaseRepository cases;
     private final HrCaseService reviews;
     private final HrComparisonService criteria;
+    private final HrAiRunService aiRuns;
 
     @GetMapping("/cases")
     public Page queue(@RequestParam(defaultValue = "ALL") QueueFilter filter,
@@ -31,6 +34,19 @@ public class HrCaseController {
 
     @GetMapping("/cases/{id}")
     public Detail detail(@PathVariable UUID id) { return reviews.detail(id); }
+
+    @GetMapping("/cases/{id}/ai-runs")
+    public HrAiRunDtos.Page aiRuns(@PathVariable UUID id,
+                                   @RequestParam(defaultValue = "ANALYSIS") HrAiRunDtos.Kind kind,
+                                   @RequestParam(defaultValue = "0") @Min(0) int page) {
+        return aiRuns.history(id, kind, page);
+    }
+
+    @GetMapping("/cases/{id}/ai-runs/{runId}")
+    public HrAiRunDtos.Result aiRun(@PathVariable UUID id, @PathVariable UUID runId,
+                                   @RequestParam(defaultValue = "ANALYSIS") HrAiRunDtos.Kind kind) {
+        return aiRuns.result(id, runId, kind);
+    }
 
     @PutMapping("/cases/{id}/findings")
     public Detail finding(@PathVariable UUID id, @Valid @RequestBody FindingInput input,

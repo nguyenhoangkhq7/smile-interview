@@ -77,9 +77,9 @@ class Settings(BaseSettings):
     SKILL_GAP_MIN_SOFT_MATCH: float = 0.60
 
     # Product flow (/api/v1/pipeline/analyze) matching_score calculation mode:
-    # - "skill_gap_readiness": transparent weighted readiness from Module 1+2 outputs (default)
-    # - "gnn": PaperAlignedHybridGNN regression score directly (research/benchmarking)
-    PRODUCT_MATCHING_SCORE_MODE: Literal["skill_gap_readiness", "gnn"] = "skill_gap_readiness"
+    # - "gnn": DepSim v5 SBERT+GNN dependency-aware semantic similarity metric (default)
+    # - "skill_gap_readiness": transparent weighted readiness from Module 1+2 outputs
+    PRODUCT_MATCHING_SCORE_MODE: Literal["skill_gap_readiness", "gnn"] = "gnn"
 
     # Production skill importance inference
     JSI_IMPORTANCE_ENABLED: bool = True

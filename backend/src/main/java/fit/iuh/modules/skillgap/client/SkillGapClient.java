@@ -118,7 +118,8 @@ public class SkillGapClient {
         for (String line; (line = reader.readLine()) != null;) {
             var event = json.readTree(line);
             if (event.has("phase")) {
-                onProgress.accept(new Progress(Phase.valueOf(event.path("phase").asText()), event.path("step").asText(null)));
+                onProgress.accept(new Progress(Phase.valueOf(event.path("phase").asText()),
+                        event.path("step").asText(null), event.get("extraction")));
             } else if (event.has("analysis_id")) {
                 return json.treeToValue(event, AnalyzeWithReportResponseDto.class);
             } else if (event.has("error")) {

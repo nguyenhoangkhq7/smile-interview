@@ -26,7 +26,14 @@ _OPTIMIZE = r"optimi[sz](?:e|es|ed|ing)|improv(?:e|es|ed|ing)|tun(?:e|es|ed|ing)
 _DEPLOY = r"deploy(?:s|ed|ing)?"
 _PRODUCTIONIZE = r"productioni[sz](?:e|es|ed|ing)"
 _MODELS = r"(?:(?:ml|machine[\s-]+learning)\s+)?models?"
+# A named relational engine qualifies the schema even when "database" is omitted.
+RELATIONAL_SCHEMA_DESIGN = (
+    r"(?:design(?:s|ed|ing)?|model(?:s|ed|led|ing|ling)?|creat(?:e|es|ed|ing))\s+"
+    r"(?:(?:the|a|an|our|new|normalized)\s+){0,3}"
+    r"(?:postgres(?:ql)?|mysql|mariadb|sqlite|sql\s+server|oracle|relational)\s+(?:database\s+)?schemas?"
+)
 SCHEMA_DESIGN_MENTION = (
+    rf"{RELATIONAL_SCHEMA_DESIGN}|"
     r"schema[\s-]+design|design(?:s|ed|ing)?\s+(?:[\w-]+\s+){0,7}(?:database|relational)\s+schemas?"
     r"|thiết\s+kế\s+(?:lược\s+đồ|schema)\s+(?:cơ\s+sở\s+dữ\s+liệu|csdl)"
 )

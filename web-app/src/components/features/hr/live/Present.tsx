@@ -13,6 +13,7 @@ export const findingLabels: Record<Finding, string> = {
 export const alignmentLabels: Record<string, string> = { MATCH: 'Tương đương', PARTIAL: 'Khớp một phần', MISSING: 'Thiếu kỹ năng tương ứng' };
 const stepLabels: Record<string, string> = {
   VALIDATE_INPUT: 'Kiểm tra CV/JD', EXTRACT_SKILLS: 'Đang trích xuất kỹ năng',
+  EXTRACTION_READY: 'Đã trích xuất kỹ năng',
   RETRIEVE_SKILLS: 'Đang tìm cặp kỹ năng', WEIGHT_REQUIREMENTS: 'Đang tính trọng số JD',
   BUILD_GRAPH: 'Đang dựng đồ thị', SCORE_MATCH: 'Đang tính độ khớp', ASSEMBLE_MATCH: 'Đang tổng hợp đối sánh',
   PREPARE_EVIDENCE: 'Đang chuẩn bị bằng chứng', ESTIMATE_PROFICIENCY: 'Đang ước tính năng lực',
