@@ -1,4 +1,5 @@
 import re
+from matching_cv.app.services.section_tagger import find_section_spans
 from typing import List, Optional, Tuple
 from pydantic import BaseModel
 from app.provider_routing import ProviderUnavailable
@@ -18,6 +19,20 @@ class JobBlockExtraction(BaseModel):
 
 class SpanMappingExtraction(BaseModel):
     span_mappings: List[SpanMapping]
+
+
+def named_project_passages(cv: str) -> dict[str, str]:
+    """Keep source-grounded project context separate from employment duration."""
+    projects = {}
+    for section in find_section_spans(cv):
+        if section.name != "projects":
+            continue
+        body = cv[section.start:section.end]
+        headings = list(re.finditer(r"(?m)^([^\s•*\-][^\n|]{1,90}?)\s+[–—|-]\s+[^\n]+", body))
+        for index, heading in enumerate(headings):
+            end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
+            projects[heading.group(1).strip()] = " ".join(body[heading.start():end].casefold().split())
+    return projects
 
 
 class ResumeSegmenter:

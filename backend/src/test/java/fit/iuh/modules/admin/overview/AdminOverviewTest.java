@@ -125,7 +125,7 @@ class AdminOverviewTest {
     private UUID session(UUID owner, OffsetDateTime started, String status, String roleTitle) {
         UUID id = UUID.randomUUID();
         db.update("""
-                INSERT INTO interview_sessions(id, user_id, status, role_title, created_at, started_at, ended_at)
+                INSERT INTO interview_sessions(id, standalone_user_id, status, role_title, created_at, started_at, ended_at)
                 VALUES (?,?,?,?,?,?,?)
                 """, id, owner, status, roleTitle, started,
                 "NOT_STARTED".equals(status) ? null : started,
@@ -136,10 +136,10 @@ class AdminOverviewTest {
     private void run(UUID session, String mode, String reason, String[][] assessments) {
         db.update("""
                 UPDATE interview_sessions
-                SET state_version = 1, interaction_mode = ?, termination_reason = ?,
-                    config_json = CAST(? AS jsonb), snapshot_json = '{}'::jsonb, public_json = '{}'::jsonb
+                SET state_version = 1, interaction_mode = ?, termination_reason = ?
                 WHERE id = ?
-                """, mode, reason, "{\"interaction_mode\":\"" + mode + "\"}", session);
+                """, mode, reason, session);
+        db.query("SELECT store_interview_payloads(?, '{}'::jsonb, '{}'::jsonb)", rs -> {}, session);
         for (String[] item : assessments) {
             db.update("""
                     INSERT INTO interview_objective_assessments(id, session_id, objective_code, skill_code, assessment, updated_at)
@@ -153,14 +153,18 @@ class AdminOverviewTest {
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
         db.update("""
-                INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title,gap_report_json,analyzed_at,created_at)
-                VALUES (?,?,'ACTIVE',?,?,'Profile','Platform Engineer','{}'::jsonb,?,?)
-                """, id, owner, resume, jd, at, at);
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title,created_at)
+                VALUES (?,'ACTIVE',?,?,'Profile','Platform Engineer',?)
+                """, id, resume, jd, at);
+        db.update("""
+                UPDATE application_profiles SET analysis_degraded=false, analysis_analyzed_at=?,
+                    analysis_runtime_revision=0 WHERE id=?
+                """, at, id);
         return id;
     }
 
     private void job(UUID owner, UUID profile, String status) {
-        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status,created_at) VALUES (?,?,?,?,?,?)",
-                UUID.randomUUID(), profile, owner, "fixture", status, today);
+        db.update("INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status,created_at) VALUES (?,?,?,?,?)",
+                UUID.randomUUID(), profile, "fixture", status, today);
     }
 }

@@ -7,14 +7,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.blueprint_scope import source_target
+from adaptive_questioning.evidence.blueprint_scope import assessable_task_outcomes, source_target
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from skill_gap.domain.enums import SkillType
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import DSPyLLMClient
-from skill_gap.domain.models import ExtractedJDSkill, JDParserOutput, MatchResult
+from skill_gap.domain.models import ExtractedJDSkill, JD_DUTIES_SKILL_ID, JDParserOutput, MatchResult
 from skill_gap.api.schemas import AnalyzeWithReportResponse
 from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
 from skill_gap.services.jd_source_coverage import JDSourceAudit, source_blocks, validate_source_outcomes
@@ -28,12 +28,15 @@ MONITOR = "Monitor service availability"
 
 
 class SourceAuditClient:
-    supports_jd_coverage = True
+    supports_jd_coverage = DSPyLLMClient.supports_jd_coverage
 
-    def __init__(self, outcomes, *, repair=True):
+    def __init__(self, outcomes, *, repair=True, task_quote=DIAGNOSE, parser_task=True):
         self.outcomes = outcomes
         self.repair = repair
+        self.task_quote = task_quote
+        self.parser_task = parser_task
         self.requests = []
+        self.corrections = []
 
     def complete(self, prompt, schema):
         if schema is JobBlockExtraction:
@@ -41,11 +44,13 @@ class SourceAuditClient:
         if schema is JDParserOutput:
             return schema.model_validate({"requirements": [{
                 "jd_skill_id": SKILL_ID, "required_level": 3.0, "reasoning": "Incident diagnosis",
-                "tasks": [{"required_level": 3.0, "evidence_spans": [DIAGNOSE]}],
+                "tasks": [{"required_level": 3.0, "evidence_spans": [self.task_quote]}] if self.parser_task else [],
             }]})
         assert schema is JDSourceAudit
-        blocks = json.loads(prompt.split("Data:\n", 1)[1])["blocks"]
+        data = json.loads(prompt.split("Data:\n", 1)[1])
+        blocks = data["blocks"]
         self.requests.append([block["text"] for block in blocks])
+        self.corrections.append(data["corrections"])
         lm = dspy.utils.DummyLM([{"result": {"blocks": [self.review(block) for block in blocks]}}])
         lm.adapter = dspy.JSONAdapter()
         adapter = object.__new__(DSPyLLMClient)
@@ -66,19 +71,29 @@ def parse_jd(outcomes, *, repair=True, other_task=None):
     jd = f"Example Company\n\nResponsibilities:\n- {task_text}"
     if other_task:
         jd += f"\n- {other_task}"
-    skill = ExtractedJDSkill(skill_id=SKILL_ID, type=SkillType.EXPLICIT, confidence=1, evidence_spans=[DIAGNOSE])
     client = SourceAuditClient(outcomes, repair=repair)
+    return jd, task_text, client.requests, analyze_jd(jd, client)
+
+
+def analyze_jd(jd, client):
+    public, = analyzed_skills(jd, client)
+    return public
+
+
+def analyzed_skills(jd, client, *, skill_name="Incident response"):
+    skill = ExtractedJDSkill(
+        skill_id=SKILL_ID, skill_name=skill_name, type=SkillType.EXPLICIT, confidence=1,
+        evidence_spans=[client.task_quote],
+    )
     match = MatchResult(jd_skill_id=SKILL_ID, w_j=1, matched_cv_skill_id="none", soft_match=0)
     gaps, report = SkillGapOrchestrator(client, AppConfig()).run_pipeline_with_report(
         "", jd, [], [skill], [match],
     )
     result = AnalyzeWithReportResponse(analysis_id="integration", skills=gaps, report=report).model_dump(mode="json")
-    public, = result["skills"]
-    return jd, task_text, client.requests, public
+    return result["skills"]
 
 
-def review_verdict(outcomes):
-    modes = ["DEBUGGING", "TECHNICAL_EXPLANATION"]
+def review_verdict(outcomes, modes):
     return {"entry": 1, "coverage_ok": True, "correction": "", "criteria": [
         {"criterion": index, "source": quote, "required_depth": 3 if index == 1 else 2,
          "allowed_modes": [mode], "target_ok": True, "anchors_ok": True, "correction": "",
@@ -88,24 +103,23 @@ def review_verdict(outcomes):
                     for index in range(1, len(outcomes) + 1)]}
 
 
-def source_lm(requirement_id, outcomes):
-    modes = ["DEBUGGING", "TECHNICAL_EXPLANATION"]
-    targets = [source_target(quote) for quote in outcomes]
+def source_lm(requirement_id, outcomes, modes=None, *, split_minima=False, reviewed_modes=None, verdict=None):
+    modes = modes or ["DEBUGGING", *(["TECHNICAL_EXPLANATION"] * (len(outcomes) - 1))]
+    minimum = {"requirement_id": requirement_id, "depth": 3, "depth_rationale": "Phân tích sự cố.",
+               "outcomes": [
+                   {"action": "Yêu cầu dùng bản sao lưu", "evidence": "Phải dùng bản sao lưu.",
+                    "source": quote, "modes": [mode]}
+                   for quote, mode in zip(outcomes, modes, strict=True)
+               ]}
+    minima = [{**minimum, "outcomes": [outcome]} for outcome in minimum["outcomes"]] if split_minima else [minimum]
     lm = dspy.utils.DummyLM([
-        {"minima": [{"requirement_id": requirement_id, "depth": 3, "depth_rationale": "Phân tích sự cố.",
-                     "outcomes": [
-                         {"action": "Yêu cầu dùng bản sao lưu", "evidence": "Phải dùng bản sao lưu.",
-                          "source": quote, "modes": [mode]}
-                         for quote, mode in zip(outcomes, modes, strict=True)]}]},
+        {"minima": minima},
         {"rubrics": [{"requirement_id": requirement_id, "anchors": [
-            {"below_target": "Chưa xác định nguyên nhân.", "above_target": "So sánh căn cứ."},
-            {"below_target": "Chưa xác nhận đã khôi phục.", "above_target": "Xác nhận thêm một trường hợp biên."},
+            {"below_target": f"Chưa thể hiện yêu cầu {index}.",
+             "above_target": f"Giải thích căn cứ và kiểm tra trường hợp biên cho yêu cầu {index}."}
+            for index in range(1, len(outcomes) + 1)
         ]}]},
-        {"entries": [{"entry": 1, "criteria": [
-            {"criterion": index, "target_segments": [target], "evidence_segments": []}
-            for index, target in enumerate(targets, 1)
-        ]}]},
-        {"entries": [review_verdict(outcomes)]},
+        {"entries": [verdict or review_verdict(outcomes, reviewed_modes or modes)]},
     ])
     lm.adapter = dspy.JSONAdapter()
     return lm
@@ -119,6 +133,70 @@ def run_blueprint(skill, jd_sources, lm):
         return client.post("/api/v2/interview/blueprint", json={
             "skills": [skill], "verification_sources": {"jd": jd_sources},
         })
+
+
+@pytest.mark.parametrize("intro", [
+    "We are hiring an intern for a sample scheduling app.",
+    "Chúng tôi đang tìm kiếm thực tập sinh cho ứng dụng đặt lịch.",
+])
+def test_blueprint_skips_stored_hiring_intro_and_grounds_unsupported_coding_mode(intro):
+    duty = "Assist with maintaining the application's features under guidance."
+    source = f"{intro} {duty}"
+    skill = {
+        "jd_skill_id": "maintenance",
+        "required_proficiency": 2,
+        "jd_task_coverage": "VERIFIED",
+        "job_tasks": [{
+            "task_id": "assist", "required_level": 2, "level_basis": "INFERRED",
+            "evidence_spans": [source], "source_outcomes": [intro, duty], "source_start": 0,
+        }],
+    }
+    lm = source_lm("maintenance:assist", [duty], ["CODING"], reviewed_modes=["TECHNICAL_EXPLANATION"])
+    response = run_blueprint(skill, {source: source}, lm)
+
+    assert response.status_code == 200, response.text
+    objective, = response.json()["objectives"]
+    criterion, = objective["criteria"]
+    assert objective["claim"] == criterion["description"] == duty
+    assert criterion["at_target"] == source_target(duty)
+    assert objective["jd_evidence_spans"] == [source]
+    assert [item["mode"] for item in objective["suitable_modes"]] == ["TECHNICAL_EXPLANATION"]
+
+
+@pytest.mark.parametrize("qualification", [
+    "We are looking for knowledge of SQL.",
+    "We are hiring an intern who can maintain SQL databases.",
+    "Chúng tôi đang tuyển dụng thực tập sinh có kiến thức về SQL.",
+])
+def test_blueprint_keeps_qualifications_in_hiring_language(qualification):
+    outcomes = [qualification, "Assist with maintaining a sample web application."]
+    assert assessable_task_outcomes(outcomes) == outcomes
+
+
+def test_review_cannot_rewrite_exact_source_targets():
+    duty = "Test the sample app, fix any defects and record the results."
+    modes = ["TECHNICAL_EXPLANATION"]
+    skill = {
+        "jd_skill_id": "maintenance",
+        "required_proficiency": 2,
+        "jd_task_coverage": "VERIFIED",
+        "job_tasks": [{
+            "task_id": "test", "required_level": 2, "level_basis": "INFERRED",
+            "evidence_spans": [duty], "source_outcomes": [duty], "source_start": 0,
+        }],
+    }
+    verdict = review_verdict([duty], modes)
+    verdict.update(coverage_ok=False, correction="Split the locked criterion into three.", outcomes=[])
+    verdict["criteria"][0].update(target_ok=False, conditions=[])
+    lm = source_lm("maintenance:test", [duty], modes, verdict=verdict)
+
+    response = run_blueprint(skill, {duty: duty}, lm)
+
+    assert response.status_code == 200, response.text
+    objective, = response.json()["objectives"]
+    criterion, = objective["criteria"]
+    assert criterion["description"] == duty
+    assert criterion["at_target"] == source_target(duty)
 
 
 @pytest.mark.parametrize("backup_required", [False, True])
@@ -143,12 +221,21 @@ def test_jd_to_blueprint_keeps_both_outcomes_and_only_jd_conditions(backup_requi
     assert all(item["at_target"] == item["expected_evidence"] for item in criteria)
     assert (BACKUP in criteria[1]["at_target"]) == backup_required
     assert all("Phải dùng bản sao lưu" not in item["at_target"] for item in criteria)
-    assert len(lm.history) == 4
+    assert len(lm.history) == 3
 
 
 def test_unresolved_jd_task_does_not_turn_into_a_generic_blueprint():
-    _, task_text, requests, skill = parse_jd([DIAGNOSE, CONFIRM], repair=False, other_task=MONITOR)
-    assert requests == [["Example Company", task_text, MONITOR], [task_text]]
+    class OmittingClient(SourceAuditClient):
+        def complete(self, prompt, schema):
+            result = super().complete(prompt, schema)
+            if schema is JDSourceAudit:
+                return result.model_copy(update={"blocks": [block for block in result.blocks if block.kind == "TASK"]})
+            return result
+
+    unclassified = "Ownership of service reliability."
+    client = OmittingClient([MONITOR], task_quote=MONITOR)
+    skill = analyze_jd(f"{unclassified}\n- {MONITOR}", client)
+    assert client.requests == [[unclassified, MONITOR], [unclassified]]
     assert skill["jd_task_coverage"] == "INCOMPLETE"
     verified, = skill["job_tasks"]
     assert verified["source_outcomes"] == [MONITOR]
@@ -211,3 +298,143 @@ def test_line_wrap_preserves_an_action_and_its_optional_section():
     assert block.text == task and block.start == jd.index(task)
     assert block.kind == "OPTIONAL"
     validate_source_outcomes(block.text, [DIAGNOSE, CONFIRM])
+
+
+class RepairingSourceAuditClient(SourceAuditClient):
+    def __init__(self, outcomes, rejected, **options):
+        super().__init__(outcomes, **options)
+        self.rejected = rejected
+
+    def review(self, block):
+        review = {"start": block["start"], "kind": "TASK", "skill_id": SKILL_ID, "outcomes": self.outcomes}
+        return review | self.rejected if len(self.requests) == 1 else review
+
+
+def assert_blueprint_covers(skill, task_text, outcomes, *, modes=None, split_minima=False, reviewed_modes=None):
+    assert skill["jd_task_coverage"] == "VERIFIED"
+    task, = skill["job_tasks"]
+    assert task["evidence_spans"] == [task_text]
+    assert task["source_outcomes"] == outcomes
+    lm = source_lm(f"{skill['jd_skill_id']}:{task['task_id']}", outcomes, modes=modes,
+                   split_minima=split_minima, reviewed_modes=reviewed_modes)
+    response = run_blueprint(skill, {task_text: task_text}, lm)
+    assert response.status_code == 200, response.text
+    objective, = response.json()["objectives"]
+    assert objective["jd_evidence_spans"] == [task_text]
+    assert [criterion["description"] for criterion in objective["criteria"]] == outcomes
+    assert [criterion["at_target"] for criterion in objective["criteria"]] == list(map(source_target, outcomes))
+    return objective
+
+
+@pytest.mark.parametrize(("section", "task", "parser_task"), [
+    ("Required qualifications", "Ensure compliance with SOC 2.", False),
+    ("Responsibilities", "Quarterly SOC 2 attestation ownership.", False),
+    ("Required qualifications", "Quarterly SOC 2 attestation ownership.", True),
+])
+def test_jd_to_blueprint_repairs_a_misclassified_responsibility(section, task, parser_task):
+    client = RepairingSourceAuditClient(
+        [task], {"kind": "CONTEXT", "outcomes": []}, task_quote=task, parser_task=parser_task,
+    )
+    skill = analyze_jd(f"{section}:\n- {task}", client)
+    assert client.requests == [[task], [task]]
+    assert "Actionable JD block" in next(iter(client.corrections[1].values()))
+    assert_blueprint_covers(skill, task, [task], modes=["TECHNICAL_EXPLANATION"])
+
+
+@pytest.mark.parametrize(("indent", "separate_qualifiers"), [("  ", False), ("  ", True), ("", True)])
+def test_jd_to_blueprint_keeps_nested_constraints_and_a_nested_action(indent, separate_qualifiers):
+    constrained = f"{DIAGNOSE}:\n{indent}- using the on-call logs\n{indent}- within 30 minutes"
+    task = f"{constrained}\n  - {CONFIRM}"
+    outcomes = [constrained, CONFIRM]
+    rejected = (
+        [f"{DIAGNOSE}:", "- using the on-call logs", "- within 30 minutes", CONFIRM]
+        if separate_qualifiers else [DIAGNOSE, CONFIRM]
+    )
+    client = RepairingSourceAuditClient(outcomes, {"outcomes": rejected})
+    skill = analyze_jd(f"Responsibilities:\n- {task}", client)
+    assert client.requests == [[task], [task]]
+    assert_blueprint_covers(skill, task, outcomes)
+
+
+def test_jd_to_blueprint_covers_more_than_five_actions_and_preserves_alternatives():
+    outcomes = [
+        DIAGNOSE, CONFIRM, MONITOR, "Report outage duration",
+        "Document the recovery in the ticket or the incident log", "Verify that alerts reach the on-call team",
+    ]
+    task = f"{'; '.join(outcomes[:-1])} and {outcomes[-1]}"
+    client = RepairingSourceAuditClient(outcomes, {"outcomes": [task]})
+    skill = analyze_jd(f"Responsibilities:\n- {task}", client)
+    assert client.requests == [[task], [task]]
+    assert "independently stated action" in next(iter(client.corrections[1].values()))
+    assert_blueprint_covers(skill, task, outcomes)
+
+
+def test_source_outcomes_separate_design_and_testing_and_keep_shared_objects():
+    tasks = ["Design APIs", "write integration tests"]
+    source = " and ".join(tasks)
+    with pytest.raises(ValueError, match="independently stated action"):
+        validate_source_outcomes(source, [source])
+    validate_source_outcomes(source, tasks)
+    shared_object = "Design, review, and maintain APIs"
+    validate_source_outcomes(shared_object, [shared_object])
+    examples = "Define the testing process, including instruction files, reusable prompts and review gates."
+    validate_source_outcomes(examples, [examples])
+    with pytest.raises(ValueError, match="including"):
+        validate_source_outcomes(examples, [examples.split(" and ")[0], "review gates."])
+    plans = "Review requirements and write clear test cases and test plans."
+    validate_source_outcomes(plans, ["Review requirements", "write clear test cases and test plans."])
+    with pytest.raises(ValueError, match="coordinated objects"):
+        validate_source_outcomes(plans, ["Review requirements", "write clear test cases", "test plans."])
+
+
+@pytest.mark.parametrize(("returned_skill", "parser_task"), [("Database validation", False), (None, True)])
+def test_jd_to_blueprint_resolves_skill_aliases_and_unique_grounded_candidates(returned_skill, parser_task):
+    task = "Validate application data using SQL queries"
+    client = RepairingSourceAuditClient(
+        [task], {}, task_quote=task if parser_task else "SQL databases", parser_task=parser_task,
+    )
+    client.review = lambda block: {
+        "start": block["start"], "kind": "TASK", "skill_id": returned_skill, "outcomes": [task],
+    }
+    skill, = analyzed_skills(f"Responsibilities:\n- {task}", client, skill_name="Database validation")
+    assert skill["jd_skill_id"] == SKILL_ID
+    assert_blueprint_covers(skill, task, [task], modes=["TECHNICAL_EXPLANATION"])
+
+
+def test_unmapped_task_reaches_blueprint_as_a_source_backed_duty():
+    task = "Validate application data using SQL queries"
+    client = RepairingSourceAuditClient([task], {}, task_quote=DIAGNOSE, parser_task=False)
+    client.review = lambda block: {
+        "start": block["start"], "kind": "TASK", "skill_id": None, "outcomes": [task],
+    }
+    original, duties = analyzed_skills(f"Responsibilities:\n- {task}", client)
+    assert original["job_tasks"] == []
+    assert duties["jd_skill_id"] == JD_DUTIES_SKILL_ID
+    assert_blueprint_covers(duties, task, [task], modes=["TECHNICAL_EXPLANATION"])
+
+
+def test_jd_to_blueprint_recovers_labeled_children_with_six_source_outcomes():
+    title = "Service Reliability"
+    outcomes = [
+        f"{title}\n  - Failure analysis: Diagnose the service failure",
+        "confirm that service is restored",
+        "Operational follow-up: Monitor service availability",
+        "report outage duration",
+        "Documentation: Document the recovery in the ticket or the incident log",
+        "verify that alerts reach the on-call team within 30 minutes.",
+    ]
+    task = f"{outcomes[0]} and {outcomes[1]};\n  - {outcomes[2]} and {outcomes[3]};\n  - {outcomes[4]} and {outcomes[5]}"
+    client = RepairingSourceAuditClient(outcomes, {}, task_quote=DIAGNOSE)
+    client.review = lambda block: {
+        "start": block["start"], "kind": "TASK", "skill_id": SKILL_ID,
+        "outcomes": [DIAGNOSE, MONITOR, "Document the recovery in the ticket or the incident log"],
+    }
+    skill = analyze_jd(f"Responsibilities:\n- {task}", client)
+    assert client.requests == [[task], [task]]
+    modes = ["DEBUGGING", "DEBUGGING", *["TECHNICAL_EXPLANATION"] * 4]
+    reviewed = ["DEBUGGING", *["TECHNICAL_EXPLANATION"] * 5]
+    objective = assert_blueprint_covers(skill, task, outcomes, modes=modes, split_minima=True, reviewed_modes=reviewed)
+    assert objective["suitable_modes"] == [
+        {"mode": "DEBUGGING", "criterion_indices": [0]},
+        {"mode": "TECHNICAL_EXPLANATION", "criterion_indices": [1, 2, 3, 4, 5]},
+    ]

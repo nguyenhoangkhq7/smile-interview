@@ -56,7 +56,10 @@ public class PushSubscriptions {
         }
         boolean finished = false;
         if (body.jobId() != null) {
-            finished = db.query("SELECT status FROM skill_gap_jobs WHERE id=? AND owner_id=? FOR UPDATE",
+            finished = db.query("""
+                    SELECT status FROM skill_gap_jobs
+                    WHERE id=? AND application_profile_owner(application_profile_id)=? FOR UPDATE
+                    """,
                     (rs,n) -> rs.getString(1).equals("SUCCEEDED"), body.jobId(), user.getId())
                     .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found"));
         }

@@ -118,7 +118,8 @@ public class CompetencyProjection {
         if (profileSkills != null) {
             for (ProfileSkill skill : profileSkills) {
                 double weight = skill.getImportanceWeight() == null ? 0.5 : skill.getImportanceWeight().doubleValue();
-                baseline.put(skill.getSkillCode(), new BaselineSkill(skill.getSkillCode(), skill.getSemanticAlignment(), weight));
+                String alignment = skill.getSemanticAlignment() == null ? "MISSING" : skill.getSemanticAlignment().name();
+                baseline.put(skill.getSkillCode(), new BaselineSkill(skill.getSkillCode(), alignment, weight));
             }
         }
         Map<String, ObjectiveState> objectives = new LinkedHashMap<>();

@@ -55,7 +55,12 @@ def _strip_degree_prefix(value: str) -> str:
     cleaned = normalize(value)
     cleaned = _DEGREE_PREFIX_RE.sub("", cleaned).strip(" :-–—")
     cleaned = re.sub(r"^(?:chuyên\s+ngành|ngành)\s+", "", cleaned).strip()
-    return cleaned
+    return {
+        "công nghệ thông tin": "information technology",
+        "kỹ thuật phần mềm": "software engineering",
+        "công nghệ phần mềm": "software engineering",
+        "khoa học máy tính": "computer science",
+    }.get(cleaned, cleaned)
 
 
 def _has_past_graduation_year(quote: str) -> bool:

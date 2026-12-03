@@ -23,8 +23,8 @@ class CompetencyProjectionTest {
 
     CompetencyProjectionTest() {
         skills = List.of(
-                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MISSING").build(),
-                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment("MATCH").build()
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(AnalysisEnums.SemanticAlignment.MISSING).build(),
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment(AnalysisEnums.SemanticAlignment.MATCH).build()
         );
         profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(definition("sql"), definition("java")))).toString());
     }
@@ -109,7 +109,7 @@ class CompetencyProjectionTest {
         var evidence = criterion.evidence().getFirst();
         assertThat(evidence.source().sessionId()).isEqualTo(first.session().getId().toString());
         assertThat(evidence.responseExcerpt()).isEqualTo("EXPLAIN ANALYZE");
-        assertThat(skills.getFirst().getSemanticAlignment()).isEqualTo("MISSING");
+        assertThat(skills.getFirst().getSemanticAlignment()).isEqualTo(AnalysisEnums.SemanticAlignment.MISSING);
         assertThat(result.skills().stream().filter(s -> AT.equals(s.assessment())).count()).isEqualTo(1);
     }
 
@@ -274,9 +274,9 @@ class CompetencyProjectionTest {
 
     @Test void practiceSessionsAreIsolatedAndTimelineTracksWeightedProgression() {
         skills = List.of(
-                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MISSING")
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(AnalysisEnums.SemanticAlignment.MISSING)
                         .importanceWeight(new BigDecimal("0.9")).build(),
-                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment("MATCH")
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment(AnalysisEnums.SemanticAlignment.MATCH)
                         .importanceWeight(new BigDecimal("0.4")).build()
         );
         var practice = attempt(1, Map.of("sql", AT), "P1");

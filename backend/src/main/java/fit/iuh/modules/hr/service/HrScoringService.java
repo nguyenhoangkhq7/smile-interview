@@ -64,7 +64,10 @@ public class HrScoringService {
         return new Interview(latest.attempt(), latest.score(), met, total, cases.interviewEvidence(latest.id()));
     }
 
-    public JsonNode report(CaseRow row) { return json.read(row.report() == null ? "{}" : row.report()); }
+    public JsonNode report(CaseRow row) {
+        var node = rubric.reconstructReportNode(row.item().id());
+        return node == null ? json.read("{}") : node;
+    }
 
     private static List<String> strings(JsonNode value) {
         return StreamSupport.stream(value.spliterator(), false)

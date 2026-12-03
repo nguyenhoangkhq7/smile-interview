@@ -37,13 +37,13 @@ class AdminQueueHttpTest {
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
         db.update("""
-                INSERT INTO application_profiles(id,user_id,status,resume_id,jd_id,title,role_title)
-                VALUES (?,?,'DRAFT',?,?,'Platform Profile','Platform Engineer')
-                """, profile, owner, resume, jd);
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,'DRAFT',?,?,'Platform Profile','Platform Engineer')
+                """, profile, resume, jd);
         db.update("""
-                INSERT INTO skill_gap_jobs(id,application_profile_id,owner_id,input_key,status,claim_token,created_at)
-                VALUES (?,?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,?,'same','RUNNING',?,now())
-                """, old, profile, owner, latest, profile, owner, claim);
+                INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status,claim_token,created_at)
+                VALUES (?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,'same','RUNNING',?,now())
+                """, old, profile, latest, profile, claim);
 
         String path = "/api/v1/admin/queue/jobs";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

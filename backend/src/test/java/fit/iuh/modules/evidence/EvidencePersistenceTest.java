@@ -69,6 +69,10 @@ class EvidencePersistenceTest {
         assertThat(commands.findBySessionIdAndRequestId(sessionId, command.requestId())).isPresent();
         assertThat(turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(sessionId)).hasSize(1);
         assertThat(assessments.findBySessionId(sessionId)).hasSize(1);
+        JsonNode newer = store.commit(input(2, UUID.randomUUID()));
+        assertThat(newer.path("state_version").asLong()).isEqualTo(3);
+        assertThat(store.commit(command)).isEqualTo(response);
+        assertThat(json.read(sessions.findById(sessionId).orElseThrow().getPublicJson())).isEqualTo(newer);
     }
 
     @Test void acceptedAnswerSurvivesReloadRetryAndAnExpiredWorkerLease() {
@@ -101,8 +105,7 @@ class EvidencePersistenceTest {
         var session = sessions.findById(sessionId).orElseThrow();
         var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(session.getSnapshotJson());
         snapshot.put("deadline_at", at.toString());
-        session.setSnapshotJson(snapshot.toString());
-        sessions.saveAndFlush(session);
+        sessions.storePayloads(sessionId, snapshot.toString(), null);
     }
 
     @Test void workerGradesTheSavedAnswerWithoutAnotherBrowserRequest() {

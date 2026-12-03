@@ -6,8 +6,10 @@ import { useAuthStore } from '@/store/authStore';
 export type DocumentField = 'cv' | 'jd';
 
 export function documentUploadError(error: unknown) {
-  if (!isAxiosError<{ field?: DocumentField; message?: string }>(error) || error.response?.status !== 422) return null;
-  const { field, message } = error.response.data ?? {};
+  if (!isAxiosError<{ field?: DocumentField; message?: string; errorCode?: string }>(error) || !error.response) return null;
+  const { status, data } = error.response;
+  const { field, message, errorCode } = data ?? {};
+  if (status !== 422 && !(status === 503 && errorCode === 'DOCUMENT_CLASSIFICATION_UNAVAILABLE')) return null;
   return (field === 'cv' || field === 'jd') && message ? { field, message } : null;
 }
 

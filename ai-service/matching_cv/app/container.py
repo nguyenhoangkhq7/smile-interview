@@ -117,7 +117,7 @@ async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score:
         output.dependency_summary = matching.dependency_summary
     return MatchedDocuments(
         cv_text=context.cv_text,
-        jd_text=context.jd_text,
+        jd_text=jd_text,
         output=output,
         matching_score=score,
     )

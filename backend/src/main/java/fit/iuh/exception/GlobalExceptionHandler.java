@@ -25,7 +25,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DocumentValidationException.class)
     public ResponseEntity<java.util.Map<String, String>> handleDocumentValidation(DocumentValidationException ex) {
-        return ResponseEntity.unprocessableEntity().body(java.util.Map.of(
+        return ResponseEntity.status(ex.getStatus()).body(java.util.Map.of(
                 "field", ex.getField(), "errorCode", ex.getErrorCode(), "message", ex.getMessage()));
     }
 

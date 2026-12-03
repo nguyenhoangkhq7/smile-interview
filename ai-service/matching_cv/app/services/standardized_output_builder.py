@@ -898,7 +898,7 @@ class _SkillFields(TypedDict):
     skill_id: str
     skill_name: Optional[str]
     type: SkillType
-    confidence: float
+    confidence: Optional[float]
     evidence_spans: list[str]
 
 
@@ -907,7 +907,7 @@ def _skill_fields(skill: ProficiencySkill) -> _SkillFields:
         "skill_id": skill.skill_id,
         "skill_name": skill.skill_name,
         "type": SkillType(skill.type),
-        "confidence": skill.confidence if skill.confidence is not None else 0.0,
+        "confidence": skill.confidence,
         "evidence_spans": skill.evidence_spans,
     }
 

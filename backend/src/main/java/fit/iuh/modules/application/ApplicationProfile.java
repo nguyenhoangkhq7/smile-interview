@@ -4,16 +4,15 @@ import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.ColumnTransformer;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.Formula;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate
 @Table(name = "application_profiles")
 @Getter
 @Setter
@@ -23,7 +22,7 @@ public class ApplicationProfile {
     @Id
     private UUID id;
 
-    @Column(name = "user_id", nullable = false)
+    @Formula("resume_owner(resume_id)")
     private UUID userId;
 
     @Column(name = "title", nullable = false, length = 200)
@@ -43,12 +42,6 @@ public class ApplicationProfile {
     @JoinColumn(name = "jd_id", nullable = false)
     private JobDescription jobDescription;
 
-    @Column(name = "matching_score", precision = 5, scale = 4)
-    private BigDecimal matchingScore;
-
-    @Column(name = "analysis_degraded", nullable = false)
-    private boolean analysisDegraded;
-
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_ACTIVE = "ACTIVE";
 
@@ -56,29 +49,15 @@ public class ApplicationProfile {
     @Column(name = "status", nullable = false, length = 16)
     private String status = STATUS_ACTIVE;
 
-    @Column(name = "input_key", length = 64)
-    private String inputKey;
-
-    @Column(name = "runtime_revision", nullable = false)
-    private long runtimeRevision;
-
-    @Column(name = "analyzed_at")
-    private Instant analyzedAt;
-
-    /** Null until the analysis of a DRAFT profile completes. */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "gap_report_json", columnDefinition = "jsonb")
-    private String gapReportJson;
+    @Embedded
+    private ProfileAnalysisReport analysisReport;
 
     @Transient
     public boolean isDraft() {
         return STATUS_DRAFT.equals(status);
     }
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "blueprint_json", columnDefinition = "jsonb")
-    @ColumnTransformer(read = "rewrite_blueprint_evidence(blueprint_json, true)",
-            write = "rewrite_blueprint_evidence(CAST(? AS jsonb), false)")
+    @Formula("cast(read_profile_blueprint(id) as text)")
     private String blueprintJson;
 
     @Column(name = "created_at", nullable = false)

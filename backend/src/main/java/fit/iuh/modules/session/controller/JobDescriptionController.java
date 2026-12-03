@@ -75,13 +75,7 @@ public class JobDescriptionController {
         String title = file.getOriginalFilename() != null ? file.getOriginalFilename() : "JD.pdf";
         String fileUrl;
 
-        try {
-            String s3Key = "jds/" + userId + "/" + System.currentTimeMillis() + "_" + title;
-            fileUrl = s3StorageService.uploadFile(s3Key, file.getBytes(), file.getContentType());
-        } catch (Exception e) {
-            log.warn("[JobDescriptionController] S3 upload skipped or failed: {}", e.getMessage());
-            fileUrl = "/uploads/jds/" + title;
-        }
+        fileUrl = s3StorageService.storeDocument(userId, false, file);
 
         JobDescription jd = JobDescription.builder()
                 .id(UUID.randomUUID())

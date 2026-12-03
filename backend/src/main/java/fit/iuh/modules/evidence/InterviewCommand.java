@@ -2,8 +2,7 @@ package fit.iuh.modules.evidence;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.Formula;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -27,8 +26,10 @@ public class InterviewCommand {
     @Column(name = "request_hash", length = 64, nullable = false)
     private String requestHash;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "response_json", columnDefinition = "jsonb", nullable = false)
+    @Column(name = "response_payload_id", nullable = false)
+    private Long responsePayloadId;
+
+    @Formula("cast(read_relational_payload(response_payload_id) as text)")
     private String responseJson;
 
     @Column(name = "created_at", nullable = false)

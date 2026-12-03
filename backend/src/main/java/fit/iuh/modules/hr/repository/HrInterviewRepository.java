@@ -31,17 +31,16 @@ public class HrInterviewRepository {
         return db.query("""
             SELECT u.username, p.role_title, s.id, s.attempt_number, s.session_purpose, s.status,
                    s.state_version, s.started_at, s.ended_at, s.submission_status
-            FROM hr_submissions h
-            JOIN application_profiles p ON p.id = h.profile_id AND p.deleted_at IS NULL
-            JOIN users u ON u.id = p.user_id
+            FROM application_profiles p
+            JOIN users u ON u.id = resume_owner(p.resume_id)
             LEFT JOIN LATERAL (
                 SELECT id, attempt_number, session_purpose, status, state_version, started_at, ended_at,
-                       public_json #>> '{submission,status}' AS submission_status
+                       read_relational_member_text(public_payload_id, ARRAY['submission', 'status']) AS submission_status
                 FROM interview_sessions
                 WHERE application_profile_id = p.id AND status <> 'NOT_STARTED'
                 ORDER BY attempt_number DESC LIMIT 1
             ) s ON true
-            WHERE h.profile_id = ? AND h.withdrawn_at IS NULL
+            WHERE p.id = ? AND p.deleted_at IS NULL AND p.hr_withdrawn_at IS NULL
             """, (rs, index) -> {
             UUID id = rs.getObject("id", UUID.class);
             var session = id == null ? null : new SessionHead(id, rs.getInt("attempt_number"),
@@ -53,7 +52,8 @@ public class HrInterviewRepository {
     }
 
     public String publicState(UUID sessionId) {
-        return db.queryForObject("SELECT public_json::text FROM interview_sessions WHERE id = ?", String.class, sessionId);
+        return db.queryForObject("SELECT read_relational_payload(public_payload_id)::text FROM interview_sessions WHERE id = ?",
+                String.class, sessionId);
     }
 
     public List<SavedTurn> turns(UUID sessionId) {

@@ -153,7 +153,7 @@ class ObjectiveDraft(BaseModel):
     depth_rationale: str = ""
     depth_evidence_spans: list[str] = Field(default_factory=list)
     extension_depth: int | None = Field(default=None, ge=2, le=4)
-    criteria: list[CriterionDraft] = Field(min_length=1, max_length=5)
+    criteria: list[CriterionDraft] = Field(min_length=1)
     suitable_modes: list[SuitableMode] = Field(min_length=1)
     estimated_seconds: int = Field(default=120, ge=30, le=1800)
 
@@ -177,7 +177,7 @@ class TaskMinimum(BaseModel):
     requirement_id: str
     depth: int = Field(ge=1, le=4)
     depth_rationale: str = Field(min_length=3, max_length=360)
-    outcomes: list[TaskOutcome] = Field(min_length=1, max_length=5)
+    outcomes: list[TaskOutcome] = Field(min_length=1)
 
 
 class OutcomeAnchors(BaseModel):
@@ -187,13 +187,15 @@ class OutcomeAnchors(BaseModel):
 
 class TaskAnchors(BaseModel):
     requirement_id: str
-    anchors: list[OutcomeAnchors] = Field(min_length=1, max_length=5)
+    anchors: list[OutcomeAnchors] = Field(min_length=1)
     extension_depth: int | None = Field(default=None, ge=2, le=4)
 
 
 class BlueprintReview(BaseModel):
     rubric_corrections: dict[str, str] = Field(default_factory=dict)
     minimum_corrections: dict[str, str] = Field(default_factory=dict)
+    mode_corrections: dict[str, dict[int, list[Mode]]] = Field(default_factory=dict)
+    depth_corrections: dict[str, int] = Field(default_factory=dict)
 
 
 class Objective(ObjectiveDraft):
@@ -201,7 +203,7 @@ class Objective(ObjectiveDraft):
     objective_id: str = ""
     claim: str = Field(min_length=3)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
-    criteria: list[Criterion] = Field(min_length=1, max_length=5)
+    criteria: list[Criterion] = Field(min_length=1)
     jd_evidence_spans: list[str] = Field(default_factory=list)
 
 

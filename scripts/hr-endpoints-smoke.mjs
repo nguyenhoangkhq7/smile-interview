@@ -57,13 +57,9 @@ async function createDraft(token) {
 
 function seed(owner, profile, legacy, interview) {
   const resume = randomUUID(), jd = randomUUID(), turn = randomUUID();
+  const cvSkill = randomUUID(), sqlSkill = randomUUID(), gitSkill = randomUUID();
   const full = 'Implemented a LEFT JOIN from customers to orders and explained NULL values.';
   const jdText = 'Write SQL to retain customers without orders. Use Git for code review.';
-  const sqlTrace = { estimated:3, similarity:0.6, transfer:0.6, gap:0.55, coverage:0.45 };
-  const gitTrace = { estimated:1, similarity:0, transfer:0, gap:1, coverage:0 };
-  const report = legacy ? { matching_score:0.36 } :
-    { matching_score:0.36, degraded:false,
-      scoring:{method:'WEIGHTED_COVERAGE',weight_total:1,weighted_coverage:0.36,skills:{sql:sqlTrace,git:gitTrace}} };
   const state = {
     is_finished:true, turns:[{turn_id:'t1',objective_id:'o1'},{turn_id:'t2',objective_id:'o2'}],
     report:{objectives:[
@@ -76,15 +72,32 @@ function seed(owner, profile, legacy, interview) {
       VALUES (${id(resume)},${id(owner)},'hr-smoke-cv.txt',${q(full)});
     INSERT INTO job_descriptions(id,user_id,title,raw_text)
       VALUES (${id(jd)},${id(owner)},'hr-smoke-jd.txt',${q(jdText)});
-    INSERT INTO application_profiles(id,user_id,resume_id,jd_id,title,role_title,status,gap_report_json,matching_score)
-      VALUES (${id(profile)},${id(owner)},${id(resume)},${id(jd)},'Shared test CV','Backend Test','ACTIVE',${j(report)},0.36);
-    INSERT INTO profile_skills(id,application_profile_id,skill_code,skill_name,semantic_alignment,required_proficiency,importance_weight,priority,details_json)
-      VALUES (${id(randomUUID())},${id(profile)},'sql','SQL JOIN','PARTIAL',4,0.8,0.352,${j({cv_evidence_spans:[full],jd_evidence_spans:['Write SQL to retain customers without orders.']})}),
-             (${id(randomUUID())},${id(profile)},'git','Git','MISSING',2,0.2,0.08,${j({jd_evidence_spans:['Use Git for code review.']})});
-    ${legacy ? '' : `INSERT INTO interview_sessions(id,user_id,application_profile_id,attempt_number,status,ended_at,public_json,weighted_readiness_percent)
-      VALUES (${id(interview)},${id(owner)},${id(profile)},1,'COMPLETED',clock_timestamp(),${j(state)},67);
-    INSERT INTO interview_turns(id,session_id,external_turn_id,turn_index,question_text,answer_text)
-      VALUES (${id(turn)},${id(interview)},'t1',1,'Which JOIN retains every customer?',${q(full)});
+    INSERT INTO application_profiles(id,resume_id,jd_id,title,role_title,status)
+      VALUES (${id(profile)},${id(resume)},${id(jd)},'Shared test CV','Backend Test','ACTIVE');
+    UPDATE application_profiles SET analysis_matching_score=0.36, analysis_degraded=false,
+      analysis_analyzed_at=now(), analysis_runtime_revision=0
+      ${legacy ? '' : ",analysis_scoring_method='WEIGHTED_COVERAGE',analysis_scoring_weight_total=1,analysis_scoring_weighted_coverage=0.36"}
+      WHERE id=${id(profile)};
+    INSERT INTO profile_cv_skills(id,application_profile_id,skill_code,skill_name)
+      VALUES (${id(cvSkill)},${id(profile)},'sql','SQL JOIN');
+    INSERT INTO profile_evidence_texts(id,cv_skill_id,kind,content)
+      VALUES (${id(randomUUID())},${id(cvSkill)},'CV_SKILL',${q(full)});
+    INSERT INTO profile_skills(id,application_profile_id,skill_code,skill_name,semantic_alignment,required_proficiency,importance_weight,priority,
+        matched_cv_skill_id,estimated_proficiency,semantic_similarity,transfer_score,gap_magnitude,coverage_score,sort_order)
+      VALUES (${id(sqlSkill)},${id(profile)},'sql','SQL JOIN','PARTIAL',4,0.8,0.352,
+              ${id(cvSkill)},${legacy ? 'NULL,NULL,NULL,NULL,NULL' : '3,0.6,0.6,0.55,0.45'},0),
+             (${id(gitSkill)},${id(profile)},'git','Git','MISSING',2,0.2,0.08,
+              NULL,${legacy ? 'NULL,NULL,NULL,NULL,NULL' : '1,0,0,1,0'},1);
+    INSERT INTO profile_evidence_texts(id,profile_skill_id,kind,content)
+      VALUES (${id(randomUUID())},${id(sqlSkill)},'SKILL_JD','Write SQL to retain customers without orders.'),
+             (${id(randomUUID())},${id(gitSkill)},'SKILL_JD','Use Git for code review.');
+    ${legacy ? '' : `INSERT INTO interview_sessions(id,application_profile_id,attempt_number,status,ended_at,weighted_readiness_percent)
+      VALUES (${id(interview)},${id(profile)},1,'COMPLETED',clock_timestamp(),67);
+    SELECT store_interview_payloads(${id(interview)},NULL,${j(state)});
+    INSERT INTO interview_turns(id,session_id,external_turn_id,turn_index,objective_code,question_text,answer_text)
+      VALUES (${id(turn)},${id(interview)},'t1',1,'o1','Which JOIN retains every customer?',${q(full)});
+    INSERT INTO interview_objective_assessments(id,session_id,skill_code,objective_code,assessment)
+      VALUES (${id(randomUUID())},${id(interview)},'sql','o1','DEMONSTRATED_AT_TARGET');
     INSERT INTO interview_evidences(id,turn_id,criterion_code,observation,performance,response_excerpt,rationale)
       VALUES (${id(randomUUID())},${id(turn)},'sql-left-join','SUPPORTS','AT_TARGET',${q(full)},'Correct join and NULL semantics.');`}
     COMMIT;`);
@@ -116,17 +129,19 @@ try {
   assert((await call('GET',endpoint,200,ht)).items.some(item=>item.id===draft));
   await call('PUT',draftCase+'/findings',409,ht,{skillId:'sql',finding:'VERIFY'});
   await call('POST',draftCase+'/comparison',409,ht,{rules:[]});
-  sql(`INSERT INTO skill_gap_jobs(id, application_profile_id, owner_id, input_key, status, available_at)
-    VALUES (${id(job)},${id(draft)},${id(owner.id)},'hr-smoke-draft','PENDING',clock_timestamp()+interval '1 day');`);
+  sql(`INSERT INTO skill_gap_jobs(id, application_profile_id, input_key, status, available_at)
+    VALUES (${id(job)},${id(draft)},'hr-smoke-draft','PENDING',clock_timestamp()+interval '1 day');`);
   await progress('PENDING');
-  sql(`UPDATE skill_gap_jobs SET status='RUNNING',phase='MATCHING',step='EXTRACT_SKILLS',
+  sql(`UPDATE skill_gap_jobs SET status='RUNNING',phase_override=NULL,step='EXTRACT_SKILLS',
     claim_token=${id(randomUUID())},lease_until=clock_timestamp()+interval '1 day' WHERE id=${id(job)};`);
   assert.equal((await progress('RUNNING')).item.analysis.step, 'EXTRACT_SKILLS');
-  sql(`UPDATE skill_gap_jobs SET status='FAILED',phase=NULL,step=NULL,claim_token=NULL,lease_until=NULL
+  sql(`UPDATE skill_gap_jobs SET status='FAILED',phase_override=NULL,step=NULL,claim_token=NULL,lease_until=NULL
     WHERE id=${id(job)};`);
   await progress('FAILED');
   sql(`BEGIN;
-    UPDATE application_profiles SET gap_report_json='{"matching_score":0.5}',matching_score=0.5 WHERE id=${id(draft)};
+    UPDATE application_profiles SET analysis_matching_score=0.5, analysis_degraded=false,
+      analysis_analyzed_at=COALESCE(analysis_analyzed_at, now()),analysis_runtime_revision=COALESCE(analysis_runtime_revision, 0)
+      WHERE id=${id(draft)};
     UPDATE skill_gap_jobs SET status='SUCCEEDED' WHERE id=${id(job)};
     COMMIT;`);
   assert.equal((await progress('READY')).item.matchingScore,0.5);

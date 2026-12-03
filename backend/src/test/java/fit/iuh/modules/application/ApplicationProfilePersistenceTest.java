@@ -57,11 +57,8 @@ class ApplicationProfilePersistenceTest {
         draft.setRoleTitle("Backend");
         draft.setResume(resume);
         draft.setJobDescription(jd);
-        draft.setInputKey("fixture");
-        draft.setGapReportJson("{}");
-        draft.setAnalyzedAt(Instant.now());
         profiles.saveAndFlush(draft);
-        rubricSync.syncSkills(draftId, json.read(DEFAULT_SKILL_JSON));
+        rubricSync.syncAnalysis(draftId, "fixture", 0L, json.read(DEFAULT_SKILL_JSON), json.read("{}"));
     }
 
     @AfterEach void cleanup() {
@@ -118,9 +115,8 @@ class ApplicationProfilePersistenceTest {
         profile.setRoleTitle("Backend");
         profile.setResume(resume);
         profile.setJobDescription(jd);
-        profile.setGapReportJson("{}");
         profiles.saveAndFlush(profile);
-        rubricSync.syncSkills(profileId, json.read(DEFAULT_SKILL_JSON));
+        rubricSync.syncAnalysis(profileId, "fixture", 0L, json.read(DEFAULT_SKILL_JSON), json.read("{}"));
         var blueprint = json.read("""
                 {"objectives":[{"objective_id":"prewarm-sql","skill_id":"sql","claim":"SQL","target_depth":3,
                   "criteria":[{"criterion_id":"prewarm-test-criterion","description":"Write a query",
@@ -146,12 +142,14 @@ class ApplicationProfilePersistenceTest {
         assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isFalse();
         assertThat(json.read(profiles.findById(profileId).orElseThrow().getBlueprintJson())).isEqualTo(blueprint);
         assertThat(db.queryForObject("""
-                SELECT blueprint_json #>> '{objectives,0,criteria,0,expected_evidence}'
-                FROM application_profiles WHERE id = ?
+                SELECT c.expected_evidence_override FROM profile_criteria c
+                JOIN profile_objectives o ON o.id = c.profile_objective_id
+                WHERE o.application_profile_id = ? AND o.sort_order = 0 AND c.sort_order = 0
                 """, String.class, profileId)).isNull();
         assertThat(db.queryForObject("""
-                SELECT blueprint_json #>> '{objectives,0,criteria,0,at_target}'
-                FROM application_profiles WHERE id = ?
+                SELECT c.at_target FROM profile_criteria c
+                JOIN profile_objectives o ON o.id = c.profile_objective_id
+                WHERE o.application_profile_id = ? AND o.sort_order = 0 AND c.sort_order = 0
                 """, String.class, profileId)).isEqualTo("Correct result");
     }
 
@@ -181,8 +179,9 @@ class ApplicationProfilePersistenceTest {
         var updated = competency.get(profile.id(), user);
         assertThat(updated.skills().getFirst().assessment()).isEqualTo("DEMONSTRATED_AT_TARGET");
         assertThat(db.queryForObject("""
-                SELECT blueprint_json #>> '{objectives,0,criteria,0,expected_evidence}'
-                FROM application_profiles WHERE id = ?
+                SELECT c.expected_evidence_override FROM profile_criteria c
+                JOIN profile_objectives o ON o.id = c.profile_objective_id
+                WHERE o.application_profile_id = ? AND o.sort_order = 0 AND c.sort_order = 0
                 """, String.class, profile.id())).isNull();
         assertThat(updated.skills().getFirst().objectives().getFirst().criteria().getFirst().evidence().getFirst()
                 .source().sessionId()).isEqualTo(attemptId.toString());

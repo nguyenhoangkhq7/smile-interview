@@ -92,7 +92,10 @@ class SkillGapHttpContractTest {
         assertThat(roundtrip.path("skills").get(0).has("gap_magnitude")).isFalse();
         assertThat(roundtrip.path("skills").get(0).has("candidate_proficiency")).isFalse();
             assertThat(roundtrip.path("skills").get(0).has("jd_evidence_spans")).isFalse();
-            assertThat(roundtrip.path("report")).isEqualTo(original.path("report"));
+            var expectedReport = original.path("report").deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) expectedReport.path("cv_skills").get(0)).remove("confidence");
+            assertThat(roundtrip.path("report")).isEqualTo(expectedReport);
+            assertThat(roundtrip.path("report").path("cv_skills").get(0).has("confidence")).isFalse();
             assertThat(roundtrip.path("skills").get(0).path("job_tasks"))
                     .isEqualTo(expectedTasks);
             assertThat(mapper.readTree(analysisRequest.get()).path("analysis_id").asText()).isEqualTo("test");

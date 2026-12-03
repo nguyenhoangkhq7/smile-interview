@@ -1,10 +1,11 @@
 WITH profile_skill_rows AS (
-    SELECT p.user_id, ps.skill_code AS skill_id,
+    SELECT resume_owner(p.resume_id) AS user_id, ps.skill_code AS skill_id,
            nullif(btrim(ps.skill_name), '') AS title,
            ps.semantic_alignment AS alignment
     FROM application_profiles p
     JOIN profile_skills ps ON ps.application_profile_id = p.id
-    WHERE coalesce(p.analyzed_at, p.created_at) >= :start AND coalesce(p.analyzed_at, p.created_at) < :end AND p.deleted_at IS NULL
+    WHERE coalesce(p.analysis_analyzed_at, p.created_at) >= :start
+      AND coalesce(p.analysis_analyzed_at, p.created_at) < :end AND p.deleted_at IS NULL
 ), analyses AS (
     SELECT * FROM profile_skill_rows
 ), skill_names AS (
@@ -13,7 +14,8 @@ WITH profile_skill_rows AS (
     WHERE skill_id IS NOT NULL
     GROUP BY skill_id
 ), interview_evidence AS (
-    SELECT s.user_id, a.skill_code AS skill_id, a.assessment
+    SELECT coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) AS user_id,
+           a.skill_code AS skill_id, a.assessment
     FROM interview_sessions s
     JOIN interview_objective_assessments a ON a.session_id = s.id
     WHERE s.ended_at >= :start AND s.ended_at < :end

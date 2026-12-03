@@ -1,6 +1,7 @@
 package fit.iuh;
 
 import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.ProfileAnalysisReport;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.evidence.InterviewTurn;
@@ -8,6 +9,7 @@ import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.entity.SessionStatus;
+import fit.iuh.modules.session.repository.SessionRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,9 @@ class BackendApplicationTests {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private SessionRepository sessions;
 
     @Test
     void contextLoads() {
@@ -54,13 +59,18 @@ class BackendApplicationTests {
         profile.setRoleTitle("Backend developer");
         profile.setResume(resume);
         profile.setJobDescription(jd);
-        profile.setGapReportJson("{}");
         profile.setCreatedAt(Instant.now());
+        ProfileAnalysisReport report = ProfileAnalysisReport.builder()
+                .degraded(false)
+                .runtimeRevision(0L)
+                .analyzedAt(Instant.now())
+                .build();
+        profile.setAnalysisReport(report);
         entityManager.persist(profile);
 
         Session session = Session.builder().id(UUID.randomUUID()).userId(user.getId())
                 .applicationProfile(profile).attemptNumber(1).status(SessionStatus.IN_PROGRESS)
-                .stateVersion(1L).configJson("{}").snapshotJson("{}").publicJson("{}")
+                .stateVersion(1L)
                 .createdAt(Instant.now()).startedAt(Instant.now()).build();
         entityManager.persist(session);
 
@@ -75,13 +85,18 @@ class BackendApplicationTests {
                 .build();
         entityManager.persist(turn);
         entityManager.flush();
+        sessions.storeConfiguration(session.getId(), "{}");
+        sessions.storePayloads(session.getId(), "{}", "{}");
         entityManager.clear();
 
         assertThat(entityManager.find(Resume.class, resume.getId()).isDefault()).isTrue();
         assertThat(entityManager.find(Resume.class, resume.getId()).getRawText()).isEqualTo("Java and PostgreSQL");
         assertThat(entityManager.find(JobDescription.class, jd.getId()).getRawText()).isEqualTo("Java required");
-        assertThat(entityManager.find(ApplicationProfile.class, profile.getId()).getGapReportJson()).isEqualTo("{}");
+        var persistedReport = entityManager.find(ApplicationProfile.class, profile.getId()).getAnalysisReport();
+        assertThat(persistedReport).isNotNull();
+        assertThat(persistedReport.isDegraded()).isFalse();
         assertThat(entityManager.find(InterviewTurn.class, turn.getId()).getAnswerText()).isEqualTo("An atomic unit of work");
+        assertThat(entityManager.find(Session.class, session.getId()).getPublicJson()).isEqualTo("{}");
 
         entityManager.createNativeQuery("DELETE FROM interview_sessions WHERE id = :id")
                 .setParameter("id", session.getId()).executeUpdate();

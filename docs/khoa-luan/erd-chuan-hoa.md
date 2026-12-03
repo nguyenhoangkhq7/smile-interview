@@ -1,8 +1,101 @@
 # Thiết kế & Chuẩn hóa Cơ sở Dữ liệu (ERD 3NF) — Hệ thống Smile Interview
 
-Tài liệu này mô tả thiết kế lược đồ cơ sở dữ liệu chuẩn hóa **3NF (Third Normal Form)** kết hợp **PostgreSQL 17 JSONB** cho hệ thống **Smile Interview** (phục vụ Chương Thiết kế Cơ sở Dữ liệu — Khóa luận Tốt nghiệp Khoa Công nghệ Thông tin, Trường Đại học Công nghiệp TP.HCM — FIT-IUH).
+Tài liệu mô tả lược đồ cơ sở dữ liệu PostgreSQL 17 của **Smile Interview** và quá trình chuẩn hóa dữ liệu cho chương Thiết kế Cơ sở Dữ liệu của khóa luận.
 
-Toàn bộ lược đồ được quản lý tập trung bằng **5 bản ghi Flyway theo 5 Bounded Context** (`V1`–`V5`) với tổng cộng **24 bảng** (**16 bảng Core Business Domain** và **8 bảng Operations, Queue & Administration**), được kiểm chứng tự động qua `spring.jpa.hibernate.ddl-auto=validate` và bộ kiểm thử tích hợp trên PostgreSQL 17.
+Flyway quản lý lược đồ gọn trong **5 phiên bản theo miền nghiệp vụ (`V1`–`V5`)**. Các sơ đồ và từ điển ở mục 2–3 mô tả cấu trúc nền theo các miền này. [Mô tả lược đồ hiện tại](#lược-đồ-hiện-tại-v1v5-sau-gộp-bảng-thuần-3nf)
+
+## Lược đồ hiện tại (`V1`–`V5`, sau gộp bảng thuần 3NF)
+
+Lược đồ hiện có **39 bảng nghiệp vụ** (giảm 11 bảng so với mốc 50 bảng trước khi gộp, chưa tính bảng lịch sử Flyway) và **0 cột lưu trữ `JSON` hoặc `JSONB`**. View `interview_configuration_payloads` vẫn dựng cột `JSONB` khi truy vấn để giữ nguyên hợp đồng API.
+
+5 phiên bản Flyway theo thứ tự DAG phụ thuộc:
+
+1. [V1__identity_and_documents.sql](../../backend/src/main/resources/db/migration/V1__identity_and_documents.sql) — **4 bảng**: `users`, `resumes`, `job_descriptions`, `managed_cv_objects`.
+2. [V2__application_profiles_and_rubrics.sql](../../backend/src/main/resources/db/migration/V2__application_profiles_and_rubrics.sql) — **11 bảng**: `application_profiles`, `profile_cv_skills`, `profile_eligibility_conditions`, `profile_skills`, `profile_skill_tasks`, `profile_objectives`, `profile_criteria`, `profile_blueprint_modes`, `profile_blueprint_mode_criteria`, `profile_evidence_texts`, `hr_submission_rules`.
+3. [V3__interview_sessions_and_evidence.sql](../../backend/src/main/resources/db/migration/V3__interview_sessions_and_evidence.sql) — **7 bảng**: `interview_sessions`, `interview_configurations`, `interview_configuration_focus_skills`, `interview_turns`, `interview_objective_assessments`, `interview_evidences`, `interview_commands`.
+4. [V4__study_plans_and_drills.sql](../../backend/src/main/resources/db/migration/V4__study_plans_and_drills.sql) — **9 bảng**: `study_plans`, `study_tasks`, `study_task_checklist_items`, `study_task_resources`, `study_drill_templates`, `study_drill_attempts`, `study_drill_questions`, `study_drill_options`, `study_drill_checklist`.
+5. [V5__jobs_notifications_admin_and_payloads.sql](../../backend/src/main/resources/db/migration/V5__jobs_notifications_admin_and_payloads.sql) — **8 bảng**: `skill_gap_jobs`, `analysis_push_subscriptions`, `analysis_push_deliveries`, `ai_runtime_configuration`, `admin_audit_log`, `admin_audit_changes`, `relational_payloads`, `relational_payload_nodes`.
+
+Các nhóm bảng đã được gộp từ mốc 50 bảng xuống 39 bảng (giữ nguyên 100% nghiệp vụ và 0 cột `JSONB`):
+
+| Dữ liệu gộp | Giảm | Khóa và ràng buộc sau khi gộp |
+|---|---|---|
+| Hợp nhất Rubric & Blueprint (`profile_blueprint_objectives`, `profile_blueprint_criteria` → `profile_objectives`, `profile_criteria`) | -2 | Một nguồn chân lý duy nhất cho mục tiêu & tiêu chí rubric. `store_profile_blueprint_if_absent` ghi thẳng vào `profile_objectives` / `profile_criteria`, bỏ đồng bộ kép. |
+| Hợp nhất Preset & cấu hình phỏng vấn (`system_interview_presets`, `hr_interview_presets`, `interview_recheck_references` → `interview_configurations`) | -3 | Bỏ bảng legacy `hr_interview_presets` không còn tham chiếu; gộp `preset_revision` và cặp tham chiếu `recheck_task_id`/`recheck_checklist_item_id` vào `interview_configurations` với ràng buộc `CHECK` độc quyền chủ sở hữu. |
+| Hợp nhất 5 bảng trích dẫn văn bản (`profile_skill_evidences`, `profile_cv_skill_evidences`, `profile_eligibility_cv_quotes`, `profile_skill_task_texts`, `profile_blueprint_evidence_spans` → `profile_evidence_texts`) | -4 | Dùng 5 khóa ngoại `ON DELETE CASCADE` độc quyền (`num_nonnulls(...) = 1`) kết hợp cột phân loại `kind` và partial B-Tree index theo từng bảng cha. |
+| Hợp nhất dữ liệu HR 1:1 (`hr_submissions` → `application_profiles`, `hr_skill_reviews` → `profile_skills`) | -2 | Mỗi hồ sơ tự động nằm trong hàng đợi HR nên lưu trực tiếp các cột `hr_*` trên `application_profiles`; đánh giá HR từng kỹ năng lưu trực tiếp `hr_finding`/`hr_reviewed_by`/`hr_reviewed_at` trên `profile_skills`. |
+
+[Kiểm tra lược đồ 39 bảng 3NF](../../backend/src/test/resources/consolidated-3nf-schema-assertions.sql) · [Script xác minh PostgreSQL 17](../../scripts/verify-evidence-migration.ps1)
+
+---
+
+### Lịch sử chuẩn hóa trước khi gộp thành `V1`–`V5` (mốc V29 cũ — 50 bảng)
+
+Lược đồ ở mốc V29 cũ từng có **50 bảng nghiệp vụ** và **0 cột lưu trữ `JSON` hoặc `JSONB`**. Số bảng giảm từ 53 ở V27, chưa tính bảng lịch sử Flyway. View `interview_configuration_payloads` vẫn dựng một cột `JSONB` khi truy vấn để phục vụ API.
+
+| Dữ liệu gộp | Khóa và ràng buộc sau khi gộp |
+|---|---|
+| Phần đầu báo cáo CV–JD vào `application_profiles` | Khóa hồ sơ xác định phần đầu báo cáo. `analysis_analyzed_at` đánh dấu hồ sơ đã có báo cáo. Các bảng chi tiết vẫn là quan hệ một-nhiều và chỉ nhận dữ liệu cho hồ sơ đã có báo cáo. Khóa ngoại ghép giới hạn kỹ năng CV được ghép trong chính hồ sơ đó. |
+| Dẫn chứng và kết quả kỳ vọng vào `profile_skill_task_texts` | Khóa `(kind, id)` giữ được cả hai bản ghi nếu hai bảng nguồn từng cấp cùng UUID. `kind` phân biệt vai trò nghiệp vụ và `sort_order` giữ thứ tự trong mỗi loại. |
+| Đáp án đã chọn vào `study_drill_questions` | Khóa `(attempt_id, question_index)` xác định tối đa một đáp án đã chọn. Khóa ngoại ghép bảo đảm đáp án thuộc đúng câu hỏi và ràng buộc trì hoãn chỉ cho phép lưu lựa chọn trên lượt đã nộp. |
+
+Các trường hợp cần nêu khi đánh giá chuẩn hóa:
+
+- `study_plans.application_profile_id`, `study_tasks.plan_id` và `interview_sessions.standalone_user_id` có thể suy ra trên tập con còn tham chiếu đến phiên nguồn, tác vụ cha hoặc tài liệu. Khi xóa tham chiếu tùy chọn, hồ sơ, kế hoạch và chủ phiên độc lập vẫn được giữ. Các khóa ngoại ghép kiểm tra phạm vi khi có tham chiếu.
+- Trong `interview_commands`, `response_payload_id` xác định `session_id`. `session_id` thuộc khóa ứng viên `(session_id, request_id)`, nên riêng phụ thuộc này thỏa 3NF. Vì nhiều lệnh có thể chia sẻ một payload phản hồi, phụ thuộc này vẫn vi phạm BCNF.
+- Trong `profile_skills`, kỹ năng CV được ghép xác định hồ sơ nếu có tham chiếu. `application_profile_id` thuộc khóa ứng viên `(application_profile_id, skill_code)`, nên phụ thuộc này tương thích với 3NF. Kỹ năng yêu cầu vẫn thuộc hồ sơ khi chưa ghép được CV.
+- `interview_configurations` dùng chung cấu trúc cho phiên, preset hệ thống và preset HR. Ba cột chế độ trong `interview_sessions` lưu giá trị hiệu lực, kể cả khi cấu hình yêu cầu còn thiếu hoặc phiên chưa chạy. `interview_recheck_references` tách riêng phụ thuộc `checklist_item_id → task_id` để giữ tham chiếu lịch sử sau khi checklist bị xóa.
+- Tên người thực hiện trong nhật ký audit và mã rubric trong kết quả phiên lưu giá trị tại thời điểm phát sinh. `hr_submissions` đại diện cho nghiệp vụ chia sẻ hồ sơ, có vòng đời phân công, rút hồ sơ và quyết định riêng. Quy tắc HR bản nháp và bản đang áp dụng có thể thay đổi độc lập. Hai bảng payload giữ quan hệ một-nhiều giữa tài liệu và các nút, phục vụ cả phiên và audit.
+
+[Migration V28](../../backend/src/main/resources/db/migration/V28__consolidate_profile_analysis_records.sql) · [Migration V29](../../backend/src/main/resources/db/migration/V29__store_drill_selection_on_question.sql) · [Kiểm tra V28](../../backend/src/test/resources/profile-analysis-consolidation-assertions.sql) · [Kiểm tra V29](../../backend/src/test/resources/drill-question-selection-assertions.sql)
+
+## Lược đồ sau V27
+
+Lược đồ có **53 bảng nghiệp vụ**, giảm 5 bảng so với V23, và có **0 cột `JSON` hoặc `JSONB`**. Con số 53 không tính bảng lịch sử migration do Flyway quản lý.
+
+| Bảng đã gộp | Nơi lưu sau khi gộp |
+|---|---|
+| `study_drill_exercises`, `study_drill_answers` | `study_drill_attempts` giữ loại đề, nội dung, model và phần tự luận. Câu hỏi, lựa chọn, checklist và đáp án đã chọn tiếp tục dùng bảng con. |
+| `ai_runtime_overrides` | `ai_runtime_configuration` giữ các thông số ghi đè trong cùng bản ghi cấu hình. |
+| `profile_blueprints` | `application_profiles` giữ trạng thái có blueprint. Mục tiêu và tiêu chí giữ các khóa riêng. |
+| `user_password_setup_tokens` | `users` giữ digest và thời hạn của liên kết còn hiệu lực. API tiếp tục kiểm tra thời hạn và hủy digest khi dùng liên kết. |
+
+V24 xử lý quyền sở hữu và trạng thái tính được. V26 bảo đảm mỗi payload có nút gốc, vị trí mảng liên tiếp và nút đã lưu chỉ được xóa qua việc xóa cả payload. V27 chuyển cơ chế thiết lập mật khẩu theo khóa người dùng và suy ra giai đoạn từ bước phân tích đã biết. [Kiểm tra V24–V26](../../backend/src/test/resources/normalized-schema-assertions.sql) · [Kiểm tra V27](../../backend/src/test/resources/setup-token-progress-assertions.sql)
+
+## Lược đồ sau V22
+
+V16 chuyển báo cáo CV–JD, dữ liệu chi tiết theo kỹ năng và kết quả tác vụ phân tích sang các bảng quan hệ. V17 loại bỏ các thuộc tính suy ra được từ quan hệ với kỹ năng trong CV. V18–V22 tiếp tục chuyển 10 cột `JSONB` sang các bảng có thuộc tính và ràng buộc riêng.
+
+| Migration | Dữ liệu đã chuyển | Khóa và phụ thuộc hàm tiêu biểu |
+|---|---|---|
+| V18 | Quy tắc HR bản nháp và bản đang áp dụng, từng thay đổi trong nhật ký audit | `(profile_id, rule_set, skill_id)` xác định mức yêu cầu, trọng số và cách xử lý khi thiếu kỹ năng. `(audit_id, position)` xác định trường thay đổi và giá trị trước/sau. |
+| V19 | Đề bài, câu hỏi, lựa chọn, checklist, bài nộp và đáp án được chọn | `(attempt_id, question_index, option_index)` xác định nội dung lựa chọn. Khóa ngoại bảo đảm đáp án được chọn thuộc đúng câu hỏi của lượt làm. |
+| V20 | Cấu hình model và chính sách AI đang ghi đè | `configuration_id` xác định các thông số kiểu hóa. Có bản ghi ghi đè khi quản trị viên lưu cấu hình và xóa bản ghi đó khi khôi phục mặc định. |
+| V21 | Cấu hình phiên, preset hệ thống và preset HR theo vị trí | Mỗi cấu hình có đúng một chủ sở hữu. `(configuration_id, position)` xác định kỹ năng ưu tiên. `checklist_item_id` xác định `task_id` của tham chiếu đánh giá lại. |
+| V22 | Blueprint, mục tiêu, tiêu chí, dạng câu hỏi và trích dẫn | `(profile_id, objective_index, criterion_index)` xác định tiêu chí và các mốc chấm. Bảng liên kết dạng câu hỏi–tiêu chí giữ khóa ngoại đến hai bên. Rubric đầy đủ dùng để tái dựng blueprint, còn các bảng chiếu hiện có phục vụ liên kết kỹ năng và báo cáo. |
+
+Ở mốc V22, lược đồ còn bốn cột `JSONB` cho trạng thái nội bộ, dữ liệu công khai, phản hồi đã trả và chi tiết audit. [Kiểm tra dữ liệu sau V22](../../backend/src/test/resources/relational-payload-backfill-assertions.sql)
+
+## Lược đồ sau V23
+
+V23 chuyển bốn cột còn lại sang `relational_payloads` và `relational_payload_nodes`. Mỗi payload thuộc một phiên phỏng vấn hoặc một sự kiện audit. Biên nhận trỏ tới phiên bản công khai đã trả. Khóa ngoại ghép `(session_id, response_payload_id)` ràng buộc biên nhận và phiên bản công khai vào cùng một phiên. Khi cập nhật phiên, bản công khai còn được biên nhận tham chiếu sẽ được giữ để phục vụ phát lại. [Migration V23](../../backend/src/main/resources/db/migration/V23__normalize_interview_and_audit_payloads.sql)
+
+```mermaid
+erDiagram
+    INTERVIEW_SESSIONS ||--o| RELATIONAL_PAYLOADS : has_snapshot
+    INTERVIEW_SESSIONS ||--o{ RELATIONAL_PAYLOADS : owns_public_versions
+    INTERVIEW_SESSIONS o|--o| RELATIONAL_PAYLOADS : points_to_current_public
+    RELATIONAL_PAYLOADS ||--o{ INTERVIEW_COMMANDS : supplies_saved_response
+    ADMIN_AUDIT_LOG ||--o| RELATIONAL_PAYLOADS : owns_details
+    RELATIONAL_PAYLOADS ||--|{ RELATIONAL_PAYLOAD_NODES : contains
+    RELATIONAL_PAYLOAD_NODES o|--o{ RELATIONAL_PAYLOAD_NODES : contains_children
+```
+
+- Trong `relational_payloads`, khóa `id` xác định chủ sở hữu và định danh nội dung công khai. Ràng buộc duy nhất cho phép một snapshot hiện tại trên mỗi phiên và chia sẻ cùng một bản công khai giữa các biên nhận của phiên đó.
+- Trong `relational_payload_nodes`, `(payload_id, node_no)` xác định nút cha, tên thuộc tính hoặc vị trí mảng, kiểu và giá trị nguyên tố. Đối tượng và mảng có hàng đại diện riêng. Chuỗi, số và boolean lưu bằng cột SQL tương ứng. Các chỉ mục duy nhất ràng buộc tên thuộc tính và vị trí trong từng nút cha.
+- Các bảng `interview_turns`, `interview_objective_assessments` và `interview_evidences` tiếp tục cung cấp dữ liệu nghiệp vụ cho báo cáo. Hai bảng mới biểu diễn cấu trúc tài liệu trao đổi với AI, dữ liệu công khai theo phiên bản và ngữ cảnh audit.
+
+Sau V23, các bảng lưu trữ có **0 cột `JSON` hoặc `JSONB`**. Backend tái dựng JSON theo hợp đồng API hiện tại. Migration đối chiếu từng payload cũ trước khi xóa cột, bao gồm thứ tự mảng, các giá trị `null`, cấu trúc rỗng và nội dung biên nhận cũ. [Kiểm tra V23](../../backend/src/test/resources/interview-audit-payload-assertions.sql) · [Ràng buộc PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html)
 
 ---
 
@@ -463,33 +556,29 @@ erDiagram
 
 ---
 
-## 4. Chứng minh chuẩn hóa học thuật (1NF → 2NF → 3NF)
+## 4. Đánh giá dạng chuẩn
 
-### 4.1. Đạt chuẩn 1NF (First Normal Form — Nguyên tố hóa thuộc tính)
-- Mọi bảng đều có khóa chính xác định duy nhất từng bộ giá trị (`UUID`, `BIGINT IDENTITY` hoặc khóa chính ghép `(job_id, subscription_id)`).
-- Các mảng đối tượng nghiệp vụ đa trị trước đây nằm trong chuỗi JSON (`skills[]`, `objectives[]`, `criteria[]`, `turns[]`, `evidence_history[]`) đã được tách thành các bảng quan hệ có thuộc tính nguyên tố (`profile_skills`, `profile_objectives`, `profile_criteria`, `interview_turns`, `interview_objective_assessments`, `interview_evidences`).
-- Không tồn tại cột đa trị lặp kiểu `skill_1, skill_2, ...` hay danh sách ngăn cách dấu phẩy.
+### 4.1. Thuộc tính nguyên tố
 
-### 4.2. Đạt chuẩn 2NF (Second Normal Form — Loại bỏ phụ thuộc hàm bộ phận)
-- Với 23/24 bảng sử dụng khóa chính đơn (`id`, `user_id`, `session_id`), điều kiện 2NF được thỏa mãn tự động vì không có tập con thực sự khác rỗng của khóa chính.
-- Với bảng duy nhất có khóa chính ghép là `analysis_push_deliveries(job_id, subscription_id)`: các thuộc tính không khóa `attempts` và `available_at` đều phụ thuộc đầy đủ vào **cả hai** thành phần `(job_id, subscription_id)` — số lần thử và thời điểm gửi lại của một job tới một thiết bị cụ thể không thể xác định chỉ từ `job_id` hoặc chỉ từ `subscription_id`.
+Các danh sách có cấu trúc, gồm mục tiêu, tiêu chí, lựa chọn và bằng chứng, dùng dòng riêng. Hai bảng payload lưu cấu trúc cây và giá trị SQL có kiểu. Dữ liệu chứng thực được mã hóa và tệp đính kèm được quản lý theo đơn vị hoàn chỉnh.
 
-### 4.3. Đạt chuẩn 3NF (Third Normal Form — Loại bỏ phụ thuộc bắc cầu)
-Mọi thuộc tính không khóa trong 24 bảng đều phụ thuộc trực tiếp vào khóa chính, không phụ thuộc bắc cầu qua một thuộc tính không khóa khác:
-- **Loại bỏ sao chép văn bản CV/JD**: `application_profiles` không lưu `cv_filename`, `cv_text`, `jd_title`, `jd_text` (trước đây phụ thuộc bắc cầu qua `resume_id` và `jd_id`). Thay vào đó, truy vấn đọc trực tiếp từ `resumes` và `job_descriptions` bất biến.
-- **Loại bỏ `attempt_number` trên `study_tasks` và `study_task_checklist_items`**: trước đây `task_id -> source_session_id -> attempt_number` là phụ thuộc bắc cầu rõ rệt; hiện đã xóa cột này và truy xuất động qua `LEFT JOIN interview_sessions`.
-- **Loại bỏ tên/mã kỹ năng rời rạc khi có FK**: `study_tasks` lưu `source_profile_skill_id`, `source_profile_objective_id`, `source_session_id` và `study_task_checklist_items` lưu `source_profile_criterion_id`, `source_session_id` — đảm bảo mọi thông tin mô tả gốc (`objective_code`, `criterion_code`, `attempt_number`) đều được suy xuất từ nguồn chân lý duy nhất.
-- **Tách riêng `session_analyses` (1:0..1 với `interview_sessions`)**: phân tích CV–JD tạm chỉ phụ thuộc vào phiên độc lập trước khi gắn hồ sơ, tránh để hàng loạt cột NULL trên mọi phiên đã gắn `application_profile`.
-- **Trường hợp ngoại lệ có chủ đích & minh bạch (`actor_name` trong `admin_audit_log`, `is_core` trong `profile_skills`)**:
-  - `admin_audit_log.actor_name` là ảnh chụp pháp chứng (forensic snapshot) bắt buộc phải bảo toàn tên người thực hiện ngay cả khi bản ghi `users` bị xóa (`actor_id` chuyển về `NULL` qua `ON DELETE SET NULL`).
-  - `profile_skills.is_core` là cột sinh vật lý do DBMS tự quản (`GENERATED ALWAYS AS (importance_weight >= 0.7) STORED`), nên không bao giờ phát sinh bất thường cập nhật (update anomaly).
-  - `interview_turns.objective_code`, `interview_objective_assessments.objective_code` và `interview_evidences.criterion_code` đóng vai trò **natural code backup** cho các phiên phỏng vấn độc lập (không có `application_profile`, nên `profile_objective_id`/`profile_criterion_id` là `NULL`) và đảm bảo toàn vẹn lịch sử nếu rubric thay đổi.
+### 4.2. Phụ thuộc đầy đủ vào khóa
+
+Cần xét tất cả khóa ứng viên, kể cả khóa ghép. Trong `analysis_push_deliveries`, `(job_id, subscription_id)` xác định số lần thử gửi và thời điểm gửi lại. Trong `study_drill_options`, `(attempt_id, question_index, option_index)` xác định nội dung lựa chọn và cờ đáp án đúng.
+
+### 4.3. Phụ thuộc bắc cầu và dữ liệu lịch sử
+
+V24 bỏ `application_profiles.user_id` và `skill_gap_jobs.owner_id`. Lược đồ tra chủ sở hữu theo CV khi đọc hồ sơ hoặc job. Hai tài liệu của cùng một hồ sơ phải thuộc cùng một người. Phiên gắn hồ sơ dùng chủ hồ sơ, còn phiên độc lập có chủ sở hữu riêng. Tình trạng hoàn tất checklist được xác định từ thời điểm hoàn tất.
+
+V27 suy ra giai đoạn phân tích từ mã bước đã biết. Trường ghi đè giữ giai đoạn nếu sự kiện cũ hoặc nguồn khác gửi giá trị ngoài ánh xạ hiện hành. Nhật ký audit áp dụng nguyên tắc tương tự cho loại đối tượng gắn với hành động.
+
+Tên người thực hiện trong audit, nội dung biên nhận, mã rubric tại thời điểm phỏng vấn và kết quả từng job là dữ liệu lịch sử. Ví dụ, đổi tên tài khoản có thể làm tên hiện tại khác tên được ghi tại thời điểm thực hiện. Báo cáo dùng các thuộc tính lịch sử theo phiên bản hoặc thời điểm của chúng. [Tiêu chí đánh giá 3NF](https://web.cs.ucla.edu/~zaniolo/papers/tods82b.pdf#page=6)
 
 ---
 
-## 5. Biện luận kiến trúc: Hybrid 3NF Relational Core + PostgreSQL JSONB State Snapshot
+## 5. Thiết kế lưu trạng thái tại mốc V5
 
-Khi bảo vệ trước hội đồng khóa luận, câu hỏi thường gặp nhất là: *"Tại sao vẫn giữ các cột `JSONB` như `snapshot_json`, `public_json`, `config_json`, `gap_report_json`, `blueprint_json` sau khi đã tách 6 bảng quan hệ 3NF?"*
+Tại mốc V5, hệ thống lưu các tài liệu trạng thái dưới dạng `JSONB` sau khi đã tách dữ liệu báo cáo sang các bảng quan hệ. Các đoạn dưới đây giải thích thiết kế tại mốc đó. [Lược đồ hiện tại sau V29](#lược-đồ-sau-v29)
 
 Thiết kế **Hybrid Relational 3NF + Typed JSONB** trong Smile Interview dựa trên 4 cơ sở kỹ thuật rõ ràng:
 
@@ -509,7 +598,7 @@ Thiết kế **Hybrid Relational 3NF + Typed JSONB** trong Smile Interview dựa
 ## 6. Các cơ chế bảo toàn toàn vẹn dữ liệu nâng cao trên PostgreSQL 17
 
 1. **Chống chiếm đoạt sở hữu chéo bằng Composite Foreign Keys**:
-   - Mọi bảng con có thể tham chiếu tài nguyên cùng cấp đều ràng buộc bằng cặp `(user_id, target_id)` tham chiếu tới `UNIQUE(user_id, id)` ở bảng cha (`application_profiles`, `interview_sessions`, `skill_gap_jobs`). Điều này chặn triệt để lỗi bảo mật IDOR ngay cả ở tầng cơ sở dữ liệu.
+   - Khóa ngoại ghép kiểm tra tài liệu thuộc chủ của phiên độc lập, kỹ năng CV thuộc đúng hồ sơ và tác vụ cha thuộc cùng kế hoạch. Hồ sơ ứng tuyển dùng trigger để kiểm tra CV và JD cùng chủ sở hữu. API kiểm tra quyền truy cập theo người dùng.
 2. **Độc quyền dữ liệu (Mutual Exclusivity) bằng `CHECK`**:
    - `ck_session_profile_exclusivity` đảm bảo ranh giới rõ ràng giữa phiên thử nghiệm độc lập (`resume_id`/`jd_id` trực tiếp) và phiên thuộc hồ sơ ứng tuyển (`application_profile_id` + `attempt_number`).
    - `ck_study_task_resource_payload` đảm bảo mỗi tài liệu học chỉ là một trong hai dạng: liên kết URL hoặc tệp đính kèm `BYTEA`.
@@ -522,4 +611,4 @@ Thiết kế **Hybrid Relational 3NF + Typed JSONB** trong Smile Interview dựa
    - Khi thực hiện `DELETE FROM users WHERE id = ...`, đồ thị khóa ngoại có nhiều nhánh hội tụ tại `study_tasks`, `study_task_checklist_items`, `interview_turns`, `interview_evidences` (một nhánh `ON DELETE CASCADE` và một nhánh `ON DELETE SET NULL`). Việc khai báo `DEFERRABLE INITIALLY DEFERRED` cho các khóa ngoại nội bộ cho phép PostgreSQL 17 hoàn tất toàn bộ chuỗi xóa sạch sẽ trong một lệnh duy nhất mà không gặp xung đột trigger RI giữa chừng.
 5. **Đảm bảo tính nhất quán trạng thái – thời điểm**:
    - `ck_study_tasks_done_timestamp`: `status = 'DONE'` bắt buộc tương đương `completed_at IS NOT NULL`.
-   - `ck_study_checklist_completed_timestamp`: `is_completed = TRUE` bắt buộc tương đương `completed_at IS NOT NULL`.
+   - Trạng thái hoàn tất của mục checklist được suy ra từ `completed_at IS NOT NULL`.

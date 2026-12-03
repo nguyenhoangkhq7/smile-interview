@@ -1,6 +1,6 @@
 {
   "version": "evidence-dspy-3",
-  "contract_fingerprint": "326fefe1160a25e1d72bc1eef744dd8444426caf7272b632d00a1b70cc6679ec",
+  "contract_fingerprint": "12b7e22815ed4b8d2379927e67ba491baba9f29765bf32ebc9064428668f0a8a",
   "train_split": "train",
   "digest_format": "canonical-json-sha256",
   "files": {

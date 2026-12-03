@@ -37,7 +37,9 @@ from .models import (
 )
 from .model_runtime import ModelRuntime, blueprint_runtime, live_runtime
 from .blueprint_review import BlueprintReviewSignature, review_feedback, review_input, review_prompt
-from .blueprint_scope import JDOutcomeSignature, JDOutcomes, TargetConditionsSignature, attach_thresholds, threshold_input
+from .blueprint_scope import (
+    JDOutcomeSignature, JDOutcomes, TargetConditionsSignature, attach_locked_thresholds, attach_thresholds, threshold_input,
+)
 from .question_validation import has_code_block
 from .telemetry import event
 
@@ -752,11 +754,13 @@ class DSPyAssessmentProvider:
     def review_blueprint(self, context: str, requirements: tuple[str, ...]) -> BlueprintReview:
         payload = review_input(context)
         entries = payload["entries"]
-        thresholds = self._structured(
-            "blueprint.thresholds", self.blueprint_threshold_module, threshold_input(entries),
-            lm=self.blueprint_review_lm, runtime=blueprint_runtime,
-        )
-        attach_thresholds(entries, thresholds.entries)
+        open_thresholds = [entry for entry in entries if not attach_locked_thresholds(entry)]
+        if open_thresholds:
+            thresholds = self._structured(
+                "blueprint.thresholds", self.blueprint_threshold_module, threshold_input(open_thresholds),
+                lm=self.blueprint_review_lm, runtime=blueprint_runtime,
+            )
+            attach_thresholds(open_thresholds, thresholds.entries)
         result = self._structured(
             "blueprint.review", self.blueprint_reviewer, review_prompt(payload),
             lm=self.blueprint_review_lm, runtime=blueprint_runtime,

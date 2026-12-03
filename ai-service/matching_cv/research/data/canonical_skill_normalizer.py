@@ -50,6 +50,12 @@ DOMAIN_SKILL_ALIASES: dict[str, str] = {
 }
 
 BILINGUAL_TECH_ALIASES: dict[str, str] = {
+    "thuật-toán": "algorithms",
+    "giải-thuật": "algorithms",
+    "cấu-trúc-dữ-liệu": "data-structures",
+    "cơ-sở-dữ-liệu-hướng-tài-liệu": "document-databases",
+    "hệ-thống-quản-lý-phiên-bản-phân-tán": "distributed-version-control",
+    "công-nghệ-container": "containerization",
     # Vietnamese <-> English core software engineering competencies
     "cơ-sở-dữ-liệu": "databases",
     "csdl": "databases",
@@ -60,6 +66,8 @@ BILINGUAL_TECH_ALIASES: dict[str, str] = {
     "kiểm-thử-tích-hợp": "integration-tests",
     "kiểm-thử-tự-động": "test-automation",
     "tối-ưu-truy-vấn": "query-optimization",
+    "tối-ưu-truy-vấn-sql": "query-optimization",
+    "sql-query-optimization": "query-optimization",
     "tối-ưu-hóa-truy-vấn": "query-optimization",
     "hiệu-năng-truy-vấn": "query-performance",
     "hệ-thống-phân-tán": "distributed-systems",

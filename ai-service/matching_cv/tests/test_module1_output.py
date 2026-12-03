@@ -64,11 +64,12 @@ def test_module1_output_preserves_evidence_and_retains_unmatched_jd_skills(conte
 
     assert output.matcher_source == "MATCHING_CV"
     assert output.cv_skills[0].evidence_spans == ["I optimized postgresql queries."]
-    assert output.cv_skills[0].confidence == 0.0
+    assert output.cv_skills[0].confidence is None
+    assert "confidence" not in output.cv_skills[0].model_dump()
     assert [skill.skill_id for skill in output.jd_skills] == ["postgresql", "kafka"]
     assert [match.model_dump() for match in output.match_results] == [
-        dict(jd_skill_id="postgresql", matched_cv_skill_id="postgresql", soft_match=1.0, w_j=0.91),
-        dict(jd_skill_id="kafka", matched_cv_skill_id="none", soft_match=0.0, w_j=0.63),
+        dict(jd_skill_id="postgresql", matched_cv_skill_id="postgresql", soft_match=1.0, w_j=0.91, verified_equivalent=True),
+        dict(jd_skill_id="kafka", matched_cv_skill_id="none", soft_match=0.0, w_j=0.63, verified_equivalent=False),
     ]
 
 

@@ -9,5 +9,7 @@ import java.util.UUID;
 public interface ProfileSkillRepository extends JpaRepository<ProfileSkill, UUID> {
     List<ProfileSkill> findByApplicationProfileIdOrderBySortOrderAscIdAsc(UUID applicationProfileId);
     Optional<ProfileSkill> findByApplicationProfileIdAndSkillCode(UUID applicationProfileId, String skillCode);
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("delete from ProfileSkill s where s.applicationProfileId = ?1")
     void deleteByApplicationProfileId(UUID applicationProfileId);
 }

@@ -43,6 +43,11 @@ _DEPLOYED_MODEL = (
     r"(?:\s*\([^()\n]{0,48}\))?\s+(?:to|in|into)\s+production"
 )
 _RULES = (
+    _rule("data-structures", r"data structures?|cấu trúc dữ liệu", _BUILD),
+    _rule("algorithms", r"algorithms?|thuật toán|giải thuật", _BUILD),
+    _rule("document-databases", r"document[- ](?:oriented )?databases?|cơ sở dữ liệu hướng tài liệu", _BUILD),
+    _rule("distributed-version-control", r"distributed version control|(?:hệ thống )?quản lý phiên bản phân tán", _BUILD),
+    _rule("containerization", r"containeri[zs]ation|công nghệ container", _DEPLOY),
     _rule("data-modeling",
           r"data[\s-]+modell?ing|(?:design(?:s|ed|ing)?|creat(?:e|es|ed|ing)|built|build(?:s|ing)?)"
           r"\s+(?:relational\s+)?data\s+models?", f"{_OWNERSHIP}|{_BUILD}"),
@@ -81,7 +86,7 @@ _ASPIRATIONAL = re.compile(r"\b(?:plan(?:s|ning)?\s+to|hop(?:e|es|ing)\s+to|want
 _NOT_REQUIRED = re.compile(r"^\s*(?:(?:is|are)\s+)?not\s+required\b", re.I)
 _BOUNDARY = re.compile(r"\r?\n(?=\s*[•●▪*-]\s)|\r?\n\s*\r?\n|(?<=[.!?;])\s+")
 _START_TRIM = "•●▪*- \t\r\n"
-_CV_SECTIONS = {"skills", "summary", "experience", "projects", "header", "unknown"}
+_CV_SECTIONS = {"skills", "summary", "experience", "projects", "header", "unknown", "education"}
 _JD_SECTIONS = {"requirements", "responsibilities", "nice_to_have", "header"}
 _CV_ONLY_RECOVERY = {"microservices", "indexing"}
 
@@ -116,6 +121,10 @@ def _qualified(rule: CompetencyRule, phrase: re.Match[str], clause: str, section
         return False
     if side == "CV" and _ASPIRATIONAL.search(clause):
         return False
+    if section == "education":
+        return rule.skill_id in {"algorithms", "data-structures"} and bool(
+            re.search(r"\b(?:coursework|courses?|môn học|học phần)\b", clause, re.I)
+        )
     if section in {"skills", "requirements", "nice_to_have"}:
         return True
     return bool(rule.activity.search(claim) or _QUALIFICATION.search(claim))

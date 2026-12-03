@@ -12,6 +12,16 @@ from .excerpts import verified_spans
 from .models import Objective, TaskMinimum, VerificationSources
 
 _THRESHOLD_TOKEN = re.compile(r"\w+|[<>=≤≥≠%+−±*/]")
+_HIRING_INTRO = re.compile(
+    r"^(?:we(?:\s+are|'re)\s+(?:hiring|looking for|seeking)\s+(?:an?\s+)?interns?\b|"
+    r"chúng tôi\s+(?:đang\s+)?(?:tìm kiếm|tuyển dụng)\s+thực tập sinh\b)[^\n.!?;:]*[.!?]$",
+    re.IGNORECASE,
+)
+_HIRING_QUALIFICATION = re.compile(
+    r"\b(?:who|must|required|at least|experience|proficiency|knowledge|"
+    r"có kinh nghiệm|kiến thức|thành thạo|tối thiểu|bắt buộc|yêu cầu)\b",
+    re.IGNORECASE,
+)
 
 
 class JDOutcome(BaseModel):
@@ -101,7 +111,8 @@ def verified_task_outcomes(task: JobTask, sources: VerificationSources | None) -
         raise ValueError("A source-backed JD task must identify its full original block")
     if sources is not None and not verified_spans(task.evidence_spans, sources.jd):
         raise ValueError("The complete task block must be verified against the original JD")
-    validate_source_outcomes(task.evidence_spans[0], task.source_outcomes)
+    # Stored tasks can predate the current Step B segmentation rules.
+    validate_source_outcomes(task.evidence_spans[0], task.source_outcomes, check_action_boundaries=False)
     return task.source_outcomes
 
 
@@ -109,11 +120,18 @@ def source_target(quote: str) -> str:
     return f"Thể hiện được yêu cầu «{quote}» trong câu trả lời hoặc bài làm."
 
 
+def assessable_task_outcomes(quotes: list[str]) -> list[str]:
+    # Older analyses can include a separate hiring announcement before the actual duties.
+    if len(quotes) > 1 and _HIRING_INTRO.fullmatch(quotes[0]) and not _HIRING_QUALIFICATION.search(quotes[0]):
+        return quotes[1:]
+    return quotes
+
+
 def lock_task_minimum(minimum: TaskMinimum, quotes: list[str]) -> TaskMinimum:
-    if [outcome.source for outcome in minimum.outcomes] != quotes:
+    if [outcome.source.split() for outcome in minimum.outcomes] != [quote.split() for quote in quotes]:
         raise ValueError("Use each verified source outcome exactly once and in JD order")
     outcomes = [
-        outcome.model_copy(update={"action": quote, "evidence": source_target(quote)})
+        outcome.model_copy(update={"action": quote, "evidence": source_target(quote), "source": quote})
         for outcome, quote in zip(minimum.outcomes, quotes, strict=True)
     ]
     return minimum.model_copy(update={"outcomes": outcomes})
@@ -153,6 +171,21 @@ def attach_thresholds(entries: list[dict], thresholds: list[RequirementCondition
             raise ValueError("Threshold excerpts must include every criterion exactly once")
         for criterion in criteria:
             _attach_criterion(criterion, excerpts[criterion["criterion"]])
+
+
+def attach_locked_thresholds(entry: dict) -> bool:
+    criteria = entry["criteria"]
+    quotes = [item["source"] for item in entry["jd_outcomes"]]
+    if not quotes or len(quotes) != len(criteria) or not all(
+        criterion["essential"] and criterion["description"] == quote
+        and criterion["at_target"] == criterion["expected_evidence"] == source_target(quote)
+        for criterion, quote in zip(criteria, quotes, strict=True)
+    ):
+        return False
+    for criterion in criteria:
+        criterion["conditions"] = [{"index": 1, "text": criterion["at_target"], "at_target": True}]
+    entry["source_locked"] = True
+    return True
 
 
 def _attach_criterion(criterion: dict, excerpts: CriterionConditions) -> None:

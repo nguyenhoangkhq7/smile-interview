@@ -19,7 +19,7 @@ class StudySuggestionProjectionTest {
     private final StudySuggestionProjection suggestions = new StudySuggestionProjection(json);
     private final ApplicationProfile profile = new ApplicationProfile();
     private final List<ProfileSkill> profileSkills = List.of(
-            ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment("MISSING").build()
+            ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(fit.iuh.modules.application.AnalysisEnums.SemanticAlignment.MISSING).build()
     );
     private final ObjectNode definition = (ObjectNode) json.read("""
             {"objective_id":"a","skill_id":"sql","claim":"Diagnose SQL", "target_depth":3,

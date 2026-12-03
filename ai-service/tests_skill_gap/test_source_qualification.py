@@ -1,0 +1,50 @@
+import unittest
+
+from matching_cv.app.services.source_competency_recovery import recover_engineering_competencies
+from matching_cv.app.services.resume_evidence_matching import apply_resume_evidence
+from matching_cv.app.schemas.standardized_output import ProficiencySkill
+from matching_cv.app.eligibility.models import Education, Study
+from matching_cv.app.eligibility.rules import education
+from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
+from skill_gap.domain.models import MatchResult
+from skill_gap.domain.models import ExtractedJDSkill
+from skill_gap.services.jd_source_coverage import optional_skill_ids, source_blocks
+
+
+class SourceQualificationTest(unittest.TestCase):
+    def test_preserves_markdown_sections_and_raw_offsets(self):
+        jd = ("### 4. Yêu cầu kỹ thuật\r\n**4.1. Kiến thức nền tảng**\r\n"
+              "1. Có kiến thức về Java; ưu tiên CompletableFuture.\r\n"
+              "2. Sử dụng hệ thống quản lý phiên bản phân tán.\r\n"
+              "### 7. Hồ sơ ứng tuyển\r\nỨng viên gửi CV.")
+        blocks = source_blocks(jd)
+        self.assertEqual([b.kind for b in blocks], ["REQUIRED", "OPTIONAL", "REQUIRED", "UNSPECIFIED"])
+        for block in blocks:
+            self.assertTrue(jd.startswith(block.text, block.start))
+        skills = [ExtractedJDSkill(skill_id=s.lower(), skill_name=s, type="explicit", evidence_spans=[])
+                  for s in ("Java", "CompletableFuture")]
+        self.assertEqual(optional_skill_ids(jd, skills), {"completablefuture"})
+        self.assertIn("distributed-version-control",
+                      {s.skill_id for s in recover_engineering_competencies([], jd, "JD")})
+
+    def test_coursework_confirms_named_subjects(self):
+        cv = "EDUCATION\n• Relevant Coursework: Data Structures & Algorithms"
+        recovered = recover_engineering_competencies([], cv, "CV")
+        self.assertEqual({s.skill_id for s in recovered}, {"algorithms", "data-structures"})
+
+    def test_schema_discussion_alone_does_not_establish_query_optimization(self):
+        jd_id = normalize_canonical_skill("tối-ưu-truy-vấn-sql")
+        self.assertEqual(jd_id, "query-optimization")
+        cv = "Contributed to database schema discussions."
+        matched = ProficiencySkill(skill_id="database-schema", type="explicit", evidence_spans=[cv])
+        needed = ProficiencySkill(skill_id=jd_id, type="explicit", evidence_spans=["Optimize SQL queries"])
+        match = MatchResult(jd_skill_id=jd_id, matched_cv_skill_id=matched.skill_id, soft_match=0.51, w_j=0.6)
+        _, resolved = apply_resume_evidence(cv, {matched.skill_id: matched}, {jd_id: needed}, [match])
+        self.assertEqual(resolved[0].matched_cv_skill_id, "none")
+
+    def test_education_accepts_equivalent_major_across_languages(self):
+        condition = Education(type="education", priority="required", quote="Sinh viên ngành Công nghệ thông tin",
+                              status="enrolled", degree="Công nghệ thông tin")
+        record = Study(type="education", condition_id="C1", quote="Information Technology student",
+                       status="enrolled", degree="Information Technology")
+        self.assertEqual(education(condition, [record])[0], "met")

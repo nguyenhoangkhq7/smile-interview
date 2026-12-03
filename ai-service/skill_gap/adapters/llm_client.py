@@ -119,12 +119,12 @@ class OpenRouterClient(LLMClient):
 
 class DSPyLLMClient(LLMClient):
     """
-    supports_jd_coverage = True
     Production & Research LLM Client powered by Declarative DSPy Modules (Khattab et al., 2023).
     Executes compiled DSPy Signatures (`JobBlockExtractionSignature`, `SpanMappingSignature`,
     `JDRequirementSignature`, `SpanRichnessSignature`) while preserving the `LLMClient` interface
     for 100% compatibility with all existing services, baselines, and tests.
     """
+    supports_jd_coverage = True
 
     def __init__(
         self,

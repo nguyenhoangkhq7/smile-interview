@@ -75,13 +75,7 @@ public class ResumeController {
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "cv.pdf";
         String fileUrl;
 
-        try {
-            String s3Key = "resumes/" + userId + "/" + System.currentTimeMillis() + "_" + fileName;
-            fileUrl = s3StorageService.uploadFile(s3Key, file.getBytes(), file.getContentType());
-        } catch (Exception e) {
-            log.warn("[ResumeController] S3 upload skipped or failed: {}", e.getMessage());
-            fileUrl = "/uploads/resumes/" + fileName;
-        }
+        fileUrl = s3StorageService.storeDocument(userId, true, file);
 
         Resume resume = Resume.builder()
                 .id(UUID.randomUUID())

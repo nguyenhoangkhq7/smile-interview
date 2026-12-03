@@ -81,22 +81,16 @@ class StudyPlanHttpTest {
         draft.setRoleTitle("Backend");
         draft.setResume(resume);
         draft.setJobDescription(jd);
-        draft.setInputKey("fixture");
-        draft.setGapReportJson("{}");
-        draft.setAnalyzedAt(Instant.now());
         profiles.saveAndFlush(draft);
-        rubricSync.syncSkills(draftId, json.read("""
+        rubricSync.syncAnalysis(draftId, "fixture", 0L, json.read("""
                 [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
                  {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
-                """));
+                """), json.read("{}"));
         var activated = applicationService.activate(owner, draftId, new ApplicationProfileService.Activate("Backend", null));
         profileId = activated.id();
         sessionId = activated.attempts().getFirst().id();
-        var profile = profiles.findById(profileId).orElseThrow();
         String blueprint = "{\"objectives\":[" + OBJECTIVE + "]}";
-        profile.setBlueprintJson(blueprint);
-        profiles.save(profile);
-        rubricSync.syncBlueprint(profileId, json.read(blueprint));
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, json.read(blueprint))).isTrue();
     }
 
     @AfterEach void cleanFixture() {
@@ -239,15 +233,16 @@ class StudyPlanHttpTest {
         recheck.setStateVersion(2L);
         recheck.setStatus(SessionStatus.COMPLETED);
         recheck.setEndedAt(Instant.now());
-        recheck.setConfigJson(json.tree(Map.of("recheck", Map.of("taskId", task.get("id"), "checklistItemId", item.get("id")))).toString());
+        sessions.storeConfiguration(recheck.getId(),
+                json.tree(Map.of("recheck", Map.of("taskId", task.get("id"), "checklistItemId", item.get("id")))).toString());
         var sourceSession = sessions.findById(sessionId).orElseThrow();
         var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(sourceSession.getSnapshotJson());
         snapshot.putObject("recheck_target").put("source_session_id", sessionId.toString()).put("objective_id", "sql-task").put("criterion_id", "sql-c1");
         ((com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/turns/0")).put("answer", "EXPLAIN ANALYZE");
-        recheck.setSnapshotJson(snapshot.toString());
-        recheck.setPublicJson(json.tree(Map.of("is_finished", true, "report", Map.of("objectives", java.util.List.of(
+        String passingReport = json.tree(Map.of("is_finished", true, "report", Map.of("objectives", java.util.List.of(
                 Map.of("objective_id", "sql-task", "criteria", java.util.List.of(Map.of("criterion_id", "sql-c1",
-                        "assessment", "DEMONSTRATED_AT_TARGET"))))))).toString());
+                        "assessment", "DEMONSTRATED_AT_TARGET"))))))).toString();
+        sessions.storePayloads(recheck.getId(), snapshot.toString(), passingReport);
         sessions.save(recheck);
         String resultsPath = "/tasks/" + task.path("id").asLong() + "/rechecks";
         var comparison = body(send("GET", resultsPath, owner, null), 200);
@@ -257,12 +252,10 @@ class StudyPlanHttpTest {
         assertThat(send("GET", resultsPath, stranger, null).statusCode()).isEqualTo(403);
         assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/isCompleted").asBoolean()).isFalse();
         assertThat(send("POST", confirmPath, stranger, Map.of("sessionId", later.id().toString())).statusCode()).isEqualTo(403);
-        String passingReport = recheck.getPublicJson();
-        recheck.setPublicJson(passingReport.replace("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET"));
-        sessions.save(recheck);
+        sessions.storePayloads(recheck.getId(), null,
+                passingReport.replace("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET"));
         body(send("POST", confirmPath, owner, Map.of("sessionId", later.id().toString())), 422);
-        recheck.setPublicJson(passingReport);
-        sessions.save(recheck);
+        sessions.storePayloads(recheck.getId(), null, passingReport);
         body(send("PUT", path, owner, Map.of("content", "Nội dung đã sửa", "isCompleted", false)), 200);
         var confirmed = body(send("POST", confirmPath, owner, Map.of("sessionId", later.id().toString())), 200);
         assertThat(confirmed.path("content").asText()).isEqualTo("Nội dung đã sửa");
@@ -286,11 +279,7 @@ class StudyPlanHttpTest {
         body(send("POST", "/tasks", owner, input), 400);
         input.put("gapOrigin", Map.of("skillId", "sql", "objectiveId", "foreign"));
         body(send("POST", "/tasks", owner, input), 400);
-        var profile = profiles.findById(profileId).orElseThrow();
-        String updatedBlueprint = profile.getBlueprintJson().replace("sql-v1", "sql-v2");
-        profile.setBlueprintJson(updatedBlueprint);
-        profiles.save(profile);
-        rubricSync.syncBlueprint(profileId, json.read(updatedBlueprint));
+        jdbc.sql("UPDATE profile_objectives SET rubric_fingerprint = 'sql-v2' WHERE application_profile_id = ?").param(profileId).update();
         assertThat(send("GET", path + "/recheck", owner, null).statusCode()).isEqualTo(409);
     }
 
@@ -380,9 +369,8 @@ class StudyPlanHttpTest {
                 """));
         var session = sessions.findById(sessionId).orElseThrow();
         session.setStateVersion(finished ? 2L : 1L);
-        session.setConfigJson("{}");
-        session.setSnapshotJson(snapshot);
-        session.setPublicJson(publicState.toString());
+        sessions.storeConfiguration(sessionId, "{}");
+        sessions.storePayloads(sessionId, snapshot, publicState.toString());
         session.setStatus(finished ? SessionStatus.COMPLETED : SessionStatus.IN_PROGRESS);
         session.setEndedAt(finished ? Instant.now() : null);
         sessions.save(session);

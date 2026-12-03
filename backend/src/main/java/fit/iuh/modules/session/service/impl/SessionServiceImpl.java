@@ -148,8 +148,9 @@ public class SessionServiceImpl implements SessionService {
         String skillGapJson = null;
         String gapReportJson = null;
         if (session.getApplicationProfile() != null) {
-            skillGapJson = rubricSyncService.reconstructSkillsNode(session.getApplicationProfile().getId()).toString();
-            gapReportJson = session.getApplicationProfile().getGapReportJson();
+            UUID profileId = session.getApplicationProfile().getId();
+            skillGapJson = rubricSyncService.reconstructSkillsNode(profileId).toString();
+            gapReportJson = rubricSyncService.reconstructReportJson(profileId);
         }
         var response = SessionResponse.from(session, turns, skillGapJson, gapReportJson);
         boolean unstartedUploadDraft = session.getStatus() == SessionStatus.IN_PROGRESS

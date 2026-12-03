@@ -6,8 +6,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.Formula;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -24,7 +23,7 @@ public class Session {
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "standalone_user_id")
     private UUID userId;
 
     @ManyToOne
@@ -76,16 +75,13 @@ public class Session {
     @Builder.Default
     private long stateVersion = 0L;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "config_json", columnDefinition = "jsonb")
+    @Formula("read_interview_session_configuration(id)")
     private String configJson;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "snapshot_json", columnDefinition = "jsonb")
+    @Formula("read_interview_snapshot(id)")
     private String snapshotJson;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "public_json", columnDefinition = "jsonb")
+    @Formula("cast(read_relational_payload(public_payload_id) as text)")
     private String publicJson;
 
     @Column(name = "grading_due_at")
@@ -106,6 +102,7 @@ public class Session {
 
     @PrePersist
     protected void onCreate() {
+        prepareOwner();
         if (createdAt == null) {
             createdAt = Instant.now();
         }
@@ -115,6 +112,16 @@ public class Session {
         if (sessionPurpose == null || sessionPurpose.isBlank()) {
             sessionPurpose = "ASSESSMENT";
         }
+    }
+
+    @PreUpdate
+    void prepareOwner() {
+        if (applicationProfile != null) userId = null;
+    }
+
+    public UUID getUserId() {
+        UUID profileOwner = applicationProfile == null ? null : applicationProfile.getUserId();
+        return profileOwner == null ? userId : profileOwner;
     }
 
     @Transient

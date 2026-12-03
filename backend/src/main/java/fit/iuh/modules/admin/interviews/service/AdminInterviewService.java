@@ -36,7 +36,10 @@ public class AdminInterviewService {
         String skillsJson = source.profileId() != null
                 ? rubricSync.reconstructSkillsNode(source.profileId()).toString()
                 : source.draftSkillsJson();
-        return new QualityInput(source.cv(), source.jd(), skillsJson, source.reportJson(),
+        String reportJson = source.profileId() != null
+                ? rubricSync.reconstructReportJson(source.profileId())
+                : null;
+        return new QualityInput(source.cv(), source.jd(), skillsJson, reportJson,
                 interactionMode(read(source.configJson()), source.interactionMode()), questions);
     }
 
@@ -63,9 +66,8 @@ public class AdminInterviewService {
         boolean hasState = source.publicJson() != null;
         boolean finalized = (row.status() == InterviewStatus.COMPLETED || row.status() == InterviewStatus.ANOMALY)
                 && (!hasState || state.path("is_finished").isBoolean() && state.path("is_finished").asBoolean());
-        var gap = read(source.gapReport());
         var inputs = new Inputs(source.cvName(), source.jdTitle(), source.company());
-        var matching = new Matching(matchingScore(gap), source.hasGap() || gap.isObject());
+        var matching = new Matching(validScore(source.matchingScore()), source.hasGap());
         var report = state.path("report");
         var objectives = report.path("objectives");
         var blueprint = config.isObject() ? new Blueprint(integer(config, "max_questions"),
@@ -95,7 +97,6 @@ public class AdminInterviewService {
     public MatchingDetail matching(UUID id) {
         var source = interviews.matching(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
-        var report = read(source.reportJson());
         var skills = new ArrayList<MatchingSkill>();
         JsonNode savedSkills = source.profileId() != null
                 ? rubricSync.reconstructSkillsNode(source.profileId())
@@ -105,8 +106,8 @@ public class AdminInterviewService {
                 if (text(entry, "jd_skill_id") != null) skills.add(matchingSkill(entry));
             }
         }
-        return new MatchingDetail(matchingScore(report), report.path("degraded").asBoolean(false),
-                (savedSkills.isArray() && !savedSkills.isEmpty()) || report.isObject(), skills);
+        return new MatchingDetail(validScore(source.matchingScore()), source.degraded(),
+                (savedSkills.isArray() && !savedSkills.isEmpty()) || source.hasReport(), skills);
     }
 
     private static MatchingSkill matchingSkill(JsonNode entry) {
@@ -123,8 +124,7 @@ public class AdminInterviewService {
                 strings(entry.path("jd_evidence_spans")), tasks);
     }
 
-    private static Double matchingScore(JsonNode report) {
-        Double score = decimal(report, "matching_score");
+    private static Double validScore(Double score) {
         return score != null && score >= 0 && score <= 1 ? score : null;
     }
 

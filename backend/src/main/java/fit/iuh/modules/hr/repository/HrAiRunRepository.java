@@ -35,7 +35,8 @@ public class HrAiRunRepository {
 
     public AnalysisData analysis(UUID profileId, UUID runId) {
         return db.query("""
-            SELECT extraction_json::text, result_json::text FROM skill_gap_jobs
+            SELECT read_skill_gap_payload(id, 'EXTRACTION'), read_skill_gap_payload(id, 'RESULT')
+            FROM skill_gap_jobs
             WHERE application_profile_id = ? AND id = ?
             """, (rs, row) -> new AnalysisData(rs.getString(1), rs.getString(2)), profileId, runId)
                 .stream().findFirst().orElseThrow(HrCaseRepository::notFound);

@@ -115,7 +115,9 @@ public class AdminUsersService {
 
     private void revokeCredentials(User target) {
         target.setTokenVersion(target.getTokenVersion() + 1);
-        jdbc.update("DELETE FROM user_password_setup_tokens WHERE user_id = ?", target.getId());
+        jdbc.update("""
+                UPDATE users SET password_setup_digest = NULL, password_setup_expires_at = NULL WHERE id = ?
+                """, target.getId());
     }
 
     private static ResponseStatusException duplicate() {

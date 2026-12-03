@@ -82,7 +82,7 @@ public class ApplicationProfileService {
             return view(profile);
         }
         JsonNode skillsNode = rubricSync.reconstructSkillsNode(profile.getId());
-        if (profile.getGapReportJson() == null || !EvidenceInputs.hasTaskContract(skillsNode)) {
+        if (!rubricSync.hasAnalysis(profile.getId()) || !EvidenceInputs.hasTaskContract(skillsNode)) {
             throw error(HttpStatus.UNPROCESSABLE_ENTITY, "Complete CV/JD analysis before creating an application profile");
         }
         if (EvidenceInputs.hasIncompleteJdCoverage(skillsNode)) {
@@ -113,7 +113,7 @@ public class ApplicationProfileService {
         return profiles.findByUserIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(user.getId(), ApplicationProfile.STATUS_DRAFT)
                 .stream()
                 .map(p -> new Draft(p.getId(), p.getTitle(), p.getRoleTitle(), p.getCvFilename(), p.getJdTitle(),
-                        p.getCreatedAt(), p.getGapReportJson() != null))
+                        p.getCreatedAt(), rubricSync.hasAnalysis(p.getId())))
                 .toList();
     }
 
@@ -273,12 +273,13 @@ public class ApplicationProfileService {
 
     private View view(ApplicationProfile profile) {
         JsonNode skillsNode = rubricSync.reconstructSkillsNode(profile.getId());
+        JsonNode reportNode = rubricSync.reconstructReportNode(profile.getId());
         return new View(profile.getId(), profile.getTitle(), profile.getCompany(), profile.getRoleTitle(),
                 profile.getCvFilename(), profile.getJdTitle(),
                 uploadedFilename(profile.getJobDescription().getFileUrl(), profile.getJdTitle()),
                 profile.getCreatedAt(),
                 skillsNode,
-                json.read(profile.getGapReportJson()),
+                reportNode,
                 sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId()).stream().map(this::attempt).toList());
     }
 
