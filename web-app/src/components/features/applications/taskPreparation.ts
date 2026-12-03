@@ -72,18 +72,12 @@ export function getTaskPreparation(tasks: readonly JobTask[]) {
     Number(b.requirement_kind === 'REQUIRED') - Number(a.requirement_kind === 'REQUIRED'));
 
   for (const task of orderedTasks) {
-    const description = task.description?.trim();
-    if (!description) continue;
-
-    const taskText = normalizeTaskText(description);
     const excerpts = (task.evidence_spans ?? []).map(quote => ({ quote: quote.trim(), text: normalizeTaskText(quote) }));
 
     for (const template of templates) {
-      if (!template.signals.every(signal => signal.test(taskText))) continue;
-      // The original JD excerpt must support the same action as the extracted task.
       const source = excerpts.find(excerpt => template.signals.every(signal => signal.test(excerpt.text)));
       if (source) {
-        return { title: template.title, exercise: template.exercise, taskDescription: description, jdQuote: source.quote };
+        return { title: template.title, exercise: template.exercise, jdQuote: source.quote };
       }
     }
   }

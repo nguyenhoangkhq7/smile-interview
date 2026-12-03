@@ -29,9 +29,6 @@ public class ProfileCriterion {
     @Column(name = "is_essential", nullable = false)
     private boolean isEssential;
 
-    @Column(name = "at_target_anchor", columnDefinition = "text")
-    private String atTargetAnchor;
-
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 }

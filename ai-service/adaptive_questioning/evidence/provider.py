@@ -23,6 +23,7 @@ from .dspy_modules import (
     QuestionGeneratorModule,
     ReflectiveJudgeModule,
     build_question_inputs,
+    compact_prompt_criterion,
     needs_indexed_assessment,
 )
 from .code_runner import CodingSpec
@@ -108,7 +109,13 @@ class BlueprintSignature(dspy.Signature):
     that require volunteering details outside the task. Classify suitable modes from the task.
     Use natural Vietnamese only in depth_rationale, criteria descriptions, expected_evidence,
     and below/at/above anchors (technical symbols/APIs in backticks are fine; never write
-    English prose sentences). Keep criteria generic if the requirement was inferred. Optional is not easy.
+    English prose sentences). For an inferred requirement, prefer criteria based on concrete work
+    using the named skill in its verified cv_evidence_spans. Use the work to choose what skill
+    application to assess and phrase the criterion so it also works with an equivalent scenario.
+    A bare skill mention, unrelated work or an unstated implementation does not justify a topic.
+    Use general criteria for the named skill when no excerpt describes a relevant application.
+    Do not require knowing a particular project or completing unrelated work. Use fallback_depth
+    for the rubric threshold when supplied for an inferred requirement. Optional is not easy.
     Depth is L1 foundation, L2 application, L3 analysis/problem solving, L4 design/trade-offs;
     it is NOT the proficiency 1–5 scale. Infer target_depth from the actual JD task, with
     depth_basis, depth_rationale and verbatim depth_evidence_spans from that task.
@@ -116,8 +123,8 @@ class BlueprintSignature(dspy.Signature):
     Required proficiency can contextualize autonomy and constraints, but is not a numeric
     conversion table to depth; a concrete task takes precedence over seniority fallback.
     If the task is unclear, omit depth evidence so the configured fallback applies.
-    All suitable_modes must be justified by the task, with zero-based criterion_indices
-    they can measure (empty means all criteria). Never infer mode from technology alone.
+    Justify suitable_modes by the task, or by the criterion for inferred requirements. Use zero-based
+    criterion_indices they can measure (empty means all criteria). Never infer mode from technology alone.
     When allow_extension_probes is false, omit extension_depth. Otherwise optionally
     define extension_depth strictly above target (or extension_depth=4 when target_depth=4 for
     senior L4 system design stretch trade-offs) with measurable, meaningfully harder above_target
@@ -525,6 +532,8 @@ def compact_alignment_context(context: str) -> str:
         for key, value in data.items()
         if key != "depth_definitions" and value is not None and value != "" and value != [] and value != {}
     }
+    if isinstance(compacted.get("criterion"), dict):
+        compacted["criterion"] = compact_prompt_criterion(compacted["criterion"])
     if "depth_definition" not in compacted and isinstance(data.get("depth_definitions"), dict):
         depth = data.get("question_depth")
         depth_def = data["depth_definitions"].get(str(depth)) or data["depth_definitions"].get(depth)
@@ -641,7 +650,7 @@ class DSPyAssessmentProvider:
             "Collecting feedback can be shown by eliciting and recording it. Using or prioritizing it "
             "can be a stretch when relevant, but is not part of the minimum unless the JD requests it. "
             "A proficiency_inferred flag concerns the numeric level only; an explicit task still controls scope. "
-            "For each objective first identify the minimum observable outcomes in this JD task. Give each "
+            "For each explicit JD task first identify its minimum observable outcomes. Give each "
             "independent outcome its own criterion. A decision and its reason belong together when the "
             "task calls for that reasoning. Keep the number of essential criteria to those outcomes. "
             "When explicit_task_outcomes supplies a list, draft exactly one essential criterion for each "
@@ -906,7 +915,7 @@ class DSPyAssessmentProvider:
             signature = signature.append_instructions(
                 "First check each claim about what the candidate did against cv_evidence or "
                 "candidate_introduction. A JD technology, workflow step or incident is not a CV fact. "
-                "The task must use the platform named in the selected criterion's expected evidence. "
+                "The task must use the platform named in the selected criterion's at_target or distinct expected_evidence. "
                 "A platform mentioned in the CV or another allowed by the JD cannot replace that platform. "
                 "When the claim is unsupported, return INSUFFICIENT_EVIDENCE. Explicitly hypothetical "
                 "extensions are acceptable. If a business rule (e.g., whether delivery is required) changes "
@@ -989,7 +998,8 @@ class DSPyAssessmentProvider:
             if grounded:
                 continue
             passages = evidence_passages(answer)
-            context = {"criterion": criterion, "question": turn.get("question"), "depth": turn.get("question_depth"),
+            context = {"criterion": compact_prompt_criterion(criterion),
+                       "question": turn.get("question"), "depth": turn.get("question_depth"),
                        "coding_checks": data.get("coding_checks"), "observation": item.observation,
                        "performance": item.performance, "rationale": item.rationale,
                        "answer_passages": {str(i): p for i, p in enumerate(passages, 1)}}

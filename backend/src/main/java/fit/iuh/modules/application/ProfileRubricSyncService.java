@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +64,7 @@ public class ProfileRubricSyncService {
                     details.set(field.getKey(), field.getValue());
                 }
             });
+            SkillGapDtos.removeLegacyTaskDescriptions(details);
 
             ProfileSkill entity = existingByCode.getOrDefault(code, ProfileSkill.builder()
                     .id(UUID.randomUUID())
@@ -98,6 +100,7 @@ public class ProfileRubricSyncService {
                     parsed.fields().forEachRemaining(entry -> node.set(entry.getKey(), entry.getValue()));
                 }
             }
+            SkillGapDtos.removeLegacyTaskDescriptions(node);
             node.put("jd_skill_id", row.getSkillCode());
             node.put("jd_skill_name", row.getSkillName());
             if (row.getMatchedCvSkillName() != null) {
@@ -188,7 +191,6 @@ public class ProfileRubricSyncService {
                 if (critCode.isEmpty() || !seenCrit.add(critCode)) continue;
                 String description = firstNonBlank(critNode.path("description").asText(""), critCode);
                 boolean essential = critNode.path("essential").asBoolean(true);
-                String atTarget = blankToNull(critNode.path("at_target").asText(null));
 
                 ProfileCriterion criterion = existingCriteria.getOrDefault(critCode, ProfileCriterion.builder()
                         .id(UUID.randomUUID())
@@ -197,7 +199,6 @@ public class ProfileRubricSyncService {
                         .build());
                 criterion.setDescription(description);
                 criterion.setEssential(essential);
-                criterion.setAtTargetAnchor(atTarget);
                 criterion.setSortOrder(critIndex++);
                 criteria.save(criterion);
             }

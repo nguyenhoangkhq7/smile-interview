@@ -117,7 +117,6 @@ erDiagram
         varchar criterion_code
         text description
         boolean is_essential
-        text at_target_anchor
         int sort_order
     }
 

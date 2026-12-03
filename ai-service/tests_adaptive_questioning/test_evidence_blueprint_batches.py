@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.blueprint_review import RequirementReview, review_feedback
 from adaptive_questioning.evidence.blueprint_scope import RequirementConditions, attach_thresholds, threshold_input
-from adaptive_questioning.evidence.models import BlueprintReview, Mode, TaskMinimum
+from adaptive_questioning.evidence.models import BlueprintReview, Mode, TaskMinimum, VerificationSources
 from adaptive_questioning.evidence.planning import (
     BlueprintBuilder, asks_for_remediation, explicit_task_depth, explicit_task_outcomes, requirements_for,
     task_intent_modes,
@@ -37,6 +37,46 @@ def threshold_response(*targets):
 
 def supported_condition(index=1):
     return {"condition": index, "justified": True, "correction": ""}
+
+
+@pytest.mark.parametrize("source_kind", ["verified_work", "unverified_work", "skill_mention"])
+def test_blueprint_endpoint_uses_cv_work_for_an_inferred_skill(source_kind):
+    claim = "Đánh giá kiến thức thực hành Java"
+    work = "Dùng Java xây dựng API quản lý đơn hàng."
+    span = "Java" if source_kind == "skill_mention" else work
+    verified = {} if source_kind == "unverified_work" else {span: span.replace("xây dựng", "xây\ndựng")}
+    personalized = source_kind == "verified_work"
+    description = "Vận dụng Java để xử lý đầu vào của API." if personalized else "Vận dụng kiểu dữ liệu Java."
+    target = "Mô tả cách kiểm tra dữ liệu đầu vào." if personalized else "Chọn kiểu dữ liệu phù hợp với ví dụ."
+    draft = {"objectives": [{"requirement_id": "java:inferred", "skill_id": "java",
+                             "criteria": [{"description": description, "expected_evidence": target,
+                                           "below_target": "Bỏ qua ràng buộc.", "at_target": target,
+                                           "above_target": "Giải thích thêm một trường hợp biên."}],
+                             "suitable_modes": [{"mode": "TECHNICAL_EXPLANATION"}]}]}
+    review = {"entry": 1, "coverage_ok": True, "correction": "", "outcomes": [],
+              "criteria": [criterion_verdict(work if personalized else claim, conditions=[supported_condition()])]}
+    lm = dspy.utils.DummyLM([{"blueprint": draft}, threshold_response(target), {"entries": [review]}])
+    lm.adapter = dspy.JSONAdapter()
+    app = FastAPI()
+    app.include_router(router)
+    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm))
+
+    interview_skill = skill("java", jd_skill_name="Java", jd_evidence_spans=["Có kiến thức Java."],
+                            cv_evidence_spans=[span])
+    with TestClient(app) as client:
+        result = client.post("/api/v2/interview/blueprint", json={
+            "skills": [interview_skill.model_dump(mode="json")], "verification_sources": {"cv": verified},
+        })
+
+    assert result.status_code == 200, result.text
+    objective, = result.json()["objectives"]
+    assert objective["claim"] == claim
+    assert objective["criteria"][0]["description"] == description
+    assert objective["jd_evidence_spans"] == ["Có kiến thức Java."]
+    assert objective["target_depth"] == 2 and objective["depth_evidence_spans"] == []
+    assert "cv_evidence_spans" not in objective
+    prompts = [str(call["messages"][-1]["content"]) for call in (lm.history[0], lm.history[-1])]
+    assert all(("cv_evidence_spans" in prompt) == bool(verified) for prompt in prompts)
 
 
 def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
@@ -341,13 +381,16 @@ def test_task_intent_distinguishes_technical_work_from_prior_experience(task, ex
 
 def test_explicit_task_with_inferred_proficiency_stays_specific_and_preserves_coding():
     description = "Viết và tối ưu truy vấn SQL cho báo cáo tuần."
-    skills = [skill("sql", job_tasks=[{
+    cv_work = "Dùng SQL để kiểm tra mã đơn hàng trùng."
+    skills = [skill("sql", cv_evidence_spans=[cv_work], job_tasks=[{
         "task_id": "reports", "description": description, "evidence_spans": [description],
         "required_level": 2, "level_basis": "INFERRED",
     }])]
-    payload = json.loads(BlueprintBuilder(ScriptedProvider())._batch_context(requirements_for(skills)))
+    requirements = requirements_for(skills, VerificationSources(cv={cv_work: cv_work}))
+    payload = json.loads(BlueprintBuilder(ScriptedProvider())._batch_context(requirements))
     assert payload["requirements"]["sql:reports"]["inferred"] is False
     assert payload["requirements"]["sql:reports"]["proficiency_inferred"] is True
+    assert "cv_evidence_spans" not in payload["requirements"]["sql:reports"]
     assert payload["coding_eligible_requirements"] == ["sql:reports"]
     assert payload["explicit_target_depths"] == {"sql:reports": 3}
 
@@ -487,10 +530,9 @@ def test_blueprint_repair_only_resubmits_the_rejected_requirement():
 
 @pytest.mark.parametrize("corrected", [True, False])
 def test_blueprint_endpoint_recovers_from_ungrounded_depth_quote(corrected):
-    description = "Work with relational databases like PostgreSQL or MySQL"
-    source = "Working knowledge of relational databases (PostgreSQL or MySQL) and RESTful API design."
+    source = "Working knowledge of relational databases (PostgreSQL or MySQL)"
     skills = [skill("unit-tests"), skill("relational-databases", job_tasks=[{
-        "task_id": "database", "description": description, "required_level": 2.5,
+        "task_id": "database", "required_level": 2.5,
         "level_basis": "EXPLICIT", "evidence_spans": [source],
     }])]
     key = "relational-databases:database"

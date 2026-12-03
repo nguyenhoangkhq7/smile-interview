@@ -60,7 +60,7 @@ class Requirement(BaseModel):
         return InterviewSkill(
             jd_skill_id=self.id, jd_skill_name=self.skill, required_proficiency=2,
             priority=0.8, importance_weight=0.8, jd_evidence_spans=self.evidence,
-            job_tasks=[{"task_id": "main", "description": self.task, "evidence_spans": self.evidence,
+            job_tasks=[{"task_id": "main", "evidence_spans": self.evidence,
                         "required_level": 2, "requirement_kind": self.kind, "level_basis": "INFERRED"}],
         )
 
@@ -98,7 +98,8 @@ def score_structure(case: Case, blueprint: Blueprint) -> dict:
         objective = objectives.get(req.key)
         if objective is None:
             continue
-        if (objective.skill_id != req.id or objective.claim != req.task or objective.requirement_kind != req.kind
+        expected_claim = " ".join(quote.strip() for quote in req.evidence if quote.strip())
+        if (objective.skill_id != req.id or objective.claim != expected_claim or objective.requirement_kind != req.kind
                 or objective.jd_evidence_spans != req.evidence):
             mismatches["source"].append(req.key)
         modes = {mode.mode for mode in objective.suitable_modes}

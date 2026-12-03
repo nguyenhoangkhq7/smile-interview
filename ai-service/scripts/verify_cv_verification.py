@@ -47,7 +47,7 @@ def scenario() -> StartRequest:
         "skills": [{
             "jd_skill_id": SKILL, "jd_skill_name": "HTTP API", "semantic_alignment": "MATCH",
             "required_proficiency": 3, "importance_weight": 0.9, "cv_evidence_spans": [CV],
-            "job_tasks": [{"task_id": TASK_ID, "description": JD, "required_level": 3,
+            "job_tasks": [{"task_id": TASK_ID, "required_level": 3,
                            "evidence_spans": [JD], "requirement_kind": "REQUIRED"}],
         }],
         "blueprint": {"objectives": [{

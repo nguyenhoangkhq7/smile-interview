@@ -84,8 +84,13 @@ public class EvidenceInputs {
     static ObjectNode verificationSources(Session session, JsonNode skills) {
         var resume = session.getEffectiveResume();
         var job = session.getEffectiveJobDescription();
-        var cv = DocumentText.from(resume == null ? null : resume.getRawText());
-        var jd = DocumentText.from(job == null ? null : job.getRawText());
+        return verificationSources(skills, resume == null ? null : resume.getRawText(),
+                job == null ? null : job.getRawText());
+    }
+
+    public static ObjectNode verificationSources(JsonNode skills, String cvText, String jdText) {
+        var cv = DocumentText.from(cvText);
+        var jd = DocumentText.from(jdText);
         var sources = JsonNodeFactory.instance.objectNode();
         var cvSources = sources.putObject("cv");
         var jdSources = sources.putObject("jd");

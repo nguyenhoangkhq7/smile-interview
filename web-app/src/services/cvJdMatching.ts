@@ -15,7 +15,6 @@ export type SemanticAlignment = 'MATCH' | 'PARTIAL' | 'MISSING';
 
 export interface JobTask {
   task_id: string;
-  description: string;
   evidence_spans: string[];
   required_level: number;
   requirement_kind: 'REQUIRED' | 'OPTIONAL' | 'UNSPECIFIED';

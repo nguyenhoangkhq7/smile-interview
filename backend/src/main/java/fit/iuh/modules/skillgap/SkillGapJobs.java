@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.admin.aipolicy.service.AiPolicyConfigService;
 import fit.iuh.modules.application.ProfileRubricSyncService;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
@@ -130,8 +131,9 @@ public class SkillGapJobs {
         String status = rs.getString("status");
         String phase = "RUNNING".equals(status) ? rs.getString("phase") : null;
         try {
-            return new Status(rs.getObject("id", UUID.class), status,
-                    result == null ? null : json.readTree(result), phase == null ? null : Phase.valueOf(phase),
+            JsonNode analysis = result == null ? null : json.readTree(result);
+            if (analysis != null) analysis.path("skills").forEach(SkillGapDtos::removeLegacyTaskDescriptions);
+            return new Status(rs.getObject("id", UUID.class), status, analysis, phase == null ? null : Phase.valueOf(phase),
                     phase == null ? null : rs.getString("step"));
         } catch (JsonProcessingException ex) { throw new SQLException("Invalid stored analysis", ex); }
     }

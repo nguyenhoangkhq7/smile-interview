@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 from typing import List, Optional, Literal
+from uuid import NAMESPACE_URL, uuid5
 from matching_cv.app.eligibility.models import EligibilityReport
 from .enums import SkillType, SemanticAlignment, SeniorityLevel, RichnessLabel
 
@@ -77,11 +78,17 @@ class SegmenterOutput(BaseModel):
 
 class JobTask(BaseModel):
     task_id: str = ""
-    description: str
     evidence_spans: List[str] = Field(default_factory=list)
     required_level: float = Field(ge=1.0, le=5.0)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
+
+    @property
+    def evidence_text(self) -> str:
+        return " ".join(span.strip() for span in self.evidence_spans if span.strip())
+
+    def evidence_id(self, skill_id: str) -> str:
+        return str(uuid5(NAMESPACE_URL, f"{skill_id}:{sorted(set(self.evidence_spans))}"))
 
 
 class JDRequirement(BaseModel):

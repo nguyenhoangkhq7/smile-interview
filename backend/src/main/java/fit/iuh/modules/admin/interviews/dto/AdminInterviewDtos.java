@@ -20,7 +20,7 @@ public final class AdminInterviewDtos {
     public record MatchingSkill(String id, String name, String alignment, String cvSkill, Double requiredLevel,
                                 Double priority, Double importance, String context, List<String> cvEvidence,
                                 List<String> jdEvidence, List<MatchingTask> tasks) {}
-    public record MatchingTask(String description, String requirement, Double requiredLevel, List<String> evidence) {}
+    public record MatchingTask(String requirement, Double requiredLevel, List<String> evidence) {}
     public record Blueprint(Integer maxQuestions, Integer durationSeconds, Integer maxQuestionsPerObjective,
                             String questionMode, Integer objectiveCount, Policy policy) {}
     public record Policy(Double coreImportance, Double reserveFollowupFraction, Integer fallbackDepth,

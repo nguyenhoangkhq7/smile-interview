@@ -1,5 +1,4 @@
 from typing import List, Optional
-from uuid import NAMESPACE_URL, uuid5
 from app.provider_routing import ProviderUnavailable
 from skill_gap.domain.models import ExtractedJDSkill, JDRequirement, JDParserOutput
 from skill_gap.adapters.config import AppConfig
@@ -33,7 +32,7 @@ Your task is to determine the REQUIRED PROFICIENCY LEVEL (P_JD on a standardized
 
 NOTE ON SCOPE:
 Skill importance (how critical the skill is to the role, w_j) is handled externally by a Graph Neural Network (GNN).
-Extract concrete tasks with verbatim JD quotes into tasks. Optional/required describes importance, never proficiency. Prefer explicit task complexity over years; use seniority only as fallback. Do not invent tasks when the JD only names a skill.
+Extract concrete tasks using only verbatim JD excerpts in evidence_spans. Choose excerpts specific to each task. Optional/required describes importance, never proficiency. Prefer explicit task complexity over years; use seniority only as fallback. Do not invent tasks when the JD only names a skill.
 Your responsibility is to evaluate the DEPTH OF MASTERY (how proficient the candidate needs to be in this specific skill).
 
 Standardized Proficiency Scale (1.0 - 5.0):
@@ -86,9 +85,11 @@ Return the required proficiency level and a concise reasoning for ALL provided S
         if len(output.requirements) != len(expected):
             raise ValueError("Duplicate JD skill requirements")
         for req in output.requirements:
+            tasks_by_id = {}
             for task in req.tasks:
-                if not task.description.strip() or not task.evidence_spans or any(not span.strip() or span not in jd_text for span in task.evidence_spans):
+                if not task.evidence_spans or any(not span.strip() or span not in jd_text for span in task.evidence_spans):
                     raise ValueError("Task evidence must be grounded in the JD")
-                key = f"{req.jd_skill_id}:{task.description}:{task.evidence_spans}"
-                task.task_id = str(uuid5(NAMESPACE_URL, key))
+                task.task_id = task.evidence_id(req.jd_skill_id)
+                tasks_by_id.setdefault(task.task_id, task)
+            req.tasks = list(tasks_by_id.values())
         return output

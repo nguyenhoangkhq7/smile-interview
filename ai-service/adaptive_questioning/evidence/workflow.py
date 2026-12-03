@@ -154,7 +154,7 @@ class EvidenceWorkflow:
 
     def build_blueprint(self, request: BlueprintRequest) -> Blueprint:
         builder = BlueprintBuilder(self.provider, self.policy, self.preparation_cache)
-        return builder.build(request.skills, opening=request.opening)
+        return builder.build(request.skills, opening=request.opening, verification_sources=request.verification_sources)
 
     def start(self, request: StartRequest) -> TransitionResult:
         policy = self.policy
@@ -170,7 +170,8 @@ class EvidenceWorkflow:
         parallel_opening = request.opening is not None and request.blueprint is None and not has_mastered_skills
         if parallel_opening:
             with ThreadPoolExecutor(max_workers=2) as executor:
-                bp_future = executor.submit(copy_context().run, builder.build, request.skills, request.opening)
+                bp_future = executor.submit(copy_context().run, builder.build, request.skills, request.opening,
+                                            verification_sources=request.verification_sources)
                 open_future = executor.submit(copy_context().run, self._generate_opening, request)
                 blueprint = bp_future.result()
                 opening_text = open_future.result()
@@ -178,7 +179,8 @@ class EvidenceWorkflow:
             blueprint = (
                 builder.validate(request.blueprint.model_copy(deep=True), request.skills, reuse_saved=True)
                 if request.blueprint is not None
-                else builder.build(request.skills, opening=request.opening)
+                else builder.build(request.skills, opening=request.opening,
+                                   verification_sources=request.verification_sources)
             )
 
         if target:

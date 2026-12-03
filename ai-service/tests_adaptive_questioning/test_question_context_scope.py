@@ -3,15 +3,48 @@ import json
 
 import pytest
 
-from adaptive_questioning.evidence.models import Action, RecordedEvidence
-from adaptive_questioning.evidence.dspy_modules import build_question_inputs
-from adaptive_questioning.evidence.provider import encode_context
+from adaptive_questioning.evidence.blueprint_review import review_prompt
+from adaptive_questioning.evidence.models import Action, Criterion, RecordedEvidence
+from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs, build_question_inputs
+from adaptive_questioning.evidence.provider import compact_alignment_context, encode_context
 from test_evidence_depth_policy import audit, task_skill
 from test_evidence_workflow import answer, start
 
 
 def question_context(provider):
     return next(values for kind, values in reversed(provider.contexts) if kind == "question")
+
+
+@pytest.mark.parametrize("expected, keep_expected", [
+    ("Returns the correct total.", False),
+    ("Shows how the total was calculated.", True),
+    ("Returns the correct total. ", True),
+])
+def test_prompts_omit_duplicate_target_evidence_without_changing_the_rubric(expected, keep_expected):
+    criterion = Criterion(
+        criterion_id="totals:c1", description="Calculate totals",
+        expected_evidence=expected, at_target="Returns the correct total.",
+        below_target="Misses a subtotal.", above_target="Checks an edge case.",
+    )
+    saved = criterion.model_dump(mode="json")
+    context = json.dumps({"objective": {"criteria": [saved]}, "secondary_criteria": [saved]})
+
+    _, question = build_question_inputs(context)
+    judge = json.loads(build_judge_stage1_inputs(context)["rubric_criterion"])
+    alignment = json.loads(compact_alignment_context(json.dumps({"criterion": saved})))
+    blueprint = json.loads(review_prompt({"entries": [{"criteria": [saved]}]}))
+
+    for item in (
+        json.loads(question["target_criterion"])["criteria"][0],
+        judge["criteria"][0], judge["secondary_criteria"][0], alignment["criterion"],
+        blueprint["entries"][0]["criteria"][0],
+    ):
+        assert item["at_target"] == saved["at_target"]
+        assert ("expected_evidence" in item) == keep_expected
+        if keep_expected:
+            assert item["expected_evidence"] == expected
+    assert saved["expected_evidence"] == expected
+    assert criterion.model_dump(mode="json") == saved
 
 
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])

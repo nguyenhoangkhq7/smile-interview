@@ -123,7 +123,8 @@ class ApplicationProfilePersistenceTest {
         rubricSync.syncSkills(profileId, json.read(DEFAULT_SKILL_JSON));
         var blueprint = json.read("""
                 {"objectives":[{"objective_id":"prewarm-sql","skill_id":"sql","claim":"SQL","target_depth":3,
-                  "criteria":[{"criterion_id":"prewarm-test-criterion","description":"Write a query","at_target":"Correct result"}]}]}
+                  "criteria":[{"criterion_id":"prewarm-test-criterion","description":"Write a query",
+                    "at_target":"Correct result","expected_evidence":"Correct result"}]}]}
                 """);
 
         db.execute("""
@@ -144,12 +145,14 @@ class ApplicationProfilePersistenceTest {
         assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isTrue();
         assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isFalse();
         assertThat(json.read(profiles.findById(profileId).orElseThrow().getBlueprintJson())).isEqualTo(blueprint);
-        assertThat(db.queryForList("""
-                SELECT c.at_target_anchor FROM profile_criteria c
-                JOIN profile_objectives o ON o.id = c.profile_objective_id
-                WHERE o.application_profile_id = ? AND o.objective_code = 'prewarm-sql'
-                  AND c.criterion_code = 'prewarm-test-criterion'
-                """, String.class, profileId)).containsExactly("Correct result");
+        assertThat(db.queryForObject("""
+                SELECT blueprint_json #>> '{objectives,0,criteria,0,expected_evidence}'
+                FROM application_profiles WHERE id = ?
+                """, String.class, profileId)).isNull();
+        assertThat(db.queryForObject("""
+                SELECT blueprint_json #>> '{objectives,0,criteria,0,at_target}'
+                FROM application_profiles WHERE id = ?
+                """, String.class, profileId)).isEqualTo("Correct result");
     }
 
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
@@ -165,7 +168,8 @@ class ApplicationProfilePersistenceTest {
                  "objectives":{"sql-task":{
                    "objective":{"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
                      "rubric_fingerprint":"sql-v1","target_depth":3,
-                     "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true}]},
+                     "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true,
+                       "at_target":"Identify the slow step","expected_evidence":"Identify the slow step"}]},
                    "assessment":"DEMONSTRATED_AT_TARGET","lifecycle":"CLOSED","turns_spent":1,"contradictions":[],
                    "evidence_history":[{"turn_id":"sql-turn","criterion_id":"sql-c1","independent":true,
                      "question_depth":3,"evidence_scope":"slow-query-a","observation":"SUPPORTS",
@@ -176,6 +180,10 @@ class ApplicationProfilePersistenceTest {
                 json.tree(Map.of("snapshot", snapshot, "public", snapshot))));
         var updated = competency.get(profile.id(), user);
         assertThat(updated.skills().getFirst().assessment()).isEqualTo("DEMONSTRATED_AT_TARGET");
+        assertThat(db.queryForObject("""
+                SELECT blueprint_json #>> '{objectives,0,criteria,0,expected_evidence}'
+                FROM application_profiles WHERE id = ?
+                """, String.class, profile.id())).isNull();
         assertThat(updated.skills().getFirst().objectives().getFirst().criteria().getFirst().evidence().getFirst()
                 .source().sessionId()).isEqualTo(attemptId.toString());
         assertThat(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id()))

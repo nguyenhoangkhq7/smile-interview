@@ -14,7 +14,7 @@ const skills = ['MATCH', 'PARTIAL', 'MISSING'].map((alignment, index) => ({
   context_job: 'Xây dựng dịch vụ quản lý đơn hàng', required_proficiency: 4,
   priority: 0.8, importance_weight: 0.9,
   job_tasks: index === 1 ? [{
-    task_id: 'spring-orders', description: 'Xây dựng dịch vụ quản lý đơn hàng',
+    task_id: 'spring-orders',
     evidence_spans: [requiredJdQuote], required_level: 4, requirement_kind: 'REQUIRED', level_basis: 'INFERRED',
   }] : [],
 }));
@@ -29,15 +29,15 @@ let failDocuments = false;
 const vietnameseSkills = [
   { ...skills[0], jd_skill_id: 'ph-t-tri-n-ai-coding-agent', jd_skill_name: 'Phát triển AI Coding Agent' },
   { ...skills[1], jd_skill_id: 'th-tr-ng-ch-ng-kho-n', job_tasks: [
-    { task_id: 'market-report', description: 'Lập báo cáo định kỳ', evidence_spans: ['Ưu tiên từng lập báo cáo định kỳ.'],
+    { task_id: 'market-report', evidence_spans: ['Ưu tiên từng lập báo cáo định kỳ.'],
       required_level: 3, requirement_kind: 'OPTIONAL', level_basis: 'INFERRED' },
-    { task_id: 'market-change', description: 'Giải thích biến động thị trường trong báo cáo tuần',
+    { task_id: 'market-change',
       evidence_spans: ['Có kiến thức Thị trường chứng khoán.', marketJdQuote],
       required_level: 4, requirement_kind: 'REQUIRED', level_basis: 'INFERRED' },
   ] },
   { ...skills[2], jd_skill_id: 'khoa-h-c-m-y-t-nh', jd_evidence_spans: ['Tốt nghiệp ngành Khoa học máy tính.'] },
   { ...skills[2], jd_skill_id: 'unsupported_source', job_tasks: [{
-    task_id: 'unrelated-quote', description: 'Thiết kế API REST', evidence_spans: ['Có khả năng làm việc nhóm.'],
+    task_id: 'unrelated-quote', evidence_spans: ['Có khả năng làm việc nhóm.'],
     required_level: 3, requirement_kind: 'OPTIONAL', level_basis: 'INFERRED',
   }] },
   ...['react', 'git', 'python'].map(jd_skill_id => ({ ...skills[0], jd_skill_id })),
@@ -136,7 +136,6 @@ try {
   assert.ok(springText.includes(requiredJdQuote) && springText.includes(cvQuote));
   assert.match(springText, /Gợi ý chuẩn bị/);
   assert.match(springText, /Chuẩn bị một luồng xử lý và cách kiểm tra/);
-  assert.match(springText, /Theo nhiệm vụ “Xây dựng dịch vụ quản lý đơn hàng”/);
   assert.match(springText, /một tình huống cần xử lý riêng và cách bạn kiểm tra kết quả/);
   assert.equal(await page.$('[role="dialog"]'), null);
   const dockerEvidence = await openEvidence('docker');

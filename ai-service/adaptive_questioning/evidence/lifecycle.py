@@ -100,7 +100,7 @@ def opening_context(request: StartRequest) -> dict[str, object]:
     jd_skills = [
         {
             "skill": display_skill_name(skill.jd_skill_id, request.skills),
-            "tasks": [task.description for task in skill.job_tasks[:MAX_TASKS_PER_SKILL]],
+            "tasks": [task.evidence_text for task in skill.job_tasks[:MAX_TASKS_PER_SKILL]],
         }
         for skill in request.skills[:MAX_SKILLS_IN_GREETING]
     ]

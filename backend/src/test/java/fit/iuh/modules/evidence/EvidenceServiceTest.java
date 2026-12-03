@@ -189,6 +189,7 @@ class EvidenceServiceTest {
         assertThat(objective.has("rubric_fingerprint")).isFalse();
         assertThat(objective.path("suitable_modes").get(0).has("rationale")).isFalse();
         assertThat(objective.path("suitable_modes").get(0).path("mode").asText()).isEqualTo("CODING");
+        assertThat(objective.path("criteria").get(0).path("at_target").asText()).isEqualTo("Correct");
     }
 
     @Test void startIncludesUserAndJdContextInOpeningAndClipsLongText() {

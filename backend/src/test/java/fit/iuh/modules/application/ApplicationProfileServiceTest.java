@@ -119,10 +119,12 @@ class ApplicationProfileServiceTest {
         var profile = profile();
         profile.setCompany("Smile Tech");
         profile.getJobDescription().setRawText("Thiết kế hệ thống phân tán Java Spring Boot");
+        profile.getResume().setRawText("Xây dựng REST API\nbằng Java Spring.");
         var richSkills = (ArrayNode) json.read("""
                 [{"jd_skill_id":"spring_boot","jd_skill_name":"Spring Boot",
                   "matched_cv_skill_name":"Java Spring","semantic_alignment":"PARTIAL",
                   "context_job":"Xây dựng REST API tại công ty cũ","job_tasks":[],
+                  "cv_evidence_spans":["Xây dựng REST API bằng Java Spring.","Trích dẫn không có trong CV"],
                   "jd_evidence_spans":["Spring Boot"],"importance_weight":0.9}]
                 """);
         when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn(richSkills);
@@ -141,6 +143,10 @@ class ApplicationProfileServiceTest {
 
         var prewarmService = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
         var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
+        assertThat(json.tree(payload).path("verification_sources")).isEqualTo(json.read("""
+                {"cv":{"Xây dựng REST API bằng Java Spring.":"Xây dựng REST API\\nbằng Java Spring."},
+                 "jd":{"Spring Boot":"Spring Boot"}}
+                """));
         prewarmService.prewarmBlueprint(profile.getId(), payload);
 
         verify(ai).blueprint(payload);

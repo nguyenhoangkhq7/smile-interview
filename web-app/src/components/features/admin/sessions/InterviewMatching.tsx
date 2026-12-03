@@ -33,7 +33,6 @@ function TaskList({ tasks }: { tasks: InterviewMatchingTask[] }) {
     <h4 className="font-semibold">Nhiệm vụ trong JD</h4>
     <ul className="space-y-2">
       {tasks.map((task, index) => <li key={index} className="space-y-1.5 rounded-lg border p-3">
-        <p className="font-medium wrap-anywhere">{task.description}</p>
         <p className="text-xs text-muted-foreground">
           {[
             task.requirement === 'REQUIRED' ? 'Bắt buộc' : task.requirement === 'OPTIONAL' ? 'Tùy chọn' : null,
