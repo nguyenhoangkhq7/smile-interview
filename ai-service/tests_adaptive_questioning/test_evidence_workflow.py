@@ -314,14 +314,32 @@ def test_focused_mode_failure_and_budget_exclusions(setup):
     assert all(not objective.evidence for objective in result.public.report.objectives)
 
 
-def test_reserves_initial_opportunities_for_other_skills(setup):
+def test_reserves_a_follow_up_before_switching_to_another_skill(setup):
     provider, engine, _ = setup
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     initial = start(engine, [skill(), skill("java")], max_questions=2)
-    skills_by_objective = {o.objective_id: o.skill_id for o in initial.public.report.objectives}
-    first = skills_by_objective[initial.public.pending_turn.objective_id]
+    first = initial.snapshot.pending_turn
     result = answer(engine, initial.snapshot)
-    assert skills_by_objective[result.public.pending_turn.objective_id] != first
+    probe = result.snapshot.pending_turn
+    assert probe.objective_id == first.objective_id
+    assert probe.question.criterion_ids == first.question.criterion_ids
+    active = next(o for o in result.public.report.objectives if o.objective_id == first.objective_id)
+    assert active.criteria[0].follow_up_status == "AWAITING_ANSWER"
+    finished = answer(engine, result.snapshot)
+    assert finished.public.is_finished
+    assert finished.public.report.turn_reviews[0].follow_up_status == "ANSWERED"
+    other = next(o for o in finished.public.report.objectives if o.objective_id != first.objective_id)
+    assert other.assessment == Assessment.NOT_ASSESSED
+
+
+def test_question_limit_reports_no_follow_up_opportunity(setup):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
+    initial = start(engine, max_questions=1)
+    finished = answer(engine, initial.snapshot)
+    assert finished.public.is_finished
+    assert finished.public.report.turn_reviews[0].follow_up_status == "NOT_ASKED"
+    assert finished.public.report.objectives[0].criteria[0].follow_up_status == "NO_OPPORTUNITY"
 
 
 def test_two_tasks_for_one_skill_keep_distinct_states(setup):

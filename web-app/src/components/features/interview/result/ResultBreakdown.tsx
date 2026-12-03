@@ -241,7 +241,9 @@ function SkillCard({ skill }: { skill: ResultData['skills'][number] }) {
                             'shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium',
                             passedWithHint ? 'bg-teal-50 text-teal-800 border border-teal-200/70' : cStatus.tone,
                           )}>
-                            {passedWithHint ? 'Đạt (có gợi ý)' : assessmentLabels[criterion.assessment]}
+                            {criterion.follow_up_status === 'NO_OPPORTUNITY' ? 'Chưa có lượt trả lời bổ sung'
+                              : criterion.follow_up_status === 'AWAITING_ANSWER' ? 'Đang chờ trả lời bổ sung'
+                              : passedWithHint ? 'Đạt (có gợi ý)' : assessmentLabels[criterion.assessment]}
                           </span>
                         </li>
                       );
@@ -471,7 +473,18 @@ export function ResultQuestions({ questions }: { questions: ResultData['question
                 {reviews.length > 0 ? reviews.map((review, i) => <div key={i} className="space-y-2 rounded-lg bg-sky-50 p-3 dark:bg-muted">
                   {review.excerpt && <blockquote className="whitespace-pre-wrap border-l-2 pl-3">{review.excerpt}</blockquote>}
                   <p>{review.reason}</p>
-                  {Boolean(review.gaps?.length) && <p>Phần còn thiếu · {review.gaps?.join(' · ')}</p>}
+                  {Boolean(review.answer_points?.length) && (
+                    <ul className="space-y-1">
+                      {review.answer_points?.map((point, pointIndex) => (
+                        <li key={pointIndex}>
+                          <strong>{{ PRESENT: 'Đã thể hiện', INCORRECT: 'Cần sửa', MISSING: 'Chưa thể hiện', NOT_ASKED: 'Câu này chưa hỏi' }[point.status]}</strong>
+                          {' · '}{point.check}{point.excerpt && <blockquote className="border-l-2 pl-3">{point.excerpt}</blockquote>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {!review.answer_points?.length && Boolean(review.gaps?.length) && <p>Phần cần làm rõ · {review.gaps?.join(' · ')}</p>}
+                  {review.follow_up_status === 'NOT_ASKED' && <p>Phiên đã kết thúc trước khi có câu trả lời bổ sung cho tiêu chí này.</p>}
                   {Boolean(review.delivery_notes?.length) && (
                     <ul className="space-y-1 rounded-md border border-sky-200/70 bg-white/70 p-2 text-xs text-slate-700 dark:border-border dark:bg-card dark:text-muted-foreground">
                       {review.delivery_notes?.map((note, idx) => <li key={idx}>• {note}</li>)}

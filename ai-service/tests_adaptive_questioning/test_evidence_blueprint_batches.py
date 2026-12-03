@@ -41,20 +41,21 @@ def supported_condition(index=1):
 
 @pytest.mark.parametrize("source_kind", ["verified_work", "unverified_work", "skill_mention"])
 def test_blueprint_endpoint_uses_cv_work_for_an_inferred_skill(source_kind):
-    claim = "Đánh giá kiến thức thực hành Java"
+    claim = "Có kiến thức Java."
     work = "Dùng Java xây dựng API quản lý đơn hàng."
     span = "Java" if source_kind == "skill_mention" else work
     verified = {} if source_kind == "unverified_work" else {span: span.replace("xây dựng", "xây\ndựng")}
     personalized = source_kind == "verified_work"
-    description = "Vận dụng Java để xử lý đầu vào của API." if personalized else "Vận dụng kiểu dữ liệu Java."
-    target = "Mô tả cách kiểm tra dữ liệu đầu vào." if personalized else "Chọn kiểu dữ liệu phù hợp với ví dụ."
+    description = "Giải thích kiểu dữ liệu đầu vào của API Java." if personalized else "Giải thích kiểu dữ liệu Java."
+    target = "Nêu được vai trò của kiểu dữ liệu trong Java."
     draft = {"objectives": [{"requirement_id": "java:inferred", "skill_id": "java",
                              "criteria": [{"description": description, "expected_evidence": target,
                                            "below_target": "Bỏ qua ràng buộc.", "at_target": target,
                                            "above_target": "Giải thích thêm một trường hợp biên."}],
                              "suitable_modes": [{"mode": "TECHNICAL_EXPLANATION"}]}]}
     review = {"entry": 1, "coverage_ok": True, "correction": "", "outcomes": [],
-              "criteria": [criterion_verdict(work if personalized else claim, conditions=[supported_condition()])]}
+              "criteria": [criterion_verdict(work if personalized else claim, required_depth=1,
+                                             conditions=[supported_condition()])]}
     lm = dspy.utils.DummyLM([{"blueprint": draft}, threshold_response(target), {"entries": [review]}])
     lm.adapter = dspy.JSONAdapter()
     app = FastAPI()
@@ -73,7 +74,7 @@ def test_blueprint_endpoint_uses_cv_work_for_an_inferred_skill(source_kind):
     assert objective["claim"] == claim
     assert objective["criteria"][0]["description"] == description
     assert objective["jd_evidence_spans"] == ["Có kiến thức Java."]
-    assert objective["target_depth"] == 2 and objective["depth_evidence_spans"] == []
+    assert objective["target_depth"] == 1 and objective["depth_evidence_spans"] == [claim]
     assert "cv_evidence_spans" not in objective
     prompts = [str(call["messages"][-1]["content"]) for call in (lm.history[0], lm.history[-1])]
     assert all(("cv_evidence_spans" in prompt) == bool(verified) for prompt in prompts)
@@ -544,7 +545,8 @@ def test_blueprint_endpoint_recovers_from_ungrounded_depth_quote(corrected):
             self.reviewed = []
 
         def blueprint(self, context):
-            self.generated.append(json.loads(context))
+            payload = json.loads(context)
+            self.generated.append(payload)
             draft = super().blueprint(context)
             for item in draft.objectives:
                 if item.requirement_id == key:
@@ -553,7 +555,7 @@ def test_blueprint_endpoint_recovers_from_ungrounded_depth_quote(corrected):
                     item.depth_basis = "TASK_INTERPRETATION"
                     item.depth_rationale = "Assess practical relational database skills."
                     item.depth_evidence_spans = [
-                        "relational databases (PostgreSQL or MySQL)" if corrected and len(self.generated) == 2
+                        "relational databases (PostgreSQL or MySQL)" if corrected and "rubric_corrections" in payload
                         else "Working with PostgreSQL/MySQL databases"
                     ]
             return draft
@@ -572,8 +574,8 @@ def test_blueprint_endpoint_recovers_from_ungrounded_depth_quote(corrected):
         })
 
     assert response.status_code == 200
-    assert provider.reviewed == [("unit-tests:inferred",), (key,)]
-    retry = provider.generated[1]
+    assert sorted(provider.reviewed) == sorted([("unit-tests:inferred",), (key,)])
+    retry = next(payload for payload in provider.generated if key in payload.get("rubric_corrections", {}))
     assert list(retry["requirements"]) == [key]
     assert "verbatim" in retry["rubric_corrections"][key]
     assert retry["requirements"][key]["jd_evidence_spans"] == [source]

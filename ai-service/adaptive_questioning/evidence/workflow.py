@@ -5,6 +5,7 @@ from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
+import re
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
@@ -25,7 +26,7 @@ from .clarification_preparation import clarification_question, contains_term, pr
 from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
 from .excerpts import source_excerpt
 from .models import (
-    Action, Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, Criterion, InterviewConfig,
+    Action, Assessment, Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, Criterion, InterviewConfig,
     InterviewSkillContext, InterviewVerification, Judgment, Mode,
     NextQuestionRequest, ObjectiveState, Question, RunCodePreviewRequest, RunCodePreviewStatusRequest,
     RunCodeRequest, RunCodeResponse, SessionCoaching, Snapshot,
@@ -45,11 +46,12 @@ from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, turn_introduction
 from .question_validation import (
     add_missing_source_framing, first_question, include_previous_diagnostic_code, scoped_async_filter_opening,
-    scoped_diagnostic_question, validate_question,
+    ground_foundation_question, scoped_diagnostic_question, validate_question,
 )
 from .provider import AlignmentReview, AlignmentReviewWithChecks, AssessmentProvider, encode_context
 from .errors import MissingQuestionMaterial
-from .answer_scope import asks_for_answer, check_coaching, has_alternative, narrowing_reason, reveals_index, validate_sql_feedback
+from .answer_scope import (accepts_scenario_instead_of_code, alleges_wildcard_forces_scan, asks_for_answer,
+                           check_coaching, has_alternative, narrowing_reason, reveals_index, validate_sql_feedback)
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
 from .reference_verification_cache import ReferenceVerificationCache
@@ -178,13 +180,14 @@ class EvidenceWorkflow:
                 open_future = executor.submit(copy_context().run, self._generate_opening, request)
                 blueprint = bp_future.result()
                 opening_text = open_future.result()
+        elif request.blueprint is None:
+            blueprint = builder.build(request.skills, opening=request.opening,
+                                      verification_sources=request.verification_sources)
+        elif target:
+            blueprint = builder.validate(request.blueprint.model_copy(deep=True), request.skills, reuse_saved=True)
         else:
-            blueprint = (
-                builder.validate(request.blueprint.model_copy(deep=True), request.skills, reuse_saved=True)
-                if request.blueprint is not None
-                else builder.build(request.skills, opening=request.opening,
-                                   verification_sources=request.verification_sources)
-            )
+            blueprint = builder.for_new_session(request.blueprint.model_copy(deep=True), request.skills,
+                                                request.verification_sources)
 
         if target:
             objectives, queue = plan_recheck(blueprint, target.objective_id, target.criterion_id)
@@ -827,6 +830,14 @@ class EvidenceWorkflow:
             judgment = None
             try:
                 judgment = self.provider.judge(encode_context(context))
+                if (context["assess_single_anchor"] and accepts_scenario_instead_of_code(anchor_requirements[0].check)
+                        and any(re.search(r"\b(?:thiếu|chưa (?:có|viết|đưa ra|cung cấp)|missing|no)\s+"
+                                          r"(?:một |đoạn |ví dụ |short |example ){0,2}(?:mã|code)\b", gap, re.I)
+                                for obs in judgment.observations
+                                for gap in obs.unresolved_aspects)
+                        and not turn.submitted_code):
+                    raise ValueError("Assess the example against the code-OR-scenario criterion. Missing code is "
+                                     "not a gap. If the example is incomplete, identify its specific conceptual gap.")
                 for text in [judgment.feedback, *(obs.rationale for obs in judgment.observations)]:
                     validate_sql_feedback(text)
                 is_practice = snapshot.config.session_purpose == "PRACTICE"
@@ -869,7 +880,8 @@ class EvidenceWorkflow:
                     judgment.missing_evidence_id = None
                 elif judgment.missing_evidence_id not in {
                     check.requirement_id for check in judgment.requirement_checks or []
-                    if check.status == "MISSING" and check.requirement_id not in prior_requirements
+                    if (check.status == "INCORRECT" or
+                        (check.status in {"MISSING", "NOT_ASKED"} and check.requirement_id not in prior_requirements))
                 }:
                     if judgment.missing_evidence_id is not None:
                         judgment.clarification_draft = None
@@ -1002,6 +1014,12 @@ class EvidenceWorkflow:
     def _should_yield(self, snapshot: Snapshot, state: ObjectiveState, action: Action | None = None) -> bool:
         if len(snapshot.queue) < 2:
             return False
+        last = snapshot.turns[-1]
+        key = state.active_criterion_id
+        if (key in last.question.criterion_ids and progress_for(state, key).turns_spent == 1
+                and state.assessment == Assessment.INSUFFICIENT
+                and action in {Action.CLARIFY, Action.EASIER, Action.FOLLOW_UP, Action.VERIFY}):
+            return False
         reserve = len(snapshot.queue) - 1
         available = snapshot.config.max_questions - len(snapshot.turns)
         reserved_seconds = sum(snapshot.objectives[key].objective.estimated_seconds for key in snapshot.queue[1:])
@@ -1122,6 +1140,11 @@ class EvidenceWorkflow:
         self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None,
     ) -> tuple[Question | None, Action]:
         context = self._question_context(snapshot, action, coding_language)
+        if (action == Action.CLARIFY and snapshot.turns and not snapshot.recheck_target
+                and snapshot.turns[-1].objective_id == snapshot.queue[0]):
+            repair = self._grounded_correction(snapshot.turns[-1], context)
+            if repair is not None:
+                return repair, action
         prepared = self._consume_easier_prewarm(snapshot, context)
         if prepared is not None:
             return prepared, action
@@ -1143,6 +1166,29 @@ class EvidenceWorkflow:
         )
 
     @staticmethod
+    def _grounded_correction(previous: Turn, context: dict[str, object]) -> Question | None:
+        contract = context["required_question_contract"]
+        if (previous.mode != Mode.TECHNICAL_EXPLANATION or previous.judgment is None
+                or previous.question.criterion_ids != contract["criterion_ids"]
+                or previous.question.evidence_scope != contract.get("evidence_scope")):
+            return None
+        checks = previous.judgment.requirement_checks or []
+        if not any(c.status == "PRESENT" for c in checks):
+            return None
+        excerpts = [c.response_excerpt.strip() for c in checks if c.status == "INCORRECT" and
+                    1 <= len(c.response_excerpt.strip()) <= 140 and c.response_excerpt in (previous.answer or "")]
+        if not excerpts:
+            return None
+        excerpt = min(excerpts, key=len)
+        if alleges_wildcard_forces_scan(excerpt):
+            text = "Bạn vừa liên hệ SELECT * với việc quét toàn bảng. Trong truy vấn đang xét, bạn sẽ kiểm tra nhận định đó bằng cách nào?"
+        else:
+            text = f"Trong lời giải vừa rồi, bạn viết «{excerpt}». Bạn sẽ sửa riêng phần này thế nào để đáp ứng yêu cầu ban đầu?"
+        question = Question(text=text, mode=previous.mode, depth=previous.question_depth,
+                            criterion_ids=previous.question.criterion_ids, evidence_scope=previous.question.evidence_scope)
+        return None if validate_question(question, context).all_errors else question
+
+    @staticmethod
     def _can_recover_probe(snapshot: Snapshot, context: dict[str, object]) -> bool:
         if snapshot.recheck_target or not snapshot.turns or context["action"] not in {Action.CLARIFY, Action.EASIER}:
             return False
@@ -1158,7 +1204,12 @@ class EvidenceWorkflow:
             return False
         criterion_id, = context["required_question_contract"]["criterion_ids"]
         return any(
-            observation.criterion_id == criterion_id and observation.observation in {"UNCLEAR", "NO_EVIDENCE"}
+            observation.criterion_id == criterion_id and (
+                observation.observation in {"UNCLEAR", "NO_EVIDENCE"}
+                or (observation.performance == "BELOW" and any(
+                    part.status == "PRESENT" for part in previous.judgment.requirement_checks or []
+                ))
+            )
             for observation in previous.judgment.observations
         )
 
@@ -1359,6 +1410,12 @@ class EvidenceWorkflow:
                 "ask for one small missing part of the original task without following the digression. "
                 "Keep the original scenario and platform, and do not reveal the answer or add a JD/CV preamble."
             )
+            if history_turns[-1].judgment and history_turns[-1].judgment.explicit_inability:
+                context["probe_instruction"] += (
+                    " The candidate said they do not know. Pick ONE simpler part that was expressly asked. "
+                    "For a basic definition or component question ask about one familiar use or one part. "
+                    "Do not introduce comparisons, implementation internals or a different technology."
+                )
             if turn_mode == Mode.DESIGN and contract["depth"] == 4:
                 context["probe_instruction"] += (
                     "Ask how ONE part of the flow (e.g. reading the right saved draft after switching "
@@ -1486,7 +1543,8 @@ class EvidenceWorkflow:
             gap[:MAX_CLARIFICATION_GAP_CHARS] for gap in gaps[:MAX_CLARIFICATION_GAPS]
         ]}
         if turn.judgment and turn.judgment.requirement_checks:
-            missing = {check.requirement_id for check in turn.judgment.requirement_checks if check.status == "MISSING"}
+            missing = {check.requirement_id for check in turn.judgment.requirement_checks
+                       if check.status in {"MISSING", "NOT_ASKED", "INCORRECT"}}
             requirements = [req for req in turn.evidence_requirements if req.requirement_id in missing
                             and req.check in gaps]
             preferred = turn.judgment.missing_evidence_id
@@ -1546,6 +1604,8 @@ class EvidenceWorkflow:
                 event("verification.jd_context", reason="no_verified_focus")
                 return False
             sources["detail_to_verify"] = focus.detail_to_verify
+            if focus.project:
+                sources["project"] = focus.project
             context["cv_evidence"] = [focus.cv_excerpt]
             return True
         return False
@@ -1741,6 +1801,7 @@ class EvidenceWorkflow:
     def _fall_back_to_jd(context: dict[str, object]) -> bool:
         sources = context.get("verification_context")
         if isinstance(sources, dict) and sources.pop("detail_to_verify", None) is not None:
+            sources.pop("project", None)
             context["cv_evidence"] = []
             context.pop("candidate_background", None)
             context.pop("candidate_introduction", None)
@@ -1855,6 +1916,7 @@ class EvidenceWorkflow:
             return None, [str(exc)], [], False
         context.pop("needs_problem_material", None)
         original = self._normalize_question_text(question.text)
+        question = ground_foundation_question(question, context)
         question = include_previous_diagnostic_code(question, context)
         outcome = validate_question(question, context)
         framed = add_missing_source_framing(question, context, outcome)

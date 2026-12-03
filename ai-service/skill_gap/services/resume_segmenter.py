@@ -21,18 +21,21 @@ class SpanMappingExtraction(BaseModel):
     span_mappings: List[SpanMapping]
 
 
-def named_project_passages(cv: str) -> dict[str, str]:
-    """Keep source-grounded project context separate from employment duration."""
-    projects = {}
+def project_source_blocks(cv: str):
+    """Yield project headings and their verbatim bodies from the original CV."""
     for section in find_section_spans(cv):
         if section.name != "projects":
             continue
         body = cv[section.start:section.end]
-        headings = list(re.finditer(r"(?m)^([^\s•*\-][^\n|]{1,90}?)\s+[–—|-]\s+[^\n]+", body))
+        headings = list(re.finditer(r"(?m)^([^\s•*\-][^\r\n|]{1,90}?)[ \t]+[–—|\-][ \t]+[^\n]+", body))
         for index, heading in enumerate(headings):
             end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
-            projects[heading.group(1).strip()] = " ".join(body[heading.start():end].casefold().split())
-    return projects
+            yield heading.group(1).strip(), body[heading.start():end]
+
+
+def named_project_passages(cv: str) -> dict[str, str]:
+    """Keep source-grounded project context separate from employment duration."""
+    return {name: " ".join(block.casefold().split()) for name, block in project_source_blocks(cv)}
 
 
 class ResumeSegmenter:

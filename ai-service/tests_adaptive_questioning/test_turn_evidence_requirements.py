@@ -9,7 +9,7 @@ from adaptive_questioning.evidence.models import Action, RequirementCheck
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import AlignmentReviewWithChecks, DSPyAssessmentProvider
 from adaptive_questioning.evidence.requirements import freeze_requirements
-from test_evidence_workflow import answer, setup, start
+from test_evidence_workflow import answer, setup, skill, start
 
 
 CHECKS = ["Chỉ ra lỗi so sánh ở giá trị biên.", "Đề xuất một cách sửa chính xác."]
@@ -99,6 +99,70 @@ def test_missing_checks_get_a_stable_identity_even_when_model_rephrases_gaps(set
     assert result.snapshot.is_finished
     state = next(iter(result.snapshot.objectives.values()))
     assert state.stop_reason == "NO_PROGRESS"
+
+
+def test_benefit_question_reports_unasked_implementation_without_losing_credit(setup, monkeypatch):
+    provider, engine, _ = setup
+    snapshot = start(engine, max_questions=1).snapshot
+    snapshot.pending_turn.question.text = "Cách tổ chức này giúp ích gì trong tình huống trên?"
+    snapshot.pending_turn.evidence_requirements = freeze_requirements(["Mô tả lợi ích.", "Nêu các bước triển khai."])
+    original = provider.judge
+
+    def judge(context):
+        result = original(context)
+        result.requirement_checks = [check(1, "PRESENT", CAUSE), check(2, "MISSING")]
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    review = answer(engine, snapshot, CAUSE).public.report.turn_reviews[0]
+    assert [(p.status, p.excerpt) for p in review.answer_points] == [("PRESENT", CAUSE), ("NOT_ASKED", "")]
+    assert review.follow_up_status == "NOT_ASKED"
+
+
+def test_partial_correction_reuses_the_answered_case_and_only_quotes_the_error(setup, monkeypatch):
+    provider, engine, _ = setup
+    task = {"description": "Giải thích thao tác SQL.", "required_level": 2, "evidence_spans": ["Giải thích thao tác SQL."]}
+    snapshot = start(engine, [skill(job_tasks=[task])]).snapshot
+    snapshot.pending_turn.evidence_requirements = freeze_requirements(CHECKS)
+    original = provider.judge
+
+    def judge(context):
+        result = original(context)
+        result.requirement_checks = [check(1, "PRESENT", "id = 7"), check(2, "INCORRECT", "stock = 10")]
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    response = answer(engine, snapshot, "id = 7 và stock = 10")
+    probe = response.snapshot.pending_turn
+    assert probe.action == Action.CLARIFY
+    assert probe.question.evidence_scope == snapshot.pending_turn.question.evidence_scope
+    assert "stock = 10" in probe.question.text
+    assert "id = 7" not in probe.question.text
+
+
+def test_concrete_scenario_can_satisfy_anchor_even_when_old_question_asks_for_code(setup, monkeypatch):
+    provider, engine, _ = setup
+    task = {"description": "Giải thích khái niệm OOP.", "required_level": 2, "evidence_spans": ["Giải thích khái niệm OOP."]}
+    snapshot = start(engine, [skill("oop", job_tasks=[task])], max_questions=1).snapshot
+    state = next(iter(snapshot.objectives.values()))
+    state.objective.criteria[0].at_target = "Giải thích khái niệm bằng ví dụ mã hoặc tình huống thực tế."
+    original = provider.judge
+    requests = []
+
+    def judge(context):
+        requests.append(json.loads(context))
+        result = original(context)
+        if len(requests) == 1:
+            result.observations[0].unresolved_aspects = ["Thiếu đoạn mã minh họa"]
+        else:
+            result.requirement_checks = [check(1, "PRESENT", CAUSE)]
+        return result
+
+    monkeypatch.setattr(provider, "judge", judge)
+    response = answer(engine, snapshot, CAUSE)
+    assert len(requests) == 2
+    assert "code-OR-scenario" in requests[1]["validation_error"]
+    assert response.public.report.turn_reviews[0].answer_points[0].status == "PRESENT"
 
 
 def test_technical_claim_about_another_mobile_platform_is_missing_evidence(setup, monkeypatch):

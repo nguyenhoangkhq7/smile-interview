@@ -293,6 +293,47 @@ def required_framing(context: dict[str, object]) -> tuple[str, bool]:
     return jd_excerpt if isinstance(jd_excerpt, str) else "", use_cv
 
 
+def ground_foundation_question(question: Question, context: dict[str, object]) -> Question:
+    """Use a source-locked task for an explicit foundation threshold, retaining the CV setting."""
+    if (context.get("history") or context.get("action") != Action.INITIAL
+            or question.mode != Mode.TECHNICAL_EXPLANATION or question.depth != 1):
+        return question
+    jd, use_cv = required_framing(context)
+    choice = re.fullmatch(
+        r"\s*(?:có|nắm(?: được)?) kiến thức cơ bản về (?P<topic>[\w .+#/-]{1,70}?)"
+        r" hoặc (?:đã )?tìm hiểu (?:về )?cách (?P<application>[^.!?;]{3,180})[.]?\s*", jd, re.I)
+    if choice:
+        topic, application = choice.group("topic", "application")
+        lead = f"JD chấp nhận hai cách thể hiện kiến thức về {topic}."
+        task = f"Bạn hãy chọn giải thích một khái niệm cơ bản về {topic} hoặc mô tả cách {application}."
+    else:
+        criterion = next(iter(context.get("objective", {}).get("criteria", [])), {})
+        target = criterion.get("at_target", "")
+        bare = re.fullmatch(r"Giải thích đúng một khái niệm cơ bản về (.+) hoặc nêu đúng mục đích của nó\.", target)
+        steps = re.fullmatch(r"Giải thích được vai trò của (.+?) và mô tả được các bước (.+)\.", target)
+        if not jd or not (bare or steps):
+            return question
+        topic = (bare or steps).group(1)
+        lead = f"JD yêu cầu kiến thức về {topic}."
+        task = (f"Bạn hãy mô tả các bước {steps.group(2)} và vai trò của {topic} trong quy trình đó."
+                if steps else f"Bạn hãy chọn một khái niệm cơ bản về {topic} và giải thích tác dụng của nó.")
+    framing = [lead]
+    if use_cv:
+        # Preserve the generator's sourced CV statement. It still goes through alignment review.
+        cv_fact = next((s for s in re.split(r"(?<=[.!?])\s+", question.text.strip())
+                        if _CV_REFERENCE.search(s) and s.endswith(".") and not _JD_REFERENCE.search(s)), None)
+        if cv_fact:
+            framing.append(cv_fact)
+        elif project := context["verification_context"].get("project"):
+            quote = " ".join(context["cv_evidence"][0].split())
+            if len(quote) <= 260 and not re.search(r"https?://|[<>\x00-\x1f]", quote):
+                framing.append(f"Trong CV, bạn mô tả công việc ở {project} bằng cụm “{quote.rstrip('.')}”.")
+    if len(framing) > 1 and context["verification_context"].get("project"):
+        task = "Trong bối cảnh giả định của dự án này, " + task[0].lower() + task[1:]
+    framing.append(task)
+    return question.model_copy(update={"text": " ".join(framing), "evidence_scope": f"foundation-{topic}"})
+
+
 def _grounding_errors(text: str, context: dict[str, object]) -> list[str]:
     jd_excerpt, use_cv = required_framing(context)
     if not jd_excerpt and not use_cv:
@@ -307,6 +348,17 @@ def _grounding_errors(text: str, context: dict[str, object]) -> list[str]:
         errors.extend(_jd_grounding_errors(jd_excerpt, framing, skill_id))
     if use_cv and not any(_CV_REFERENCE.search(sentence) for sentence in framing):
         errors.append(_MISSING_CV_FRAMING)
+    project = context.get("verification_context", {}).get("project")
+    if use_cv and project and project.casefold() not in text.casefold():
+        errors.append("Use the verified project name and link its quoted contribution to this task.")
+    if use_cv:
+        excerpt = " ".join(context["cv_evidence"])
+        consumes = re.search(r"\b(?:consum\w*|call(?:ed|ing)?|gọi|sử dụng)\s+(?:REST(?:ful)?\s+)?APIs?\b", excerpt, re.I)
+        authors = r"(?:build|built|develop\w*|implement\w*|author\w*|(?:xây\s+)?dựng|phát triển|triển khai|viết|tạo)\s+(?:(?:một|các|a|an|the|backend)\s+)?(?:REST(?:ful)?\s+)?APIs?\b"
+        if consumes and not re.search(authors, excerpt, re.I) and any(
+            _CV_REFERENCE.search(sentence) and re.search(authors, sentence, re.I) for sentence in framing
+        ):
+            errors.append("The CV says the project consumed an API. Attribute only that action; keep implementing an API hypothetical.")
     return errors
 
 

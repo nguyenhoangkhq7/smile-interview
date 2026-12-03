@@ -135,9 +135,11 @@ export interface ObjectiveReport {
   stop_reason: string | null;
   strengths: string[]; weaknesses: string[]; study_recommendations?: string[];
   evidence: PublicEvidence[];
-  criteria?: { criterion_id: string; description: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean }[];
+  criteria?: { criterion_id: string; description: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean; follow_up_status?: 'AWAITING_ANSWER' | 'NO_OPPORTUNITY' | null }[];
 }
 export interface TurnReview {
+  answer_points?: { check: string; status: 'PRESENT' | 'INCORRECT' | 'MISSING' | 'NOT_ASKED'; excerpt: string }[];
+  follow_up_status?: 'ANSWERED' | 'NOT_ASKED' | null;
   turn_id: string;
   excerpt: string;
   reason: string;

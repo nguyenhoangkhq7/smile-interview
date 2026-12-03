@@ -15,19 +15,48 @@ def has_alternative(text: str) -> bool:
     return bool(_ALTERNATIVE.search(text))
 
 
+def asks_only_for_benefit(question: str) -> bool:
+    task = re.split(r"(?<=[.!?])\s+", question.strip())[-1]
+    return bool(re.search(r"\b(?:giúp ích gì|có (?:tác dụng|lợi ích) gì|lợi ích (?:gì|nào)|what (?:is the benefit|are the benefits))\b", task, re.I)
+                and not re.search(r"\b(?:cách (?:làm|thực hiện|triển khai)|cơ chế|các bước|như thế nào|bằng cách nào|vì sao|tại sao|how|why)\b", task, re.I))
+
+
+def implementation_step(check: str) -> bool:
+    return bool(re.search(r"\b(?:(?:copy|sao chép|chuyển) .+? (?:sang|tới|vào)|dùng nhiều (?:stage|giai đoạn)|"
+                          r"(?:các bước|cú pháp|câu lệnh|đoạn mã|cơ chế (?:hoạt động|triển khai)))\b", check, re.I))
+
+
+def accepts_scenario_instead_of_code(anchor: str) -> bool:
+    return bool(re.search(r"(?:mã|code)\s+(?:hoặc|or)\s+(?:một\s+)?(?:ví dụ|tình huống|example|scenario)", anchor, re.I))
+
+
+def alleges_wildcard_forces_scan(answer: str) -> bool:
+    return any(not _NEGATION.search(claim.group()) for claim in _WILDCARD_SCAN.finditer(answer))
+
+
 def narrowing_reason(criterion: dict, question: str) -> str:
     """Reject a compulsory artifact when the actual technical rubric offers an alternative."""
     target = criterion.get("at_target", "")
+    if target.startswith("Giải thích đúng một khái niệm cơ bản về ") and re.search(
+        r"\b(?:đề xuất|triển khai|implement|propose)\s+(?:(?:một|cách|a|an)\s+)?"
+        r"(?:cải tiến|thay đổi|giải pháp|phương án|tối ưu|solution|improvement|change)\b", question, re.I
+    ):
+        return "Ở mức nền tảng, hãy hỏi về ý nghĩa hoặc tác dụng của một khái niệm. Bỏ yêu cầu đề xuất cải tiến."
     if not has_alternative(target):
         return ""
-    code_or_example = re.search(r"(?:mã|code)\s+(?:hoặc|or)\s+(?:một\s+)?(?:ví dụ|tình huống|example|scenario)", target, re.I)
+    code_or_example = accepts_scenario_instead_of_code(target)
     requires_code = re.search(r"(?:viết|kèm|đưa ra|write|provide)\s+(?:một\s+|a\s+)?(?:đoạn\s+)?(?:mã|code)", question, re.I)
     if code_or_example and requires_code and not re.search(r"(?:mã|code).{0,45}\b(?:hoặc|or)\b.{0,35}(?:ví dụ|tình huống|example|scenario)", question, re.I):
         return "Tiêu chí cho phép ví dụ thực tế. Hãy để ứng viên chọn ví dụ hoặc mã minh họa."
     # The preamble may quote the JD verbatim and still demand both paths in the actual question.
-    task = re.split(r"[.!?]\s+(?=(?:Bạn|Anh|Chị|Hãy|Em|Explain|Describe|Please)\b)", question, flags=re.I)[-1]
+    sentences = re.split(r"(?<=[.!?])\s+", question.strip())
+    task = next((sentence for sentence in reversed(sentences) if sentence.endswith("?")), sentences[-1])
     if (re.search(r"kiến thức cơ bản về .+? hoặc .+?(?:cách|xây dựng)", target, re.I)
-            and re.search(r"là gì\s+và\s+cách", task, re.I) and not has_alternative(task)):
+            and not has_alternative(task)
+            and (re.search(r"là gì\s*[,;]?\s*(?:và|rồi|đồng thời)\s+"
+                           r"(?:cách|(?:nó\s+)?(?:giúp|hỗ trợ)|làm thế nào)", task, re.I)
+                 or re.search(r"(?:định nghĩa|tạo|khai báo|triển khai|xây dựng|viết)\s+(?:một\s+)?"
+                              r"(?:endpoint|api|component|biểu mẫu|form|lớp|hàm|mã)\b", task, re.I))):
         return "JD chấp nhận một trong hai cách thể hiện năng lực. Hãy giữ lựa chọn đó trong câu hỏi."
     return ""
 

@@ -20,6 +20,10 @@ class GroundedRequirement(TypedDict):
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
     jd_evidence_spans: list[str]
     cv_evidence_spans: NotRequired[list[str]]
+    jd_skill_depth: NotRequired[int]
+    jd_skill_quotes: NotRequired[list[str]]
+    foundation_topic: NotRequired[str]
+    foundation_process: NotRequired[str]
     source_outcomes: NotRequired[list[str]]
 
 
@@ -270,7 +274,7 @@ class EvidenceRequirement(BaseModel):
 
 class RequirementCheck(BaseModel):
     requirement_id: int
-    status: Literal["PRESENT", "MISSING", "INCORRECT"]
+    status: Literal["PRESENT", "MISSING", "INCORRECT", "NOT_ASKED"]
     response_excerpt: str = ""
     response_line_range: tuple[int, int] | None = None
 
@@ -350,6 +354,7 @@ class VerificationSources(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cv: dict[str, str] = Field(default_factory=dict)
     jd: dict[str, str] = Field(default_factory=dict)
+    cv_document: str = ""
 
 
 class VerificationFocus(BaseModel):
@@ -357,6 +362,7 @@ class VerificationFocus(BaseModel):
     cv_excerpt: str
     detail_to_verify: str
     jd_excerpt: str | None = None
+    project: str | None = None
 
 
 class InterviewVerification(BaseModel):
@@ -601,10 +607,18 @@ class ClarifyRequest(BaseModel):
     candidate_question: str = Field(default="", max_length=1500)
 
 
+class AnswerPoint(BaseModel):
+    check: str
+    status: Literal["PRESENT", "MISSING", "INCORRECT", "NOT_ASKED"]
+    excerpt: str = ""
+
+
 class TurnReview(BaseModel):
     turn_id: str
     excerpt: str
     reason: str
+    answer_points: list[AnswerPoint] = Field(default_factory=list)
+    follow_up_status: Literal["ANSWERED", "NOT_ASKED"] | None = None
     gaps: list[str] = Field(default_factory=list)
     next_step: str
     reference_answer: str = ""
@@ -614,6 +628,7 @@ class TurnReview(BaseModel):
 
 class CriterionReport(BaseModel):
     transfer_verified: bool = False
+    follow_up_status: Literal["AWAITING_ANSWER", "NO_OPPORTUNITY"] | None = None
     essential: bool = True
     criterion_id: str
     description: str

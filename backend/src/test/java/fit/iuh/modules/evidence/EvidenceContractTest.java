@@ -111,6 +111,7 @@ class EvidenceContractTest {
 
         var sources = EvidenceInputs.verificationSources(session, skills);
 
+        assertThat(sources.path("cv_document").asText()).isEqualTo(session.getEffectiveResume().getRawText());
         assertThat(sources.path("cv").size()).isEqualTo(1);
         assertThat(sources.path("cv").path("Java dùng tập hợp.").asText()).isEqualTo("Java dùng tập hợp.");
         assertThat(sources.path("jd").path("Đọc kế hoạch thực thi.").asText()).isEqualTo("Đọc\u00a0kế hoạch thực thi.");

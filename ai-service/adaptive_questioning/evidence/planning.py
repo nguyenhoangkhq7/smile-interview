@@ -20,7 +20,7 @@ from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, VerificationSources,
 )
-from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, ground_depth
+from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, foundation_target, ground_depth, scope_skill_requirement
 from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
@@ -292,6 +292,8 @@ def requirements_for(
                 requirements[key]["source_outcomes"] = quotes if reuse_saved else outcomes
                 if not reuse_saved and outcomes != quotes:
                     requirements[key]["description"] = " ".join(outcomes)
+            if not task and not reuse_saved:
+                scope_skill_requirement(requirements[key], skill_display)
             if not task and skill.semantic_alignment != "MISSING" and verification_sources:
                 cv_spans = verified_spans(skill.cv_evidence_spans, verification_sources.cv)
                 if cv_spans:
@@ -411,6 +413,9 @@ class BlueprintBuilder:
             "depth_definitions": DEPTH_DEFINITIONS,
             "allow_extension_probes": self.policy.allow_extension_probes,
         }
+        payload["explicit_target_depths"].update(
+            {key: req["jd_skill_depth"] for key, req in requirements.items() if "jd_skill_depth" in req}
+        )
         if any(req.get("cv_evidence_spans") for req in requirements.values()):
             payload["fallback_depth"] = self.policy.fallback_depth
         if domain:
@@ -489,6 +494,8 @@ class BlueprintBuilder:
                 retried_rubrics.update(feedback.rubric_corrections)
                 corrections.update(feedback.rubric_corrections)
                 minimum_corrections = rejected_minima | feedback.minimum_corrections
+                corrections.update({key: message for key, message in minimum_corrections.items()
+                                    if not pending[key]["has_task"]})
                 for key in minimum_corrections:
                     minima.pop(key, None)
                 rejected = corrections.keys() | minimum_corrections.keys()
@@ -726,7 +733,12 @@ class BlueprintBuilder:
             criteria = [item for item in objective.criteria if item.essential]
             target = " ".join(f"{c.expected_evidence} {c.at_target}" for c in criteria)
             minimum = " ".join(f"{c.description} {c.at_target}" for c in criteria)
-            if key in outcomes and len(essential) != len(outcomes[key]):
+            if pending[key].get("jd_skill_depth") == 1 and re.search(
+                r"\b(?:và|kèm|đồng thời|and|along with)\s+(?:(?:nêu|đưa ra|cho|mô tả|provide|give)\s+)?"
+                r"(?:(?:được|một|an?|one)\s+)*(?:ví dụ|tình huống|example|use case)\b", target, re.I
+            ) and not re.search(r"ví dụ|tình huống|example|use case", task, re.I):
+                problems[key] = "One accurate explanation suffices. An illustration is optional; never require both."
+            elif key in outcomes and len(essential) != len(outcomes[key]):
                 problems[key] = "Use exactly one essential criterion per listed explicit_task_outcomes item."
             elif pending[key]["has_task"] and not essential <= covered:
                 problems[key] = "Every essential criterion must be covered by a suitable mode."
@@ -896,6 +908,8 @@ class BlueprintBuilder:
     ) -> tuple[dict[str, Objective], dict[str, str]]:
         draft = self.provider.blueprint(encode_context(payload))
         ids = [obj.requirement_id for obj in draft.objectives]
+        if set(ids) - pending.keys():
+            raise ValueError("Blueprint must cover every requirement exactly once within its batch")
         objectives = {}
         corrections = {key: f"Return exactly one objective with requirement_id {key}."
                        for key in pending if ids.count(key) != 1}
@@ -958,6 +972,21 @@ class BlueprintBuilder:
                 modes.setdefault(mode, []).append(index)
         objective.suitable_modes = [SuitableMode(mode=mode, criterion_indices=indices) for mode, indices in modes.items()]
 
+    def for_new_session(self, blueprint: Blueprint, skills: list[InterviewSkill], sources: VerificationSources | None) -> Blueprint:
+        # Rebuild stale skill-only rubrics, including their anchors, before a fresh assessment.
+        saved = {o.requirement_id: o for o in blueprint.objectives}
+        requirements = requirements_for(skills, sources)
+        stale = {r["skill_id"] for key, r in requirements.items() if "jd_skill_depth" in r and key in saved
+                 and (saved[key].depth_basis != "JD_SKILL_SCOPE" or saved[key].claim != r["description"]
+                      or saved[key].target_depth != r["jd_skill_depth"]
+                      or (r.get("foundation_topic") and
+                          [c.at_target for c in saved[key].criteria] != [foundation_target(r["foundation_topic"], r.get("foundation_process"))]))}
+        if stale:
+            refreshed = self.build([s for s in skills if s.jd_skill_id in stale], verification_sources=sources)
+            updates = {o.requirement_id: o for o in refreshed.objectives}
+            blueprint.objectives = [updates.get(o.requirement_id, o) for o in blueprint.objectives]
+        return self.validate(blueprint, skills, reuse_saved=True)
+
     def validate(self, blueprint: Blueprint, skills: list[InterviewSkill], *, reuse_saved: bool = False) -> Blueprint:
         requirements = requirements_for(skills)
         legacy_requirements = None
@@ -974,7 +1003,9 @@ class BlueprintBuilder:
         for objective in blueprint.objectives:
             requirement = requirements[objective.requirement_id]
             quotes = requirement.get("source_outcomes", [])
-            if reuse_saved and quotes and len(objective.criteria) == len(quotes) + 1:
+            legacy_skill = not requirement["has_task"] and objective.depth_basis != "JD_SKILL_SCOPE"
+            legacy_task = quotes and len(objective.criteria) == len(quotes) + 1
+            if reuse_saved and (legacy_skill or legacy_task):
                 if legacy_requirements is None:
                     legacy_requirements = requirements_for(skills, reuse_saved=True)
                 requirement = legacy_requirements[objective.requirement_id]
@@ -996,6 +1027,13 @@ class BlueprintBuilder:
         if not self.policy.allow_extension_probes:
             objective.extension_depth = None
         ground_depth(objective, requirement, self.policy)
+        if not reuse_saved and (topic := requirement.get("foundation_topic")):
+            target = foundation_target(topic, requirement.get("foundation_process"))
+            objective.criteria = [Criterion(description=target, expected_evidence=target, at_target=target,
+                below_target=f"Giải thích sai khái niệm hoặc mục đích trong phạm vi {topic}.",
+                above_target=f"Liên hệ chính xác khái niệm về {topic} với một tình huống cụ thể.")]
+            objective.suitable_modes = [SuitableMode(mode=Mode.TECHNICAL_EXPLANATION)]
+            objective.extension_depth = 2 if self.policy.allow_extension_probes else None
         self._validate_modes(objective, requirement, reuse_saved=reuse_saved)
         self._ground_criteria(objective)
 
