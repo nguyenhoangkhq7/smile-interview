@@ -17,6 +17,8 @@ import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
+import fit.iuh.modules.session.service.DocumentClassificationClient;
+import fit.iuh.modules.session.service.DocumentClassificationClient.Classification;
 import fit.iuh.modules.study.dto.StudyPlanDtos;
 import fit.iuh.modules.study.service.StudyPlanService;
 import org.junit.jupiter.api.AfterEach;
@@ -27,6 +29,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,9 +39,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 /**
  * End-to-end two-account (User A vs User B) authorization tests covering CV, JD,
@@ -59,6 +64,7 @@ class AuthorizationSecurityTest {
     @Autowired JwtService jwt;
     @Autowired EvidenceJson json;
     @Autowired JdbcClient jdbc;
+    @MockitoBean DocumentClassificationClient classifier;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private User userA;
@@ -246,9 +252,14 @@ class AuthorizationSecurityTest {
 
     @Test
     void jsonCreationIgnoresUntrustedClientFileUrl() throws Exception {
+        String cv = "Jane Doe\nExperience\nBuilt backend APIs in Java\nSkills: Java and PostgreSQL";
+        String jd = "Backend Engineer\nResponsibilities: Build payment APIs\nRequirements: Java and PostgreSQL";
+        when(classifier.classify(cv)).thenReturn(Optional.of(Classification.CV));
+        when(classifier.classify(jd)).thenReturn(Optional.of(Classification.JD));
+
         var createdResume = send("POST", "/api/v1/resumes", tokenB, Map.of(
                 "file_name", "pasted.txt",
-                "raw_text", "Jane Doe\nExperience\nBuilt backend APIs in Java\nSkills: Java and PostgreSQL",
+                "raw_text", cv,
                 "file_url", "https://evil.example.com/spoofed.pdf"
         ));
         assertThat(createdResume.statusCode()).isEqualTo(201);
@@ -257,7 +268,7 @@ class AuthorizationSecurityTest {
 
         var createdJd = send("POST", "/api/v1/job-descriptions", tokenB, Map.of(
                 "title", "Pasted JD",
-                "raw_text", "Backend Engineer\nResponsibilities: Build payment APIs\nRequirements: Java and PostgreSQL",
+                "raw_text", jd,
                 "file_url", "/uploads/resumes/cv-secret-a.pdf"
         ));
         assertThat(createdJd.statusCode()).isEqualTo(201);
