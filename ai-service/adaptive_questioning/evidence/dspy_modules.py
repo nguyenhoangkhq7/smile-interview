@@ -6,6 +6,7 @@ from typing import Any
 import dspy
 from pydantic import BaseModel, Field
 
+from .answer_scope import accepts_scenario_instead_of_code, asks_only_for_benefit
 from .conversation import (
     ACKNOWLEDGMENT,
     INABILITY_ACKNOWLEDGMENT,
@@ -479,6 +480,13 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
                       if key != "above_target" or action == "PROBE_DEEPER"} for item in criteria],
     }))
     guidance = str(data.get("question_guidance") or "").strip()
+    if (data.get("verification_context") or {}).get("project") and not data.get("history"):
+        guidance += (" Name the verified project and use the quoted contribution as the setting of the "
+                     "actual task. Ask only for the criterion at the requested JD depth. If the technology "
+                     "changes, ask hypothetically and never attribute the new technology to the project. "
+                     "Preserve the candidate's exact responsibility: consuming a service is distinct from "
+                     "building it. For a JD accepting basic knowledge OR application, ask one foundation "
+                     "question or explicitly let the candidate choose the application path in the question itself.")
     if any("at_target" in item and "expected_evidence" not in item for item in criteria):
         guidance = f"{guidance} Use at_target as expected evidence when expected_evidence is omitted.".strip()
     jd_excerpt, use_cv = required_framing(data)
@@ -526,6 +534,8 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
     data = _safe_json(context)
     objective = data.get("objective") or {}
     turn = data.get("turn") or {}
+    question = turn.get("question") or {}
+    question_text = question.get("text", "") if isinstance(question, dict) else str(question)
     q_depth = turn.get("question_depth")
     clarifications = data.get("turn_clarifications") or turn.get("clarifications") or None
     requirements = data.get("assessment_requirements")
@@ -560,6 +570,8 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "depth_definition": _resolve_depth_definition(data, q_depth),
         "mode_assessment_guidance": data.get("mode_assessment_guidance"),
         "question": _compact_question_for_judge(turn.get("question", {})),
+        "scope_rule": data.get("scope_rule"),
+        "benefit_only": True if asks_only_for_benefit(question_text) else None,
         "turn_clarifications": clarifications,
         "case_notes": data.get("case_notes"),
         "required_answer_checks": None if data.get("assess_single_anchor") else requirements,
@@ -801,6 +813,14 @@ class ReflectiveJudgeModule(dspy.Module):
                 "Do not mark missing details that are optional, implicit in an equivalent correct approach, "
                 "or outside the actual question. If a concrete relevant proposal is wrong, cite it as CONTRADICTS."
             )
+            if accepts_scenario_instead_of_code(data["assessment_requirements"][0]["check"]):
+                signature = signature.append_instructions(
+                    "A concrete scenario OR code is sufficient for this scoring anchor. The historical question "
+                    "may explicitly request code in addition to the scenario. That additional request is optional "
+                    "for grading. Determine whether the candidate's example correctly demonstrates the concept. "
+                    "A competent explanation using its effect in a concrete scenario earns SUPPORTS/AT_TARGET "
+                    "even with a terminology typo. Do not list absent code as a gap or ask for code in that case."
+                )
         if checks:
             signature = signature.append(
                 "requirement_checks", dspy.OutputField(desc="A check for every required_answer_checks ID."),
@@ -809,8 +829,17 @@ class ReflectiveJudgeModule(dspy.Module):
                 "Return requirement_checks as a separate top-level output with exactly one item for every ID in "
                 "turn_context.required_answer_checks. Grade the actual question at its current depth. "
                 "For ASK_EASIER or its CLARIFY, the harder target is only context; a correct prerequisite is "
-                "PRESENT without answering the harder task. Treat required checks as mandatory, even if you "
-                "would ordinarily regard one as advanced. PRESENT requires the actual requested decision, "
+                "PRESENT without answering the harder task. Compare EACH stored check with the actual "
+                "candidate-facing question. Mark NOT_ASKED with no quote if the check adds an unrequested "
+                "mechanism, artifact or guarantee (a question about benefits need not ask how it works). "
+                "If benefit_only is true, a correct description of what is kept or excluded from the final "
+                "output demonstrates the corresponding separation benefit. Keep procedural steps NOT_ASKED "
+                "unless volunteered. Explain that these are possible follow-ups, not mistakes. "
+                "If the answer voluntarily demonstrates it, credit it. Accept a concrete equivalent, ordinary "
+                "wording or a minor terminology slip when the explanation demonstrates the concept. Preserve "
+                "every independently correct point even when another part is wrong. A correct filter in an "
+                "invalid query earns the filter check only. A benefit may be clearly implied. "
+                "PRESENT requires the actual requested decision, "
                 "explanation, implementation or correction. For each PRESENT or INCORRECT, cite the actual "
                 "words or the corresponding numbered line range of this answer; use original spelling and punctuation. "
                 "A partial answer, a missing fix, a named technique without its requested mechanism, or "
@@ -836,7 +865,8 @@ class ReflectiveJudgeModule(dspy.Module):
             "Grade as usual. If the output includes reasoning, use at most 12 words there; put the evidence "
             "and explanation in assessment.observations[].rationale. Keep clarification_draft separate from feedback. "
             "For UNCLEAR or NO_EVIDENCE without explicit inability, ask one short Vietnamese question about one "
-            "missing detail. Use ID|question, where ID is one MISSING required check not already demonstrated. "
+            "missing detail. When a response has both PRESENT and INCORRECT, ask about a single concrete "
+            "correction to the candidate's own attempt. Use ID|question, where ID is the unresolved check. "
             "Isolate one concrete constraint, decision, case, or side of a boundary within that check. "
             "Do not ask for all the original values, the complete task, or add a second deliverable. "
             "If no required checks are available, return a question without an ID. For BELOW in a behavioral question, ask for one "

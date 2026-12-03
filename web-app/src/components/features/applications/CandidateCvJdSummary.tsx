@@ -141,7 +141,18 @@ export function CandidateCvJdSummary(props: SummaryProps) {
       <TabsTrigger value="cv">Kỹ năng từ CV{cvSkills && <span className="tabular-nums">({cvSkills.length})</span>}</TabsTrigger>
     </TabsList>
     <TabsContent value="jd" className="space-y-4">
-      <JdComparison {...props} />
+      <JdComparison {...props} skills={props.skills.filter(s => s.jd_skill_id !== 'jd-source-duties')} />
+      {props.skills.filter(s => s.jd_skill_id === 'jd-source-duties').map(s => <details key={s.jd_skill_id} className="rounded-xl border p-4">
+        <summary>Nhiệm vụ JD chưa gắn với kỹ năng</summary>
+        <ul className="list-disc space-y-1 pl-5">{s.job_tasks?.map(t => <li key={t.task_id}>{t.evidence_spans.join(' ')}</li>)}</ul>
+      </details>)}
+      {!!props.report?.source_checks?.length && <section className="space-y-2 rounded-xl border p-4">
+        <h3 className="font-semibold">Đối chiếu yêu cầu cụ thể</h3>
+        {props.report.source_checks.map(c => <details key={c.topic}>
+          <summary>{c.topic} · {c.status === 'TRANSFERABLE' ? 'Có kinh nghiệm liên quan' : c.status === 'CV_EVIDENCE' ? 'CV có nêu' : 'Cần xác minh'}</summary>
+          <p>JD · {c.jd_quote}</p><p>CV · {c.cv_quote ?? 'Chưa tìm thấy bằng chứng trực tiếp.'}</p>
+        </details>)}
+      </section>}
       {props.report?.eligibility && <EligibilityPanel report={props.report.eligibility} />}
     </TabsContent>
     <TabsContent value="cv"><CvSkillList skills={cvSkills} /></TabsContent>

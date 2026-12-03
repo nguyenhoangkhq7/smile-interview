@@ -44,7 +44,7 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
                 {displayPercent === null ? '—' : `${displayPercent}%`}
               </span>
             ) : (
-              <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-foreground">{data.strongSkillCount}/{totalSkills}</span>
+              <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-foreground">{wr.conclusiveCount ? `${data.strongSkillCount}/${totalSkills}` : '—'}</span>
             )}
           </div>
         </div>
@@ -55,7 +55,7 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
             </span>
           </div>
           <p className="text-sm font-bold text-slate-900 dark:text-foreground">
-            {hasHiddenRisk
+            {!wr.conclusiveCount ? 'Chưa đủ bằng chứng để tính mức sẵn sàng' : hasHiddenRisk
               ? 'Mức độ sẵn sàng bảo thủ (tính cả mục tiêu có dấu hiệu yếu)'
               : hasConclusiveWeighted
                 ? (wr.inconclusiveCount > 0
@@ -64,6 +64,7 @@ function SkillSummaryCard({ data, reason }: { data: ReturnType<typeof buildResul
                 : allConclusive ? 'Tỷ lệ nội dung đạt yêu cầu' : 'Kỹ năng đạt yêu cầu'}
           </p>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-muted-foreground">{hiringSignal.description}</p>
+          <p className="text-xs">Đã hỏi {wr.interviewedTotal}/{data.plannedObjectives} mục tiêu · Đủ bằng chứng kết luận {wr.conclusiveCount}</p>
           {wr.coreTotal > 0 && (
             <p className="text-xs font-medium text-slate-700 dark:text-muted-foreground">
               Kỹ năng cốt lõi đạt: <strong className="text-foreground">{wr.coreMet}/{wr.coreTotal}</strong>

@@ -9,6 +9,18 @@ class InterviewReadinessEvidenceTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    void readinessExcludesInconclusiveResponsesAndRetainsAProvenZero() throws Exception {
+        var session = mapper.readTree("""
+                {"is_finished":true,"turns":[{"turn_id":"t","objective_id":"o"}],
+                 "report":{"objectives":[{"objective_id":"o","assessment":"INSUFFICIENT_EVIDENCE"}]}}
+                """);
+        assertNull(InterviewProjectionSyncService.computeWeightedReadiness(session));
+        var objective = (com.fasterxml.jackson.databind.node.ObjectNode) session.at("/report/objectives/0");
+        objective.put("assessment", "NOT_DEMONSTRATED");
+        assertEquals((short) 0, InterviewProjectionSyncService.computeWeightedReadiness(session));
+    }
+
+    @Test
     void includesOnlyObjectivesLinkedToCompletedTurnsAndPreservesScoreInputs() throws Exception {
         var interview = mapper.readTree("""
                 {"is_finished":true,"turns":[{"turn_id":"t1","objective_id":"o1"}],"report":{"objectives":[

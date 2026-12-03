@@ -49,7 +49,7 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <TrendingUp size={16} className="text-brand-green" aria-hidden="true" />
-          <h3 className="text-sm font-semibold">Tiến bộ mức độ sẵn sàng (có trọng số Core)</h3>
+          <h3 className="text-sm font-semibold">Tỷ lệ tiêu chí thiết yếu đã đạt (có trọng số)</h3>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold tabular-nums text-foreground">
@@ -76,7 +76,7 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
             className="block h-32 w-full"
             style={{ minWidth: MIN_CHART_WIDTH }}
             role="img"
-            aria-label="Biểu đồ tiến bộ sẵn sàng qua từng lượt"
+            aria-label="Tỷ lệ tiêu chí đã đạt qua từng lượt"
           >
             {[0, 50, 100].map(level => {
               const y = padY + innerH - (level / 100) * innerH;

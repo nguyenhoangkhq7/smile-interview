@@ -19,6 +19,7 @@ export interface ExtractedSkill {
 }
 
 interface SkillGap {
+  job_tasks?: { evidence_spans?: string[] }[];
   jd_skill_id: string;
   jd_skill_name: string | null;
   matched_cv_skill_name: string | null;

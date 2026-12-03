@@ -124,6 +124,7 @@ class EvidenceServiceTest {
 
     @Test void startReusingProfileBlueprintDoesNotSendPolicy() {
         var profile = new ApplicationProfile();
+        profile.setBlueprintRevision(1);
         profile.setCompany("Acme");
         profile.setBlueprintJson("{\"objectives\":[]}");
         profile.setResume(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf")
@@ -147,9 +148,11 @@ class EvidenceServiceTest {
         var payloadCaptor = org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
         verify(ai).compute(eq("start"), payloadCaptor.capture());
         assertThat(payloadCaptor.getValue().has("blueprint")).isTrue();
+        assertThat(payloadCaptor.getValue().path("blueprint_revision").asInt()).isEqualTo(1);
         assertThat(payloadCaptor.getValue().has("policy")).isFalse();
         assertThat(payloadCaptor.getValue().path("verification_sources")).isEqualTo(json.read("""
-                {"cv":{"Đã xử lý lỗi tạo đơn hàng trùng.":"Đã xử lý lỗi tạo đơn\\r\\nhàng trùng."},
+                {"cv_document":"CV. Đã xử lý lỗi tạo đơn\\r\\nhàng trùng. Kết thúc.",
+                 "cv":{"Đã xử lý lỗi tạo đơn hàng trùng.":"Đã xử lý lỗi tạo đơn\\r\\nhàng trùng."},
                  "jd":{"Xử lý yêu cầu gửi lại sau timeout.":"Xử lý yêu cầu\\t gửi lại sau timeout."}}
                 """));
     }

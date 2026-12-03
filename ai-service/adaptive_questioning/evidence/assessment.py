@@ -44,7 +44,7 @@ def standalone_inability(turn: Turn) -> Judgment | None:
     answer = (turn.answer or "").strip()
     normalized = " ".join(unicodedata.normalize("NFC", answer).casefold().split())
     if not re.fullmatch(
-        r"(?:dạ[, ]+)?(?:(?:tôi|em|mình) )?"
+        r"(?:dạ[, ]+)?(?:câu này )?(?:(?:tôi|em|mình) )?"
         r"(?:(?:không|chưa) (?:biết|làm được|trả lời được|nhớ)(?: câu trả lời| trả lời| cách làm| câu này)?"
         r"|chưa từng (?:làm|gặp|thực hiện) (?:phần|bài|câu|việc) này và chưa (?:nghĩ ra|biết) cách (?:trả lời|làm)"
         r"|bỏ qua(?: câu này| câu hỏi này)?"
@@ -347,6 +347,8 @@ def _diagnosed_failure(state: ObjectiveState, key: str, policy: InterviewPolicy)
     if current and current.performance in {"AT_TARGET", "ABOVE"}:
         return False
     evidence = _criterion_evidence(state, key)
+    if not any(item.observation in SUBSTANTIVE for item in evidence):
+        return False  # Repeated admissions show a lack of evidence, not a demonstrated error.
     target = state.objective.target_depth
     target_failed = any(item.question_depth == target and not item.is_extension and _failure(item) for item in evidence)
     no_easier_drop = state.selected_mode is not None and not supports_easier_drop(state.selected_mode)
@@ -474,6 +476,10 @@ def criterion_action(
             state, key, Action.CLARIFY,
             "Ask the candidate to inspect and fix the remaining failing edge or logic case in their submitted code",
         )
+    if (last and last_turn and last_turn.judgment and last.performance == "BELOW"
+            and not progress.clarification_spent and last_turn.question.criterion_ids == [key]
+            and any(check.status == "PRESENT" for check in last_turn.judgment.requirement_checks or [])):
+        return _probe(state, key, Action.CLARIFY, "Preserve the correct parts and probe one incorrect or missing detail")
     if last and (last.performance == "BELOW" or last.explicit_inability):
         if active_mode is not None and not supports_easier_drop(active_mode):
             if last.explicit_inability:

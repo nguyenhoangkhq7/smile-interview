@@ -8,8 +8,67 @@ from adaptive_questioning.evidence.assessment import apply_judgment
 from adaptive_questioning.evidence.models import Action, Assessment, InterviewOpening, Mode, Snapshot, StartRequest, SuitableMode
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
+from adaptive_questioning.evidence.planning import requirements_for
+from adaptive_questioning.evidence.planning import BlueprintBuilder
+from adaptive_questioning.evidence.answer_scope import narrowing_reason
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
 from test_evidence_workflow import ScriptedProvider, answer, skill, start
+
+
+def test_skill_only_depth_uses_its_own_jd_clause_and_preserves_preferences():
+    jd = "Có kiến thức về Dockerfile và các bước xây dựng image; ưu tiên ứng viên đã tìm hiểu multi-stage build."
+    skills = [skill("dockerfile", jd_skill_name="Dockerfile", jd_evidence_spans=[jd]),
+              skill("multi-stage-build", jd_skill_name="multi-stage build", jd_evidence_spans=[jd])]
+    req = requirements_for(skills)
+    core, preferred = req["dockerfile:inferred"], req["multi-stage-build:inferred"]
+    assert core["jd_skill_depth"] == preferred["jd_skill_depth"] == 1
+    assert core["description"] == jd.split(";")[0]
+    assert preferred["description"] == jd.split("; ")[1]
+    assert preferred["requirement_kind"] == "OPTIONAL"
+    advanced = skill("java", jd_skill_name="Java", jd_evidence_spans=["Yêu cầu kiến thức chuyên sâu về Java."])
+    assert "jd_skill_depth" not in requirements_for([advanced])["java:inferred"]
+
+
+def test_question_must_preserve_foundation_or_application_even_after_jd_lead_in():
+    jd = "Có kiến thức cơ bản về Quarkus hoặc đã tìm hiểu cách xây dựng RESTful API."
+    criterion = {"at_target": jd}
+    assert narrowing_reason(criterion, jd + " Bạn giải thích Quarkus là gì và nó giúp gì khi xây dựng API?")
+    assert narrowing_reason(criterion, jd + " Bạn định nghĩa một endpoint RESTful bằng Java như thế nào?")
+    assert narrowing_reason(criterion, jd + " Trong CV, bạn có gọi API. Nếu chuyển sang Quarkus, bạn sẽ tạo endpoint thế nào?")
+    assert not narrowing_reason(criterion, jd + " Bạn chọn giải thích Quarkus là gì hoặc mô tả cách tạo một API?")
+
+
+def test_bare_knowledge_clause_freezes_the_threshold_even_if_provider_proposes_applying_it():
+    row = skill("query-optimization", jd_skill_name="tối ưu truy vấn SQL",
+                jd_evidence_spans=["Có hiểu biết về tối ưu truy vấn SQL; ưu tiên biết EXPLAIN."])
+    objective, = BlueprintBuilder(ScriptedProvider()).build([row]).objectives
+    criterion, = objective.criteria
+    assert objective.target_depth == 1
+    assert criterion.at_target == "Giải thích đúng một khái niệm cơ bản về tối ưu truy vấn SQL hoặc nêu đúng mục đích của nó."
+    assert narrowing_reason(criterion.model_dump(), "Bạn đề xuất một cải tiến cụ thể nào cho truy vấn chậm này?")
+    old = BlueprintBuilder(ScriptedProvider()).build([row])
+    old.objectives[0].criteria[0].at_target = "Đề xuất một cải tiến để truy vấn hoạt động hiệu quả hơn."
+    refreshed = BlueprintBuilder(ScriptedProvider()).for_new_session(old.model_copy(deep=True), [row], None)
+    assert refreshed.objectives[0].criteria[0].at_target == criterion.at_target
+    assert old.objectives[0].criteria[0].at_target.startswith("Đề xuất")
+
+
+def test_published_revision_is_reused_by_new_interview_without_regenerating(monkeypatch):
+    from adaptive_questioning.evidence.workflow import EvidenceWorkflow
+    row = skill("dockerfile", jd_skill_name="Dockerfile", jd_evidence_spans=["Có kiến thức về Dockerfile."])
+    provider = ScriptedProvider()
+    blueprint = BlueprintBuilder(provider).build([row])
+    objective, = blueprint.objectives
+    objective.criteria[0].at_target = "Giải thích vai trò của Dockerfile trong dự án."
+
+    def unexpected_build(*args, **kwargs):
+        pytest.fail("A published rubric must be reused when starting another interview")
+
+    monkeypatch.setattr(BlueprintBuilder, "build", unexpected_build)
+    result = EvidenceWorkflow(provider).start(StartRequest(
+        session_id="published-profile", skills=[row], blueprint=blueprint, blueprint_revision=1))
+    assert result.snapshot.objectives[objective.objective_id].objective == objective
+    assert result.snapshot.pending_turn.question.criterion_ids == [objective.criteria[0].criterion_id]
 
 
 class AuditProvider(ScriptedProvider):
@@ -311,7 +370,7 @@ def test_mixed_prefers_essential_coverage_then_diversity(audit):
     assert {s.selected_mode for s in diverse.snapshot.objectives.values()} == {Mode.DESIGN, Mode.DEBUGGING}
 
 
-def test_core_skills_fill_the_plan_in_gap_order_even_with_zero_priority(audit):
+def test_core_skills_reserve_a_followup_before_optional_objectives(audit):
     _, engine, _ = audit
     skills = [task_skill(name="java", importance_weight=0.8, priority=0.3),
               task_skill(name="spring", importance_weight=0.95, priority=0),
@@ -321,7 +380,7 @@ def test_core_skills_fill_the_plan_in_gap_order_even_with_zero_priority(audit):
     skills[3].job_tasks[0].requirement_kind = "REQUIRED"
     result = start(engine, skills, max_questions=3)
     planned = [result.snapshot.objectives[key].objective.skill_id for key in result.snapshot.queue]
-    assert planned == ["java", "sql", "spring"]
+    assert planned == ["java", "spring"]
     aws = next(s for s in result.snapshot.objectives.values() if s.objective.skill_id == "aws")
     assert aws.assessment == Assessment.NOT_ASSESSED
     assert aws.excluded_reason == "PLAN_BUDGET"

@@ -77,6 +77,15 @@ public class EvidenceService {
     }
 
     public JsonNode start(UUID sessionId, User user, EvidenceDtos.Config config) {
+        try {
+            return prepareStart(sessionId, user, config);
+        } catch (EvidenceStore.BlueprintChanged ex) {
+            // A concurrently prewarmed rubric won publication. Read it before retrying.
+            return prepareStart(sessionId, user, config);
+        }
+    }
+
+    private JsonNode prepareStart(UUID sessionId, User user, EvidenceDtos.Config config) {
         Session session = owned(sessionId, user);
         log.info("Interview start requested session_id={} interaction_mode={}", sessionId, config.interactionMode());
         JsonNode configNode = json.tree(config);
@@ -103,6 +112,9 @@ public class EvidenceService {
         }
         if (profile != null && profile.getBlueprintJson() != null) {
             start.put("blueprint", EvidenceInputs.leanBlueprint(json.read(profile.getBlueprintJson())));
+            if (profile.getBlueprintRevision() > 0 || config.recheck() != null || "PRACTICE".equals(config.sessionPurpose())) {
+                start.put("blueprint_revision", profile.getBlueprintRevision());
+            }
         }
         var priorAttempts = priorAttemptContext(session, profile);
         if (priorAttempts != null) {
@@ -264,7 +276,8 @@ public class EvidenceService {
             if (attempt.getSnapshotJson() == null) continue;
             JsonNode snapshot = json.read(attempt.getSnapshotJson());
             boolean isPractice = "PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"));
-            if (!isPractice) {
+            if (!isPractice && (profile.getBlueprintRevision() == 0
+                    || Objects.equals(attempt.getBlueprintRevision(), profile.getBlueprintRevision()))) {
                 snapshot.path("objectives").fields().forEachRemaining(entry -> {
                     String objId = entry.getKey();
                     String status = entry.getValue().path("assessment").asText("");

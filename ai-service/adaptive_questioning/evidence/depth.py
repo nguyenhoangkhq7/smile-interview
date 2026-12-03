@@ -3,6 +3,7 @@ import re
 
 from .models import Action, GroundedRequirement, Objective, ObjectiveState
 from .policy_config import InterviewPolicy
+from skill_gap.services.jd_source_coverage import source_blocks
 
 DEPTH_DEFINITIONS = {
     1: "Foundation: recognize, define and explain fundamental concepts",
@@ -23,8 +24,71 @@ class DepthProvenanceError(ValueError):
     """A drafted depth citation does not occur in the requirement's sources."""
 
 
+_FAMILIARITY = re.compile(
+    r"kiến thức|hiểu biết|nắm (?:được )?(?:cơ bản|khái niệm)|đã tìm hiểu|"
+    r"\b(?:knowledge of|understanding of|familiar(?:ity)? with|awareness of|exposure to)\b", re.I)
+_APPLICATION = re.compile(
+    r"(?:có khả năng|biết cách|biết|từng|thành thạo)\s+(?:thực hiện|sử dụng|viết|xây dựng)|"
+    r"\b(?:(?:able to|ability to) (?:use|write|build|implement)|experience (?:using|implementing|writing))\b", re.I)
+_ADVANCED_SCOPE = re.compile(r"chuyên sâu|nâng cao|thành thạo|đánh đổi|kiến trúc sư|\b(?:advanced|expert|"
+                             r"in.depth|trade.offs?|architect|troubleshoot)\b", re.I)
+
+
+def scope_skill_requirement(req: GroundedRequirement, name: str) -> None:
+    """Resolve a skill-only row to its own qualification, keeping alternatives intact."""
+    names = {name, req["skill_id"], req["skill_id"].replace("-", " ").replace("_", " ")} - {""}
+    topic = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(value) for value in names) + r")(?!\w)", re.I)
+    blocks = [block for span in req["jd_evidence_spans"] for block in source_blocks(span)
+              if topic.search(block.text)]
+    if not blocks:
+        return
+    core = [block for block in blocks if block.kind != "OPTIONAL"]
+    levels = {}
+    for block in core or blocks:
+        if _ADVANCED_SCOPE.search(block.text):
+            return
+        # One acceptable foundational path suffices even when another path involves prior use.
+        foundation = _FAMILIARITY.search(block.text)
+        applied = _APPLICATION.search(block.text)
+        if foundation and (not applied or re.search(r"\b(?:hoặc|or)\b", block.text, re.I)):
+            levels[block.text] = 1
+        elif applied:
+            levels[block.text] = 2
+        else:
+            return
+    if len(set(levels.values())) == 1:
+        quote = next(iter(levels))
+        req.update(description=quote, jd_skill_depth=levels[quote])
+        req["jd_skill_quotes"] = list(levels)
+        # A clause naming only a topic is a closed foundation threshold. Other clauses may
+        # expressly ask for steps, constraints or alternatives and need their own rubric.
+        foundation = re.fullmatch(
+            r"(?:có (?:kiến thức(?: cơ bản)?|hiểu biết) về |(?:basic )?(?:knowledge|understanding) of )"
+            + re.escape(name) + r"(?: và các bước (?P<process>[^;.!?]+))?[.]?", quote, re.I)
+        if levels[quote] == 1 and len(levels) == 1 and foundation:
+            req["foundation_topic"] = name
+            if process := foundation.group("process"):
+                req["foundation_process"] = process
+        if not core:
+            req["requirement_kind"] = "OPTIONAL"
+
+
+def foundation_target(topic: str, process: str | None = None) -> str:
+    if process:
+        return f"Giải thích được vai trò của {topic} và mô tả được các bước {process}."
+    return f"Giải thích đúng một khái niệm cơ bản về {topic} hoặc nêu đúng mục đích của nó."
+
+
 def ground_depth(objective: Objective, requirement: GroundedRequirement, policy: InterviewPolicy) -> None:
-    if (
+    if "jd_skill_depth" in requirement:
+        objective.target_depth = requirement["jd_skill_depth"]
+        objective.depth_basis = "JD_SKILL_SCOPE"
+        objective.depth_evidence_spans = requirement["jd_skill_quotes"]
+        objective.depth_rationale = ("JD chấp nhận mức hiểu biết về kỹ năng." if objective.target_depth == 1
+                                     else "JD yêu cầu biết thực hiện thao tác đã nêu.")
+        if objective.extension_depth is not None and objective.extension_depth <= objective.target_depth:
+            objective.extension_depth = None
+    elif (
         requirement["has_task"]
         and objective.depth_evidence_spans
         and objective.depth_basis not in {"TASK_HEURISTIC", "CONFIGURED_FALLBACK"}

@@ -1,7 +1,6 @@
 package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.session.entity.Session;
@@ -18,7 +17,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -65,6 +63,12 @@ public class EvidenceStore {
 
     public record Commit(UUID sessionId, long expectedVersion, UUID requestId,
                          String requestHash, JsonNode config, JsonNode result) {}
+
+    static final class BlueprintChanged extends ResponseStatusException {
+        BlueprintChanged() {
+            super(HttpStatus.CONFLICT, "Bộ tiêu chí của hồ sơ đã thay đổi trong lúc chuẩn bị phiên.");
+        }
+    }
 
     public JsonNode replay(UUID sessionId, UUID requestId, String hash) {
         return commands.findBySessionIdAndRequestId(sessionId, requestId).map(command -> {
@@ -197,20 +201,10 @@ public class EvidenceStore {
         }
 
         var profile = session.getApplicationProfile();
-        if (profile != null && profile.getBlueprintJson() == null) {
-            ArrayNode objectives = (ArrayNode) json.read("[]").deepCopy();
-            input.result().path("snapshot").path("objectives").elements().forEachRemaining(state -> {
-                var objective = state.path("objective");
-                if (!"behavioral_competency".equals(objective.path("skill_id").asText())) {
-                    objectives.add(objective);
-                }
-            });
-            if (objectives.isEmpty()) throw conflict("Interview blueprint is missing");
-            JsonNode blueprintNode = json.tree(Map.of("objectives", objectives));
-            profile.setBlueprintJson(blueprintNode.toString());
-            if (rubricSync != null) {
-                rubricSync.savePrewarmedBlueprintIfAbsent(profile.getId(), blueprintNode);
-            }
+        if (!started && profile != null) {
+            int revision = rubricSync.bindInterviewBlueprint(profile.getId(), input.result().path("snapshot"));
+            if (revision < 0) throw new BlueprintChanged();
+            session.setBlueprintRevision(revision);
         }
 
         if (projectionSync != null) {

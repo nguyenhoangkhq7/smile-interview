@@ -18,7 +18,17 @@ function Excerpts({ excerpts }: { excerpts: unknown }) {
 }
 
 function ExtractedSkills({ title, skills }: { title: string; skills: ExtractedSkill[] | null }) {
-  const items = Array.isArray(skills) ? skills : null;
+  const groups = new Map<string, ExtractedSkill>();
+  for (const skill of skills ?? []) {
+    const key = (skill.skill_name || skill.skill_id).normalize('NFKC').trim().toLocaleLowerCase('vi');
+    const previous = groups.get(key);
+    if (!previous) groups.set(key, { ...skill });
+    else {
+      previous.evidence_spans = [...new Set([...(previous.evidence_spans ?? []), ...(skill.evidence_spans ?? [])])];
+      if (skill.type === 'explicit') previous.type = skill.type;
+    }
+  }
+  const items = Array.isArray(skills) ? [...groups.values()] : null;
   return <div className={review.skillSource}>
     <h4 className={review.sourceHeading}><FileText size={15} aria-hidden="true" />{title}
       {items && <span className={review.count}>{items.length}</span>}
@@ -44,6 +54,12 @@ function SkillGaps({ analysis }: { analysis: AiAnalysis }) {
   if (items === null) return <p className={review.empty}>Lượt này chưa có kết quả khoảng trống kỹ năng.</p>;
   if (items.length === 0) return <p className={review.empty}>Không có kết quả theo kỹ năng.</p>;
   return <CaseRows>{items.map((gap, index) => {
+    if (gap.jd_skill_id === 'jd-source-duties') {
+      return <details key={gap.jd_skill_id} className={review.resultRow}>
+        <summary>Nhiệm vụ JD chưa gắn với kỹ năng</summary>
+        <Excerpts excerpts={(gap.job_tasks ?? []).flatMap(task => task.evidence_spans ?? [])} />
+      </details>;
+    }
     const values = scoring?.skills?.[gap.jd_skill_id];
     const metrics = [
       ['Mức JD yêu cầu', number(gap.required_proficiency)], ['Mức CV ước tính', number(values?.estimated ?? null)],

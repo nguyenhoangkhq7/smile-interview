@@ -24,7 +24,7 @@ public class InterviewProjectionSyncService {
             "NOT_ASSESSED", "INSUFFICIENT_EVIDENCE", "NOT_DEMONSTRATED",
             "DEMONSTRATED_BELOW_TARGET", "DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET"
     );
-    private static final Set<String> OBSERVATIONS = Set.of("SUPPORTS", "CONTRADICTS", "NO_EVIDENCE");
+    private static final Set<String> OBSERVATIONS = Set.of("SUPPORTS", "CONTRADICTS", "UNCLEAR", "NO_EVIDENCE");
     private static final Set<String> PERFORMANCES = Set.of("ABOVE", "AT_TARGET", "BELOW", "UNDETERMINED");
 
     private final InterviewTurnRepository turnRepository;
@@ -42,7 +42,9 @@ public class InterviewProjectionSyncService {
         Map<String, UUID> objectiveIdByCode = new HashMap<>();
         Map<String, UUID> criterionIdByObjAndCode = new HashMap<>();
         if (profileId != null) {
-            List<ProfileObjective> profileObjectives = objectiveRepository.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profileId);
+            int revision = session.getBlueprintRevision() == null ? 0 : session.getBlueprintRevision();
+            List<ProfileObjective> profileObjectives = objectiveRepository
+                    .findByApplicationProfileIdAndBlueprintRevisionOrderBySortOrderAscIdAsc(profileId, revision);
             Map<UUID, String> objCodeById = new HashMap<>();
             for (ProfileObjective obj : profileObjectives) {
                 objectiveIdByCode.put(obj.getObjectiveCode(), obj.getId());
@@ -203,7 +205,8 @@ public class InterviewProjectionSyncService {
         if (questionText == null) questionText = "";
         String answerText = turnNode.hasNonNull("answer") ? turnNode.path("answer").asText() : null;
         String submittedCode = turnNode.hasNonNull("submitted_code") ? turnNode.path("submitted_code").asText() : null;
-        String feedbackText = turnNode.hasNonNull("feedback") ? turnNode.path("feedback").asText() : null;
+        String feedbackText = blankToNull(firstNonBlank(turnNode.path("judgment").path("feedback").asText(""),
+                turnNode.path("feedback").asText(null)));
 
         InterviewTurn entity = existingTurns.getOrDefault(extTurnId, InterviewTurn.builder()
                 .id(UUID.randomUUID())
@@ -255,7 +258,8 @@ public class InterviewProjectionSyncService {
         int weightedMet = 0;
         int weightedTotal = 0;
         for (InterviewReadinessEvidence item : items) {
-            if ("NOT_ASSESSED".equals(item.assessment())) continue;
+            if (!Set.of("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET",
+                    "DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED").contains(item.assessment())) continue;
             boolean core = Boolean.TRUE.equals(item.isCore())
                     || (item.importanceWeight() != null && item.importanceWeight() >= 0.7);
             int weight = core ? 2 : 1;

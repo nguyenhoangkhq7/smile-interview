@@ -138,12 +138,14 @@ def test_mixed_mode_optional_behavioral_and_criteria_aware_budget_allocation(set
     assert "redis" not in queued_skills  # cleanly held in PLAN_BUDGET instead of over-queuing
 
 
-def test_l1_explicit_inability_stops_without_enough_evidence(setup):
+def test_l1_explicit_inability_offers_a_second_opportunity(setup):
     provider, engine, _ = setup
     engine.policy = InterviewPolicy(fallback_depth=1)
     started = start(engine, [skill("postgresql")])
     assert started.snapshot.pending_turn.question_depth == 1
-    finished = answer(engine, started.snapshot, "Em không biết.")
+    probe = answer(engine, started.snapshot, "Câu này mình không biết")
+    assert probe.snapshot.pending_turn.question.criterion_ids == started.snapshot.pending_turn.question.criterion_ids
+    finished = answer(engine, probe.snapshot, "Em không biết.")
     assert finished.public.is_finished
     assert finished.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
 
@@ -377,10 +379,10 @@ def test_blueprint_applies_mode_aware_default_estimated_seconds(setup, monkeypat
 
     def multi_mode_blueprint(context):
         reqs = json.loads(context)["requirements"]
-        modes = [Mode.CODING, Mode.DEBUGGING, Mode.DESIGN]
-        estimates = [120, 120, 210]  # first two default -> mode defaults (240, 180); third explicit -> kept (210)
+        routing = {"python": (Mode.CODING, 120), "sql": (Mode.DEBUGGING, 120), "architecture": (Mode.DESIGN, 210)}
         objectives = []
-        for (req_id, req), mode, est in zip(reqs.items(), modes, estimates):
+        for req_id, req in reqs.items():
+            mode, est = routing[req["skill_id"]]
             objectives.append(ObjectiveDraft(
                 requirement_id=req_id,
                 skill_id=req["skill_id"],
@@ -487,7 +489,7 @@ def test_behavioral_repeated_failures_diagnose_not_demonstrated_and_inability_sk
     after_second_inability = answer(engine, after_inability.snapshot, "Em không biết.")
     state2 = after_second_inability.snapshot.objectives[obj_id2]
     assert state2.lifecycle == "CLOSED"
-    assert state2.assessment == Assessment.NOT_DEMONSTRATED
+    assert state2.assessment == Assessment.INSUFFICIENT
 
 
 def test_coding_reference_solution_flows_into_coaching_and_fallback_review_only_after_finish(setup, monkeypatch):
@@ -780,6 +782,9 @@ def test_standalone_inability_handles_skip_and_inability_phrases(setup, phrase):
     started = start(engine, [skill("postgresql")])
     finished = answer(engine, started.snapshot, phrase)
     assert finished.snapshot.turns[0].judgment.explicit_inability is True
+    if phrase not in {"bỏ qua câu này", "skip"}:
+        assert finished.snapshot.pending_turn.objective_id == started.snapshot.pending_turn.objective_id
+        finished = answer(engine, finished.snapshot, phrase)
     assert finished.public.is_finished
     assert finished.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
 

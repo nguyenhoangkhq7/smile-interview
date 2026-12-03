@@ -153,6 +153,28 @@ class ApplicationProfilePersistenceTest {
                 """, String.class, profileId)).isEqualTo("Correct result");
     }
 
+    @Test void upgradedRubricIsPublishedOnceAndPreviousDefinitionRemainsReadable() {
+        var blueprint = json.read("""
+                {"objectives":[{"objective_id":"sql","requirement_id":"sql:inferred","skill_id":"sql",
+                  "target_depth":2,"criteria":[{"criterion_id":"sql:c1","at_target":"Tune the query"}]}]}
+                """);
+        db.update("UPDATE application_profiles SET blueprint_has_objectives=true WHERE id=?", draftId);
+        db.queryForObject("SELECT insert_profile_blueprint_revision(?,0,CAST(? AS jsonb))",
+                Object.class, draftId, blueprint.toString());
+        var snapshot = json.read("""
+                {"objectives":{"sql":{"objective":{"objective_id":"sql","requirement_id":"sql:inferred",
+                  "skill_id":"sql","target_depth":1,"criteria":[{"criterion_id":"sql:c1","at_target":"Explain the plan"}]}}}}
+                """);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot)).isEqualTo(1);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot)).isEqualTo(1);
+        assertThat(db.queryForList("SELECT target_depth FROM profile_objectives WHERE application_profile_id=? ORDER BY blueprint_revision",
+                Integer.class, draftId)).containsExactly(2, 1);
+        var active = json.read(profiles.findById(draftId).orElseThrow().getBlueprintJson());
+        assertThat(active.at("/objectives/0/criteria/0/at_target").asText()).isEqualTo("Explain the plan");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/objectives/sql/objective")).put("target_depth", 2);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot)).isNegative();
+    }
+
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
         var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("SQL preparation", "A"));
         UUID attemptId = profile.attempts().getFirst().id();

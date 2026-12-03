@@ -24,6 +24,7 @@ public class ProfileRubricSyncService {
 
     private final ApplicationProfileRepository profiles;
     private final ProfileCvSkillRepository cvSkills;
+    private final ProfileSourceChecks sourceChecks;
     private final ProfileEligibilityConditionRepository eligibilityConditions;
     private final ProfileSkillRepository skills;
     private final ProfileSkillTaskRepository skillTasks;
@@ -51,6 +52,7 @@ public class ProfileRubricSyncService {
         // 3. Persist CV skills and eligibility conditions from reportNode.
         Map<String, ProfileCvSkill> cvSkillsByCode = persistCvSkills(profileId, reportNode);
         persistEligibility(profileId, reportNode);
+        sourceChecks.replace(profileId, reportNode);
 
         // 4. Persist JD profile skills, per-skill scoring factors, evidence spans, and tasks.
         JsonNode scoringSkills = reportNode == null ? null : reportNode.path("scoring").path("skills");
@@ -142,6 +144,9 @@ public class ProfileRubricSyncService {
             eligibility.set("results", results);
             node.set("eligibility", eligibility);
         }
+
+        ArrayNode supplemental = sourceChecks.read(profileId);
+        if (!supplemental.isEmpty()) node.set("source_checks", supplemental);
 
         // Reconstruct scoring
         List<ProfileSkill> skillRows = skills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profileId);
@@ -320,6 +325,11 @@ public class ProfileRubricSyncService {
     @Transactional
     public boolean savePrewarmedBlueprintIfAbsent(UUID profileId, JsonNode blueprint) {
         return profiles.savePrewarmedBlueprintIfAbsent(profileId, blueprint.toString()) > 0;
+    }
+
+    @Transactional
+    public int bindInterviewBlueprint(UUID profileId, JsonNode snapshot) {
+        return profiles.bindInterviewBlueprint(profileId, snapshot.toString());
     }
 
     public static BigDecimal extractMatchingScore(JsonNode gapReport) {

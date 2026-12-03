@@ -410,7 +410,10 @@ class VerificationPreparationSignature(dspy.Signature):
     Optionally select jd_span_index within the same objective if a quote helps. Write one
     brief, concrete detail_to_verify in Vietnamese about information the CV leaves open
     and the criterion requires. Omit the criterion if there is no relevant passage or
-    meaningful missing detail. For transferable experience, identify a question about
+    meaningful missing detail. Prefer a concrete contribution in project_by_span_index to a list
+    of tools. A transferable project action can frame a hypothetical application to an unfamiliar
+    JD skill. Do not claim the candidate previously used that skill. Ignore unrelated projects.
+    For transferable experience, identify a question about
     applying it to the JD task. If only a general skill is supplied, ground the point
     in one relevant action, decision or observed result from the candidate's quoted
     work and identify what the candidate can clarify about their own contribution.
@@ -646,7 +649,11 @@ class DSPyAssessmentProvider:
             "Draft exactly one essential criterion per locked outcome. Copy its action to description and "
             "its evidence to both expected_evidence and at_target. The below_target and above_target "
             "anchors must grade that exact outcome and respect its alternatives. "
-            "Honor explicit_target_depths. A nonempty task_intent_modes entry lists detected task intents; "
+            "Honor explicit_target_depths. For an inferred row with jd_skill_depth, grade only the named "
+            "skill at that depth within its scoped description. The other skills or preferred techniques "
+            "in the original JD excerpt are not compulsory. For L1 accept an accurate explanation of "
+            "one basic idea; never require implementation or several independent deliverables. "
+            "A nonempty task_intent_modes entry lists detected task intents; "
             "prefer those modes and only add a mode for a separate, explicit kind of evidence. Reserve "
             "BEHAVIORAL for interpersonal skills and explicit past stories, not any task a person did before. "
             "Manual testing, defect reporting, configuration and verifying a fix can use a technical work "
@@ -898,7 +905,12 @@ class DSPyAssessmentProvider:
 
     def _alignment_review(self, module: dspy.Module, inputs: str, lm: dspy.LM) -> AlignmentReview:
         data = json.loads(inputs)
-        signature = module.signature
+        signature = module.signature.append_instructions(
+            "When the source or scoring anchor permits alternative ways to qualify, preserve that choice. "
+            "Reject a question that requires both alternatives or only accepts code where a concrete scenario "
+            "is also valid. Keep a single disjunctive required check for alternatives. Optional JD technology "
+            "must not be the only route to passing its parent skill."
+        )
         if data.get("action") in {"FOLLOW_UP", "VERIFY_CONTRADICTION", "PROBE_DEEPER"}:
             signature = signature.append_instructions(
                 "Read the actual candidate-facing task first. A second question about whether or how to "

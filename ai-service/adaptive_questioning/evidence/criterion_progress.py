@@ -30,8 +30,13 @@ def record_progress(state: ObjectiveState, turn: Turn) -> None:
         progress.deeper_spent |= turn.action == Action.DEEPER
         progress.stop_reason = _stop_reason(progress)
         if (turn.judgment.explicit_inability and item.observation == "NO_EVIDENCE"
-                and (turn.question_depth == 1 or turn.action == Action.EASIER)):
+                and (progress.turns_spent >= 2 or _requested_skip(turn.answer or ""))):
             progress.stop_reason = "NO_PROGRESS"
+
+
+def _requested_skip(answer: str) -> bool:
+    words = answer.casefold().replace(",", " ").split()
+    return "bỏ qua" in " ".join(words) or any(word.rstrip(".!?…") == "skip" for word in words)
 
 
 def _new_case(progress: CriterionProgress, turn: Turn, observation: str) -> bool:

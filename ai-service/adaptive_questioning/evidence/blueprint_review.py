@@ -91,7 +91,9 @@ class BlueprintReviewSignature(dspy.Signature):
     the excerpt. Copy a short verbatim CV excerpt for that criterion's source and set coverage_ok=false
     if the rubric ignores suitable work in favor of an unrelated generic topic. A bare mention of
     a skill or unrelated work warrants a general criterion sourced from the skill description.
-    Use fallback_depth for criteria based on CV work. Treat CV work as a choice of topic and accept
+    When jd_skill_depth is supplied, only grade the named skill within that JD clause at that depth.
+    A preferred technique in another clause cannot be the minimum. Preserve alternatives.
+    Otherwise use fallback_depth for criteria based on CV work. Treat CV work as a choice of topic and accept
     equivalent approaches in a supplied case. Reject criteria that assume unstated project details
     or require prior experience with the particular project, tools or methods it used.
     Set each check independently:
@@ -193,7 +195,9 @@ def _entry_feedback(verdict: RequirementReview, entry: dict) -> tuple[list[str],
     minimum = [] if source_locked else _open_target_feedback(verdict, entry)
     depth = max(item.required_depth for item in verdict.criteria if entry["criteria"][item.criterion - 1]["essential"])
     reviewed_depth = None
-    if not requirement["inferred"] and depth != entry["target_depth"]:
+    if requirement.get("jd_skill_depth") and depth != requirement["jd_skill_depth"]:
+        minimum.append(f"Rewrite the essential evidence at the JD's stated L{requirement['jd_skill_depth']}.")
+    elif not requirement["inferred"] and depth != entry["target_depth"]:
         if source_locked:
             reviewed_depth = depth
         else:

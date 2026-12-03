@@ -3,6 +3,7 @@ from collections import Counter
 from hashlib import sha256
 import re
 
+from .answer_scope import asks_only_for_benefit, implementation_step
 from .excerpts import source_excerpt, source_lines
 from .models import Action, EvidenceRequirement, Judgment, ObjectiveState, RequirementCheck, Turn
 
@@ -54,15 +55,20 @@ def _grounded_checks(judgment: Judgment, turn: Turn, voice_punctuation: bool) ->
     supplied = {item.requirement_id: item for item in judgment.requirement_checks if counts[item.requirement_id] == 1}
     answer = turn.answer or ""
     grounded = []
+    benefits_only = asks_only_for_benefit(turn.question.text)
     for requirement in turn.evidence_requirements:
         item = supplied.get(requirement.requirement_id)
+        if item is not None and item.status == "NOT_ASKED":
+            grounded.append(RequirementCheck(requirement_id=requirement.requirement_id, status="NOT_ASKED"))
+            continue
         if item is not None and item.status != "MISSING":
             excerpt = source_lines(item.response_line_range, answer) if item.response_line_range else None
             excerpt = excerpt or source_excerpt(item.response_excerpt, answer, allow_punctuation_tolerance=voice_punctuation)
             if excerpt and not (item.status == "INCORRECT" and _other_mobile_platform(turn, requirement.check, excerpt)):
                 grounded.append(item.model_copy(update={"response_excerpt": excerpt, "response_line_range": None}))
                 continue
-        grounded.append(RequirementCheck(requirement_id=requirement.requirement_id, status="MISSING"))
+        status = "NOT_ASKED" if benefits_only and implementation_step(requirement.check) else "MISSING"
+        grounded.append(RequirementCheck(requirement_id=requirement.requirement_id, status=status))
     return grounded
 
 
@@ -92,7 +98,7 @@ def reconcile_requirements(
     observation = judgment.observations[0]
     present = [check for check in checks if check.status == "PRESENT"]
     incorrect = next((check for check in checks if check.status == "INCORRECT"), None)
-    missing = {check.requirement_id for check in checks if check.status == "MISSING"} - set(prior)
+    missing = {check.requirement_id for check in checks if check.status in {"MISSING", "NOT_ASKED"}} - set(prior)
     observation.response_line_range = None
     if incorrect is not None:
         observation.observation, observation.performance = "CONTRADICTS", "BELOW"
@@ -111,8 +117,8 @@ def reconcile_requirements(
             other_platform or observation.observation == "NO_EVIDENCE"
         ) else "UNCLEAR"
         observation.performance = "UNDETERMINED"
-        observation.response_excerpt = ""
+        observation.response_excerpt = present[0].response_excerpt if present else ""
     if not (keep_specific_gaps and missing and observation.unresolved_aspects):
-        observation.unresolved_aspects = [req.check for req in turn.evidence_requirements
-                                          if req.requirement_id in missing]
+        unresolved = missing | {check.requirement_id for check in checks if check.status == "INCORRECT"}
+        observation.unresolved_aspects = [req.check for req in turn.evidence_requirements if req.requirement_id in unresolved]
     observation.resolves_contradiction = False

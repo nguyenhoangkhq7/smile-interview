@@ -18,13 +18,16 @@ try {
         'backend/src/main/resources/db/migration/V3__interview_sessions_and_evidence.sql',
         'backend/src/main/resources/db/migration/V4__study_plans_and_drills.sql',
         'backend/src/main/resources/db/migration/V5__jobs_notifications_admin_and_payloads.sql',
+        'backend/src/main/resources/db/migration/V6__restore_interview_evidence_and_readiness.sql',
+        'backend/src/main/resources/db/migration/V7__profile_source_checks.sql',
+        'backend/src/main/resources/db/migration/V8__version_profile_interview_blueprints.sql',
         'backend/src/test/resources/consolidated-3nf-schema-assertions.sql'
     )
     foreach ($file in $files) {
         Get-Content -Raw -LiteralPath (Join-Path $repoRoot $file) | docker exec -i $containerName psql -U postgres -v ON_ERROR_STOP=1
         if ($LASTEXITCODE -ne 0) { throw "Migration validation failed: $file" }
     }
-    Write-Output 'PostgreSQL 17 squashed migrations (V1-V5, 39 tables, 0 JSONB) and 3NF constraints passed.'
+    Write-Output 'PostgreSQL 17 migrations (V1-V8, 40 tables, 0 JSONB) and 3NF constraints passed.'
 } finally {
     docker rm --force $containerName | Out-Null
 }

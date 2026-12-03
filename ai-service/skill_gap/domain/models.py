@@ -199,7 +199,15 @@ class MatchingScoreEvidence(BaseModel):
     skills: dict[str, ScoreFactors]
 
 
+class SourceCheck(BaseModel):
+    topic: str
+    jd_quote: str
+    cv_quote: str | None = None
+    status: Literal["CV_EVIDENCE", "TRANSFERABLE", "NEEDS_VERIFICATION"]
+
+
 class SkillGapReportSummary(BaseModel):
+    source_checks: list[SourceCheck] = Field(default_factory=list)
     eligibility: EligibilityReport | None = None
 
     cv_skills: List[ExtractedCVSkill] = Field(default_factory=list)
@@ -215,6 +223,8 @@ class SkillGapReportSummary(BaseModel):
     @model_serializer(mode="wrap")
     def serialize_report(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
+        if not self.source_checks:
+            data.pop("source_checks", None)
         if self.eligibility is None:
             data.pop("eligibility", None)
         if self.scoring is None:
