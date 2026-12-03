@@ -484,6 +484,7 @@ class StartRequest(BaseModel):
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     config: InterviewConfig = Field(default_factory=InterviewConfig)
     blueprint: Blueprint | None = None
+    blueprint_revision: int | None = Field(default=None, ge=0)
     opening: "InterviewOpening | None" = None
     prior_attempts: PriorAttemptContext | None = None
     recheck_target: RecheckTarget | None = None

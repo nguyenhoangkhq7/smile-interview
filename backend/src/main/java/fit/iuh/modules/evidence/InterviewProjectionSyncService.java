@@ -42,7 +42,9 @@ public class InterviewProjectionSyncService {
         Map<String, UUID> objectiveIdByCode = new HashMap<>();
         Map<String, UUID> criterionIdByObjAndCode = new HashMap<>();
         if (profileId != null) {
-            List<ProfileObjective> profileObjectives = objectiveRepository.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profileId);
+            int revision = session.getBlueprintRevision() == null ? 0 : session.getBlueprintRevision();
+            List<ProfileObjective> profileObjectives = objectiveRepository
+                    .findByApplicationProfileIdAndBlueprintRevisionOrderBySortOrderAscIdAsc(profileId, revision);
             Map<UUID, String> objCodeById = new HashMap<>();
             for (ProfileObjective obj : profileObjectives) {
                 objectiveIdByCode.put(obj.getObjectiveCode(), obj.getId());

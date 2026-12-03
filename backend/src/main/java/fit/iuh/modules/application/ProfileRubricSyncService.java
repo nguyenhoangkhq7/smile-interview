@@ -327,6 +327,11 @@ public class ProfileRubricSyncService {
         return profiles.savePrewarmedBlueprintIfAbsent(profileId, blueprint.toString()) > 0;
     }
 
+    @Transactional
+    public int bindInterviewBlueprint(UUID profileId, JsonNode snapshot) {
+        return profiles.bindInterviewBlueprint(profileId, snapshot.toString());
+    }
+
     public static BigDecimal extractMatchingScore(JsonNode gapReport) {
         if (gapReport == null || !gapReport.path("matching_score").isNumber()) return null;
         BigDecimal value = BigDecimal.valueOf(gapReport.path("matching_score").asDouble()).setScale(4, RoundingMode.HALF_UP);

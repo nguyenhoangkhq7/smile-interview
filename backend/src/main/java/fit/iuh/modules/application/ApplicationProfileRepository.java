@@ -40,4 +40,7 @@ public interface ApplicationProfileRepository extends JpaRepository<ApplicationP
             SELECT store_profile_blueprint_if_absent(:id, CAST(:blueprintJson AS jsonb))
             """, nativeQuery = true)
     int savePrewarmedBlueprintIfAbsent(@Param("id") UUID id, @Param("blueprintJson") String blueprintJson);
+
+    @Query(value = "SELECT bind_interview_blueprint(:id, CAST(:snapshot AS jsonb))", nativeQuery = true)
+    int bindInterviewBlueprint(@Param("id") UUID id, @Param("snapshot") String snapshot);
 }

@@ -33,6 +33,9 @@ public class Session {
     @Column(name = "attempt_number")
     private Integer attemptNumber;
 
+    @Column(name = "blueprint_revision")
+    private Integer blueprintRevision;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "resume_id")
     private Resume resume;

@@ -53,6 +53,24 @@ def test_bare_knowledge_clause_freezes_the_threshold_even_if_provider_proposes_a
     assert old.objectives[0].criteria[0].at_target.startswith("Đề xuất")
 
 
+def test_published_revision_is_reused_by_new_interview_without_regenerating(monkeypatch):
+    from adaptive_questioning.evidence.workflow import EvidenceWorkflow
+    row = skill("dockerfile", jd_skill_name="Dockerfile", jd_evidence_spans=["Có kiến thức về Dockerfile."])
+    provider = ScriptedProvider()
+    blueprint = BlueprintBuilder(provider).build([row])
+    objective, = blueprint.objectives
+    objective.criteria[0].at_target = "Giải thích vai trò của Dockerfile trong dự án."
+
+    def unexpected_build(*args, **kwargs):
+        pytest.fail("A published rubric must be reused when starting another interview")
+
+    monkeypatch.setattr(BlueprintBuilder, "build", unexpected_build)
+    result = EvidenceWorkflow(provider).start(StartRequest(
+        session_id="published-profile", skills=[row], blueprint=blueprint, blueprint_revision=1))
+    assert result.snapshot.objectives[objective.objective_id].objective == objective
+    assert result.snapshot.pending_turn.question.criterion_ids == [objective.criteria[0].criterion_id]
+
+
 class AuditProvider(ScriptedProvider):
     def __init__(self):
         super().__init__()

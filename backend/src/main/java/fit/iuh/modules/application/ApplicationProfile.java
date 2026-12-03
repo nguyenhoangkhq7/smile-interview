@@ -60,6 +60,9 @@ public class ApplicationProfile {
     @Formula("cast(read_profile_blueprint(id) as text)")
     private String blueprintJson;
 
+    @Column(name = "blueprint_revision", insertable = false, updatable = false)
+    private int blueprintRevision;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

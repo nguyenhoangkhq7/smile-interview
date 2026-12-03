@@ -20,6 +20,9 @@ public class ProfileObjective {
     @Column(name = "application_profile_id", nullable = false)
     private UUID applicationProfileId;
 
+    @Column(name = "blueprint_revision", nullable = false)
+    private int blueprintRevision;
+
     @Column(name = "skill_code", columnDefinition = "text")
     private String skillCode;
 

@@ -167,6 +167,8 @@ class EvidenceWorkflow:
         builder = BlueprintBuilder(self.provider, policy, self.preparation_cache)
 
         target = request.recheck_target
+        if request.blueprint_revision is not None and request.blueprint is None:
+            raise ValueError("Phiên bản tiêu chí cần có blueprint đã lưu.")
         if bool(target) != bool(request.config.recheck) or (target and
                 (request.blueprint is None or request.config.max_questions > 3 or request.config.duration_seconds > 300)):
             raise ValueError("Cấu hình kiểm chứng không hợp lệ")
@@ -183,6 +185,8 @@ class EvidenceWorkflow:
         elif request.blueprint is None:
             blueprint = builder.build(request.skills, opening=request.opening,
                                       verification_sources=request.verification_sources)
+        elif request.blueprint_revision is not None:
+            blueprint = builder.reuse_published(request.blueprint, request.skills)
         elif target:
             blueprint = builder.validate(request.blueprint.model_copy(deep=True), request.skills, reuse_saved=True)
         else:

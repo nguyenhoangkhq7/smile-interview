@@ -972,6 +972,14 @@ class BlueprintBuilder:
                 modes.setdefault(mode, []).append(index)
         objective.suitable_modes = [SuitableMode(mode=mode, criterion_indices=indices) for mode, indices in modes.items()]
 
+    @staticmethod
+    def reuse_published(blueprint: Blueprint, skills: list[InterviewSkill]) -> Blueprint:
+        requirements = requirements_for(skills, reuse_saved=True)
+        actual = {obj.requirement_id: obj.skill_id for obj in blueprint.objectives}
+        if len(actual) != len(blueprint.objectives) or actual != {key: req["skill_id"] for key, req in requirements.items()}:
+            raise ValueError("Bộ tiêu chí đã lưu không khớp với yêu cầu của hồ sơ.")
+        return blueprint.model_copy(deep=True)
+
     def for_new_session(self, blueprint: Blueprint, skills: list[InterviewSkill], sources: VerificationSources | None) -> Blueprint:
         # Rebuild stale skill-only rubrics, including their anchors, before a fresh assessment.
         saved = {o.requirement_id: o for o in blueprint.objectives}
