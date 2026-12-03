@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.ai_runtime import ERROR_CODE_HEADER, active
-from app.analysis_progress import Phase, Step, listen_for_steps
+from app.analysis_progress import ExtractionSnapshot, Phase, Step, listen_for_steps
 from app.stage_checkpoint import StageCheckpointStore
 from matching_cv.app.container import MatchedDocuments, match_documents
 from matching_cv.app.core.config import settings
@@ -89,7 +89,7 @@ async def match(request: Request) -> Module1Output:
     cv_text, jd_text, _ = await read_inputs(request)
     if not cv_text or not jd_text:
         raise HTTPException(status_code=400, detail="Both CV content and JD content (file or text) are required.")
-    return (await run_matching(cv_text, jd_text)).output
+    return (await run_matching(cv_text, jd_text, include_compatibility_score=True)).output
 
 
 def _uses_gnn_product_score() -> bool:
@@ -171,9 +171,12 @@ async def stream_analysis(request: Request, texts: tuple[str, str], analysis_id:
         # Stages can be reported from the event loop or a LangGraph worker thread.
         loop.call_soon_threadsafe(events.put_nowait, (event, delivered))
 
-    def send_step(phase: Phase, step: Step) -> asyncio.Future[None] | None:
+    def send_step(phase: Phase, step: Step, extraction: ExtractionSnapshot | None) -> asyncio.Future[None] | None:
         delivered = loop.create_future() if get_ident() == loop_thread else None
-        send(json.dumps({"phase": phase, "step": step}), delivered)
+        event: dict[str, object] = {"phase": phase, "step": step}
+        if extraction is not None:
+            event["extraction"] = extraction
+        send(json.dumps(event, ensure_ascii=False), delivered)
         return delivered
 
     async def produce() -> None:

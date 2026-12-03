@@ -241,7 +241,7 @@ def test_v4_semantic_importance_checkpoint_asymmetry_and_proficiency_invariance(
     if not ckpt_path.is_file():
         pytest.skip("v4 semantic-importance checkpoint not yet trained")
 
-    svc = GNNInferenceService()
+    svc = GNNInferenceService(checkpoint_path=str(ckpt_path))
     assert Path(svc.checkpoint_path).name == "paper_aligned_hybrid_gnn_v4_semantic_importance.pt"
 
     builder = PaperAlignedGraphBuilder(

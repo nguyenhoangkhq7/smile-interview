@@ -26,6 +26,14 @@ from matching_cv.app.schemas.gnn_inference import (
     FitCategory,
     GNNInferenceResponse,
 )
+from matching_cv.research.paper_aligned_gnn.dependency_metric_edges import (
+    ALTERNATIVE_EDGE,
+    BRIDGE_EDGE,
+    CO_USED_EDGE,
+    DEPENDENCY_METRIC_EDGE_TYPES,
+    JointTask,
+    attach_dependency_metric_edges,
+)
 from matching_cv.research.paper_aligned_gnn.hybrid_gnn import (
     PaperAlignedGNNConfig,
     PaperAlignedHybridGNN,
@@ -41,12 +49,13 @@ PINNED_SBERT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-mpnet-bas
 PINNED_SBERT_REVISION = "4328cf26390c98c5e3c738b4460a05b95f4911f5"
 EXPECTED_EMBEDDING_DIM = 768
 
-# Default checkpoint path for trained Semantic-Importance Dependency-Aware GNN (v4).
-# Decoupled Module 1: Job-Skill = JSI w_j, Resume-Skill = uniform 1.0 (no proficiency), Skill-Skill = SBERT DAG.
-# Earlier baselines remain preserved at v1 (bipartite), v2 (dependency), and v3 (asym_prof) for ablation comparison.
+# Default checkpoint path for trained DepSim v5 (SBERT + Multi-Relation Dependency Metric GNN).
+# Captures intra-JD dependencies (prerequisite, co_used_with, alternative_to) + CV-JD bridges
+# (asymmetric prerequisite + semantic_bridge >= 0.72), JSI importance w_j, and calibrated thresholds.
+# Earlier baselines remain preserved at v1 (bipartite), v2 (dependency), v3 (asym_prof), and v4 (semantic_importance).
 PAPER_ALIGNED_CKPT_PATH = str(
     Path(__file__).resolve().parents[2]
-    / "data/checkpoints/paper_aligned_gnn/paper_aligned_hybrid_gnn_v4_semantic_importance.pt"
+    / "data/checkpoints/paper_aligned_gnn/paper_aligned_hybrid_gnn_v5_dep_metric.pt"
 )
 
 ALLOWED_PAPER_NODE_TYPES = {"resume", "job", "skill"}
@@ -61,7 +70,8 @@ SKILL_DEPENDENCY_EDGE_TYPES = {
     ("skill", "prerequisite_to", "skill"),
     ("skill", "prerequisite_of", "skill"),
 }
-ALLOWED_PAPER_EDGE_TYPES = BIPARTITE_PAPER_EDGE_TYPES | SKILL_DEPENDENCY_EDGE_TYPES
+ALL_SKILL_RELATION_EDGE_TYPES = SKILL_DEPENDENCY_EDGE_TYPES | set(DEPENDENCY_METRIC_EDGE_TYPES)
+ALLOWED_PAPER_EDGE_TYPES = BIPARTITE_PAPER_EDGE_TYPES | ALL_SKILL_RELATION_EDGE_TYPES
 
 
 class GNNInputValidationError(ValueError):
@@ -282,6 +292,8 @@ class GNNInferenceService:
             "use_reverse_skill_dependency_edges",
             "skill_dependency_gate_init",
             "skill_dependency_mode",
+            "use_dependency_metric",
+            "metric_readout_alpha",
         }
         filtered_cfg = {k: v for k, v in raw_cfg.items() if k in valid_cfg_keys}
         cfg = PaperAlignedGNNConfig(**filtered_cfg)
@@ -456,7 +468,7 @@ class GNNInferenceService:
                     raise GNNInputValidationError(
                         f"GRAPH_INTEGRITY_VIOLATION: Target index out of bounds in edge type {et}."
                     )
-                if et in SKILL_DEPENDENCY_EDGE_TYPES and bool((ei[0] == ei[1]).any().item()):
+                if et in ALL_SKILL_RELATION_EDGE_TYPES and bool((ei[0] == ei[1]).any().item()):
                     raise GNNInputValidationError(
                         f"GRAPH_INTEGRITY_VIOLATION: Self-loop detected in skill dependency edge type {et}."
                     )
@@ -588,6 +600,41 @@ class GNNInferenceService:
             "feature_dim": 768,
         }
 
+    @staticmethod
+    def _ensure_dependency_metric_inputs(graph: HeteroData) -> HeteroData:
+        """Ensure DepSim v5 edges and soft-pair mask are present without mutating caller graphs."""
+        needs_mask = not hasattr(graph["skill"], "soft_pair_mask") or graph["skill"].soft_pair_mask is None
+        needs_bridge = BRIDGE_EDGE not in graph.edge_types
+        task_graph = getattr(graph, "task_graph", None)
+        needs_co_used = task_graph is not None and CO_USED_EDGE not in graph.edge_types
+        if not (needs_mask or needs_bridge or needs_co_used):
+            return graph
+        cloned = graph.clone()
+        joint_tasks = []
+        if task_graph is not None:
+            from matching_cv.app.services.task_similarity import _matched_roles
+
+            for req in task_graph.requirements:
+                supported = any(_matched_roles(req, ev) is not None for ev in task_graph.evidence)
+                joint_tasks.append(JointTask(skills=tuple(sorted(req.skills)), cv_supported=supported))
+        attach_dependency_metric_edges(cloned, joint_tasks=joint_tasks)
+        if task_graph is not None:
+            cloned.task_graph = task_graph
+        return cloned
+
+    @staticmethod
+    def _build_dependency_summary(graph: HeteroData, or_groups_evaluated: int) -> Dict[str, Any]:
+        def _count(et: Tuple[str, str, str]) -> int:
+            return int(graph[et].edge_index.size(1)) if et in graph.edge_types else 0
+
+        return {
+            "prerequisite_edges": _count(("skill", "prerequisite_to", "skill")),
+            "co_used_edges": _count(CO_USED_EDGE) // 2,
+            "alternative_edges": _count(ALTERNATIVE_EDGE) // 2,
+            "semantic_bridge_edges": _count(BRIDGE_EDGE),
+            "or_groups_evaluated": int(or_groups_evaluated),
+        }
+
     def predict_graph(
         self,
         graph: HeteroData,
@@ -607,13 +654,13 @@ class GNNInferenceService:
 
         model, meta = self.get_model(mode=mode_str, checkpoint_path=checkpoint_path)
         device = next(model.parameters()).device
-        graph = graph.to(device)
+        active_graph = self._ensure_dependency_metric_inputs(graph) if model.metric_head is not None else graph
+        active_graph = active_graph.to(device)
 
         t0 = time.perf_counter()
         with torch.inference_mode():
-            out = model(graph)
+            out = model(active_graph)
             raw_score = float(out["raw_score"].view(-1)[0].item())
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
         score_scale = str(out.get("score_scale", meta.get("score_scale", "0_1")))
         calibrated_thresholds = meta.get("calibrated_thresholds")
@@ -639,22 +686,61 @@ class GNNInferenceService:
         rounded_raw = round(raw_score, 4)
         pred_target = str(meta.get("supervision_target", "skill_score"))
         score_ver = str(meta.get("score_version", "skill-target-regression-v1"))
+        per_skill_sims = list(out.get("per_skill_similarities") or [])
+        uses_dep_metric = model.metric_head is not None
+        dep_summary = (
+            self._build_dependency_summary(active_graph, int(out.get("or_groups_evaluated", 0)))
+            if uses_dep_metric
+            else None
+        )
 
+        task_matches = []
+        task_graph = getattr(graph, "task_graph", None)
+        if task_graph is not None:
+            from matching_cv.app.services.task_similarity import score_tasks
+
+            scale = scale_bounds["max"]
+            with torch.inference_mode():
+                normalized, task_matches = score_tasks(
+                    task_graph, active_graph, out["skill_embeddings"], matching_score / scale
+                )
+            if not uses_dep_metric:
+                matching_score, bounded_score, fit_cat = compute_bounded_matching_score(
+                    normalized * scale, score_scale, is_calibrated=False
+                )
+                has_calibrated_thresholds = False
+                score_ver = "sbert-gnn-task-v1"
+
+        if uses_dep_metric:
+            score_ver = "sbert-gnn-dep-metric-v5"
+
+        calibrated_val = matching_score if has_calibrated_thresholds else None
+        if uses_dep_metric:
+            score_type = "dependency_aware_semantic_similarity"
+        elif task_matches:
+            score_type = "task_conditioned_similarity"
+        else:
+            score_type = "bounded_uncalibrated_regression"
+
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return GNNInferenceResponse(
             pair_id=pair_id or getattr(graph, "pair_id", None),
             model_name="PaperAlignedHybridGNN",
             matching_score=matching_score,
+            task_matches=task_matches,
+            per_skill_similarities=per_skill_sims,
+            dependency_summary=dep_summary,
             raw_score=rounded_raw,
             raw_model_score=rounded_raw,
             predicted_target_name=pred_target,
             score_version=score_ver,
-            calibrated_score=None,
+            calibrated_score=calibrated_val,
             calibration_status="CALIBRATED" if has_calibrated_thresholds else "UNCALIBRATED",
             bounded_display_score=bounded_score,
             fit_category=fit_cat,
             score_scale=score_scale,
             score_range={"min": float(scale_bounds["min"]), "max": float(scale_bounds["max"])},
-            score_type="bounded_uncalibrated_regression",
+            score_type=score_type,
             classification_thresholds=(
                 {"no_fit_upper": th1_val, "good_fit_lower": th2_val} if has_calibrated_thresholds else None
             ),
@@ -666,10 +752,19 @@ class GNNInferenceService:
             resume_skill_attention=attn_map,
             inference_latency_ms=latency_ms,
             probability_calibration_disclaimer=(
-                "Score represents GNN-predicted skill compatibility based on Baghbanzadeh & Wu (ICIT 2025) "
-                "trained on skill_score (empirical View B dataset range [0.0, 0.5641], test 90th percentile = 0.2041). "
-                "It is an uncalibrated regression output (calibration_status='UNCALIBRATED'), NOT a posterior probability "
-                "of suitability. It does NOT evaluate holistic candidate suitability (e.g. experience, education, seniority, culture fit)."
+                "Dependency-aware SBERT+GNN semantic similarity metric calibrated via out-of-fold thresholds; "
+                "measures skill-dependency compatibility rather than holistic hiring suitability."
+                if (uses_dep_metric and has_calibrated_thresholds)
+                else (
+                    "Task-conditioned similarity score; calibration has not been evaluated."
+                    if task_matches
+                    else (
+                        "Score represents GNN-predicted skill compatibility based on Baghbanzadeh & Wu (ICIT 2025) "
+                        "trained on skill_score (empirical View B dataset range [0.0, 0.5641], test 90th percentile = 0.2041). "
+                        "It is an uncalibrated regression output (calibration_status='UNCALIBRATED'), NOT a posterior probability "
+                        "of suitability. It does NOT evaluate holistic candidate suitability (e.g. experience, education, seniority, culture fit)."
+                    )
+                )
             ),
         )
 

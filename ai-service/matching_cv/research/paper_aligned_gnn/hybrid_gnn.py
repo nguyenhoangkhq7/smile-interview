@@ -19,9 +19,30 @@ from torch_geometric.data import Batch, HeteroData
 from torch_geometric.nn import GraphConv
 from torch_geometric.utils import softmax as pyg_softmax
 
+from matching_cv.research.paper_aligned_gnn.dependency_metric_edges import (
+    ALTERNATIVE_EDGE,
+    BRIDGE_EDGE,
+    CO_USED_EDGE,
+    MEMBERSHIP_JOB_ONLY,
+    MEMBERSHIP_RESUME_ONLY,
+    MEMBERSHIP_SHARED,
+    PREREQUISITE_OF_EDGE,
+    PREREQUISITE_TO_EDGE,
+)
+from matching_cv.research.paper_aligned_gnn.dependency_metric_head import (
+    DependencyMetricHead,
+)
 from matching_cv.research.paper_aligned_gnn.schemas import DecisionClassification
 
 ScoreScaleType = Literal["0_1", "0_100"]
+
+DEP_METRIC_MODE = "dep_metric_v5"
+# Convex-blend ceilings: lambda = ceiling * sigmoid(gate) keeps every propagation step norm-preserving.
+INTRA_JD_GATE_CEILING = 0.20
+BRIDGE_FORWARD_GATE_CEILING = 0.20
+BRIDGE_REVERSE_GATE_CEILING = 0.65
+BRIDGE_SEMANTIC_GATE_CEILING = 0.50
+INTRA_JD_RELATIONS = (PREREQUISITE_TO_EDGE, PREREQUISITE_OF_EDGE, CO_USED_EDGE, ALTERNATIVE_EDGE)
 
 
 @dataclass
@@ -69,7 +90,13 @@ class PaperAlignedGNNConfig:
         "light_sbert_diffusion",
         "modified_gat",
         "asymmetric_sbert_diffusion",
+        "dep_metric_v5",
     ] = "light_sbert_diffusion"
+
+    # PROJECT_ADAPTATION (DepSim v5): per-skill SBERT+GNN similarity aggregated by importance weights w_j.
+    # matching = (1 - alpha) * weighted_metric + alpha * MLP readout; alpha = 0 keeps the score fully explainable.
+    use_dependency_metric: bool = False
+    metric_readout_alpha: float = 0.0
 
     def get_decision_audit(self) -> Dict[str, DecisionClassification]:
         audit: Dict[str, DecisionClassification] = {
@@ -85,6 +112,9 @@ class PaperAlignedGNNConfig:
         }
         if self.use_skill_dependency_edges:
             audit["skill_prerequisite_dependency_gat"] = "PROJECT_ADAPTATION"
+        if self.use_dependency_metric:
+            audit["intra_jd_dependency_propagation"] = "PROJECT_ADAPTATION"
+            audit["per_skill_sbert_gnn_similarity_metric"] = "PROJECT_ADAPTATION"
         return audit
 
 
@@ -380,6 +410,12 @@ class PaperBipartiteHybridLayer(nn.Module):
                 # Reverse prerequisite_of adds a bounded superseding credit vector.
                 if config.use_reverse_skill_dependency_edges:
                     self.dep_rev_bias = nn.Parameter(torch.zeros(out_dim, dtype=torch.float32))
+            elif config.skill_dependency_mode == DEP_METRIC_MODE:
+                self.skill_prereq_gat = None
+                self.skill_prereq_rev_gat = None
+                self.norm_skill_dep = None
+                self.dep_rev_gate = None
+                self.dep_rev_bias = nn.Parameter(torch.zeros(out_dim, dtype=torch.float32))
             else:
                 self.skill_prereq_gat = None
                 self.skill_prereq_rev_gat = None
@@ -398,6 +434,113 @@ class PaperBipartiteHybridLayer(nn.Module):
             self.dep_gate = None
             self.dep_rev_gate = None
             self.norm_skill_dep = None
+
+        # 4. DepSim v5: gated two-phase dependency propagation (zeros -> lambda = ceiling / 2 at init).
+        #    Phase A (intra-JD): prerequisite_to / prerequisite_of / co_used_with / alternative_to.
+        #    Phase B (CV -> unmatched JD skill): prerequisite_to / prerequisite_of / semantic_bridge.
+        if self.is_dependency_metric:
+            self.dep_gate = None
+            self.intra_jd_gates: Optional[nn.Parameter] = nn.Parameter(torch.zeros(len(INTRA_JD_RELATIONS)))
+            self.bridge_gates: Optional[nn.Parameter] = nn.Parameter(torch.zeros(3))
+        else:
+            self.register_parameter("intra_jd_gates", None)
+            self.register_parameter("bridge_gates", None)
+
+    @property
+    def is_dependency_metric(self) -> bool:
+        return bool(
+            self.config.use_skill_dependency_edges
+            and self.config.skill_dependency_mode == DEP_METRIC_MODE
+        )
+
+    def _diffuse(
+        self,
+        source_states: torch.Tensor,
+        current: torch.Tensor,
+        graph: HeteroData,
+        edge_type: Tuple[str, str, str],
+        lam: torch.Tensor,
+        keep_fn: Any,
+        message_bias: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Convex SBERT-weighted diffusion h_v' = (1-lam) h_v + lam * sum_u alpha_uv h_u over kept edges."""
+        device, dtype = current.device, current.dtype
+        empty_ei = torch.empty((2, 0), dtype=torch.long, device=device)
+        empty_alpha = torch.empty((0, 1), dtype=dtype, device=device)
+        if edge_type not in graph.edge_types or graph[edge_type].edge_index.numel() == 0:
+            return current, empty_ei, empty_alpha
+        edge_index = graph[edge_type].edge_index.to(device=device)
+        edge_attr = getattr(graph[edge_type], "edge_attr", None)
+        weight = (
+            edge_attr.view(-1).to(dtype=dtype, device=device).clamp(min=1e-4)
+            if edge_attr is not None and edge_attr.numel() == edge_index.size(1)
+            else torch.ones((edge_index.size(1),), dtype=dtype, device=device)
+        )
+        keep = keep_fn(edge_index)
+        edge_index, weight = edge_index[:, keep], weight[keep]
+        if edge_index.numel() == 0:
+            return current, empty_ei, empty_alpha
+        dst = edge_index[1]
+        denom = torch.zeros((current.size(0),), dtype=dtype, device=device).index_add_(0, dst, weight)
+        has_incoming = (denom > 0).unsqueeze(-1)
+        alpha = weight / denom[dst].clamp(min=1e-8)
+        message = torch.zeros_like(current).index_add_(
+            0, dst, alpha.unsqueeze(-1) * source_states[edge_index[0]]
+        )
+        if message_bias is not None:
+            message = message + (0.50 * torch.tanh(message_bias)).unsqueeze(0)
+        updated = torch.where(has_incoming, (1.0 - lam) * current + lam * message, current)
+        return updated, edge_index, alpha.unsqueeze(-1)
+
+    def _propagate_dependency_metric(
+        self,
+        h_skill: torch.Tensor,
+        graph: HeteroData,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Two-phase dependency propagation: intra-JD context first, then CV -> JD-only bridges."""
+        device, dtype = h_skill.device, h_skill.dtype
+        mem = getattr(graph["skill"], "membership_code", None)
+        if mem is None or mem.numel() != h_skill.size(0):
+            jd_side = cv_side = jd_only = torch.ones(h_skill.size(0), dtype=torch.bool, device=device)
+        else:
+            mem = mem.to(device=device)
+            jd_side = mem != MEMBERSHIP_RESUME_ONLY
+            cv_side = mem != MEMBERSHIP_JOB_ONLY
+            jd_only = mem == MEMBERSHIP_JOB_ONLY
+
+        def inside_jd(ei: torch.Tensor) -> torch.Tensor:
+            return jd_side[ei[0]] & jd_side[ei[1]]
+
+        def cv_to_jd_only(ei: torch.Tensor) -> torch.Tensor:
+            return cv_side[ei[0]] & jd_only[ei[1]]
+
+        lam_a = INTRA_JD_GATE_CEILING * torch.sigmoid(self.intra_jd_gates)
+        state = h_skill
+        fwd_ei = torch.empty((2, 0), dtype=torch.long, device=device)
+        fwd_alpha = torch.empty((0, 1), dtype=dtype, device=device)
+        rev_ei = torch.empty((2, 0), dtype=torch.long, device=device)
+        rev_alpha = torch.empty((0, 1), dtype=dtype, device=device)
+
+        for idx, edge_type in enumerate(INTRA_JD_RELATIONS):
+            state, ei_used, alpha_used = self._diffuse(h_skill, state, graph, edge_type, lam_a[idx], inside_jd)
+            if edge_type == PREREQUISITE_TO_EDGE and ei_used.numel() > 0:
+                fwd_ei, fwd_alpha = ei_used, alpha_used
+
+        bridge_source = state
+        ceilings = (BRIDGE_FORWARD_GATE_CEILING, BRIDGE_REVERSE_GATE_CEILING, BRIDGE_SEMANTIC_GATE_CEILING)
+        bridge_types = (PREREQUISITE_TO_EDGE, PREREQUISITE_OF_EDGE, BRIDGE_EDGE)
+        lam_b = torch.stack([c * torch.sigmoid(g) for c, g in zip(ceilings, self.bridge_gates)])
+        for idx, edge_type in enumerate(bridge_types):
+            bias_vec = self.dep_rev_bias if edge_type == PREREQUISITE_OF_EDGE else None
+            state, ei_used, alpha_used = self._diffuse(
+                bridge_source, state, graph, edge_type, lam_b[idx], cv_to_jd_only, message_bias=bias_vec
+            )
+            if edge_type == PREREQUISITE_TO_EDGE and ei_used.numel() > 0:
+                fwd_ei = torch.cat([fwd_ei, ei_used], dim=1) if fwd_ei.numel() > 0 else ei_used
+                fwd_alpha = torch.cat([fwd_alpha, alpha_used], dim=0) if fwd_alpha.numel() > 0 else alpha_used
+            elif edge_type == PREREQUISITE_OF_EDGE and ei_used.numel() > 0:
+                rev_ei, rev_alpha = ei_used, alpha_used
+        return state, fwd_ei, fwd_alpha, rev_ei, rev_alpha
 
     def _prepare_job_edge_weights(
         self,
@@ -496,7 +639,12 @@ class PaperBipartiteHybridLayer(nn.Module):
             h_skill_pre = self.norm_skill(self.act(skill_update) + base_skill)
 
             # --- 1B. Intra-Skill Prerequisite Dependency Propagation (PROJECT_ADAPTATION) ---
-            if self.config.use_skill_dependency_edges and self.dep_gate is not None:
+            if self.is_dependency_metric:
+                dep_out, prereq_ei, prereq_alpha, prereq_rev_ei, prereq_rev_alpha = (
+                    self._propagate_dependency_metric(h_skill_pre, graph)
+                )
+                h_skill_next = self.drop(dep_out)
+            elif self.config.use_skill_dependency_edges and self.dep_gate is not None:
                 et_prereq_fwd = ("skill", "prerequisite_to", "skill")
                 et_prereq_rev = ("skill", "prerequisite_of", "skill")
 
@@ -812,6 +960,14 @@ class PaperAlignedHybridGNN(nn.Module):
             hidden_dims=self.config.mlp_hidden_dims,
             dropout=self.config.mlp_dropout,
         )
+        self.metric_head: Optional[DependencyMetricHead] = (
+            DependencyMetricHead(
+                hidden_dim=self.config.hidden_dim,
+                alpha=self.config.metric_readout_alpha,
+            )
+            if self.config.use_dependency_metric
+            else None
+        )
 
     def forward(self, graph: HeteroData) -> Dict[str, Any]:
         """
@@ -835,7 +991,21 @@ class PaperAlignedHybridGNN(nn.Module):
             layer_attentions.append(attn_info)
 
         r_emb, j_emb, pair_repr = self.readout(h_resume, h_job)
-        raw_score = self.head(pair_repr)
+        doc_raw_score = self.head(pair_repr)
+
+        per_skill_similarities: List[Dict[str, Any]] = []
+        metric_score_tensor: Optional[torch.Tensor] = None
+        or_groups_evaluated = 0
+        if self.metric_head is not None:
+            metric_out = self.metric_head(graph, h_skill, doc_raw_score)
+            metric_score_tensor = metric_out["metric_score"]
+            raw_score = metric_out["final_score"]
+            if self.config.score_scale == "0_100":
+                raw_score = raw_score * 100.0
+            per_skill_similarities = metric_out["per_skill_similarities"]
+            or_groups_evaluated = int(metric_out["or_groups_evaluated"])
+        else:
+            raw_score = doc_raw_score
 
         # Bound score explicitly according to configured scale ('0_1' or '0_100')
         if self.config.score_scale == "0_100":
@@ -895,6 +1065,10 @@ class PaperAlignedHybridGNN(nn.Module):
         return {
             "raw_score": raw_score,
             "bounded_score": bounded_score,
+            "doc_raw_score": doc_raw_score,
+            "metric_score": metric_score_tensor,
+            "per_skill_similarities": per_skill_similarities,
+            "or_groups_evaluated": or_groups_evaluated,
             "score_scale": self.config.score_scale,
             "scale_bounds": scale_bounds,
             "resume_embedding": r_emb,

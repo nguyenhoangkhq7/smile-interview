@@ -171,7 +171,6 @@
   font-weight: 700;
 }
 .profile { background: linear-gradient(115deg, var(--hr-accent-surface), var(--card) 68%); }
-.reviewGrid { display: grid; align-items: start; gap: 1rem; min-width: 0; }
 .metric { color: var(--hr-accent-ink); font-size: 1.7rem; font-weight: 720; letter-spacing: -.052em; font-variant-numeric: tabular-nums; line-height: 1; }
 .disclosure > summary { cursor: pointer; border-radius: .375rem; overflow-wrap: anywhere; }
 .disclosure > summary:hover { color: var(--hr-accent-ink, var(--primary)); }
@@ -200,7 +199,6 @@
 }
 
 @container hr-content (min-width: 51rem) {
-  .reviewGrid { grid-template-columns: minmax(0, 1.75fr) minmax(15rem, 1fr); }
   .presetGrid { grid-template-columns: minmax(12rem, .72fr) minmax(0, 2fr); }
   .presetRail { display: grid; gap: .25rem; }
   .presetSelect { display: none; }
