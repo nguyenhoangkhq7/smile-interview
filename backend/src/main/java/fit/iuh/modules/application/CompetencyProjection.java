@@ -1,6 +1,7 @@
 package fit.iuh.modules.application;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.session.entity.Session;
 import lombok.RequiredArgsConstructor;
@@ -256,7 +257,7 @@ public class CompetencyProjection {
     public static boolean compatible(JsonNode expected, JsonNode actual) {
         if (!expected.path("objective_id").equals(actual.path("objective_id"))
                 || !expected.path("skill_id").equals(actual.path("skill_id"))
-                || !expected.path("criteria").equals(actual.path("criteria"))
+                || !sameCriteria(expected.path("criteria"), actual.path("criteria"))
                 || !expected.path("target_depth").equals(actual.path("target_depth"))) return false;
         String expectedFingerprint = expected.path("rubric_fingerprint").asText();
         String actualFingerprint = actual.path("rubric_fingerprint").asText();
@@ -264,6 +265,25 @@ public class CompetencyProjection {
             return expectedFingerprint.equals(actualFingerprint);
         }
         return !expected.path("criteria").isEmpty() && expected.path("target_depth").isInt();
+    }
+
+    private static boolean sameCriteria(JsonNode expected, JsonNode actual) {
+        if (expected.equals(actual)) return true;
+        if (!expected.isArray() || !actual.isArray() || expected.size() != actual.size()) return false;
+        for (int i = 0; i < expected.size(); i++) {
+            if (!withoutRedundantExpectedEvidence(expected.get(i)).equals(withoutRedundantExpectedEvidence(actual.get(i)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static JsonNode withoutRedundantExpectedEvidence(JsonNode criterion) {
+        JsonNode atTarget = criterion.path("at_target");
+        if (!atTarget.isTextual() || !atTarget.equals(criterion.path("expected_evidence"))) return criterion;
+        ObjectNode copy = criterion.deepCopy();
+        copy.remove("expected_evidence");
+        return copy;
     }
 
     private static boolean validEvidence(JsonNode evidence, JsonNode turn, JsonNode objective, String criterionId) {
