@@ -10,6 +10,9 @@ from skill_gap.services.resume_segmenter import JobBlockExtraction
 
 @pytest.fixture
 def client(monkeypatch):
+    monkeypatch.setenv("AI_RETRY_JITTER_RATIO", "0")
+    monkeypatch.delenv("SKILL_GAP_FALLBACK_MODEL", raising=False)
+    monkeypatch.delenv("OPENROUTER_FALLBACK_MODEL", raising=False)
     fallback = Mock()
     llm = DSPyLLMClient(api_key="test-key", model="test/model", fallback_client=fallback)
     pause = Mock()

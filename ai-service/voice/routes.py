@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from app.openrouter_transport import openrouter_async_http_client
 from app.provider_routing import VOICE, ProviderUnavailable, async_provider_slot, try_async_provider_slot
 from .recognition import QuietRecording, provider_error_metadata, transcribe_audio
 from .tts_cache import DEFAULT_TTL_SECONDS, LONG_TTL_SECONDS, TtsStreamEntry, make_cache_key, tts_cache
@@ -95,14 +96,18 @@ def _pooled_limits() -> httpx.Limits:
 def _get_stt_client() -> httpx.AsyncClient:
     global _stt_client
     if _stt_client is None:
-        _stt_client = httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10), limits=_pooled_limits())
+        _stt_client = openrouter_async_http_client(
+            OPENROUTER, httpx.Timeout(45, connect=10), _pooled_limits(), client_cls=httpx.AsyncClient
+        )
     return _stt_client
 
 
 def _get_tts_client() -> httpx.AsyncClient:
     global _tts_client
     if _tts_client is None:
-        _tts_client = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), limits=_pooled_limits())
+        _tts_client = openrouter_async_http_client(
+            OPENROUTER, httpx.Timeout(60, connect=10), _pooled_limits(), client_cls=httpx.AsyncClient
+        )
     return _tts_client
 
 
@@ -149,6 +154,10 @@ def _payment_error_reason(response: httpx.Response) -> str:
     return "unknown"
 
 
+class _RetryableUpstreamError(HTTPException):
+    """Transient 5xx upstream voice response that may succeed on retry."""
+
+
 def check_provider(response: httpx.Response) -> None:
     if response.is_success:
         return
@@ -163,6 +172,8 @@ def check_provider(response: httpx.Response) -> None:
         raise HTTPException(503, PAYMENT_ERRORS.get(reason, PAYMENT_ERROR_FALLBACK))
     if status in (401, 403):
         raise HTTPException(503, "Máy chủ chưa có quyền gọi model giọng nói OpenRouter.")
+    if status >= 500:
+        raise _RetryableUpstreamError(502, "Dịch vụ giọng nói tạm thời gián đoạn. Hãy thử lại.")
     raise HTTPException(502, "Model giọng nói không xử lý được yêu cầu. Hãy kiểm tra cấu hình model và giọng đọc.")
 
 
@@ -219,19 +230,31 @@ async def transcribe(payload: Transcription):
     except (binascii.Error, ValueError, wave.Error, EOFError, ZeroDivisionError):
         raise HTTPException(422, "Âm thanh phải là WAV mono 16 kHz, 16 bit, tối đa 45 giây.") from None
     cfg = settings()
-    try:
-        result = await transcribe_audio(_get_stt_client(), OPENROUTER, auth, cfg, payload, check_provider)
-        log.info("Voice transcription: audio_seconds=%.2f phase=%s verification=%s",
-                 duration, payload.phase, result["verification"])
-        return result
-    except QuietRecording:
-        raise HTTPException(422, "Âm thanh quá nhỏ để nhận diện. Hãy thử lại bản ghi.") from None
-    except httpx.TimeoutException:
-        raise HTTPException(504, "Nhận diện giọng nói quá thời gian. Bản ghi vẫn được giữ để thử lại.") from None
-    except httpx.HTTPError:
-        raise HTTPException(502, "Không kết nối được OpenRouter. Hãy thử lại bản ghi.") from None
-    except (ValueError, TypeError):
-        raise HTTPException(502, "OpenRouter trả về bản nhận diện không hợp lệ.") from None
+    max_attempts = 2
+    for attempt in range(max_attempts):
+        try:
+            result = await transcribe_audio(_get_stt_client(), OPENROUTER, auth, cfg, payload, check_provider)
+            log.info("Voice transcription: audio_seconds=%.2f phase=%s verification=%s",
+                     duration, payload.phase, result["verification"])
+            return result
+        except QuietRecording:
+            raise HTTPException(422, "Âm thanh quá nhỏ để nhận diện. Hãy thử lại bản ghi.") from None
+        except httpx.TimeoutException:
+            raise HTTPException(504, "Nhận diện giọng nói quá thời gian. Bản ghi vẫn được giữ để thử lại.") from None
+        except httpx.HTTPError:
+            if attempt + 1 < max_attempts:
+                log.warning("Voice transcription transport error; retrying attempt=%d", attempt + 2)
+                await asyncio.sleep(0.5)
+                continue
+            raise HTTPException(502, "Không kết nối được OpenRouter. Hãy thử lại bản ghi.") from None
+        except _RetryableUpstreamError:
+            if attempt + 1 < max_attempts:
+                log.warning("Voice transcription upstream 5xx; retrying attempt=%d", attempt + 2)
+                await asyncio.sleep(0.5)
+                continue
+            raise
+        except (ValueError, TypeError):
+            raise HTTPException(502, "OpenRouter trả về bản nhận diện không hợp lệ.") from None
 
 
 def spoken_text(text: str) -> str:
@@ -263,25 +286,38 @@ def _validate_tts_request(cfg: dict, raw_text: str) -> tuple[str, dict]:
     return text, body
 
 
-async def _open_tts_stream(auth: dict[str, str], body: dict) -> httpx.Response:
+async def _open_tts_stream(auth: dict[str, str], body: dict, *, allow_retry: bool = True) -> httpx.Response:
     client = _get_tts_client()
-    response: httpx.Response | None = None
-    try:
-        response = await client.send(client.build_request("POST", f"{OPENROUTER}/audio/speech",
-                                                        headers=auth, json=body), stream=True)
-        if not response.is_success:
-            await response.aread()
-            check_provider(response)
-        content_type = response.headers.get("content-type", "").split(";")[0]
-        if content_type not in ("audio/pcm", "audio/mpeg", "application/octet-stream"):
-            raise HTTPException(502, "OpenRouter không trả về âm thanh đúng định dạng.")
-        return response
-    except BaseException as exc:
-        if response is not None:
-            await response.aclose()
-        if isinstance(exc, httpx.HTTPError):
-            raise HTTPException(502, "Không kết nối được dịch vụ đọc giọng nói OpenRouter.") from None
-        raise
+    max_attempts = 2 if allow_retry else 1
+    for attempt in range(max_attempts):
+        response: httpx.Response | None = None
+        try:
+            response = await client.send(client.build_request("POST", f"{OPENROUTER}/audio/speech",
+                                                            headers=auth, json=body), stream=True)
+            if not response.is_success:
+                status = response.status_code
+                await response.aread()
+                if status >= 500 and attempt + 1 < max_attempts:
+                    await response.aclose()
+                    log.warning("Voice TTS upstream status=%s; retrying attempt=%d", status, attempt + 2)
+                    await asyncio.sleep(0.5)
+                    continue
+                check_provider(response)
+            content_type = response.headers.get("content-type", "").split(";")[0]
+            if content_type not in ("audio/pcm", "audio/mpeg", "application/octet-stream"):
+                raise HTTPException(502, "OpenRouter không trả về âm thanh đúng định dạng.")
+            return response
+        except BaseException as exc:
+            if response is not None:
+                await response.aclose()
+            if isinstance(exc, httpx.HTTPError):
+                if attempt + 1 < max_attempts:
+                    log.warning("Voice TTS transport error; retrying attempt=%d", attempt + 2)
+                    await asyncio.sleep(0.5)
+                    continue
+                raise HTTPException(502, "Không kết nối được dịch vụ đọc giọng nói OpenRouter.") from None
+            raise
+    raise HTTPException(502, "Không kết nối được dịch vụ đọc giọng nói OpenRouter.")
 
 
 async def _populate_tts_entry(
@@ -301,7 +337,7 @@ async def _populate_tts_entry(
             async with try_async_provider_slot(VOICE) as acquired:
                 if not acquired:
                     raise _PrewarmSkipped()
-                response = await _open_tts_stream(auth, body)
+                response = await _open_tts_stream(auth, body, allow_retry=False)
                 try:
                     entry.mark_ready()
                     async for chunk in response.aiter_bytes():

@@ -1,5 +1,6 @@
 package fit.iuh.modules.application;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import fit.iuh.modules.auth.entity.User;
@@ -7,6 +8,7 @@ import fit.iuh.modules.evidence.*;
 import fit.iuh.modules.session.entity.*;
 import fit.iuh.modules.session.repository.*;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapResultDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
@@ -112,6 +114,42 @@ class ApplicationProfileServiceTest {
         assertThatThrownBy(() -> service.activate(User.builder().id(UUID.randomUUID()).build(), unanalyzedDraft.getId(), request))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
         verify(profiles, never()).saveAndFlush(any());
+    }
+
+    @Test void incompleteJdCoverageKeepsTheProfileAsADraft() {
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read("""
+                [{"jd_skill_id":"sql","job_tasks":[],"importance_weight":1,"jd_task_coverage":"INCOMPLETE"}]
+                """));
+
+        assertThatThrownBy(() -> service.activate(owner, draft.getId(), new ApplicationProfileService.Activate("Profile", null)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                    assertThat(error.getStatusCode().value()).isEqualTo(422);
+                    assertThat(error.getReason()).contains("Chưa xác minh đủ nhiệm vụ");
+                });
+        assertThat(draft.isDraft()).isTrue();
+        verifyNoInteractions(sessions);
+    }
+
+    @Test void module2CoverageAndSourceOutcomesReachBlueprintPayload() throws Exception {
+        var profile = profile();
+        var original = "Diagnose the incident and confirm recovery";
+        profile.getJobDescription().setRawText(original);
+        var mapper = new ObjectMapper();
+        var skill = mapper.readValue("""
+                {"jd_skill_id":"incident","importance_weight":1,"jd_task_coverage":"VERIFIED",
+                 "job_tasks":[{"evidence_spans":["Diagnose the incident and confirm recovery"],
+                               "source_start":0,"source_outcomes":["Diagnose the incident","confirm recovery"]}]}
+                """, SkillGapResultDto.class);
+        JsonNode serialized = mapper.valueToTree(skill);
+        var skills = mapper.createArrayNode().add(serialized);
+        var payload = json.tree(service.buildBlueprintPayload(profile, skills));
+        assertThat(payload.path("skills").get(0).path("jd_task_coverage").asText()).isEqualTo("VERIFIED");
+        assertThat(payload.path("skills").get(0).path("job_tasks").get(0).path("source_outcomes"))
+                .isEqualTo(json.read("[\"Diagnose the incident\",\"confirm recovery\"]"));
+        assertThat(payload.path("verification_sources").path("jd").path(original).asText()).isEqualTo(original);
     }
 
     @Test void preservesRichModule2ContextAndPrewarmsBlueprintConditionally() {

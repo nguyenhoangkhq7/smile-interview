@@ -15,7 +15,9 @@ import uuid
 
 from langgraph.graph import END, START, StateGraph
 
+from app.ai_runtime import active as active_runtime
 from app.analysis_progress import Phase, Step, report_step
+from app.stage_checkpoint import StageCheckpointStore
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +72,7 @@ class SkillGapWorkflow:
         jd_parser: Optional[JDRequirementParser] = None,
         gap_detector: Optional[GapDetector] = None,
         max_workers: int = 8,
+        checkpoint_store: Optional[StageCheckpointStore] = None,
     ) -> None:
         self.llm_client = llm_client
         self.config = config or AppConfig()
@@ -78,6 +81,7 @@ class SkillGapWorkflow:
         self.estimator = estimator or ProficiencyEstimator(self.llm_client, self.config)
         self.gap_detector = gap_detector or GapDetector(self.llm_client, self.config)
         self.max_workers = max_workers
+        self.checkpoint_store = checkpoint_store
         self.graph = self._build_langgraph()
 
     def _build_langgraph(self):
@@ -128,18 +132,43 @@ class SkillGapWorkflow:
             state.get("cv_skills", []),
             state.get("match_results", []),
         )
+        cache_parts = (
+            active_runtime.get().revision,
+            state["cv_text"],
+            [(s.skill_id, tuple(s.evidence_spans)) for s in active_cv_skills],
+        )
+        if self.checkpoint_store is not None:
+            cached = self.checkpoint_store.get("skill_gap.segment_cv", *cache_parts)
+            if cached is not None:
+                logger.info("[LangGraph] Checkpoint hit: segment_cv")
+                return {"segment_output": cached}
         segment_output = self.segmenter.segment(
             cv_text=state["cv_text"],
             cv_skills=active_cv_skills,
         )
+        if self.checkpoint_store is not None and not segment_output.degraded:
+            self.checkpoint_store.put("skill_gap.segment_cv", segment_output, *cache_parts)
         return {"segment_output": segment_output}
 
     def _node_parse_jd(self, state: SkillGapGraphState) -> SkillGapGraphState:
         logger.info("[LangGraph] Parallel branch 1B: JD requirement parsing")
+        jd_skills = state.get("jd_skills", [])
+        cache_parts = (
+            active_runtime.get().revision,
+            state["jd_text"],
+            [(s.skill_id, s.skill_name, tuple(s.evidence_spans)) for s in jd_skills],
+        )
+        if self.checkpoint_store is not None:
+            cached = self.checkpoint_store.get("skill_gap.parse_jd", *cache_parts)
+            if cached is not None:
+                logger.info("[LangGraph] Checkpoint hit: parse_jd")
+                return {"jd_parser_output": cached}
         jd_parser_output = self.jd_parser.parse(
             jd_text=state["jd_text"],
-            jd_skills=state.get("jd_skills", []),
+            jd_skills=jd_skills,
         )
+        if self.checkpoint_store is not None and not jd_parser_output.degraded:
+            self.checkpoint_store.put("skill_gap.parse_jd", jd_parser_output, *cache_parts)
         return {"jd_parser_output": jd_parser_output}
 
     def _node_estimate_proficiencies(self, state: SkillGapGraphState) -> SkillGapGraphState:

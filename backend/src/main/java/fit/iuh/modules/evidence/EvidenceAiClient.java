@@ -40,8 +40,10 @@ public class EvidenceAiClient {
                     sessionId, operation, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             return result;
         } catch (RestClientResponseException ex) {
-            log.warn("Interview AI request failed session_id={} operation={} upstream_status={} elapsed_ms={}",
-                    sessionId, operation, ex.getStatusCode().value(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            String errorCode = extractErrorCode(ex);
+            log.warn("Interview AI request failed session_id={} operation={} upstream_status={} error_code={} elapsed_ms={}",
+                    sessionId, operation, ex.getStatusCode().value(), errorCode,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             HttpStatus status = switch (ex.getStatusCode().value()) {
                 case 422 -> HttpStatus.UNPROCESSABLE_ENTITY;
                 case 429 -> HttpStatus.SERVICE_UNAVAILABLE;
@@ -125,22 +127,70 @@ public class EvidenceAiClient {
         JsonNode request = json.tree(payload);
         long started = System.nanoTime();
         log.info("Interview AI blueprint request started skills={}", request.path("skills").size());
-        try {
-            String body = client.post().uri("/api/v2/interview/blueprint")
-                    .contentType(MediaType.APPLICATION_JSON).body(request.toString())
-                    .retrieve().body(String.class);
-            JsonNode result = body == null ? null : json.read(body);
-            if (result == null || !result.path("objectives").isArray() || result.path("objectives").isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid AI blueprint");
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                String body = client.post().uri("/api/v2/interview/blueprint")
+                        .contentType(MediaType.APPLICATION_JSON).body(request.toString())
+                        .retrieve().body(String.class);
+                JsonNode result = body == null ? null : json.read(body);
+                if (result == null || !result.path("objectives").isArray() || result.path("objectives").isEmpty()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid AI blueprint");
+                }
+                log.info("Interview AI blueprint request completed objectives={} attempt={} elapsed_ms={}",
+                        result.path("objectives").size(), attempt,
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                return result;
+            } catch (RestClientResponseException ex) {
+                int upstreamStatus = ex.getStatusCode().value();
+                String errorCode = extractErrorCode(ex);
+                boolean retryable = upstreamStatus == 429 || upstreamStatus == 503 || upstreamStatus == 504;
+                log.warn("Interview AI blueprint request failed attempt={} upstream_status={} error_code={} elapsed_ms={}",
+                        attempt, upstreamStatus, errorCode, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                if (retryable && attempt < maxAttempts) {
+                    sleepBeforeRetry(1000L);
+                    continue;
+                }
+                HttpStatus status = upstreamStatus == 429 || upstreamStatus == 503
+                        ? HttpStatus.SERVICE_UNAVAILABLE
+                        : upstreamStatus == 504 ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY;
+                throw new ResponseStatusException(status, "Không thể chuẩn bị sẵn blueprint phỏng vấn.", ex);
+            } catch (RestClientException ex) {
+                log.warn("Interview AI blueprint transport failed attempt={} error_type={} elapsed_ms={}",
+                        attempt, ex.getClass().getSimpleName(),
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                if (attempt < maxAttempts) {
+                    sleepBeforeRetry(1000L);
+                    continue;
+                }
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Không thể chuẩn bị sẵn blueprint phỏng vấn.", ex);
             }
-            log.info("Interview AI blueprint request completed objectives={} elapsed_ms={}",
-                    result.path("objectives").size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-            return result;
-        } catch (RestClientException ex) {
-            log.warn("Interview AI blueprint request failed error_type={} elapsed_ms={}",
-                    ex.getClass().getSimpleName(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Không thể chuẩn bị sẵn blueprint phỏng vấn.", ex);
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Không thể chuẩn bị sẵn blueprint phỏng vấn.");
+    }
+
+    private String extractErrorCode(RestClientResponseException ex) {
+        var headers = ex.getResponseHeaders();
+        String headerCode = headers == null ? null : headers.getFirst("X-AI-Error-Code");
+        if (headerCode != null && !headerCode.isBlank()) {
+            return headerCode;
+        }
+        try {
+            JsonNode error = json.read(ex.getResponseBodyAsString());
+            if (error != null && error.path("error_code").isTextual()) {
+                return error.path("error_code").asText();
+            }
+        } catch (IllegalStateException ignored) {
+        }
+        return "UNKNOWN";
+    }
+
+    private static void sleepBeforeRetry(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

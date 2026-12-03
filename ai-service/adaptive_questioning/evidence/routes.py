@@ -6,8 +6,8 @@ from time import monotonic
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.ai_runtime import active
-from app.provider_routing import interview_backup
+from app.ai_runtime import ERROR_CODE_HEADER, active
+from app.provider_routing import ProviderUnavailable, interview_backup
 
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
 from .code_runner import CodeRunnerError, PreviewJob
@@ -88,10 +88,15 @@ def execute(operation, payload):
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
               elapsed_seconds=round(monotonic() - started, 2))
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    except (JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError) as exc:
+    except (JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError, ProviderUnavailable) as exc:
+        error_code = getattr(exc, "error_code", None) or getattr(exc, "code", "AI_UPSTREAM_TRANSIENT")
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
-              elapsed_seconds=round(monotonic() - started, 2))
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+              error_code=error_code, elapsed_seconds=round(monotonic() - started, 2))
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+            headers={ERROR_CODE_HEADER: error_code},
+        ) from exc
     except ValueError as exc:
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
               elapsed_seconds=round(monotonic() - started, 2))

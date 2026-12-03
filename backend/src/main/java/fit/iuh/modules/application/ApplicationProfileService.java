@@ -85,6 +85,9 @@ public class ApplicationProfileService {
         if (profile.getGapReportJson() == null || !EvidenceInputs.hasTaskContract(skillsNode)) {
             throw error(HttpStatus.UNPROCESSABLE_ENTITY, "Complete CV/JD analysis before creating an application profile");
         }
+        if (EvidenceInputs.hasIncompleteJdCoverage(skillsNode)) {
+            throw error(HttpStatus.UNPROCESSABLE_ENTITY, "Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ.");
+        }
         profile.setTitle(request.title().trim());
         profile.setCompany(request.company() == null ? null : request.company().trim());
         profile.setStatus(ApplicationProfile.STATUS_ACTIVE);

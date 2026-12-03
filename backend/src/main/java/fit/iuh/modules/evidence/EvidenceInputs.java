@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 public class EvidenceInputs {
     private static final List<String> INTERVIEW_FIELDS = List.of(
             "jd_skill_id", "required_proficiency", "importance_weight",
-            "priority", "job_tasks", "cv_evidence_spans");
+            "priority", "job_tasks", "jd_task_coverage", "cv_evidence_spans");
     private static final List<String> PERSONALIZATION_FIELDS = List.of(
             "jd_skill_name", "matched_cv_skill_name", "semantic_alignment", "context_job");
     private static final List<String> RETIRED_OBJECTIVE_FIELDS = List.of(
@@ -175,6 +175,13 @@ public class EvidenceInputs {
                     || !skill.path("importance_weight").isNumber()) return false;
         }
         return true;
+    }
+
+    public static boolean hasIncompleteJdCoverage(JsonNode skills) {
+        for (JsonNode skill : skills) {
+            if ("INCOMPLETE".equals(skill.path("jd_task_coverage").asText())) return true;
+        }
+        return false;
     }
 
     public static JsonNode leanBlueprint(JsonNode blueprint) {

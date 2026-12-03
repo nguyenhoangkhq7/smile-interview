@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.ai_runtime import active
 from app.openrouter_transport import dspy_openrouter_client
-from app.provider_routing import ProviderUnavailable, background_call, background_key
+from app.provider_routing import ProviderUnavailable, background_call, background_key, openrouter_extra_body
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.skill_extraction import check_verbatim_mention
 from matching_cv.dspy_modules.modules import (
@@ -415,7 +415,7 @@ class DSPyExplicitSkillService:
             cache=False,
             timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
             num_retries=0,
-            extra_body={"reasoning": {"effort": "none"}},
+            extra_body=openrouter_extra_body({"reasoning": {"effort": "none"}}),
         )
 
     def _load_compact_module(self) -> DSPyCompactExplicitSkillExtractorModule:

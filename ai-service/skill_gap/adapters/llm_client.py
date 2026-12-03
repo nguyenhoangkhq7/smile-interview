@@ -12,7 +12,7 @@ import openai
 from app.openrouter_transport import dspy_openrouter_client, openrouter_http_client
 from app.provider_routing import (
     BACKGROUND_RETRY_DELAYS_SECONDS, ProviderUnavailable, background_call, background_key,
-    is_retryable_provider_status,
+    is_retryable_provider_status, openrouter_extra_body, retry_jitter_seconds,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,8 @@ _LLM_TIMEOUT_SECONDS = 60.0
 
 
 class LLMClient(ABC):
+    supports_jd_coverage = False
+
     @abstractmethod
     def complete(self, prompt: str, schema: Type[T]) -> T:
         """Execute LLM request and return structured output according to the schema."""
@@ -46,6 +48,8 @@ class OpenRouterClient(LLMClient):
     OpenRouter Client sử dụng định dạng JSON Object kết hợp tắt Reasoning (thinking)
     để đạt tốc độ phản hồi tức thì (1-3s) và độ ổn định cao nhất trên Qwen và các model khác.
     """
+    supports_jd_coverage = True
+
     def __init__(self, api_key: str = None, model: str = "qwen/qwen3.7-flash"):
         self.api_key = api_key or background_key(os.environ.get("OPENROUTER_API_KEY", ""))
         if not self.api_key:
@@ -71,11 +75,11 @@ class OpenRouterClient(LLMClient):
         
         logger.info("[LLM] Calling %s (%s)", self.model, schema.__name__)
         
-        extra_body = {
+        extra_body = openrouter_extra_body({
             "reasoning": {
                 "effort": "none"
             }
-        }
+        })
         
         create_kwargs = {
             "model": self.model,
@@ -115,6 +119,7 @@ class OpenRouterClient(LLMClient):
 
 class DSPyLLMClient(LLMClient):
     """
+    supports_jd_coverage = True
     Production & Research LLM Client powered by Declarative DSPy Modules (Khattab et al., 2023).
     Executes compiled DSPy Signatures (`JobBlockExtractionSignature`, `SpanMappingSignature`,
     `JDRequirementSignature`, `SpanRichnessSignature`) while preserving the `LLMClient` interface
@@ -166,6 +171,8 @@ class DSPyLLMClient(LLMClient):
         self._load_compiled_artifacts(comp_dir)
 
         self.dspy_lm: Optional[dspy.LM] = None
+        self.fallback_dspy_lm: Optional[dspy.LM] = None
+        self.fallback_model: Optional[str] = None
         if self.api_key:
             lm_kwargs = {
                 "api_key": self.api_key,
@@ -173,15 +180,27 @@ class DSPyLLMClient(LLMClient):
                 "cache": False,
                 "timeout": _LLM_TIMEOUT_SECONDS,
                 "num_retries": 0,
-                "extra_body": {"reasoning": {"effort": "none"}},
+                "extra_body": openrouter_extra_body({"reasoning": {"effort": "none"}}),
             }
             if self.base_url:
                 lm_kwargs["api_base"] = self.base_url
                 lm_kwargs["client"] = dspy_openrouter_client(self.base_url)
             self.dspy_lm = dspy.LM(dspy_model_name, **lm_kwargs)
 
+            raw_fallback = (
+                os.environ.get("SKILL_GAP_FALLBACK_MODEL", "").strip()
+                or os.environ.get("OPENROUTER_FALLBACK_MODEL", "").strip()
+            )
+            if raw_fallback:
+                normalized_fallback = raw_fallback.removeprefix("openrouter/")
+                if normalized_fallback and normalized_fallback != self.model.removeprefix("openrouter/"):
+                    self.fallback_model = normalized_fallback
+                    fallback_dspy_name = f"openrouter/{normalized_fallback}"
+                    self.fallback_dspy_lm = dspy.LM(fallback_dspy_name, **lm_kwargs)
+
         self.fallback_client = fallback_client or (
-            OpenRouterClient(api_key=self.api_key, model=self.model) if self.api_key else None
+            OpenRouterClient(api_key=self.api_key, model=self.fallback_model or self.model)
+            if self.api_key else None
         )
 
     def _load_compiled_artifacts(self, comp_dir: Path) -> None:
@@ -209,33 +228,49 @@ class DSPyLLMClient(LLMClient):
             return False
 
     def complete(self, prompt: str, schema: Type[T]) -> T:
-        """Retry only the current schema call after a transient provider failure."""
+        """Retry only the current schema call after a transient provider failure, failing over to fallback model when configured."""
         attempts = len(BACKGROUND_RETRY_DELAYS_SECONDS) + 1
         for attempt in range(attempts):
+            active_lm = (
+                self.fallback_dspy_lm
+                if attempt > 0 and self.fallback_dspy_lm is not None
+                else self.dspy_lm
+            )
+            active_model = self.fallback_model if active_lm is self.fallback_dspy_lm else self.model
             try:
-                return self._complete_once(prompt, schema)
+                return self._complete_once(prompt, schema, lm=active_lm)
             except ProviderUnavailable as error:
                 if not is_retryable_provider_status(error.status):
                     raise
                 if attempt == attempts - 1:
-                    logger.warning("skill_gap.provider_recovery_exhausted schema=%s model=%s status=%s attempts=%d",
-                                   schema.__name__, self.model, error.status, attempts)
+                    logger.warning(
+                        "skill_gap.provider_recovery_exhausted schema=%s model=%s status=%s error_code=%s attempts=%d",
+                        schema.__name__, active_model, error.status, getattr(error, "code", "AI_UPSTREAM_TRANSIENT"), attempts,
+                    )
                     raise
-                logger.warning("skill_gap.provider_recovery schema=%s model=%s status=%s next_attempt=%d",
-                               schema.__name__, self.model, error.status, attempt + 2)
-                sleep(BACKGROUND_RETRY_DELAYS_SECONDS[attempt])
+                next_model = self.fallback_model if self.fallback_dspy_lm is not None else self.model
+                delay = BACKGROUND_RETRY_DELAYS_SECONDS[attempt] + retry_jitter_seconds(
+                    BACKGROUND_RETRY_DELAYS_SECONDS[attempt]
+                )
+                logger.warning(
+                    "skill_gap.provider_recovery schema=%s model=%s next_model=%s status=%s error_code=%s next_attempt=%d wait_seconds=%.2f",
+                    schema.__name__, active_model, next_model, error.status,
+                    getattr(error, "code", "AI_UPSTREAM_TRANSIENT"), attempt + 2, delay,
+                )
+                sleep(delay)
 
-    def _complete_once(self, prompt: str, schema: Type[T]) -> T:
+    def _complete_once(self, prompt: str, schema: Type[T], *, lm=None) -> T:
         import dspy
 
-        if self.dspy_lm is None:
+        active_lm = lm if lm is not None else self.dspy_lm
+        if active_lm is None:
             if self.fallback_client is not None:
                 return self.fallback_client.complete(prompt, schema)
             raise RuntimeError("Missing API key for DSPyLLMClient.")
 
         schema_name = schema.__name__
         try:
-            with background_call(), dspy.context(lm=self.dspy_lm):
+            with background_call(), dspy.context(lm=active_lm):
                 if schema_name == "JobBlockExtraction":
                     cv_text = prompt.split("CV Text:", 1)[-1].strip() if "CV Text:" in prompt else prompt
                     pred = self.job_extractor_module(cv_text=cv_text)
@@ -276,6 +311,12 @@ class DSPyLLMClient(LLMClient):
                         spans_text=spans_txt,
                     )
                     return schema.model_validate({"analyses": pred.analyses})
+
+                if schema_name == "JDSourceAudit":
+                    from skill_gap.dspy_modules.signatures import JDSourceAuditSignature
+
+                    with dspy.context(adapter=dspy.JSONAdapter()):
+                        return dspy.Predict(JDSourceAuditSignature)(context=prompt).result
         except ProviderUnavailable:
             raise
         except Exception:
