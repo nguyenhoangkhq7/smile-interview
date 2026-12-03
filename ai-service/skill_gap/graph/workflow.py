@@ -35,6 +35,7 @@ from skill_gap.domain.models import (
     SkillGapReportSummary,
     SkillGapResult,
 )
+from skill_gap.services.source_checks import ASYNC, has, source_checks
 from skill_gap.services.gap_detector import GapDetector
 from skill_gap.services.jd_requirement_parser import JDRequirementParser
 from skill_gap.services.jd_source_coverage import optional_skill_ids
@@ -157,7 +158,7 @@ class SkillGapWorkflow:
         logger.info("[LangGraph] Parallel branch 1B: JD requirement parsing")
         jd_skills = state.get("jd_skills", [])
         cache_parts = (
-            4,  # JD source audit contract version
+            5,  # JD source audit contract version
             active_runtime.get().revision,
             state["jd_text"],
             [(s.skill_id, s.skill_name, tuple(s.evidence_spans)) for s in jd_skills],
@@ -226,6 +227,16 @@ class SkillGapWorkflow:
         upstream_flags = list(segment_output.flags) + list(jd_parser_output.flags)
 
         matches = state.get("match_results", [])
+        checks = source_checks(state.get("jd_text", ""), state.get("cv_text", ""))
+        java_async = next((c for c in checks if c.topic == "Xử lý bất đồng bộ trong Java"), None)
+        jd_java = next((s for s in state.get("jd_skills", []) if s.skill_id == "java"), None)
+        # When Java is mentioned only inside specialist requirements, a general language listing
+        # cannot verify the requested asynchronous work. Preserve a separately stated Java requirement.
+        scoped_java = bool(java_async and jd_java and jd_java.evidence_spans and all(
+            has(span, ASYNC) or has(span, r"\bquarkus\b") for span in jd_java.evidence_spans))
+        if scoped_java and not java_async.cv_quote:
+            matches = [m.model_copy(update={"matched_cv_skill_id": "none", "verified_equivalent": False, "soft_match": 0})
+                       if m.jd_skill_id == "java" else m for m in matches]
         preferences = optional_skill_ids(state.get("jd_text", ""), state.get("jd_skills", []))
         if preferences and any(m.w_j > 0 and m.jd_skill_id not in preferences for m in matches):
             matches = [m.model_copy(update={"w_j": 0.0}) if m.jd_skill_id in preferences else m for m in matches]
@@ -254,6 +265,8 @@ class SkillGapWorkflow:
             if jd_skill and not result.job_tasks:
                 result.jd_evidence_spans = list(jd_skill.evidence_spans)
             result.jd_skill_name = jd_skill.skill_name if jd_skill else None
+            if result.jd_skill_id == "java" and scoped_java:
+                result.jd_skill_name = java_async.topic
             if result.jd_skill_id == JD_DUTIES_SKILL_ID:
                 result.jd_skill_name = JD_DUTIES_SKILL_NAME
             result.matched_cv_skill_name = cv_skill.skill_name if cv_skill else None
@@ -308,6 +321,6 @@ class SkillGapWorkflow:
             )
         return (
             gap_results,
-            SkillGapReportSummary(degraded=degraded, cv_skills=cv_skills),
+            SkillGapReportSummary(degraded=degraded, cv_skills=cv_skills, source_checks=source_checks(jd_text, cv_text)),
             final_state,
         )

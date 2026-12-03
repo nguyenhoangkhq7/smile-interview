@@ -136,10 +136,27 @@ class DocumentValidationTest {
         verifyNoInteractions(profiles, resumes, jobs, storage);
     }
 
-    private MockMultipartFile pdf(String name, String text) throws IOException {
+    @Test
+    void preservesDistinctPortfolioUriAnnotationsInReadableCv() throws Exception {
+        when(classifier.classify(contains("Jane Doe"))).thenReturn(Optional.of(Classification.CV));
+        var file = pdf("cv.pdf", CV, "https://github.com/example", "https://github.com/example", "mailto:someone@example.org");
+        String text = validator.extractAndValidate(file, Kind.CV);
+        assertTrue(text.endsWith("https://github.com/example"));
+        assertEquals(text.indexOf("https://github.com/example"), text.lastIndexOf("https://github.com/example"));
+        assertFalse(text.contains("mailto:"));
+    }
+
+    private MockMultipartFile pdf(String name, String text, String... urls) throws IOException {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();
             document.addPage(page);
+            for (String url : urls) {
+                var link = new org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink();
+                var action = new org.apache.pdfbox.pdmodel.interactive.action.PDActionURI();
+                action.setURI(url);
+                link.setAction(action);
+                page.getAnnotations().add(link);
+            }
             if (!text.isBlank()) {
                 try (PDPageContentStream content = new PDPageContentStream(document, page)) {
                     content.beginText();

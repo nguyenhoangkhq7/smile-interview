@@ -111,7 +111,7 @@ def reconcile_requirements(
             other_platform or observation.observation == "NO_EVIDENCE"
         ) else "UNCLEAR"
         observation.performance = "UNDETERMINED"
-        observation.response_excerpt = ""
+        observation.response_excerpt = present[0].response_excerpt if present else ""
     if not (keep_specific_gaps and missing and observation.unresolved_aspects):
         observation.unresolved_aspects = [req.check for req in turn.evidence_requirements
                                           if req.requirement_id in missing]

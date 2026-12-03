@@ -58,6 +58,9 @@ public final class SkillGapDtos {
         return copy;
     }
 
+    public record SourceCheck(String topic, @JsonProperty("jd_quote") String jdQuote,
+                              @JsonProperty("cv_quote") String cvQuote, String status) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SkillGapReportDto(
             @JsonProperty("matching_score") Double matchingScore,
@@ -67,11 +70,12 @@ public final class SkillGapDtos {
             @JsonInclude(JsonInclude.Include.NON_NULL)
             @JsonProperty("eligibility") EligibilityReportDto eligibility,
             @JsonInclude(JsonInclude.Include.NON_NULL)
-            @JsonProperty("scoring") Map<String, Object> scoring
+            @JsonProperty("scoring") Map<String, Object> scoring,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("source_checks") List<SourceCheck> sourceChecks
     ) {
         public SkillGapReportDto(Double matchingScore, boolean degraded, List<ExtractedSkillDto> cvSkills,
                                  EligibilityReportDto eligibility) {
-            this(matchingScore, degraded, cvSkills, eligibility, null);
+            this(matchingScore, degraded, cvSkills, eligibility, null, null);
         }
     }
 

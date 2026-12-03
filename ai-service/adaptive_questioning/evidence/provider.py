@@ -898,7 +898,12 @@ class DSPyAssessmentProvider:
 
     def _alignment_review(self, module: dspy.Module, inputs: str, lm: dspy.LM) -> AlignmentReview:
         data = json.loads(inputs)
-        signature = module.signature
+        signature = module.signature.append_instructions(
+            "When the source or scoring anchor permits alternative ways to qualify, preserve that choice. "
+            "Reject a question that requires both alternatives or only accepts code where a concrete scenario "
+            "is also valid. Keep a single disjunctive required check for alternatives. Optional JD technology "
+            "must not be the only route to passing its parent skill."
+        )
         if data.get("action") in {"FOLLOW_UP", "VERIFY_CONTRADICTION", "PROBE_DEEPER"}:
             signature = signature.append_instructions(
                 "Read the actual candidate-facing task first. A second question about whether or how to "

@@ -1216,7 +1216,7 @@ def plan(
         if by_skill[skill_id].importance_weight >= policy.core_importance
     }
     # Stable grouping preserves the first pass across skills within each group.
-    ordered = sorted(first + additional, key=lambda obj: obj.skill_id not in core_skills)
+    ordered = sorted(first + additional, key=lambda obj: (obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL"))
     return _allocate(
         ordered, core_skills, config, policy, mastered,
         focus_skills=focus_skills,
@@ -1258,10 +1258,10 @@ def _allocate(
 ) -> tuple[dict[str, ObjectiveState], list[str]]:
     states, queue, remaining = {}, [], config.duration_seconds
     mode_usage: Counter[Mode] = Counter()
-    initial_limit = min(
-        config.max_questions,
-        max(len(core_skills), 1, config.max_questions - ceil(config.max_questions * policy.reserve_followup_fraction)),
-    )
+    reserve = 0
+    if config.max_questions_per_objective > 1 and config.max_questions >= 3:
+        reserve = ceil(config.max_questions * policy.reserve_followup_fraction)
+    initial_limit = max(1, config.max_questions - reserve)
     planned_slots = 0
     compatible = 0
     skill_matched = 0

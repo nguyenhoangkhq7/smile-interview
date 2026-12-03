@@ -331,6 +331,12 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "company": opening.company.strip() if opening else "",
         "termination_reason": snapshot.termination_reason,
         "turns_answered": len(snapshot.turns),
+        "report_scope": "Assess only what each question elicited. State untested parts as unverified, never as "
+                        "weaknesses. Candidate assertions are not technical facts. SELECT * alone does not "
+                        "determine an access plan.",
+        "assessed_questions": [{"objective_id": t.objective_id, "question": t.question.text,
+                                "checks": [r.check for r in t.evidence_requirements],
+                                "answer": (t.answer or "")[:800]} for t in snapshot.turns],
         "candidate_introduction": intro,
         "turns_needing_reference": turns_needing_reference[:12],
         "turns_for_level_up": turns_for_level_up[:8],
@@ -338,7 +344,7 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "objectives": [
             {
                 "skill": display_skill_name(item.skill_id, snapshot.skills),
-                "claim": item.claim,
+                "asked_scope": [t.question.text for t in snapshot.turns if t.objective_id == item.objective_id],
                 "assessment": item.assessment.value,
                 "strengths": item.strengths[:3],
                 "weaknesses": item.weaknesses[:3],

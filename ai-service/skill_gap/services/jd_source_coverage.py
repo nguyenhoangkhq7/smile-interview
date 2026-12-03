@@ -4,7 +4,7 @@ import json
 import logging
 import re
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -104,6 +104,7 @@ class JDSourceAudit(BaseModel):
 class SourceCoverage:
     blocks: list[SourceBlock]
     reviews: dict[int, SourceBlockReview]
+    catalog: dict[str, str] = field(default_factory=dict)
 
 
 def source_blocks(jd: str) -> list[SourceBlock]:
@@ -272,6 +273,66 @@ def _map_task_skill(skill_id: str | None, catalog: dict[str, str], candidates: t
     return candidates[0] if len(candidates) == 1 else JD_DUTIES_SKILL_ID
 
 
+def _named_skills(text, catalog):
+    """Prefer an explicit, specific name over a short name nested inside it."""
+    hits = []
+    for key, name in catalog.items():
+        for alias in {key.replace("-", " "), name}:
+            match = re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I)
+            if match:
+                hits.append((-len(alias), match.start(), key))
+    return list(dict.fromkeys(key for _, _, key in sorted(hits)))
+
+
+_CAPABILITY = re.compile(r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
+                         r"knowledge of|understanding of|ability to|familiarity with", re.I)
+
+
+def _task_assignments(block, review, catalog):
+    named = _named_skills(block.text, catalog)
+    if review.kind != "TASK":
+        if not named or not (block.kind == "OPTIONAL" or
+                             (block.kind == "REQUIRED" and _CAPABILITY.search(block.text))):
+            return
+        review = review.model_copy(update={"kind": "TASK", "outcomes": _source_outcomes(block.text),
+                                            "skill_id": named[0]})
+    primary = review.skill_id
+    if primary not in catalog and named:
+        primary = named[0]
+    # Keep alternatives and qualified clauses intact. When independently quoted actions name
+    # different skills, preserve each verbatim subspan and its original character position.
+    outcomes = []
+    for quote in review.outcomes:
+        # A sentence can assign independent operations to several named technologies.
+        pieces = re.split(r",\s+|\s+(?:và|and)\s+", quote, flags=re.I)
+        named_parts = [(_named_skills(piece, catalog), piece) for piece in pieces]
+        if (not re.search(r"\b(?:hoặc|or)\b", quote, re.I)
+                and len({keys[0] for keys, _ in named_parts if keys}) > 1):
+            grouped = []
+            start = 0
+            for keys, piece in named_parts:
+                position = quote.index(piece, start)
+                start = position + len(piece)
+                if keys:
+                    grouped.append(position)
+            outcomes.extend(re.sub(r"(?:,\s*|\s+(?:and|và)\s*)$", "", quote[start:end].strip(), flags=re.I)
+                            for start, end in zip(
+                [0, *grouped[1:]], [*grouped[1:], len(quote)]))
+        else:
+            outcomes.append(quote)
+    owners = [next(iter(_named_skills(quote, catalog)), primary) for quote in outcomes]
+    if len(set(owners)) > 1:
+        pos = 0
+        for owner, quote in zip(owners, outcomes):
+            pos = block.text.index(quote, pos)
+            sub = SourceBlock(block.start + pos, quote, block.section, block.kind)
+            yield sub, review.model_copy(update={"skill_id": owner, "outcomes": [quote]})
+            pos += len(quote)
+    else:
+        yield block, review.model_copy(update={"skill_id": primary})
+
+
+
 def audit_jd_sources(client, jd: str, skills: list[ExtractedJDSkill], parsed: JDParserOutput) -> SourceCoverage:
     blocks = source_blocks(jd)
     catalog = {skill.skill_id: skill.skill_name or skill.skill_id for skill in skills}
@@ -291,7 +352,7 @@ def audit_jd_sources(client, jd: str, skills: list[ExtractedJDSkill], parsed: JD
     reviews = {}
     for start in range(0, len(blocks), _BATCH_SIZE):
         reviews.update(_audit_batch(client, blocks[start:start + _BATCH_SIZE], catalog, evidence))
-    return SourceCoverage(blocks, reviews)
+    return SourceCoverage(blocks, reviews, catalog)
 
 
 def _audit_batch(
@@ -383,7 +444,9 @@ def apply_jd_coverage(parsed: JDParserOutput, coverage: SourceCoverage) -> JDPar
     missing = [block.start for block in coverage.blocks if block.start not in coverage.reviews]
     if not coverage.blocks:
         missing = [0]
-    if (any(review.skill_id == JD_DUTIES_SKILL_ID for review in coverage.reviews.values())
+    assignments = [(sub, review) for block in coverage.blocks if block.start in coverage.reviews
+                   for sub, review in _task_assignments(block, coverage.reviews[block.start], coverage.catalog)]
+    if (any(review.skill_id == JD_DUTIES_SKILL_ID for _, review in assignments)
             and not any(req.jd_skill_id == JD_DUTIES_SKILL_ID for req in parsed.requirements)):
         parsed.requirements.append(JDRequirement(
             jd_skill_id=JD_DUTIES_SKILL_ID, required_level=2.0,
@@ -391,17 +454,14 @@ def apply_jd_coverage(parsed: JDParserOutput, coverage: SourceCoverage) -> JDPar
         ))
     tasks = {req.jd_skill_id: {} for req in parsed.requirements}
     levels = {req.jd_skill_id: req.required_level for req in parsed.requirements}
-    for block in coverage.blocks:
-        review = coverage.reviews.get(block.start)
-        if review is None or review.kind != "TASK":
-            continue
+    for block, review in assignments:
         skill_tasks = tasks[review.skill_id]
         task = _job_task(block, review, levels[review.skill_id])
         if task.task_id not in skill_tasks or task.requirement_kind == "REQUIRED":
             skill_tasks[task.task_id] = task
     for req in parsed.requirements:
         req.tasks = list(tasks[req.jd_skill_id].values())
-        req.jd_task_coverage = "INCOMPLETE" if missing else "VERIFIED"
+        req.jd_task_coverage = "INCOMPLETE" if missing else ("VERIFIED" if req.tasks else None)
     if missing:
         parsed.degraded = True
         parsed.flags.append("jd_task_coverage_incomplete:" + ",".join(map(str, missing)))

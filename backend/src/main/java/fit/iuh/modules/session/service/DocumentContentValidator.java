@@ -6,6 +6,10 @@ import lombok.RequiredArgsConstructor;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import java.net.URI;
+import java.util.LinkedHashSet;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,7 +33,8 @@ public class DocumentContentValidator {
         try {
             if (name.endsWith(".pdf") || "application/pdf".equals(file.getContentType())) {
                 try (PDDocument pdf = Loader.loadPDF(file.getBytes())) {
-                    return validateText(new PDFTextStripper().getText(pdf), kind);
+                    String text = validateText(new PDFTextStripper().getText(pdf), kind);
+                    return kind == Kind.CV ? withPortfolioLinks(pdf, text) : text;
                 }
             }
             if (name.endsWith(".txt") || "text/plain".equals(file.getContentType())) {
@@ -39,6 +44,29 @@ public class DocumentContentValidator {
             throw unreadable(kind, "Tệp %s bị hỏng, bị khóa hoặc không thể đọc. Vui lòng chọn tệp khác.");
         }
         throw invalid(kind, "UNSUPPORTED_DOCUMENT_FORMAT", "Vui lòng chọn tệp %s định dạng PDF hoặc TXT.".formatted(kind));
+    }
+
+    private static String withPortfolioLinks(PDDocument pdf, String text) throws IOException {
+        var links = new LinkedHashSet<String>();
+        for (var page : pdf.getPages()) {
+            for (var annotation : page.getAnnotations()) {
+                if (!(annotation instanceof PDAnnotationLink link) || !(link.getAction() instanceof PDActionURI action)) continue;
+                String value = action.getURI();
+                if (value == null || value.length() > 2048 || text.contains(value)) continue;
+                try {
+                    URI uri = URI.create(value);
+                    if (uri.getHost() != null && uri.getUserInfo() == null
+                            && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+                        links.add(value);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // A malformed annotation does not invalidate the resume's readable text.
+                }
+                if (links.size() == 32) break;
+            }
+            if (links.size() == 32) break;
+        }
+        return links.isEmpty() ? text : text + "\n" + String.join("\n", links);
     }
 
     public String validateText(String value, Kind kind) {

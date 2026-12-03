@@ -70,7 +70,7 @@ export function summarizeReadiness(objectives: readonly ReadinessObjective[]) {
   const allConclusive = skills.size > 0 && [...skills.values()].every(statuses =>
     statuses.has('weak') || (statuses.size === 1 && statuses.has('strong')));
   const isLowCoverage = interviewedTotal > 0 && coveragePercent < 50;
-  const candidatePercent = hasHiddenRisk ? provisionalPercent : hasConclusiveWeighted ? percent
+  const candidatePercent = !assessedCount ? null : hasHiddenRisk ? provisionalPercent : hasConclusiveWeighted ? percent
     : assessedCount ? Math.round(achievedCount / assessedCount * 100) : null;
   const showPercent = (allConclusive || hasConclusiveWeighted || hasHiddenRisk) && !isLowCoverage;
 

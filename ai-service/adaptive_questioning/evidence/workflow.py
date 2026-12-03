@@ -49,6 +49,7 @@ from .question_validation import (
 )
 from .provider import AlignmentReview, AlignmentReviewWithChecks, AssessmentProvider, encode_context
 from .errors import MissingQuestionMaterial
+from .answer_scope import asks_for_answer, check_coaching, has_alternative, narrowing_reason, reveals_index, validate_sql_feedback
 from .reporting import coaching_context, fallback_session_coaching, public_session
 from .preparation_cache import PreparationCache
 from .reference_verification_cache import ReferenceVerificationCache
@@ -666,12 +667,16 @@ class EvidenceWorkflow:
         }
         if turn.question.coding_spec is not None:
             payload["coding_contract"] = self._coding_clarification_contract(turn.question.coding_spec)
+        if kind == "CLARIFY_PROMPT" and asks_for_answer(question_text):
+            return "Bạn hãy tự đề xuất lời giải. Mình có thể làm rõ dữ kiện, phạm vi hoặc định dạng câu trả lời."
         generator = getattr(self.provider, "clarify_prompt", None)
         if callable(generator):
             try:
                 generated = generator(encode_context(payload))
                 raw = generated.text if hasattr(generated, "text") else str(generated)
                 cleaned = " ".join(raw.split())[:600]
+                if kind == "CLARIFY_PROMPT" and reveals_index(turn.question.text + " " + question_text, cleaned):
+                    return "Hãy dựa vào các dữ kiện trong đề và tự chọn cách giải. Bạn muốn làm rõ dữ kiện nào?"
                 if len(cleaned) >= 10:
                     return cleaned
             except Exception as exc:
@@ -748,7 +753,8 @@ class EvidenceWorkflow:
         state = snapshot.objectives[turn.objective_id]
         ids = turn.question.criterion_ids
         anchor_requirements = fallback_requirements(turn, state)
-        if not turn.evidence_requirements:
+        if not turn.evidence_requirements or (turn.action == Action.INITIAL and turn.mode == Mode.TECHNICAL_EXPLANATION
+                and any(has_alternative(req.check) for req in anchor_requirements)):
             turn.evidence_requirements = anchor_requirements
         if turn.mode == Mode.DEBUGGING and diagnosis_only(state.objective.claim):
             turn.evidence_requirements = [item for item in turn.evidence_requirements
@@ -767,6 +773,8 @@ class EvidenceWorkflow:
             "answer_lines": [{"line": index, "text": text} for index, text in
                              enumerate((turn.answer or "").splitlines(), start=1)],
             "assessment_requirements": turn.evidence_requirements,
+            "scope_rule": "Accept any alternative allowed by the criterion. A grounded real example can satisfy "
+                          "a code-or-scenario anchor. Do not invent checks beyond the actual question.",
             "assess_single_anchor": (
                 bool(anchor_requirements) and turn.evidence_requirements == anchor_requirements
                 and turn.question_depth >= state.objective.target_depth
@@ -819,6 +827,8 @@ class EvidenceWorkflow:
             judgment = None
             try:
                 judgment = self.provider.judge(encode_context(context))
+                for text in [judgment.feedback, *(obs.rationale for obs in judgment.observations)]:
+                    validate_sql_feedback(text)
                 is_practice = snapshot.config.session_purpose == "PRACTICE"
                 if context["assess_single_anchor"]:
                     validate_judgment(
@@ -1745,6 +1755,10 @@ class EvidenceWorkflow:
         return False
 
     def _review_question(self, context: dict[str, object], question: Question) -> tuple[str, str]:
+        if context.get("action") == Action.INITIAL and question.mode == Mode.TECHNICAL_EXPLANATION:
+            reason = narrowing_reason(context["objective"]["criteria"][0], question.text)
+            if reason:
+                return "INSUFFICIENT_EVIDENCE", reason
         raw = self.provider.review_question(self._review_context(context, question))
         if isinstance(raw, AlignmentReviewWithChecks) and raw.verdict == "ALIGNED":
             question._rubric_checks = [
@@ -1965,7 +1979,7 @@ class EvidenceWorkflow:
             full_ctx = coaching_context(snapshot, include_turn_maps=True)
             try:
                 generated = generator(encode_context(full_ctx))
-                return SessionCoaching.model_validate(generated)
+                return check_coaching(SessionCoaching.model_validate(generated), snapshot.turns)
             except Exception as exc:
                 logger.warning("Full session coaching failed (%s): %s; retrying compact summary", type(exc).__name__, exc)
                 event("coaching.compact_retry", error_type=type(exc).__name__)
@@ -1978,7 +1992,7 @@ class EvidenceWorkflow:
                     try:
                         compact_ctx = coaching_context(snapshot, include_turn_maps=False)
                         generated = generator(encode_context(compact_ctx))
-                        return SessionCoaching.model_validate(generated)
+                        return check_coaching(SessionCoaching.model_validate(generated), snapshot.turns)
                     except Exception as compact_exc:
                         logger.warning(
                             "Compact session coaching also failed (%s): %s",

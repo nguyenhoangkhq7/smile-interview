@@ -311,7 +311,7 @@ def test_mixed_prefers_essential_coverage_then_diversity(audit):
     assert {s.selected_mode for s in diverse.snapshot.objectives.values()} == {Mode.DESIGN, Mode.DEBUGGING}
 
 
-def test_core_skills_fill_the_plan_in_gap_order_even_with_zero_priority(audit):
+def test_core_skills_reserve_a_followup_before_optional_objectives(audit):
     _, engine, _ = audit
     skills = [task_skill(name="java", importance_weight=0.8, priority=0.3),
               task_skill(name="spring", importance_weight=0.95, priority=0),
@@ -321,7 +321,7 @@ def test_core_skills_fill_the_plan_in_gap_order_even_with_zero_priority(audit):
     skills[3].job_tasks[0].requirement_kind = "REQUIRED"
     result = start(engine, skills, max_questions=3)
     planned = [result.snapshot.objectives[key].objective.skill_id for key in result.snapshot.queue]
-    assert planned == ["java", "sql", "spring"]
+    assert planned == ["java", "spring"]
     aws = next(s for s in result.snapshot.objectives.values() if s.objective.skill_id == "aws")
     assert aws.assessment == Assessment.NOT_ASSESSED
     assert aws.excluded_reason == "PLAN_BUDGET"

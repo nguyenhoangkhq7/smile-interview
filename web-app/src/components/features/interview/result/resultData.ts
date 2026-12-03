@@ -360,6 +360,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
   return {
     coverage,
     weightedReadiness,
+    plannedObjectives: report.objectives.length,
     readinessDisplay: readiness.display,
     hiringSignal,
     modeBreakdown,

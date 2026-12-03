@@ -46,6 +46,8 @@ export interface ExtractedCvSkill {
 }
 
 export interface SkillGapReport {
+  source_checks?: { topic: string; jd_quote: string; cv_quote?: string | null;
+    status: 'CV_EVIDENCE' | 'TRANSFERABLE' | 'NEEDS_VERIFICATION' }[];
   eligibility?: EligibilityReport | null;
   cv_skills?: ExtractedCvSkill[] | null;
   matching_score?: number | null;

@@ -1,4 +1,4 @@
--- End-to-end assertions for the consolidated 39-table, 0-JSONB, 3NF schema (V1-V5).
+-- End-to-end assertions for the consolidated 40-table, 0-JSONB, 3NF schema (V1-V7).
 
 DO $$
 DECLARE
@@ -47,12 +47,12 @@ DECLARE
         ]
     }'::jsonb;
 BEGIN
-    -- 1. Verify exact table count (39) and zero JSON/JSONB columns in base tables.
+    -- 1. Verify exact table count (40) and zero JSON/JSONB columns in base tables.
     SELECT count(*) INTO table_count
     FROM information_schema.tables
     WHERE table_schema = current_schema() AND table_type = 'BASE TABLE';
-    IF table_count <> 39 THEN
-        RAISE EXCEPTION 'Expected 39 business tables, got %', table_count;
+    IF table_count <> 40 THEN
+        RAISE EXCEPTION 'Expected 40 business tables, got %', table_count;
     END IF;
 
     SELECT count(*) INTO json_column_count
