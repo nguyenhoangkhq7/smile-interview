@@ -77,6 +77,19 @@ class CompetencyProjectionTest {
     private Skill sql(View view) { return view.skills().getFirst(); }
     private ObjectNode state(Attempt attempt) { return (ObjectNode) attempt.snapshot().path("objectives").path("sql-task"); }
 
+    @Test void redundantExpectedEvidenceDoesNotChangeRubricCompatibility() {
+        var compact = definition("sql");
+        var expanded = compact.deepCopy();
+        var criterion = (ObjectNode) expanded.at("/criteria/0");
+        criterion.set("expected_evidence", criterion.path("at_target"));
+
+        assertThat(compatible(expanded, compact)).isTrue();
+        assertThat(compatible(compact, expanded)).isTrue();
+
+        criterion.put("expected_evidence", "Compare the estimated and actual row counts");
+        assertThat(compatible(expanded, compact)).isFalse();
+    }
+
     @Test void cvDiagnosisNeverBecomesAbilityAndAbsentBlueprintIsSupported() {
         View result = view();
         assertThat(result.skills()).hasSize(2).allSatisfy(skill -> assertThat(skill.assessment()).isEqualTo(NONE));
