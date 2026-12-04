@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import re
+import unicodedata
 from typing import Collection, Iterable
 
 from matching_cv.app.schemas.implicit_skill_extraction import (
@@ -40,7 +41,7 @@ _WORK = re.compile(
     r"writ(?:e|ing)|wrote|ran|automat(?:ed|ing)|optimi[sz](?:ed|ing)|"
     r"reduc(?:ed|ing)|improv(?:ed|ing)|tun(?:ed|ing)|worked|working|managed|used|configured|"
 r"(?:experience|background) (?:in|with)|xây dựng|phát triển|triển khai|sử dụng|dùng|"
-r"thực hiện|vận hành|tối ưu|kinh nghiệm (?:về|với|trong))\b"
+r"thực hiện|vận hành|tối ưu|thêm|chuyển thao tác|kinh nghiệm (?:về|với|trong))\b"
 )
 _NON_EXPERIENCE = re.compile(
     r"\b(?:not|never|without\s+(?:any\s+)?(?:experience|using|working|ever)|"
@@ -90,6 +91,11 @@ _WORK_REQUIREMENTS = {
 }
 _CICD_IDS = {"ci-cd", "ci-cd-pipeline", "ci-cd-pipelines"}
 _LISTABLE_REQUIREMENTS = {
+    "idempotency": re.compile(r"\bidempotency\b"),
+    "invalidation": re.compile(r"\binvalidation\b"),
+    "ttl": re.compile(r"\bttl\b"),
+    "partition-key": re.compile(r"\bpartition keys?\b"),
+    "commit-offset": re.compile(r"\bcommit offsets?\b"),
     "rest-api": _REST,
     "unit-tests": _UNIT_TEST,
     "unit-testing": _UNIT_TEST,
@@ -315,7 +321,7 @@ def apply_resume_evidence(
                 skill = ProficiencySkill(skill_id=support.cv_skill_id, skill_name=name, type="implicit")
             spans: dict[str, str] = {}
             for span in (*support.spans, *skill.evidence_spans):
-                spans.setdefault(" ".join(span.split()), span)
+                spans.setdefault(unicodedata.normalize("NFC", " ".join(span.split())), span)
             skills[support.cv_skill_id] = skill.model_copy(update={"evidence_spans": list(spans.values())})
             verified_equivalent = support.cv_skill_id == jd_id and (
                 support.score == _DIRECT

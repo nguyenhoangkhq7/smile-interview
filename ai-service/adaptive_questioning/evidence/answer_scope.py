@@ -79,6 +79,9 @@ def validate_sql_feedback(text: str) -> None:
 
 
 def check_coaching(coaching, turns):
+    if re.search(r"\b(?:phù hợp với (?:vai trò|vị trí)|(?:nên|đề nghị) tuyển dụng|"
+                 r"(?:suitable|a good fit) for (?:the|this) role)\b", coaching.overall_summary, re.I):
+        raise ValueError("Describe observed criterion performance without a hiring conclusion.")
     # Some generated questions start by quoting the entire JD. Assess the question the
     # candidate was actually asked and the frozen checks, excluding that introductory quote.
     angular_turns = [t for t in turns if t.skill_id.casefold() == "angular"]

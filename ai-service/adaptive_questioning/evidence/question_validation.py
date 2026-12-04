@@ -602,6 +602,24 @@ def _previous_question_and_answer(context: dict[str, object]) -> tuple[str, str]
     return prior_text or "", answer or ""
 
 
+def neutral_assessment_wording(question: Question, action: Action, jd_sources: list[str]) -> Question:
+    """Trim answer examples from mechanism probes and preserve an explicitly optional JD exercise."""
+    text = question.text
+    if action == Action.CLARIFY and question.mode == Mode.TECHNICAL_EXPLANATION:
+        text = re.sub(r"(\b(?:cơ chế|ràng buộc|biện pháp) nào)\s*[,—–-]\s*(?:ví dụ|chẳng hạn)\b"
+                      r"[^?\n`]{3,350}\?", r"\1?", text, flags=re.I)
+    claim = re.match(r"^JD (?:của vị trí )?(?:(?:có ghi|nêu|ghi)(?: rằng)? sẽ có|(?:có )?yêu cầu (?:làm|viết)) "
+                     r"(?P<exercise>bài (?:SQL|coding Python))\b", text, re.I)
+    if claim:
+        exercise = re.escape(claim["exercise"]) + r"\b"
+        optional = r"\bcó thể (?:có|triển khai) " + exercise
+        required = r"\b(?:sẽ có|phải làm|bắt buộc(?: làm)?|yêu cầu làm) " + exercise
+        if any(re.search(optional, span, re.I) for span in jd_sources) and not any(
+                re.search(required, span, re.I) for span in jd_sources):
+            text = "Theo JD, có thể có " + text[claim.start("exercise"):]
+    return question if text == question.text else question.model_copy(update={"text": text})
+
+
 def validate_question(question: Question, context: dict[str, object]) -> ValidationOutcome:
     hard_errors = _hard_contract_errors(question, context)
     soft_errors = _grounding_errors(question.text, context)

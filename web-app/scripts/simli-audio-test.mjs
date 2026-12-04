@@ -129,4 +129,50 @@ assert.equal(cachedPackets.length, 1, 'Cached server TTS starts playback immedia
 cachedController.close();
 await cachedPlay;
 cachedAvatar.close();
+
+// Trailing TTS silence can emit 'silent' slightly before the final packet is sent -> must settle promptly without killing the avatar.
+{
+  const earlyHandlers = new Map();
+  let earlyLost = 0;
+  let packetCount = 0;
+  const earlyAvatar = new SimliAvatar(media(), media(), () => {}, () => { earlyLost++; }, async () => ({
+    ...client,
+    on(name, cb) { earlyHandlers.set(name, cb); },
+    sendAudioData() {
+      packetCount++;
+      if (packetCount === 1) {
+        earlyHandlers.get('speaking')?.();
+        earlyHandlers.get('silent')?.();
+      }
+    },
+    ClearBuffer() {},
+  }));
+  await earlyAvatar.start('token', new AbortController().signal);
+  const twoPackets = Buffer.alloc(9600, 1); // 200 ms at 24 kHz -> 2 packets at 16 kHz
+  await earlyAvatar.play(new Response(twoPackets, {
+    headers: { 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000', 'X-Audio-Cached': 'hit' },
+  }), new AbortController().signal, true);
+  assert.equal(earlyLost, 0, 'Early silent event before trailing packet must not disconnect the live Simli avatar');
+  earlyAvatar.close();
+}
+
+// Missing 'silent' event on a healthy avatar settles cleanly after buffered audio drains without disconnecting or replaying.
+{
+  const stuckHandlers = new Map();
+  let stuckLost = 0;
+  const stuckPlaying = [];
+  const stuckAvatar = new SimliAvatar(media(), media(), value => stuckPlaying.push(value), () => { stuckLost++; }, async () => ({
+    ...client,
+    on(name, cb) { stuckHandlers.set(name, cb); },
+    sendAudioData() { stuckHandlers.get('speaking')?.(); },
+    ClearBuffer() {},
+  }));
+  await stuckAvatar.start('token', new AbortController().signal);
+  await stuckAvatar.play(new Response(pcm, {
+    headers: { 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '24000', 'X-Audio-Cached': 'hit' },
+  }), new AbortController().signal, true);
+  assert.equal(stuckLost, 0, 'Missing Simli silent event must not disconnect a healthy avatar');
+  assert.equal(stuckPlaying.at(-1), false, 'Fallback completion clears speaking indicator');
+  stuckAvatar.close();
+}
 console.log('PASS: PCM 16 kHz conversion, arbitrary chunks, Simli-only playback, interruption, late audio, startup failure and cleanup.');

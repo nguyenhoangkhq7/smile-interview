@@ -127,6 +127,9 @@ def test_openrouter_http_client_uses_60s_read_timeout_and_module3_uses_ipv4_clie
 
 def test_module3_fails_over_to_openrouter_secondary_model_on_503(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "qwen/qwen3.7-flash")
+    monkeypatch.setenv("OPENROUTER_FAST_MODEL", "qwen/qwen3.7-flash")
+    monkeypatch.delenv("AI_INTERVIEW_OPENROUTER_FALLBACK_MODEL", raising=False)
     monkeypatch.delenv("AI_INTERVIEW_FALLBACK_API_KEY", raising=False)
     monkeypatch.delenv("AI_INTERVIEW_FALLBACK_MODEL", raising=False)
     monkeypatch.setenv("OPENROUTER_FALLBACK_MODEL", "google/gemini-3.1-flash-lite")

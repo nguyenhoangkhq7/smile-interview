@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.blueprint_review import RequirementReview, review_feedback
+from adaptive_questioning.evidence.errors import BlueprintUnavailableError
 from adaptive_questioning.evidence.blueprint_scope import RequirementConditions, attach_thresholds, threshold_input
 from adaptive_questioning.evidence.models import BlueprintReview, Mode, TaskMinimum, VerificationSources
 from adaptive_questioning.evidence.planning import (
@@ -37,6 +38,23 @@ def threshold_response(*targets):
 
 def supported_condition(index=1):
     return {"condition": index, "justified": True, "correction": ""}
+
+
+def test_skill_list_with_api_context_drafts_one_grounded_target_and_reviews_it():
+    source = "Kinh nghiệm phát triển API với Go, SQL và Redis."
+    target = "Giải thích cách lấy đúng tập dữ liệu cho API bằng SQL."
+    app = dict(requirement_id="sql:inferred", source_excerpt="phát triển API với Go, SQL và Redis",
+               mode="TECHNICAL_EXPLANATION", description="Sử dụng SQL trong một API.", at_target=target,
+               below_target="Lấy sai dữ liệu theo điều kiện của API.", above_target="Xử lý đúng một điều kiện lọc bổ sung.")
+    review = {"entry": 1, "coverage_ok": True, "correction": "", "outcomes": [],
+              "criteria": [criterion_verdict(source, conditions=[supported_condition()])]}
+    lm = dspy.utils.DummyLM([{"applications": [app]}, threshold_response(target), {"entries": [review]}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    result = BlueprintBuilder(provider).build([skill("sql", jd_skill_name="SQL", jd_evidence_spans=[source])])
+    obj, = result.objectives
+    assert len(obj.criteria) == 1 and obj.criteria[0].at_target == target
+    assert len(lm.history) == 3
 
 
 @pytest.mark.parametrize("source_kind", ["verified_work", "unverified_work", "skill_mention"])
@@ -589,6 +607,28 @@ def test_blueprint_repair_only_resubmits_the_rejected_requirement():
     assert provider.reviewed == [("first:inferred", "second:inferred"), ("second:inferred",)]
     assert list(provider.generated[1]["requirements"]) == ["second:inferred"]
     assert "second:inferred" in provider.generated[1]["rubric_corrections"]
+    assert "second:inferred" in provider.generated[1]["criteria_to_revise"]
+
+
+def test_metric_reading_uses_the_named_tool_clause_and_still_requires_review():
+    class Reviewer(ScriptedProvider):
+        def review_blueprint(self, context, keys):
+            entry, = json.loads(context)["entries"]
+            assert entry["objective"]["criteria"][0]["description"] == "Đọc metric Prometheus/Grafana"
+            return {}
+
+        def blueprint(self, context):
+            pytest.fail("A scoped metric-reading task already has a source-grounded draft")
+
+    jd = "- Đọc metric Prometheus/Grafana, đề xuất SLI/SLO cho độ trễ và tham gia on-call."
+    result = BlueprintBuilder(Reviewer()).build([skill("grafana", jd_skill_name="Grafana", jd_evidence_spans=[jd])])
+    obj, = result.objectives
+    assert obj.target_depth == 2
+    assert obj.depth_evidence_spans == ["Đọc metric Prometheus/Grafana"]
+    qualified = skill("grafana", jd_skill_name="Grafana",
+                      jd_evidence_spans=["Đọc metric Grafana, đặc biệt là p95 ở giờ cao điểm."])
+    requirement, = requirements_for([qualified]).values()
+    assert not requirement.get("metric_reading")
 
 
 @pytest.mark.parametrize("corrected", [True, False])
@@ -693,8 +733,9 @@ def test_batch_cannot_swap_coverage_with_another_batch():
             result.objectives[0].requirement_id = "another-batch:inferred"
             return result
 
-    with pytest.raises(ValueError, match="every requirement exactly once"):
+    with pytest.raises(BlueprintUnavailableError) as failure:
         BlueprintBuilder(WrongCoverageProvider()).build([skill(f"skill-{index}") for index in range(8)])
+    assert "every requirement exactly once" in str(failure.value.__cause__)
 
 
 def test_failed_batch_does_not_return_a_partial_blueprint():
@@ -721,5 +762,6 @@ def test_disabled_optional_extension_cannot_block_interview_preparation():
     assert result.objectives[0].target_depth == 2
     assert result.objectives[0].extension_depth is None
     assert "extension_criterion_ids" not in result.objectives[0].model_dump()
-    with pytest.raises(ValueError, match="Extension depth"):
+    with pytest.raises(BlueprintUnavailableError) as failure:
         BlueprintBuilder(ExtensionProvider(), InterviewPolicy(allow_extension_probes=True)).build([skill()])
+    assert "Extension depth" in str(failure.value.__cause__)

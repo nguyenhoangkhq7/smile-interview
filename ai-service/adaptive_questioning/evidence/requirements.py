@@ -68,6 +68,8 @@ def _grounded_checks(judgment: Judgment, turn: Turn, voice_punctuation: bool) ->
                 grounded.append(item.model_copy(update={"response_excerpt": excerpt, "response_line_range": None}))
                 continue
         status = "NOT_ASKED" if benefits_only and implementation_step(requirement.check) else "MISSING"
+        if turn.clarification_requirement_id and turn.clarification_requirement_id != requirement.requirement_id:
+            status = "NOT_ASKED"
         grounded.append(RequirementCheck(requirement_id=requirement.requirement_id, status=status))
     return grounded
 

@@ -32,6 +32,9 @@ _APPLICATION = re.compile(
     r"\b(?:(?:able to|ability to) (?:use|write|build|implement)|experience (?:using|implementing|writing))\b", re.I)
 _ADVANCED_SCOPE = re.compile(r"chuyên sâu|nâng cao|thành thạo|đánh đổi|kiến trúc sư|\b(?:advanced|expert|"
                              r"in.depth|trade.offs?|architect|troubleshoot)\b", re.I)
+_METRIC_READING = re.compile(
+    r"(?:đọc\s+(?:metric[s]?|chỉ số)|read\s+metrics)\s+(?:(?:trên|từ|in|from)\s+)?"
+    r"[\w.+-]+(?:\s*/\s*[\w.+-]+)*", re.I)
 
 
 def scope_skill_requirement(req: GroundedRequirement, name: str) -> None:
@@ -43,6 +46,19 @@ def scope_skill_requirement(req: GroundedRequirement, name: str) -> None:
     if not blocks:
         return
     core = [block for block in blocks if block.kind != "OPTIONAL"]
+    scoped = core or blocks
+    if len(scoped) == 1:
+        # A single shared tool clause may be followed by independent duties (e.g. on-call).
+        first, comma, remaining = scoped[0].text.partition(",")
+        clause = first.strip().rstrip(".")
+        separate_duty = re.match(r"(?:đề xuất|tham gia|triển khai|thiết kế|propose|participate|deploy|design)\b",
+                                 remaining.lstrip(), re.I)
+        if (not comma or separate_duty) and _METRIC_READING.fullmatch(clause) and topic.search(clause):
+            req.update(description=clause, jd_skill_depth=2, jd_skill_quotes=[clause],
+                       metric_reading=True)
+            if not core:
+                req["requirement_kind"] = "OPTIONAL"
+            return
     levels = {}
     for block in core or blocks:
         if _ADVANCED_SCOPE.search(block.text):

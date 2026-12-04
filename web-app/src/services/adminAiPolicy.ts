@@ -82,10 +82,12 @@ export function aiHealthError(error: unknown, measuring: boolean) {
 }
 
 export function aiPolicyError(error: unknown) {
-  if (axios.isAxiosError(error)) {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
     const code = error.response?.status;
     if (code === 409) return 'Cấu hình vừa được thay đổi. Tải lại trước khi lưu.';
-    if (code === 400) return 'Kiểm tra ID model, giới hạn phiên và định dạng PCM khi bật Simli.';
+    if (code === 400) {
+      return error.response?.data?.message || 'Kiểm tra ID model, giới hạn phiên và định dạng PCM khi bật Simli.';
+    }
     if (code === 403) return 'Bạn cần quyền quản trị để truy cập cấu hình AI.';
   }
   return 'Không thể kết nối hoặc tải cấu hình AI. Vui lòng thử lại.';

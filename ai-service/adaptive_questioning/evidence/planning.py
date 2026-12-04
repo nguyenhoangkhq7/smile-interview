@@ -10,20 +10,25 @@ import hashlib
 import json
 from time import monotonic
 from pydantic import ValidationError
+from skill_gap.services.jd_source_coverage import cache_origin_load
 
 from .blueprint_scope import (
     JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
-    verified_task_outcomes,
+    source_target, verified_task_outcomes,
 )
 from .excerpts import contains_verbatim_excerpt, verified_spans
+from .errors import BlueprintUnavailableError
 from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
-    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, VerificationSources,
+    Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, TaskOutcome, VerificationSources,
 )
 from .depth import DEPTH_DEFINITIONS, DepthProvenanceError, foundation_target, ground_depth, scope_skill_requirement
-from .coding_intent import CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code
+from .coding_intent import (
+    CODING_PATTERN, adapt_coding_rubric, coding_task, operational_criteria, requests_code, requires_authored_response,
+)
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
+from .model_runtime import BLUEPRINT_CONCURRENCY
 from .provider import AssessmentProvider, encode_context
 from .preparation_cache import PreparationCache
 from .telemetry import event
@@ -31,8 +36,10 @@ from .telemetry import event
 logger = logging.getLogger(__name__)
 
 BLUEPRINT_BATCH_SIZE = 3
-BLUEPRINT_WORKERS = 3
+BLUEPRINT_WORKERS = BLUEPRINT_CONCURRENCY
 BLUEPRINT_BATCH_ATTEMPTS = 3
+BLUEPRINT_RECOVERY_SECONDS = 20
+BLUEPRINT_RECOVERY_CUTOFF_SECONDS = 100
 MAX_JD_DOMAIN_SUMMARY_CHARS = 300
 MASTERED_PRIOR_ASSESSMENTS = frozenset({"DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET"})
 ALL_COMPATIBLE_SKILLS_MASTERED = "ALL_COMPATIBLE_SKILLS_MASTERED"
@@ -176,7 +183,7 @@ def explicit_outcome_mode(action: str, *, can_code: bool) -> Mode | None:
         return Mode.BEHAVIORAL
     if _DIAGNOSIS_ACTION.match(action.strip()):
         return Mode.DEBUGGING
-    if can_code and requests_code(action):
+    if can_code and requires_authored_response(action):
         return Mode.CODING
     return None
 
@@ -290,7 +297,9 @@ def requirements_for(
                 quotes = verified_task_outcomes(task, verification_sources)
                 outcomes = assessable_task_outcomes(quotes)
                 requirements[key]["source_outcomes"] = quotes if reuse_saved else outcomes
-                if not reuse_saved and outcomes != quotes:
+                # Keep the original punctuation when a verified duty is only subdivided.
+                # Remove a leading recruitment announcement when it was excluded from assessment.
+                if not reuse_saved and outcomes != quotes and not quotes[0].startswith(outcomes[0]):
                     requirements[key]["description"] = " ".join(outcomes)
             if not task and not reuse_saved:
                 scope_skill_requirement(requirements[key], skill_display)
@@ -317,14 +326,30 @@ class BlueprintBuilder:
         requirements = requirements_for(skills, verification_sources)
         domain = blueprint_domain_context(opening)
         batches = []
-        for has_task in (True, False):
+        # Open skill rubrics need a separate threshold extraction and can require redrafting.
+        # Start those batches while the source-locked task anchors are being assessed.
+        for has_task in (False, True):
             items = [(key, req) for key, req in requirements.items() if req["has_task"] == has_task]
             batches.extend(dict(items[i:i + BLUEPRINT_BATCH_SIZE]) for i in range(0, len(items), BLUEPRINT_BATCH_SIZE))
         event("blueprint.started", requirements=len(requirements), batches=len(batches), workers=BLUEPRINT_WORKERS)
         if len(batches) <= 1:
             results = [self._prepare_batch(1, 1, requirements, domain)]
         else:
-            results = self._parallel_batches(batches, domain)
+            started = monotonic()
+            try:
+                results = self._parallel_batches(batches, domain)
+            except BlueprintUnavailableError:
+                # Large profiles can already have nearly all objectives approved. Give
+                # unresolved work one fresh draft without another client round trip.
+                remaining = BLUEPRINT_RECOVERY_CUTOFF_SECONDS - (monotonic() - started)
+                if not self.cache or remaining < 5:
+                    raise
+                if not any(self.cache.reviewed.get("objective", encode_context(self._batch_payload({key: req}, domain)))
+                           for key, req in requirements.items()):
+                    raise
+                budget = min(remaining, BLUEPRINT_RECOVERY_SECONDS)
+                event("blueprint.resuming", budget_seconds=round(budget, 2))
+                results = self._parallel_batches(batches, domain, recovery_seconds=budget)
         blueprint = Blueprint(objectives=[objective for batch in results for objective in batch.objectives])
         blueprint = self.validate(blueprint, skills)
         order = {key: index for index, key in enumerate(requirements)}
@@ -335,17 +360,24 @@ class BlueprintBuilder:
         self,
         batches: list[dict[str, GroundedRequirement]],
         domain: dict[str, str],
+        *, recovery_seconds: float | None = None,
     ) -> list[Blueprint]:
         executor = ThreadPoolExecutor(max_workers=BLUEPRINT_WORKERS)
         pending = {
-            executor.submit(copy_context().run, self._prepare_batch, index + 1, len(batches), batch, domain): index
+            executor.submit(copy_context().run, self._prepare_batch, index + 1, len(batches), batch, domain,
+                            recovery_seconds is not None): index
             for index, batch in enumerate(batches)
         }
         results = {}
         try:
-            for future in as_completed(pending):
+            for future in as_completed(pending, timeout=recovery_seconds):
                 results[pending[future]] = future.result()
                 event("blueprint.progress", completed=len(results), total=len(batches))
+        except TimeoutError as error:
+            executor.shutdown(wait=False, cancel_futures=True)
+            if recovery_seconds is None:
+                raise
+            raise BlueprintUnavailableError("AI cần thêm thời gian để duyệt các tiêu chí còn lại. Vui lòng thử lại.") from error
         except Exception:
             # Running batches may still populate the cache; queued calls must not
             # delay a retryable failure or send another burst to the provider.
@@ -360,11 +392,12 @@ class BlueprintBuilder:
         total: int,
         requirements: dict[str, GroundedRequirement],
         domain: dict[str, str],
+        recovery: bool = False,
     ) -> Blueprint:
         started = monotonic()
         event("blueprint.batch_started", batch=index, total=total, requirements=len(requirements))
         try:
-            result = self._build_batch(requirements, domain)
+            result = self._build_batch(requirements, domain, recovery=recovery)
             event("blueprint.batch_completed", batch=index, total=total,
                   elapsed_seconds=round(monotonic() - started, 2))
             return result
@@ -373,15 +406,31 @@ class BlueprintBuilder:
                   elapsed_seconds=round(monotonic() - started, 2))
             raise
 
-    def _build_batch(self, requirements: dict[str, GroundedRequirement], domain: dict[str, str]) -> Blueprint:
+    def _build_batch(self, requirements: dict[str, GroundedRequirement], domain: dict[str, str],
+                     *, recovery: bool = False) -> Blueprint:
         base_payload = self._batch_payload(requirements, domain)
-        cache_key_context = encode_context(base_payload)
         if self.cache:
             return self.cache.get_or_compute(
-                cache_key_context,
-                lambda: self._generate_batch(base_payload, requirements),
+                encode_context(base_payload),
+                lambda: self._resume_batch(requirements, domain, recovery=recovery),
             )
         return self._generate_batch(base_payload, requirements)
+
+    def _resume_batch(self, requirements, domain, *, recovery: bool) -> Blueprint:
+        # Only reuse individually reviewed objectives with identical sources and policy.
+        cache = self.cache.reviewed
+        keys = {key: encode_context(self._batch_payload({key: req}, domain))
+                for key, req in requirements.items()}
+        accepted = {key: cached for key, context in keys.items()
+                    if (cached := cache.get("objective", context)) is not None}
+        pending = {key: req for key, req in requirements.items() if key not in accepted}
+        if accepted:
+            event("blueprint.objectives_resumed", count=len(accepted))
+        if pending:
+            result = self._generate_batch(self._batch_payload(pending, domain), pending, checkpoint_keys=keys,
+                                          attempts=1 if recovery else BLUEPRINT_BATCH_ATTEMPTS)
+            accepted.update((obj.requirement_id, obj) for obj in result.objectives)
+        return Blueprint(objectives=[accepted[key] for key in requirements])
 
     def _batch_payload(
         self,
@@ -416,7 +465,7 @@ class BlueprintBuilder:
         payload["explicit_target_depths"].update(
             {key: req["jd_skill_depth"] for key, req in requirements.items() if "jd_skill_depth" in req}
         )
-        if any(req.get("cv_evidence_spans") for req in requirements.values()):
+        if any(not req["has_task"] for req in requirements.values()):
             payload["fallback_depth"] = self.policy.fallback_depth
         if domain:
             payload.update(domain)
@@ -440,7 +489,15 @@ class BlueprintBuilder:
         for key, requirement in requirements.items():
             if requirement.get("source_outcomes"):
                 continue
-            if requirement["has_task"] and async_filter_diagnosis(requirement["description"]):
+            if requirement.get("metric_reading"):
+                target = "Đọc đúng giá trị hoặc xu hướng của chỉ số trong tình huống được cung cấp."
+                criterion = Criterion(
+                    description=requirement["description"], expected_evidence=target, at_target=target,
+                    below_target="Đọc sai chiều thay đổi hoặc đưa ra kết luận trái với số liệu.",
+                    above_target="Phân biệt được một biến động nhất thời với xu hướng dựa trên dữ liệu quan sát.",
+                )
+                accepted[key] = self._application_rubric(key, requirement, [criterion])
+            elif requirement["has_task"] and async_filter_diagnosis(requirement["description"]):
                 accepted[key] = self._async_filter_rubric(key, requirement)
                 event("blueprint.async_filter_rubric", requirement_id=key)
             elif open_query_optimization(requirement):
@@ -454,7 +511,9 @@ class BlueprintBuilder:
                 event("blueprint.pipeline_application_rubric", requirement_id=key)
         return accepted
 
-    def _generate_batch(self, base_payload: dict[str, object], requirements: dict[str, GroundedRequirement]) -> Blueprint:
+    def _generate_batch(self, base_payload: dict[str, object], requirements: dict[str, GroundedRequirement],
+                        *, checkpoint_keys: dict[str, str] | None = None,
+                        attempts: int = BLUEPRINT_BATCH_ATTEMPTS) -> Blueprint:
         base_payload = {**base_payload, "jd_outcomes": self._reference_outcomes(base_payload)}
         accepted = self._fixed_objectives(base_payload, requirements)
         try:
@@ -465,16 +524,28 @@ class BlueprintBuilder:
             corrections = dict.fromkeys(accepted, "Draft and review the criterion against its exact JD outcome.")
         for key in corrections:
             accepted.pop(key)
+        if checkpoint_keys:
+            for key, objective in accepted.items():
+                self.cache.reviewed.put("objective", objective, checkpoint_keys[key])
         if set(accepted) == set(requirements):
             return Blueprint(objectives=[accepted[key] for key in requirements])
         last_error: Exception | None = None
         minima: dict[str, TaskMinimum] = {}
         minimum_corrections = dict(corrections)
         retried_rubrics: set[str] = set()
-        for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
+        previous_criteria = {}
+        for attempt in range(attempts):
             pending = {key: req for key, req in requirements.items() if key not in accepted}
             try:
                 new_tasks = {key: req for key, req in pending.items() if req["has_task"] and key not in minima}
+                if attempt == 0 and len(new_tasks) > 1 and callable(getattr(self.provider, "review_blueprint", None)):
+                    for key, req in list(new_tasks.items()):
+                        seed = self._source_minimum(key, req, base_payload)
+                        if seed is not None:
+                            minima[key] = seed
+                            del new_tasks[key]
+                    if minima:
+                        event("blueprint.minima_from_source", count=len(minima))
                 minimum_feedback = {
                     key: minimum_corrections[key] for key in new_tasks if key in minimum_corrections
                 }
@@ -482,10 +553,27 @@ class BlueprintBuilder:
                 prepared, rejected_minima = self._prepare_task_minima(minimum_payload, new_tasks, minimum_feedback)
                 minima.update(prepared)
                 draftable = {key: req for key, req in pending.items() if key not in rejected_minima}
-                objectives, corrections, feedback = self._draft_and_review(
-                    self._pending_blueprint_payload(base_payload, draftable, corrections, last_error),
-                    draftable, minima, final_attempt=attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS,
-                )
+                final_attempt = attempt + 1 == attempts
+                groups = [{key: req} for key, req in draftable.items()] if final_attempt else [draftable]
+                prior_corrections = corrections
+                objectives, corrections, feedback = {}, {}, BlueprintReview()
+                for group in groups:
+                    messages = {key: prior_corrections[key] for key in group if key in prior_corrections}
+                    payload = self._pending_blueprint_payload(base_payload, group, messages, last_error)
+                    if previous_criteria:
+                        payload["criteria_to_revise"] = {key: previous_criteria[key] for key in group
+                                                         if key in previous_criteria}
+                    items, issues, review = self._draft_and_review(payload, group, minima, final_attempt=final_attempt)
+                    objectives.update(items)
+                    corrections.update(issues)
+                    feedback.rubric_corrections.update(review.rubric_corrections)
+                    feedback.minimum_corrections.update(review.minimum_corrections)
+                    rejected_group = issues.keys() | review.rubric_corrections.keys() | review.minimum_corrections.keys()
+                    for key, objective in items.items():
+                        if key not in rejected_group:
+                            accepted[key] = objective
+                            if checkpoint_keys:
+                                self.cache.reviewed.put("objective", objective, checkpoint_keys[key])
                 # An anchor-only retry cannot fix a rejected action or threshold. Give a
                 # repeatedly rejected non-locked task a new minimum before the remaining draft attempt.
                 for key in feedback.rubric_corrections.keys() & minima.keys() & retried_rubrics:
@@ -499,30 +587,21 @@ class BlueprintBuilder:
                 for key in minimum_corrections:
                     minima.pop(key, None)
                 rejected = corrections.keys() | minimum_corrections.keys()
-                accepted.update((key, obj) for key, obj in objectives.items() if key not in rejected)
+                previous_criteria = {key: objectives[key].criteria for key in feedback.rubric_corrections
+                                     if key in objectives}
                 if not rejected:
                     return Blueprint(objectives=[accepted[key] for key in requirements])
                 last_error = ValueError("Blueprint rubric did not match one or more JD requirements")
-                event("blueprint.rubric_rejected", count=len(rejected))
+                event("blueprint.rubric_rejected", count=len(rejected),
+                      requirement_ids=sorted(rejected))
             except (ValidationError, ValueError) as exc:
                 last_error = exc
             logger.warning("Invalid blueprint batch (attempt %s/%s): %s",
-                           attempt + 1, BLUEPRINT_BATCH_ATTEMPTS, last_error)
-        if len(requirements) > 1:
-            # Keep reviewed objectives. Give each unresolved requirement its own prompt and review.
-            for key, requirement in requirements.items():
-                if key not in accepted:
-                    single = self._build_batch({key: requirement}, {
-                        field: base_payload[field] for field in ("role_title", "company", "jd_domain_summary")
-                        if field in base_payload
-                    })
-                    objective, = single.objectives
-                    accepted[key] = objective
-            return Blueprint(objectives=[accepted[key] for key in requirements])
+                           attempt + 1, attempts, last_error)
         assert last_error is not None
-        if isinstance(last_error, ValidationError):
-            raise ValueError(str(last_error)) from last_error
-        raise last_error
+        raise BlueprintUnavailableError(
+            "AI chưa tạo được bộ tiêu chí đạt yêu cầu cho JD. Vui lòng thử lại."
+        ) from last_error
 
     def _reference_outcomes(self, payload: dict) -> dict[str, list[JDOutcome]]:
         extract = getattr(self.provider, "extract_blueprint_outcomes", None)
@@ -538,7 +617,9 @@ class BlueprintBuilder:
                 return locked | jd_outcomes_by_id(extract(encode_context(context)), tasks)
             except (ValidationError, ValueError) as error:
                 if attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS:
-                    raise ValueError("Could not establish all source-backed JD outcomes") from error
+                    raise BlueprintUnavailableError(
+                        "AI chưa đối chiếu được đầy đủ tiêu chí với JD. Vui lòng thử lại."
+                    ) from error
                 context["validation_error"] = str(error)
         raise AssertionError("Unreachable JD outcome extraction state")
 
@@ -556,6 +637,35 @@ class BlueprintBuilder:
             target = feedback.minimum_corrections if key in minima else feedback.rubric_corrections
             target[key] = issue
         return objectives, corrections, feedback
+
+    def _source_minimum(self, key: str, task: GroundedRequirement, payload: dict) -> TaskMinimum | None:
+        """Seed an unambiguous, already verified action. Draft anchors and independently review as usual."""
+        outcomes = []
+        depths = []
+        can_code = key in payload["coding_eligible_requirements"]
+        for quote in task.get("source_outcomes", []):
+            mode = explicit_outcome_mode(quote, can_code=can_code)
+            hints = task_intent_modes(quote)
+            if mode is None and len(hints) == 1:
+                mode = hints[0]
+            if mode is None or (mode == Mode.CODING and not can_code) or len(quote) > 360:
+                return None
+            evidence = source_target(quote, task["jd_evidence_spans"])
+            if len(evidence) > 600:
+                return None
+            outcomes.append(TaskOutcome(action=quote, evidence=evidence, source=quote, modes=[mode]))
+            depth = explicit_task_depth(quote, [mode])
+            depths.append(depth[0] if depth else self.policy.fallback_depth)
+        if not outcomes:
+            return None
+        minimum = TaskMinimum(requirement_id=key, outcomes=outcomes,
+                              depth=payload["explicit_target_depths"].get(key, max(depths)),
+                              depth_rationale="Độ sâu dự kiến từ các hành động đã đối chiếu với JD.")
+        try:
+            self._validate_task_minimum(minimum, task, payload)
+        except ValueError:
+            return None
+        return minimum
 
     def _prepare_task_minima(self, payload, tasks, feedback) -> tuple[dict[str, TaskMinimum], dict[str, str]]:
         prepare = getattr(self.provider, "prepare_task_minima", None)
@@ -582,7 +692,7 @@ class BlueprintBuilder:
                 if len(items) > 1:
                     minimum = minimum.model_copy(update={"outcomes": [outcome for item in items for outcome in item.outcomes]})
                 if quotes:
-                    minimum = lock_task_minimum(minimum, quotes)
+                    minimum = lock_task_minimum(minimum, quotes, task["jd_evidence_spans"])
                     minimum = self._ground_locked_minimum(minimum, payload)
                 self._validate_task_minimum(minimum, task, payload)
                 by_id[key] = minimum
@@ -989,6 +1099,13 @@ class BlueprintBuilder:
                       or saved[key].target_depth != r["jd_skill_depth"]
                       or (r.get("foundation_topic") and
                           [c.at_target for c in saved[key].criteria] != [foundation_target(r["foundation_topic"], r.get("foundation_process"))]))}
+        for key, requirement in requirements.items():
+            quotes = requirement.get("source_outcomes", [])
+            spans = requirement["jd_evidence_spans"]
+            if key in saved and quotes and any(cache_origin_load(c.description, spans)
+                                               and (c.description not in quotes or c.at_target == source_target(c.description))
+                                               for c in saved[key].criteria):
+                stale.add(requirement["skill_id"])
         if stale:
             refreshed = self.build([s for s in skills if s.jd_skill_id in stale], verification_sources=sources)
             updates = {o.requirement_id: o for o in refreshed.objectives}
@@ -1012,7 +1129,7 @@ class BlueprintBuilder:
             requirement = requirements[objective.requirement_id]
             quotes = requirement.get("source_outcomes", [])
             legacy_skill = not requirement["has_task"] and objective.depth_basis != "JD_SKILL_SCOPE"
-            legacy_task = quotes and len(objective.criteria) == len(quotes) + 1
+            legacy_task = quotes and [criterion.description for criterion in objective.criteria] != quotes
             if reuse_saved and (legacy_skill or legacy_task):
                 if legacy_requirements is None:
                     legacy_requirements = requirements_for(skills, reuse_saved=True)
@@ -1060,6 +1177,12 @@ class BlueprintBuilder:
         excluded = operational_criteria(objective.criteria) if eligible else set(range(len(objective.criteria)))
         self._restrict_coding(objective, excluded, task_modes)
         if requirement.get("source_outcomes"):
+            # Published blueprints can predate recognition of an explicit coding exercise.
+            if eligible and not any(item.mode == Mode.CODING for item in objective.suitable_modes):
+                indices = [i for i, criterion in enumerate(objective.criteria)
+                           if i not in excluded and requires_authored_response(criterion.description)]
+                if indices:
+                    objective.suitable_modes.append(SuitableMode(mode=Mode.CODING, criterion_indices=indices))
             covered = {index for item in objective.suitable_modes
                        for index in (item.criterion_indices or range(len(objective.criteria)))}
             if covered != set(range(len(objective.criteria))):
@@ -1358,7 +1481,13 @@ def _allocate(
     if not compatible:
         if mastered_in_mode:
             return states, queue
-        raise ValueError("Không có mục tiêu phù hợp dạng phỏng vấn đã chọn")
+        available = sorted({item.mode.value for state in states.values()
+                            if state.excluded_reason not in {"SKILL_FILTER", "SKILL_ALREADY_MASTERED"}
+                            for item in state.objective.suitable_modes})
+        message = "Không có mục tiêu phù hợp dạng phỏng vấn đã chọn."
+        if available:
+            message += " Các dạng có trong bộ tiêu chí đang chọn: " + ", ".join(available) + "."
+        raise ValueError(message)
     if not queue:
         raise ValueError("Thời lượng không đủ cho một mục tiêu; hãy tăng thời lượng")
     return states, queue

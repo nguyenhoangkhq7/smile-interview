@@ -6,6 +6,7 @@ from threading import Lock
 from time import monotonic
 from typing import Callable
 
+from app.stage_checkpoint import StageCheckpointStore
 from .models import Blueprint
 from .telemetry import event
 
@@ -19,6 +20,8 @@ class PreparationCache:
         self._lock = Lock()
         self._results: OrderedDict[str, tuple[float, Blueprint]] = OrderedDict()
         self._pending: dict[str, Future[Blueprint]] = {}
+        self.reviewed = StageCheckpointStore(ttl_seconds=CACHE_TTL_SECONDS,
+                                             max_entries=CACHE_MAX_BATCHES * 3, clock=clock)
 
     def get_or_compute(self, context: str, compute: Callable[[], Blueprint]) -> Blueprint:
         key = sha256(context.encode("utf-8")).hexdigest()
@@ -49,11 +52,14 @@ class PreparationCache:
             future.set_result(result)
             return result.model_copy(deep=True)
         except BaseException as error:
+            with self._lock:
+                self._pending.pop(key, None)
             future.set_exception(error)
             raise
         finally:
             with self._lock:
-                self._pending.pop(key, None)
+                if self._pending.get(key) is future:
+                    self._pending.pop(key, None)
 
     def discard(self, contexts: list[str]) -> None:
         with self._lock:

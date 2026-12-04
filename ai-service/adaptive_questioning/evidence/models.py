@@ -25,6 +25,7 @@ class GroundedRequirement(TypedDict):
     cv_evidence_spans: NotRequired[list[str]]
     jd_skill_depth: NotRequired[int]
     jd_skill_quotes: NotRequired[list[str]]
+    metric_reading: NotRequired[bool]
     foundation_topic: NotRequired[str]
     foundation_process: NotRequired[str]
     source_outcomes: NotRequired[list[str]]
@@ -358,6 +359,7 @@ class VerificationSources(BaseModel):
     cv: dict[str, str] = Field(default_factory=dict)
     jd: dict[str, str] = Field(default_factory=dict)
     cv_document: str = ""
+    jd_document: str = ""
 
 
 class VerificationFocus(BaseModel):
@@ -420,6 +422,7 @@ class Turn(BaseModel):
     judgment: Judgment | None = None
     prepared_clarification: PreparedClarification | None = None
     evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list)
+    clarification_requirement_id: int | None = Field(default=None, ge=1)
     introduction: str = ""
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
 
@@ -601,6 +604,21 @@ class RunCodeResponse(BaseModel):
     stdout: str = ""
     results: list[CodingCaseResult] = Field(default_factory=list)
     environment_notice: str = ""
+
+
+CandidateIntent = Literal["ANSWER", "CLARIFICATION", "OFF_TOPIC", "UNCERTAIN"]
+
+
+class CandidateIntentRequest(BaseModel):
+    session_id: str
+    question: NonBlankText
+    clarifications: list[TurnClarification] = Field(default_factory=list)
+    candidate_response: NonBlankText = Field(max_length=50000)
+    has_submitted_code: bool = False
+
+
+class CandidateIntentResult(BaseModel):
+    intent: CandidateIntent
 
 
 class ClarifyRequest(BaseModel):

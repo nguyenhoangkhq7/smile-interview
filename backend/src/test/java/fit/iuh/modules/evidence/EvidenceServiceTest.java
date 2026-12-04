@@ -56,6 +56,34 @@ class EvidenceServiceTest {
         verifyNoInteractions(ai, inputs);
     }
 
+    @Test void candidateIntentReadsOnlyTheCurrentVisibleQuestionAndDoesNotCommitATurn() {
+        var s = session();
+        s.setStateVersion(3L);
+        s.setSnapshotJson("{\"private_rubric\":\"internal only\"}");
+        s.setPublicJson("""
+                {"state_version":3,"deadline_at":"2099-01-01T00:00:00Z",
+                 "pending_turn":{"turn_id":"t","question":"Viết hàm xử lý mảng.","clarifications":[
+                     {"kind":"CLARIFY_PROMPT","question":"Mảng có thể rỗng không?","answer":"Có."}]}}
+                """);
+        var result = json.read("{\"intent\":\"OFF_TOPIC\"}");
+        when(ai.candidateIntent(any())).thenReturn(result);
+        var command = new EvidenceDtos.CandidateIntent("t", 3, "Bạn nghe rõ không?", false);
+        assertThat(service.candidateIntent(sid, owner, command)).isEqualTo(result);
+        verify(ai).candidateIntent(argThat(payload -> {
+            var context = json.tree(payload);
+            return context.path("question").asText().equals("Viết hàm xử lý mảng.")
+                    && context.path("candidate_response").asText().equals(command.response())
+                    && context.path("clarifications").get(0).path("answer").asText().equals("Có.")
+                    && !context.has("snapshot");
+        }));
+        assertThatThrownBy(() -> service.candidateIntent(sid, owner, new EvidenceDtos.CandidateIntent("old", 3, "Test", false)))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.candidateIntent(sid, owner, new EvidenceDtos.CandidateIntent("t", 2, "Test", false)))
+                .isInstanceOf(ResponseStatusException.class);
+        verifyNoMoreInteractions(ai);
+        verifyNoInteractions(store);
+    }
+
     @Test void ownerIsCheckedBeforeReturningAReplay() {
         session();
         var answer = new EvidenceDtos.Answer(UUID.randomUUID(), "turn", 1, "answer");

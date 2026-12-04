@@ -30,6 +30,7 @@ CODING_PATTERN = (
     r"chương trình(?!\s+(?:đào tạo|tiếp thị))|api|endpoint|thư viện|module)\b"
     r"|\bviết mã\b(?!\s+(?:định danh|số|vùng|hàng|sản phẩm))"
     rf"|\blập trình\s+(?:(?:bằng|với)\s+)?{_LANGUAGE}(?!\w)"
+    rf"|\bbài\s+(?:coding\s+{_LANGUAGE}|SQL\s+trên\s+dữ liệu)\b"
 )
 _CODE = re.compile(CODING_PATTERN, re.IGNORECASE)
 _NON_AUTHORING = re.compile(
@@ -51,6 +52,14 @@ def requests_code(text: str) -> bool:
                                      clause[match.end():], re.I)):
                 return True
     return False
+
+
+def requires_authored_response(text: str) -> bool:
+    """Prior authoring experience permits a coding probe or a walkthrough of the work."""
+    clauses = re.split(r"(?<=[.!?;])\s+|\n+", text.strip())
+    return any(requests_code(clause) and not re.match(
+        r"^(?:(?:có |đã có )?kinh nghiệm\b|(?:prior |hands-on )?experience\b)", clause, re.I
+    ) for clause in clauses)
 
 
 def coding_task(requirement: GroundedRequirement) -> bool:

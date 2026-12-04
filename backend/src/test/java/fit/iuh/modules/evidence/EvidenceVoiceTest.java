@@ -88,6 +88,26 @@ class EvidenceVoiceTest {
         verify(voice).speech(java.util.Map.of("text", "Câu hỏi đã lưu"), output);
     }
 
+    @Test void clarificationSpeechReadsLatestReplyOnTheActiveTurn() {
+        when(interviews.read(sid, user)).thenReturn(json.read("""
+            {"state_version":4,"config":{"interaction_mode":"VOICE"},"is_finished":false,"deadline_at":"2099-01-01T00:00:00Z",
+             "pending_turn":{"turn_id":"t","question":"Xử lý một mảng.","clarifications":[
+                 {"question":"Mảng có thể rỗng không?","answer":"Có, mảng có thể rỗng."},
+                 {"question":"Mảng chứa số âm không?","answer":"Có thể có số âm."}]}}
+            """));
+        var output = new MockHttpServletResponse();
+        controller.speech(sid, user, new EvidenceVoiceController.Turn("t", 4, null, true), output);
+        verify(voice).speech(Map.of("text", "Có thể có số âm."), output);
+        clearInvocations(voice);
+
+        assertThatThrownBy(() -> controller.speech(sid, user, new EvidenceVoiceController.Turn("t", 3, null, true), output))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
+        state();
+        assertThatThrownBy(() -> controller.speech(sid, user, new EvidenceVoiceController.Turn("t", 2, null, true), output))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(404));
+        verifyNoInteractions(voice);
+    }
+
     @Test void farewellCanBeSpokenAfterAssessmentEndsButCannotBeTranscribed() {
         when(interviews.read(sid, user)).thenReturn(json.read("""
             {"state_version":5,"config":{"interaction_mode":"VOICE"},"is_finished":true,
@@ -266,5 +286,24 @@ class EvidenceVoiceTest {
         assertThatThrownBy(() -> controller.ack(sid, user, new EvidenceVoiceController.AckRequest("ANSWER_ACK_2"), output))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
         verifyNoInteractions(voice);
+    }
+
+    @Test void feedbackSpeechReadsSavedTurnFeedbackAndSkipFeedbackLeavesOnlyBridgeAndQuestion() {
+        when(interviews.read(sid, user)).thenReturn(json.read("""
+            {"state_version":3,"config":{"interaction_mode":"VOICE"},"is_finished":false,"deadline_at":"2099-01-01T00:00:00Z",
+             "turns":[{"turn_id":"t1","feedback":"Cách bạn dùng khóa dòng rất rõ ràng."}],
+             "pending_turn":{"turn_id":"t2","question":"Bạn xử lý deadlock thế nào?",
+              "introduction":"Cách bạn dùng khóa dòng rất rõ ràng.\\n\\nTiếp theo, mình chuyển sang trao đổi về SQL nhé."}}
+            """));
+        var fbOut = new MockHttpServletResponse();
+        controller.feedbackSpeech(sid, user, new EvidenceVoiceController.FeedbackTurn("t1"), fbOut);
+        verify(voice).speech(Map.of("text", "Cách bạn dùng khóa dòng rất rõ ràng."), fbOut);
+
+        var qOut = new MockHttpServletResponse();
+        controller.speech(sid, user, new EvidenceVoiceController.Turn("t2", 3, true), qOut);
+        verify(voice).speech(Map.of("text", "Tiếp theo, mình chuyển sang trao đổi về SQL nhé.\n\nBạn xử lý deadlock thế nào?"), qOut);
+
+        assertThatThrownBy(() -> controller.feedbackSpeech(sid, user, new EvidenceVoiceController.FeedbackTurn("missing"), fbOut))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(404));
     }
 }

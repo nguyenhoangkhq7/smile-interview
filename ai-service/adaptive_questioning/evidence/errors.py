@@ -15,6 +15,11 @@ class QuestionUnavailableError(RuntimeError):
     error_code = "AI_QUESTION_VALIDATION_EXHAUSTED"
 
 
+class BlueprintUnavailableError(RuntimeError):
+    """The generated rubric failed review after repair, with valid client input."""
+    error_code = "AI_BLUEPRINT_VALIDATION_EXHAUSTED"
+
+
 class ProviderUnavailableError(RuntimeError):
     """A bounded provider retry was exhausted; never expose its raw response."""
 

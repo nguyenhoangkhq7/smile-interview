@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.question_validation import (
+    neutral_assessment_wording,
     VOICE_MAX_WORDS, include_previous_diagnostic_code, question_errors, scoped_async_filter_opening,
     scoped_diagnostic_question, single_question,
 )
@@ -16,6 +17,26 @@ import dspy
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from test_evidence_workflow import setup, skill, start, answer
+
+
+def test_assessment_probe_does_not_supply_the_mechanism_it_asks_for():
+    probe = Question(text="Khi hai yêu cầu cùng key đến đồng thời, máy chủ dựa vào cơ chế nào "
+                     "— ví dụ một unique constraint chặn lần chèn thứ hai, hay khóa trong transaction? "
+                     "Không cần viết code.", mode="TECHNICAL_EXPLANATION", criterion_ids=["criterion"])
+    revised = neutral_assessment_wording(probe, "CLARIFY", [])
+    assert revised.text.endswith("máy chủ dựa vào cơ chế nào? Không cần viết code.")
+    assert revised.criterion_ids == probe.criterion_ids
+    assert neutral_assessment_wording(probe, "ASK_INITIAL", []) is probe
+
+
+@pytest.mark.parametrize("lead", ["có ghi sẽ có", "có yêu cầu làm"])
+def test_assessment_preserves_an_optional_sql_exercise_in_the_jd(lead):
+    draft = Question(text=f"JD của vị trí {lead} bài SQL trên dữ liệu đơn hàng. Hãy viết truy vấn.",
+                     mode="CODING", criterion_ids=["sql"])
+    corrected = neutral_assessment_wording(draft, "ASK_INITIAL", ["Có thể có bài SQL trên dữ liệu đơn hàng."])
+    assert corrected.text == "Theo JD, có thể có bài SQL trên dữ liệu đơn hàng. Hãy viết truy vấn."
+    assert neutral_assessment_wording(draft, "ASK_INITIAL", ["Sẽ có bài SQL."]) is draft
+    assert neutral_assessment_wording(draft, "ASK_INITIAL", ["Có thể có bài SQL.", "Phải làm bài SQL."]) is draft
 
 
 _MISSING_SNIPPET = (

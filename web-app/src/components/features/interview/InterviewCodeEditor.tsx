@@ -357,6 +357,7 @@ export function InterviewCodeEditor({
         }`}
       >
         <CodeMirror
+          className="h-full"
           value={value}
           height="100%"
           minHeight={hasConsole ? '88px' : (compact ? '144px' : '176px')}

@@ -53,6 +53,29 @@ def test_rejected_opening_defers_objective_and_validates_next_planned_one(monkey
     assert len(set(seen)) == 2
 
 
+@pytest.mark.parametrize("use_reserve", [False, True])
+def test_rejected_followup_keeps_answer_and_moves_to_unasked_objective(monkeypatch, use_reserve):
+    provider = ScriptedProvider()
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    engine = EvidenceWorkflow(provider)
+    initial = engine.start(StartRequest(session_id="continue", skills=[skill("sql"), skill("redis")])).snapshot
+    first, second = initial.queue
+    scored = engine.respond(TransitionRequest(snapshot=initial, turn_id=initial.pending_turn.turn_id,
+        expected_state_version=initial.state_version, candidate_response="EXPLAIN ANALYZE", defer_question=True)).snapshot
+    assert scored.queue[0] == first
+    if use_reserve:
+        scored.queue.remove(second)
+        reserve = scored.objectives[second]
+        reserve.excluded_reason, reserve.lifecycle, reserve.selected_mode = "PLAN_BUDGET", "EXCLUDED", None
+    def review(context):
+        return "WRONG_SKILL" if json.loads(context)["skill_id"] == scored.objectives[first].objective.skill_id else "ALIGNED"
+    monkeypatch.setattr(provider, "review_question", review)
+    resumed = engine.next_question(NextQuestionRequest(snapshot=scored, expected_state_version=scored.state_version)).snapshot
+    assert resumed.queue == [second, first]
+    assert resumed.pending_turn.objective_id == second and resumed.turns == scored.turns
+    assert resumed.paused_remaining_seconds is None
+
+
 @pytest.mark.parametrize("mode", ["TEXT", "VOICE"])
 def test_opening_introduction_and_farewell_are_separate_from_assessment(mode):
     provider, now, engine, snapshot = setup(mode)

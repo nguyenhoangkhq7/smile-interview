@@ -292,18 +292,41 @@ def _named_skills(text, catalog):
     return list(dict.fromkeys(key for _, _, key in sorted(hits)))
 
 
+_ORIGIN_TERM = r"\btải\s+(?:(?:truy vấn|đọc|ghi)\s+)?(?:xuống|lên)\s+(?:postgresql|postgres)\b"
+_ORIGIN_LOAD = re.compile(r"\b(?:đo|theo dõi|đánh giá|so sánh)\b[^.!?\n]{0,130}" + _ORIGIN_TERM, re.I)
+_CACHE_CONTEXT = re.compile(r"\b(?:redis|cache(?:-aside)?|bộ nhớ đệm)\b", re.I)
+_PACKAGE_CONTEXT = re.compile(r"\b(?:bộ cài|gói cài|tệp cài|gói phát hành|installer|checksum|sha-?256|chữ ký)\b", re.I)
+
+
+def cache_origin_load(quote: str, spans) -> bool:
+    """Resolve a measured downstream load only inside the same cache passage."""
+    if not re.search(_ORIGIN_TERM, quote, re.I) or _PACKAGE_CONTEXT.search(quote):
+        return False
+    return any(quote in line and _ORIGIN_LOAD.search(line) and _CACHE_CONTEXT.search(line) and not _PACKAGE_CONTEXT.search(line)
+               for span in spans for line in span.splitlines())
+
+
 _CAPABILITY = re.compile(r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
                          r"knowledge of|understanding of|ability to|familiarity with", re.I)
 
 
 def _task_assignments(block, review, catalog):
     named = _named_skills(block.text, catalog)
+    if review.kind == "TASK" and cache_origin_load(block.text, [block.text]):
+        # The cache is the system under test. Keep the paragraph that identifies the origin DB.
+        owner = "redis" if "redis" in named else review.skill_id
+        yield block, review.model_copy(update={"skill_id": owner})
+        return
     label, colon, _ = block.text.partition(":")
     label_owner = next((key for key in named if colon and _skill_key(label) in {
         _skill_key(key), _skill_key(catalog[key]),
     }), None)
     if label_owner and review.kind == "TASK":
         yield block, review.model_copy(update={"skill_id": label_owner})
+        return
+    if (review.kind == "TASK" and len(named) > 1 and re.match(
+            r"^(?:có kinh nghiệm production với|production experience with)\s+", block.text, re.I)):
+        yield block, review.model_copy(update={"skill_id": JD_DUTIES_SKILL_ID})
         return
     # Named tools sharing a single knowledge requirement are already present in
     # the skill catalog. None of their names is an independent job duty.

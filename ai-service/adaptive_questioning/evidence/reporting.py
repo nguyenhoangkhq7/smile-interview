@@ -10,6 +10,7 @@ from .models import (
     RecordedEvidence, Report, SessionCoaching, Snapshot, Turn, TurnReview,
 )
 from .assessment import criterion_resolved
+from .blueprint_scope import cache_load_wording
 from .policy_config import InterviewPolicy
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, brief_feedback, display_skill_name
 
@@ -81,7 +82,7 @@ def criterion_report(state: ObjectiveState, criterion: Criterion, policy: Interv
         follow_up_status = "NO_OPPORTUNITY" if state.lifecycle == "CLOSED" else "AWAITING_ANSWER"
     return CriterionReport(
         criterion_id=key, essential=criterion.essential,
-        description=criterion.description,
+        description=cache_load_wording(criterion.description, state.objective.jd_evidence_spans),
         assessment=assessment,
         follow_up_status=follow_up_status,
         hinted=key in state.hinted_criteria,
@@ -137,7 +138,7 @@ def objective_report(
     ]))
     criteria_reports = [criterion_report(state, c, active_policy) for c in obj.criteria]
     return ObjectiveReport(
-        objective_id=obj.objective_id, skill_id=obj.skill_id, claim=obj.claim,
+        objective_id=obj.objective_id, skill_id=obj.skill_id, claim=cache_load_wording(obj.claim, obj.jd_evidence_spans),
         jd_evidence_spans=obj.jd_evidence_spans,
         target_depth=obj.target_depth,
         importance_weight=weight,
@@ -335,6 +336,8 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "company": opening.company.strip() if opening else "",
         "termination_reason": snapshot.termination_reason,
         "turns_answered": len(snapshot.turns),
+        "objectives_in_blueprint": len(snapshot.objectives),
+        "objectives_sampled": len(reports),
         "report_scope": "Assess only what each question elicited. State untested parts as unverified, never as "
                         "weaknesses. Candidate assertions are not technical facts. SELECT * alone does not "
                         "determine an access plan.",

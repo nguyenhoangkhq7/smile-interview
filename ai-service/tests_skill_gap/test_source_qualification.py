@@ -12,6 +12,17 @@ from skill_gap.services.jd_source_coverage import optional_skill_ids, source_blo
 
 
 class SourceQualificationTest(unittest.TestCase):
+    def test_named_backend_mechanisms_keep_their_own_evidence(self):
+        clauses = ("Thiết kế idempotency cho API.\nDuy trì cache Redis với TTL và invalidation.\n"
+                   "Thử partition key và commit offset trong Kafka lab.")
+        for side, header in (("JD", "TRÁCH NHIỆM"), ("CV", "DỰ ÁN")):
+            with self.subTest(side=side):
+                text = f"{header}\n{clauses}"
+                found = {s.skill_id: s for s in recover_engineering_competencies([], text, side)}
+                for key in ("ttl", "invalidation", "idempotency", "partition-key", "commit-offset"):
+                    evidence = found[key].evidences[0]
+                    self.assertEqual(text[evidence.start:evidence.end], evidence.sentence)
+
     def test_workshop_is_partial_and_a_measured_query_improvement_has_direct_evidence(self):
         cv = ("Experience\n- Reduced p95 query time from 2.4 seconds to 610 ms using EXPLAIN ANALYZE.\n"
               "- Built a nightly batch job that loaded events from storage into the database.\n"

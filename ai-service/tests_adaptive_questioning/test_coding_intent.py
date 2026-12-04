@@ -27,6 +27,9 @@ from test_evidence_workflow import setup, skill, skill_with_task
     ("Develop reusable Terraform modules", True),
     ("Experience developing native iOS applications using Swift", True),
     ("Write SQL queries for monthly totals", True),
+    ("Có thể triển khai bài coding Python ngắn trong vòng kỹ thuật.", True),
+    ("Có thể có bài SQL trên dữ liệu đơn hàng.", True),
+    ("Không yêu cầu bài coding Python trong vòng kỹ thuật.", False),
 ])
 def test_authoring_requires_a_code_deliverable(description, expected):
     assert requests_code(description) is expected

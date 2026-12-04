@@ -4,9 +4,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { historyService, SessionHistoryItem } from '@/services/historyService';
-import { AnswerRequest, ClarifyKind, CodingLanguage, ConversationAction, ConversationRequest, EvidenceSession, InterviewStartConfig, NextQuestionRequest, conversationPhase, evidenceInterview, interviewError } from '@/services/evidenceInterview';
+import { AnswerRequest, CandidateInputResult, CandidateIntent, CandidateIntentRequest, ClarifyKind, ClarifyRequest, CodingLanguage, ConversationAction, ConversationRequest, EvidenceSession, InterviewStartConfig, NextQuestionRequest, conversationPhase, evidenceInterview, inputNotices, interviewError, isCodeTurn } from '@/services/evidenceInterview';
 
 const EXPIRY_RETRY_DELAY_MS = 5000;
+
+function intentRequest(session: EvidenceSession | null, response: string, code?: string): CandidateIntentRequest | null {
+  const pending = session?.pending_turn;
+  if (!session || !pending || session.is_finished || session.submission || !response.trim()) return null;
+  return {
+    turn_id: pending.turn_id,
+    expected_state_version: session.state_version,
+    candidate_response: response,
+    has_submitted_code: Boolean(code?.trim() && code.trim() !== pending.coding_spec?.starter_code?.trim()),
+  };
+}
+
+function intentRequestKey(id: string, request: CandidateIntentRequest) {
+  return JSON.stringify([id, request]);
+}
 
 export function useEvidenceInterview(id: string, readOnly = false) {
   const [session, setSession] = useState<EvidenceSession | null>(null);
@@ -14,10 +29,14 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   const [loading, setLoading] = useState(true);
   const [legacy, setLegacy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [clarifying, setClarifying] = useState(false);
+  const [classifying, setClassifying] = useState(false);
   const [error, setError] = useState('');
   const [answer, setAnswer] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
   const retry = useRef<AnswerRequest | null>(null);
+  const clarificationRetry = useRef<ClarifyRequest | null>(null);
+  const prefetchedIntent = useRef<{ key: string; result: Promise<CandidateIntent>; signal: AbortSignal } | null>(null);
   const stopRequest = useRef<{ id: string; version: number } | null>(null);
   const inFlight = useRef(false);
   const conversationRetry = useRef<ConversationRequest | null>(null);
@@ -98,8 +117,26 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     conversationRetry.current = null; setAnswer('');
     return next;
   }), [id, run, session]);
-  const submit = (response = answer, code?: string) => conversationPhase(session) === 'SELF_INTRODUCTION'
-    ? converse('SUBMIT_INTRODUCTION', response) : run(async () => {
+  const requestClarification = useCallback(async (kind: ClarifyKind, candidateQuestion = '') => {
+    if (!session?.pending_turn) throw new Error('Không có câu hỏi đang mở để làm rõ.');
+    const { turn_id } = session.pending_turn;
+    const candidate_question = candidateQuestion.trim();
+    const expected_state_version = session.state_version;
+    const previous = clarificationRetry.current;
+    if (previous?.turn_id !== turn_id || previous.expected_state_version !== expected_state_version
+        || previous.kind !== kind || previous.candidate_question !== candidate_question) {
+      clarificationRetry.current = { request_id: crypto.randomUUID(), turn_id, expected_state_version, kind, candidate_question };
+    }
+    setClarifying(true);
+    try {
+      const next = await evidenceInterview.clarify(id, clarificationRetry.current!);
+      clarificationRetry.current = null;
+      return next;
+    } finally { setClarifying(false); }
+  }, [id, session]);
+  const clarify = (kind: ClarifyKind, question = '') => run(() => requestClarification(kind, question));
+
+  const submitAnswer = async (response: string, code?: string) => {
     const turnId = session?.pending_turn?.turn_id || (session?.submission?.status === 'FAILED' && session.submission.turn_id);
     if (!session || !turnId || (!response.trim() && !code?.trim())) throw new Error('Hãy nhập câu trả lời.');
     const previous = retry.current;
@@ -127,7 +164,62 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     }
     retry.current = null; setAnswer('');
     return next;
-  });
+  };
+
+  const prefetchCandidateIntent = (response: string, signal: AbortSignal) => {
+    if (inFlight.current || signal.aborted || conversationPhase(session) !== 'INTERVIEW') return;
+    const request = intentRequest(session, response);
+    if (!request) return;
+    const result = evidenceInterview.candidateIntent(id, request, signal);
+    prefetchedIntent.current = { key: intentRequestKey(id, request), result, signal };
+    // Surface failures through the normal submit handler if the candidate sends this draft.
+    void result.catch(() => {});
+    signal.addEventListener('abort', () => {
+      if (prefetchedIntent.current?.signal === signal) prefetchedIntent.current = null;
+    }, { once: true });
+  };
+
+  const classify = async (request: CandidateIntentRequest, code?: string) => {
+    const { turn_id, expected_state_version, candidate_response } = request;
+    const previousClarification = clarificationRetry.current;
+    if (previousClarification?.turn_id === turn_id && previousClarification.expected_state_version === expected_state_version
+        && previousClarification.kind === 'CLARIFY_PROMPT' && previousClarification.candidate_question === candidate_response.trim()) {
+      return 'CLARIFICATION';
+    }
+    const previousAnswer = retry.current;
+    if (previousAnswer?.turn_id === turn_id && previousAnswer.expected_state_version === expected_state_version
+        && previousAnswer.candidate_response === candidate_response && previousAnswer.submitted_code === code) {
+      return 'ANSWER';
+    }
+    setClassifying(true);
+    try {
+      const prefetched = prefetchedIntent.current;
+      prefetchedIntent.current = null;
+      return await (prefetched && !prefetched.signal.aborted && prefetched.key === intentRequestKey(id, request)
+        ? prefetched.result : evidenceInterview.candidateIntent(id, request));
+    } finally { setClassifying(false); }
+  };
+
+  const submit = async (response = answer, code?: string, automatic = false): Promise<CandidateInputResult | null | undefined> => {
+    if (conversationPhase(session) === 'SELF_INTRODUCTION') {
+      const opening = await converse('SUBMIT_INTRODUCTION', response);
+      return opening ? { session: opening } : opening;
+    }
+    let intent: CandidateIntent | undefined;
+    const next = await run(async () => {
+      const request = intentRequest(session, response, code);
+      if (!session || !request) return submitAnswer(response, code);
+      intent = await classify(request, code);
+      if (intent === 'ANSWER') {
+        return automatic && isCodeTurn(session.pending_turn) ? session : submitAnswer(response, code);
+      }
+      const updated = intent === 'CLARIFICATION' ? await requestClarification('CLARIFY_PROMPT', response) : session;
+      if (intent === 'OFF_TOPIC' || intent === 'UNCERTAIN') toast.info(inputNotices[intent]);
+      if (intent !== 'UNCERTAIN') setAnswer(draft => draft.trim() === response.trim() ? '' : draft);
+      return updated;
+    });
+    return next ? { session: next, intent } : next;
+  };
 
   const loadNextQuestion = useCallback((codingLanguage?: CodingLanguage) => run(async () => {
     if (!session?.awaiting_question) throw new Error('Phiên không có câu hỏi đang chờ.');
@@ -213,16 +305,6 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     };
   }, [session, stop, converse, readOnly]);
 
-  const clarify = useCallback((kind: ClarifyKind, candidateQuestion = '') => run(async () => {
-    if (!session?.pending_turn) throw new Error('Không có câu hỏi đang mở để làm rõ.');
-    return evidenceInterview.clarify(id, {
-      request_id: crypto.randomUUID(),
-      turn_id: session.pending_turn.turn_id,
-      expected_state_version: session.state_version,
-      kind,
-      candidate_question: candidateQuestion.trim(),
-    });
-  }), [id, run, session]);
-
-  return { session, metadata, loading, legacy, busy, error, answer, setAnswer, secondsLeft, reload, start, submit, stop, converse, clarify, loadNextQuestion };
+  const submitInability = () => run(() => submitAnswer('Em chưa làm được.'));
+  return { session, metadata, loading, legacy, busy, clarifying, classifying, error, answer, setAnswer, secondsLeft, reload, start, submit, submitInability, stop, converse, clarify, loadNextQuestion, prefetchCandidateIntent };
 }

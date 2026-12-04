@@ -162,6 +162,7 @@ export class SimliAvatar {
     const cancelled = () => this.closed || !this.connected || signal.aborted || epoch !== this.epoch;
     const starts = this.speechStarts;
     let lastSentAt = performance.now();
+    let playbackStartedAt: number | null = null;
     let duration = 0;
     const queue = new PcmByteQueue();
     let streamDone = false;
@@ -202,7 +203,6 @@ export class SimliAvatar {
     try {
       let minRequired = response.headers.get('X-Audio-Cached') === 'hit'
         ? CACHED_PREBUFFER_BYTES : INITIAL_PREBUFFER_BYTES;
-      let playbackStartedAt: number | null = null;
       let notifiedStart = false;
       while (!cancelled()) {
         if (streamError) throw streamError;
@@ -252,13 +252,26 @@ export class SimliAvatar {
       await pump.catch(() => {});
     }
     if (waitForPlayback && !cancelled()) {
-      const timeoutAt = performance.now() + Math.max(15000, duration + 10000);
+      const sentDoneAt = performance.now();
+      const remainingMs = playbackStartedAt !== null
+        ? Math.max(0, duration - (sentDoneAt - playbackStartedAt))
+        : duration;
+      // Trailing TTS silence can trigger Simli's 'silent' event slightly before our final packet is sent.
+      const trailingSilentDoneAt = sentDoneAt + remainingMs + 400;
+      // If the WebRTC avatar stays healthy but Simli's signaling never emits a final 'silent' event,
+      // finish cleanly after the buffered audio drains instead of killing the live avatar connection.
+      const drainFallbackAt = sentDoneAt + Math.max(1500, remainingMs + 2500);
       while (!cancelled()) {
+        const now = performance.now();
         if (this.speechStarts > starts && !this.speakingNow && this.lastSilentAt >= lastSentAt
-            && performance.now() - this.lastSilentAt >= 300) return;
-        if (performance.now() >= timeoutAt) {
-          this.connectionLost();
-          throw new Error('Chưa xác nhận được avatar đã đọc xong.');
+            && now - this.lastSilentAt >= 300) return;
+        if (this.speechStarts > starts && !this.speakingNow && now >= trailingSilentDoneAt) return;
+        if (now >= drainFallbackAt) {
+          if (this.speakingNow) {
+            this.speakingNow = false;
+            this.playing(false);
+          }
+          return;
         }
         await new Promise(resolve => setTimeout(resolve, 30));
       }

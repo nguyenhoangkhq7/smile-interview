@@ -163,6 +163,10 @@ async def transcribe_audio(client, base_url, auth, cfg, payload, check_provider)
         text = _chat_transcript(response.json())
     else:
         check_provider(response)
-        text = _transcript_text(response.json())
+        data = response.json()
+        if isinstance(data, dict) and isinstance(data.get("text"), str) and not data["text"].strip():
+            if not _has_audio_energy(payload.audio):
+                raise QuietRecording
+        text = _transcript_text(data)
     log.info("STT request: model=%s elapsed_ms=%d", model, (time.perf_counter() - started) * 1000)
     return {"text": text, "phase": payload.phase, "review_required": False, "verification": "not_requested"}

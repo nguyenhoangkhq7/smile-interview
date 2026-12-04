@@ -117,6 +117,12 @@ public final class EvidenceDtos {
             @JsonProperty("request_id") @NotNull UUID requestId,
             @jakarta.validation.Valid @NotNull RunCode execution) {}
 
+    public record CandidateIntent(
+            @JsonProperty("turn_id") @NotBlank String turnId,
+            @JsonProperty("expected_state_version") @Min(1) long expectedVersion,
+            @JsonProperty("candidate_response") @NotBlank @Size(max = 50000) String response,
+            @JsonProperty("has_submitted_code") boolean hasSubmittedCode) {}
+
     public record Clarify(
             @JsonProperty("request_id") @NotNull UUID requestId,
             @JsonProperty("turn_id") @NotBlank String turnId,

@@ -139,3 +139,11 @@ def test_vocabulary_is_bounded_and_does_not_activate_unrelated_families():
     terms = vocabulary(["Java", "java", *[f"term{i}" for i in range(100)]], "")
     assert len(terms) == 80
     assert terms.count("Java") == 1
+
+
+@pytest.mark.parametrize("amplitude", [0, 50])
+def test_quiet_audio_returning_empty_transcript_is_classified_as_quiet_422(client, monkeypatch, amplitude):
+    provider(monkeypatch, lambda _: httpx.Response(200, json={"text": ""}))
+    response = client.post("/api/v2/voice/transcribe", json={"audio": recording(amplitude)})
+    assert response.status_code == 422
+    assert "Âm thanh quá nhỏ" in response.json()["detail"]

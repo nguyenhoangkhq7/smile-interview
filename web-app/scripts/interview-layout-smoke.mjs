@@ -33,6 +33,7 @@ try {
       'access-control-allow-origin': base, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
     if (url.pathname === `/api/v1/sessions/${id}`) return send({ id, status: 'In progress', roleTitle: 'Backend', turns: [] });
+    if (url.pathname.endsWith('/candidate-intent')) return send({ intent: 'ANSWER' });
     if (url.pathname.endsWith('/respond')) {
       const answer = JSON.parse(request.postData());
       session = { ...session, state_version: session.state_version + 1,

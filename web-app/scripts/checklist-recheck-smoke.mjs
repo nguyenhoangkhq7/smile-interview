@@ -76,6 +76,7 @@ try {
         if (failRecognition) { failRecognition = false; return send({ message: 'Nhận diện lỗi thử nghiệm' }, 503); }
         return send({ text: spoken, phase: 'final', review_required: false, verification: 'agreed' });
       }
+      if (path.endsWith('/candidate-intent')) return send({ intent: 'ANSWER' });
       if (path.endsWith('/respond')) {
         const body = JSON.parse(request.postData());
         writes.push(body);

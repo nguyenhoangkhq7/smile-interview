@@ -89,6 +89,7 @@ def test_clarify_closes_only_after_both_grounded_parts_are_proven(setup, monkeyp
 
     complete = answer(engine, partial.snapshot, FIX)
     assert calls[1]["prior_demonstrated_requirements"] == [1]
+    assert complete.snapshot.turns[-1].judgment.requirement_checks[0].status == "NOT_ASKED"
     assert complete.snapshot.turns[-1].judgment.observations[0].performance == "AT_TARGET"
     assert complete.snapshot.is_finished
     assert len(calls) == 2

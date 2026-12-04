@@ -90,6 +90,7 @@ JD_SECTION_ALIASES = {
     "job description": "responsibilities",
     "mô tả công việc": "responsibilities",
     "trách nhiệm công việc": "responsibilities",
+    "trách nhiệm": "responsibilities",
     "trách nhiệm chính": "responsibilities",
     # requirements/qualifications/must have -> "requirements"
     "requirements": "requirements",

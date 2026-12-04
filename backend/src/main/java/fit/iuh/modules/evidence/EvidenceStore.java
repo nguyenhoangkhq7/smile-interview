@@ -92,6 +92,7 @@ public class EvidenceStore {
         if (visible.path("is_finished").asBoolean() || !answer.turnId().equals(turn.path("turn_id").asText()))
             throw conflict("Câu hỏi này đã kết thúc.");
         JsonNode previous = visible.path("submission");
+        JsonNode visiblePending = visible.path("pending_turn");
         if ("FAILED".equals(previous.path("status").asText())) {
             if (!answer.response().equals(previous.path("candidate_response").asText())
                     || !Objects.equals(answer.code(), previous.path("submitted_code").asText(null)))
@@ -102,10 +103,17 @@ public class EvidenceStore {
         if (!receivedAt.isBefore(deadline)) throw conflict("Đã hết thời gian nộp bài.");
         validateAnswer(snapshot, turn, answer);
         long version = session.getStateVersion() + 1;
+        JsonNode turnPreview = visiblePending.isObject() ? visiblePending.deepCopy() : previous.path("turn").deepCopy();
         ObjectNode submission = visible.putObject("submission");
         submission.put("turn_id", answer.turnId()).put("candidate_response", answer.response())
                 .put("received_at", receivedAt.toString()).put("status", "QUEUED");
         if (answer.code() != null) submission.put("submitted_code", answer.code());
+        if (turnPreview.isObject()) {
+            ObjectNode preservedTurn = submission.putObject("turn");
+            for (String field : List.of("turn_id", "objective_id", "mode", "question", "introduction", "clarifications")) {
+                if (turnPreview.hasNonNull(field)) preservedTurn.set(field, turnPreview.get(field).deepCopy());
+            }
+        }
         visible.putNull("pending_turn").put("state_version", version);
         visible.put("paused_remaining_seconds", Duration.between(receivedAt, deadline).toNanos() / 1e9);
         snapshot.put("state_version", version).set("paused_remaining_seconds", visible.path("paused_remaining_seconds"));
@@ -147,6 +155,7 @@ public class EvidenceStore {
             JsonNode submission = json.read(session.getPublicJson()).path("submission");
             ObjectNode payload = (ObjectNode) submission.deepCopy();
             payload.remove("status");
+            payload.remove("turn");
             payload.set("snapshot", json.read(session.getSnapshotJson()));
             payload.put("expected_state_version", session.getStateVersion()).put("defer_question", true);
             session.setGradingAttempt(session.getGradingAttempt() + 1);
