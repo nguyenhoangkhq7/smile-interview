@@ -23,6 +23,17 @@ import java.util.*;
 public class AiPolicyConfigService {
     private static final String SECRETS = "smile-ai-db-credentials-v1";
     private static final String TRANSPORT = "smile-ai-runtime-response-v1";
+    private static final Set<String> HEYGEN_VOICES = Set.of(
+            "nadine", "tabitha", "bram", "gareth", "noelle",
+            "meredith", "sabrina", "lucian", "weston", "vincent"
+    );
+    private static final Set<String> GEMINI_VOICES = Set.of(
+            "zephyr", "puck", "charon", "kore", "fenrir", "leda", "orus", "aoede",
+            "callirrhoe", "autonoe", "enceladus", "iapetus", "umbriel", "algieba",
+            "despina", "erinome", "algenib", "rasalgethi", "laomedeia", "achernar",
+            "alnilam", "schedar", "gacrux", "pulcherrima", "achird", "zubenelgenubi",
+            "vindemiatrix", "sadachbia", "sadaltager", "sulafat"
+    );
     private final AiPolicyRepository repository;
     private final ObjectMapper json;
     private final AiRuntimeKey key;
@@ -128,9 +139,31 @@ public class AiPolicyConfigService {
         if (!Set.of(16000, 22050, 24000, 44100, 48000).contains(models.ttsSampleRate())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tần số lấy mẫu TTS không được hỗ trợ.");
         }
-        if (models.ttsModel().replaceFirst("^openrouter/", "").startsWith("heygen/")
+        String normalizedTtsModel = models.ttsModel().replaceFirst("^openrouter/", "");
+        String voiceTrimmed = models.ttsVoice().trim();
+        String voiceLower = voiceTrimmed.toLowerCase(Locale.ROOT);
+        if (normalizedTtsModel.startsWith("heygen/")
                 && (!"pcm".equals(models.ttsFormat()) || models.ttsSampleRate() != 44100)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "HeyGen cần PCM ở tần số 44100 Hz.");
+        }
+        if (normalizedTtsModel.startsWith("google/")) {
+            if (HEYGEN_VOICES.contains(voiceLower)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Giọng đọc '" + voiceTrimmed + "' thuộc HeyGen, không dùng được cho Google Gemini TTS (gợi ý: Kore, Aoede, Zephyr).");
+            }
+            if (voiceLower.startsWith("qwen-") || voiceLower.startsWith("long") || voiceLower.startsWith("loong") || voiceLower.contains("_v3")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Giọng đọc '" + voiceTrimmed + "' thuộc Qwen TTS, không dùng được cho Google Gemini TTS (gợi ý: Kore, Aoede, Zephyr).");
+            }
+            if ("pcm".equals(models.ttsFormat()) && models.ttsSampleRate() != 24000) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google Gemini TTS định dạng PCM cần tần số 24000 Hz.");
+            }
+        }
+        if (normalizedTtsModel.startsWith("qwen/")) {
+            if (GEMINI_VOICES.contains(voiceLower) || HEYGEN_VOICES.contains(voiceLower)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Giọng đọc '" + voiceTrimmed + "' không thuộc Qwen TTS (gợi ý: qwen-audio-3.1-tts-flash-may_vi hoặc longanhuan_v3.1).");
+            }
         }
         if (policy.voiceEnabled() && policy.simliAvatarEnabled() && !"pcm".equals(models.ttsFormat())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Simli cần định dạng giọng đọc PCM.");

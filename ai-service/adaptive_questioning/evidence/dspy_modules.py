@@ -558,11 +558,14 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "interaction_mode": data.get("interaction_mode", "TEXT"),
         "session_purpose": data.get("session_purpose"),
         "feedback_guidance": (
-            "For feedback use one neutral Vietnamese statement acknowledging a detail explicitly stated "
-            "by the candidate (for example, 'Mình ghi nhận bạn đã đề cập đến khả năng bảo trì.'). "
-            "Keep evaluation, gaps, and advice out of feedback. Do not ask a question or tell the candidate "
-            "what to explain next, even without a question mark. If there is no specific detail to acknowledge, "
-            "return an empty string. Put a follow-up question only in clarification_draft when requested."
+            "For feedback write 1–2 natural, warm, conversational Vietnamese sentences acknowledging concrete "
+            "points explicitly stated by the candidate (for example, 'Cách bạn dùng transaction và khóa dòng "
+            "để tránh bán vượt tồn kho nghe rất rõ ràng.' or 'Hướng bạn tách cache theo tầng khá hợp lý trong "
+            "ngữ cảnh tải cao.'). Vary your wording naturally across turns and avoid stiff boilerplate like "
+            "'Cảm ơn bạn, mình đã ghi nhận câu trả lời.' or 'Mình ghi nhận bạn đã đề cập...'. "
+            "Keep scores, pass/fail, rubric jargon, and solution hints out of feedback. Do not ask a question "
+            "or tell the candidate what to explain next, even without a question mark. If there is no specific "
+            "detail to acknowledge, return an empty string. Put a follow-up question only in clarification_draft when requested."
             if data.get("session_purpose") != "PRACTICE" else None
         ),
         "action": turn.get("action", "INITIAL"),
@@ -577,6 +580,7 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
         "required_answer_checks": None if data.get("assess_single_anchor") else requirements,
         "active_anchor": requirements[0]["check"] if requirements and data.get("assess_single_anchor") else None,
         "previously_demonstrated": data.get("prior_demonstrated_requirements"),
+        "clarification_requirement_id": turn.get("clarification_requirement_id"),
         "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
     candidate_answer = _dump(_compact_candidate_answer(turn, data))
@@ -828,6 +832,8 @@ class ReflectiveJudgeModule(dspy.Module):
             ).append_instructions(
                 "Return requirement_checks as a separate top-level output with exactly one item for every ID in "
                 "turn_context.required_answer_checks. Grade the actual question at its current depth. "
+                "When clarification_requirement_id is set, this question asks only for that check. "
+                "Other checks are NOT_ASKED unless volunteered. Do not describe them as omissions in the rationale. "
                 "For ASK_EASIER or its CLARIFY, the harder target is only context; a correct prerequisite is "
                 "PRESENT without answering the harder task. Compare EACH stored check with the actual "
                 "candidate-facing question. Mark NOT_ASKED with no quote if the check adds an unrequested "
@@ -839,7 +845,9 @@ class ReflectiveJudgeModule(dspy.Module):
                 "wording or a minor terminology slip when the explanation demonstrates the concept. Preserve "
                 "every independently correct point even when another part is wrong. A correct filter in an "
                 "invalid query earns the filter check only. A benefit may be clearly implied. "
-                "PRESENT requires the actual requested decision, "
+                "A mentioned step whose justification makes a material false claim about the requested result "
+                "is INCORRECT for that justification. If your rationale identifies such an error, never mark "
+                "all applicable checks PRESENT. PRESENT requires the correct requested decision, "
                 "explanation, implementation or correction. For each PRESENT or INCORRECT, cite the actual "
                 "words or the corresponding numbered line range of this answer; use original spelling and punctuation. "
                 "A partial answer, a missing fix, a named technique without its requested mechanism, or "

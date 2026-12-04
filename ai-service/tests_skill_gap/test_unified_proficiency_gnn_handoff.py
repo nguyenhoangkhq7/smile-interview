@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from app.analysis_progress import Phase, Step, report_async_step
 from main import create_app
+from matching_cv.app.api.v1.endpoints.unified import clear_matching_checkpoints
 from matching_cv.app.container import MatchedDocuments
 from matching_cv.app.core.config import settings as matching_settings
 from matching_cv.app.schemas.module1 import Module1Output
@@ -32,6 +33,7 @@ from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 @pytest.mark.parametrize("score_mode", ["skill_gap_readiness", "gnn"])
 @pytest.mark.parametrize("stream", [False, True])
 def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, score_mode, stream):
+    clear_matching_checkpoints()
     captured: dict[str, object] = {}
 
     def fail_if_backward_injection_called(*args, **kwargs):

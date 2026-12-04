@@ -12,14 +12,15 @@ from app.provider_routing import ProviderUnavailable, interview_backup
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
 from .code_runner import CodeRunnerError, PreviewJob
 from .models import (
-    Blueprint, BlueprintRequest, ClarifyRequest, ConversationRequest, NextQuestionRequest, RunCodeRequest,
+    Blueprint, BlueprintRequest, CandidateIntentRequest, CandidateIntentResult, ClarifyRequest,
+    ConversationRequest, NextQuestionRequest, RunCodeRequest,
     RunCodePreviewRequest, RunCodePreviewStatusRequest, RunCodeResponse, Snapshot, StartRequest,
     TransitionRequest, TransitionResult,
 )
 from .provider import DSPyAssessmentProvider
 from .policy_config import configured_policy
 from .workflow import EvidenceWorkflow
-from .errors import JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError
+from .errors import BlueprintUnavailableError, JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError
 from .telemetry import event, session_id
 from .preparation_cache import PreparationCache
 
@@ -88,7 +89,8 @@ def execute(operation, payload):
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
               elapsed_seconds=round(monotonic() - started, 2))
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    except (JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError, ProviderUnavailable) as exc:
+    except (BlueprintUnavailableError, JudgmentUnavailableError, QuestionUnavailableError,
+            ProviderUnavailableError, ProviderUnavailable) as exc:
         error_code = getattr(exc, "error_code", None) or getattr(exc, "code", "AI_UPSTREAM_TRANSIENT")
         event("request.failed", operation=operation.__name__, error_type=type(exc).__name__,
               error_code=error_code, elapsed_seconds=round(monotonic() - started, 2))
@@ -153,3 +155,8 @@ def code_preview_status(payload: RunCodePreviewStatusRequest, request: Request):
 @router.post("/clarify", response_model=TransitionResult)
 def clarify(payload: ClarifyRequest, request: Request):
     return execute(workflow(request).clarify, payload)
+
+
+@router.post("/candidate-intent", response_model=CandidateIntentResult)
+def candidate_intent(payload: CandidateIntentRequest, request: Request):
+    return execute(workflow(request).candidate_intent, payload)

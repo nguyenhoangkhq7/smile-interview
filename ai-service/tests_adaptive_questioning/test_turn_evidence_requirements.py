@@ -21,6 +21,41 @@ def check(index, status, excerpt=""):
     return RequirementCheck(requirement_id=index, status=status, response_excerpt=excerpt)
 
 
+def test_wrong_statistical_claim_is_not_promoted_by_all_present_checks(setup, monkeypatch):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    snapshot = start(engine, max_questions=1).snapshot
+    snapshot.pending_turn.evidence_requirements = freeze_requirements(["Giải thích tác động của dữ liệu thiếu."])
+    wrong = "Thay mọi NA bằng 0 luôn cho tỷ lệ không lệch."
+    original = provider.judge
+    def judge(context):
+        result = original(context)
+        retry = "validation_error" in json.loads(context)
+        result.requirement_checks = [check(1, "INCORRECT" if retry else "PRESENT", wrong)]
+        return result
+    monkeypatch.setattr(provider, "judge", judge)
+    judged = answer(engine, snapshot, wrong).snapshot.turns[-1].judgment
+    assert judged.observations[0].performance == "BELOW"
+    assert judged.requirement_checks[0].status == "INCORRECT"
+
+
+def test_technical_verifier_checks_a_proposed_pass_against_the_original_passage():
+    wrong = "Mọi giá trị thiếu đều bằng 0 nên không có sai lệch."
+    lm = dspy.utils.DummyLM([{"reasoning": "Có đề xuất xử lý.", "assessment": {"observations": [{
+        "criterion_id": "r:1", "observation": "SUPPORTS", "performance": "AT_TARGET",
+        "rationale": "Có mô tả cách thay thế.", "response_excerpt": wrong,
+    }]}, "requirement_checks": [check(1, "PRESENT", wrong).model_dump()]},
+        {"checks": [{"requirement_id": 1, "status": "INCORRECT", "passage": 1}],
+         "rationale": "Chưa xác minh ý nghĩa của giá trị thiếu nên không thể khẳng định như vậy."}])
+    lm.adapter = dspy.JSONAdapter()
+    result = DSPyAssessmentProvider(lm=lm).judge(json.dumps({
+        "turn": {"mode": "TECHNICAL_EXPLANATION", "question": {"text": "Vì sao thay dữ liệu thiếu bằng 0?"}, "answer": wrong},
+        "assessment_requirements": [{"requirement_id": 1, "check": "Giải thích tác động lên tỷ lệ."}],
+    }))
+    assert result.observations[0].performance == "BELOW"
+    assert result.requirement_checks == [check(1, "INCORRECT", wrong)]
+
+
 def test_clarify_closes_only_after_both_grounded_parts_are_proven(setup, monkeypatch):
     provider, engine, _ = setup
     calls = []
@@ -54,6 +89,7 @@ def test_clarify_closes_only_after_both_grounded_parts_are_proven(setup, monkeyp
 
     complete = answer(engine, partial.snapshot, FIX)
     assert calls[1]["prior_demonstrated_requirements"] == [1]
+    assert complete.snapshot.turns[-1].judgment.requirement_checks[0].status == "NOT_ASKED"
     assert complete.snapshot.turns[-1].judgment.observations[0].performance == "AT_TARGET"
     assert complete.snapshot.is_finished
     assert len(calls) == 2

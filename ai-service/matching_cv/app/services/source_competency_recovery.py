@@ -43,6 +43,11 @@ _DEPLOYED_MODEL = (
     r"(?:\s*\([^()\n]{0,48}\))?\s+(?:to|in|into)\s+production"
 )
 _RULES = (
+    _rule("ttl", r"ttl|time[ -]to[ -]live", r"thêm|dùng|duy trì|cache|set|configure|configured"),
+    _rule("invalidation", r"(?:cache )?invalidation", r"cache|chuyển|duy trì|implement|implemented"),
+    _rule("idempotency", r"idempotency", rf"{_BUILD}|thêm|thiết kế|sử dụng"),
+    _rule("partition-key", r"partition keys?", rf"{_BUILD}|thử|thiết kế|kafka"),
+    _rule("commit-offset", r"commit offsets?", r"thử|xử lý|kafka|consumer"),
     _rule("data-structures", r"data structures?|cấu trúc dữ liệu", _BUILD),
     _rule("algorithms", r"algorithms?|thuật toán|giải thuật", _BUILD),
     _rule("document-databases", r"document[- ](?:oriented )?databases?|cơ sở dữ liệu hướng tài liệu", _BUILD),

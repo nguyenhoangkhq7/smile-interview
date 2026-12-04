@@ -93,6 +93,7 @@ public class EvidenceInputs {
         var jd = DocumentText.from(jdText);
         var sources = JsonNodeFactory.instance.objectNode();
         if (cvText != null && !cvText.isBlank()) sources.put("cv_document", cvText);
+        if (jdText != null && !jdText.isBlank()) sources.put("jd_document", jdText);
         var cvSources = sources.putObject("cv");
         var jdSources = sources.putObject("jd");
         for (JsonNode skill : skills) {

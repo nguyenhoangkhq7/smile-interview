@@ -1,16 +1,51 @@
 """Feedback precedes the next task without changing the assessed question."""
 import json
 
+import dspy
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.conversation import ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH
+from adaptive_questioning.evidence.conversation import (
+    ACKNOWLEDGMENT,
+    MAX_FEEDBACK_LENGTH,
+    format_candidate_feedback,
+    strip_feedback_prefix,
+)
 from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
 from adaptive_questioning.evidence.models import Action, Question, Snapshot
 from adaptive_questioning.evidence.reporting import public_session
 from adaptive_questioning.evidence.question_validation import question_errors
+from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.routes import router
+from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from test_evidence_workflow import setup, start, answer, skill
 
 FEEDBACK = "Bạn đã đề cập việc kiểm tra kế hoạch thực thi."
+
+
+@pytest.mark.parametrize("intent,message", [
+    ("CLARIFICATION", "Dạ mảng có trùng giá trị không ạ"),
+    ("ANSWER", "Em sẽ lọc các phần tử trùng bằng một tập hợp."),
+    ("OFF_TOPIC", "Cho em hỏi bây giờ mấy giờ rồi?"),
+    ("UNCERTAIN", "Đoạn đó ấy ạ"),
+])
+def test_candidate_intent_uses_structured_llm_with_the_visible_context(intent, message):
+    question = "Viết hàm loại bỏ giá trị trùng lặp trong mảng."
+    lm = dspy.utils.DummyLM([{"intent": intent}])
+    lm.adapter = dspy.JSONAdapter()
+    app = FastAPI()
+    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm))
+    app.include_router(router)
+    with TestClient(app) as client:
+        result = client.post("/api/v2/interview/candidate-intent", json={
+            "session_id": "s", "question": question, "candidate_response": message,
+            "clarifications": [{"kind": "CLARIFY_PROMPT", "question": "Mảng có thể rỗng không?", "answer": "Có."}],
+        })
+    assert result.status_code == 200
+    assert result.json() == {"intent": intent}
+    prompt = " ".join(item["content"] for item in lm.history[-1]["messages"])
+    assert question in prompt and message in prompt and "Mảng có thể rỗng không?" in prompt
 
 
 @pytest.mark.parametrize("response", ["tôi không biết", "Dạ, em chưa biết ạ."])
@@ -234,3 +269,15 @@ def test_practice_feedback_keeps_a_concrete_suggestion(setup, monkeypatch):
     monkeypatch.setattr(provider, "judge", judge)
     result = answer(engine, start(engine, session_purpose="PRACTICE").snapshot)
     assert result.public.turns[-1].feedback == feedback
+
+
+def test_natural_descriptive_feedback_and_strip_feedback_prefix():
+    descriptive = "Bạn trình bày khá rõ cách dùng transaction và khóa dòng để tránh bán vượt tồn kho."
+    assert format_candidate_feedback(descriptive) == descriptive
+    with_unmentioned = "Bạn đã nêu rõ cách dùng index và chưa nhắc đến chi phí khi ghi dữ liệu."
+    assert format_candidate_feedback(with_unmentioned) == with_unmentioned
+    assert strip_feedback_prefix(descriptive, descriptive) == ""
+    assert strip_feedback_prefix(
+        f"{descriptive}\n\nTiếp theo, mình chuyển sang trao đổi về SQL nhé.",
+        descriptive,
+    ) == "Tiếp theo, mình chuyển sang trao đổi về SQL nhé."

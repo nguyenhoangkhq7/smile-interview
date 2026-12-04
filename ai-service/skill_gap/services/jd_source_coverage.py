@@ -73,7 +73,10 @@ _BACKGROUND = re.compile(
 )
 RequirementKind = Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
 _OPTIONAL_PREFIX = re.compile(r"^(?:ưu tiên\b|điểm cộng\b|preferably\b|preferred\b|nice[- ]to[- ]have\b)", re.I)
-_PREFERENCE_BOUNDARY = re.compile(r"[;,]\s*(?=(?:ưu tiên|điểm cộng|preferably|preferred|nice[- ]to[- ]have)\b)", re.I)
+_REQUIREMENT_BOUNDARY = re.compile(
+    r"[;,]\s*(?=(?:ưu tiên|điểm cộng|preferably|preferred|nice[- ]to[- ]have)\b)"
+    r"|(?<=[.!?])\s+(?=(?:working knowledge|knowledge of|familiarity with)\b)", re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -131,7 +134,10 @@ def source_blocks(jd: str) -> list[SourceBlock]:
             continue
         indent = len(raw[:indentation].expandtabs())
         nested = bullet and parent_indent is not None and (indent > parent_indent or _QUALIFIER.match(body))
-        continued = not bullet and (indent > 0 or _CONTINUATION.match(body)) and not body.endswith(":")
+        # PDF extraction can left-align a wrapped bullet, including a single trailing word.
+        wraps_bullet = (parent_indent is not None and blocks and
+                        not re.search(r"[.!?:]$", blocks[-1].text) and body[0].islower())
+        continued = not bullet and (indent > 0 or _CONTINUATION.match(body) or wraps_bullet) and not body.endswith(":")
         if (blocks and blocks[-1].section == section and (nested or (
             continued and not _BLANK_LINE.search(jd[blocks[-1].start + len(blocks[-1].text):line.start()])
         ))):
@@ -146,7 +152,7 @@ def source_blocks(jd: str) -> list[SourceBlock]:
     qualified = []
     for block in blocks:
         start = 0
-        for boundary in _PREFERENCE_BOUNDARY.finditer(block.text):
+        for boundary in _REQUIREMENT_BOUNDARY.finditer(block.text):
             if boundary.start() > start:
                 qualified.append(SourceBlock(block.start + start, block.text[start:boundary.start()], block.section, block.kind))
             start = boundary.end()
@@ -197,6 +203,8 @@ def validate_source_outcomes(source: str, outcomes: list[str], *, check_action_b
                 (index < len(outcomes) - 1 and words[-1] in {"or", "hoặc"})):
             raise ValueError("Preserve alternatives in a single source outcome")
         clause = _CONJUNCTION.sub("", _BULLET.sub("", quote).strip())
+        if index and check_action_boundaries and not _introduces_action(clause) and _CAPABILITY.search(source):
+            raise ValueError("Keep the shared qualification with its coordinated objects")
         if index and check_action_boundaries and _QUALIFIER.match(clause):
             raise ValueError("Keep a qualifier with the action it constrains")
         if index and check_action_boundaries and _in_action_list(previous, previous[-1:] + gap, clause):
@@ -284,18 +292,58 @@ def _named_skills(text, catalog):
     return list(dict.fromkeys(key for _, _, key in sorted(hits)))
 
 
+_ORIGIN_TERM = r"\btải\s+(?:(?:truy vấn|đọc|ghi)\s+)?(?:xuống|lên)\s+(?:postgresql|postgres)\b"
+_ORIGIN_LOAD = re.compile(r"\b(?:đo|theo dõi|đánh giá|so sánh)\b[^.!?\n]{0,130}" + _ORIGIN_TERM, re.I)
+_CACHE_CONTEXT = re.compile(r"\b(?:redis|cache(?:-aside)?|bộ nhớ đệm)\b", re.I)
+_PACKAGE_CONTEXT = re.compile(r"\b(?:bộ cài|gói cài|tệp cài|gói phát hành|installer|checksum|sha-?256|chữ ký)\b", re.I)
+
+
+def cache_origin_load(quote: str, spans) -> bool:
+    """Resolve a measured downstream load only inside the same cache passage."""
+    if not re.search(_ORIGIN_TERM, quote, re.I) or _PACKAGE_CONTEXT.search(quote):
+        return False
+    return any(quote in line and _ORIGIN_LOAD.search(line) and _CACHE_CONTEXT.search(line) and not _PACKAGE_CONTEXT.search(line)
+               for span in spans for line in span.splitlines())
+
+
 _CAPABILITY = re.compile(r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
                          r"knowledge of|understanding of|ability to|familiarity with", re.I)
 
 
 def _task_assignments(block, review, catalog):
     named = _named_skills(block.text, catalog)
+    if review.kind == "TASK" and cache_origin_load(block.text, [block.text]):
+        # The cache is the system under test. Keep the paragraph that identifies the origin DB.
+        owner = "redis" if "redis" in named else review.skill_id
+        yield block, review.model_copy(update={"skill_id": owner})
+        return
+    label, colon, _ = block.text.partition(":")
+    label_owner = next((key for key in named if colon and _skill_key(label) in {
+        _skill_key(key), _skill_key(catalog[key]),
+    }), None)
+    if label_owner and review.kind == "TASK":
+        yield block, review.model_copy(update={"skill_id": label_owner})
+        return
+    if (review.kind == "TASK" and len(named) > 1 and re.match(
+            r"^(?:có kinh nghiệm production với|production experience with)\s+", block.text, re.I)):
+        yield block, review.model_copy(update={"skill_id": JD_DUTIES_SKILL_ID})
+        return
+    # Named tools sharing a single knowledge requirement are already present in
+    # the skill catalog. None of their names is an independent job duty.
+    if len(named) > 1 and (prefix := re.match(r"^(?:(?:working|basic|solid|strong) )?(?:knowledge of|familiarity with)\s+", block.text, re.I)):
+        aliases = {catalog[key] for key in named} | {key.replace("-", " ") for key in named}
+        name = "(?:" + "|".join(re.escape(s) for s in sorted(aliases, key=len, reverse=True)) + ")"
+        if re.fullmatch(rf"{name}(?:(?:,\s*(?:and\s+)?|\s+and\s+){name})+[.!]?", block.text[prefix.end():], re.I):
+            return
     if review.kind != "TASK":
+        tool_alternative = (re.search(r"\bor an? equivalent\b", block.text, re.I)
+                            and re.search(r"\b(?:for|to)\s+\w+", block.text, re.I))
         if not named or not (block.kind == "OPTIONAL" or
-                             (block.kind == "REQUIRED" and _CAPABILITY.search(block.text))):
+                             (block.kind == "REQUIRED" and (_CAPABILITY.search(block.text) or tool_alternative))):
             return
         review = review.model_copy(update={"kind": "TASK", "outcomes": _source_outcomes(block.text),
-                                            "skill_id": named[0]})
+                                            "skill_id": next(iter(_named_skills(re.split(r"\bor\b", block.text,
+                                                               maxsplit=1, flags=re.I)[0], catalog)), named[0])})
     primary = review.skill_id
     if primary not in catalog and named:
         primary = named[0]
@@ -307,7 +355,8 @@ def _task_assignments(block, review, catalog):
         pieces = re.split(r",\s+|\s+(?:và|and)\s+", quote, flags=re.I)
         named_parts = [(_named_skills(piece, catalog), piece) for piece in pieces]
         if (not re.search(r"\b(?:hoặc|or)\b", quote, re.I)
-                and len({keys[0] for keys, _ in named_parts if keys}) > 1):
+                and len({keys[0] for keys, _ in named_parts if keys}) > 1
+                and all(_introduces_action(piece) for keys, piece in named_parts if keys)):
             grouped = []
             start = 0
             for keys, piece in named_parts:

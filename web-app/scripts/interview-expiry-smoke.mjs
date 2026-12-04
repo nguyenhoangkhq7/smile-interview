@@ -36,6 +36,7 @@ try {
           'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
       if (request.method() === 'OPTIONS') return send(200, {});
       if (url.pathname === `/api/v1/sessions/${id}`) return send(200, { id, status: 'In progress', roleTitle: 'Test', turns: [] });
+      if (url.pathname.endsWith('/candidate-intent')) return send(200, { intent: 'ANSWER' });
       if (url.pathname.endsWith('/respond')) {
         answers.push(JSON.parse(request.postData()));
         if (scenario === 'durable-grading') {

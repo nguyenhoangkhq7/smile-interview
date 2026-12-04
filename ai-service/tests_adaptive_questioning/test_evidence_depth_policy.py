@@ -638,8 +638,10 @@ def test_complete_java_backend_intern_session_uses_followup_then_next_objective(
 def test_generator_cannot_substitute_unrelated_mode_for_jd_task(audit):
     provider, engine, _ = audit
     provider.modes = [SuitableMode(mode=Mode.DESIGN)]
-    with pytest.raises(ValueError, match="JD task intent"):
+    from adaptive_questioning.evidence.errors import BlueprintUnavailableError
+    with pytest.raises(BlueprintUnavailableError) as failure:
         start(engine, [task_skill("Diagnose slow SQL queries", "sql")])
+    assert "JD task intent" in str(failure.value.__cause__)
 
 
 def test_missing_essential_in_chosen_mode_stops_with_explicit_reason(audit):

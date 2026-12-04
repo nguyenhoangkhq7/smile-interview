@@ -86,6 +86,22 @@ def test_errors_are_actionable_and_do_not_leak_provider_body(client, monkeypatch
     assert "private-test-key" not in response.text
 
 
+def test_ack_warmup_yields_when_voice_slot_is_busy(client, monkeypatch):
+    from app.provider_routing import VOICE, _slots
+
+    provider(monkeypatch, lambda _: pytest.fail("Background ack warmup must yield when voice slot is occupied"))
+    slots = _slots(VOICE)
+    acquired = []
+    try:
+        while slots.acquire(blocking=False):
+            acquired.append(True)
+        response = client.post("/api/v2/voice/speech", json={"text": "Cảm ơn bạn đã chia sẻ.", "cache_ttl": "long"})
+        assert response.status_code == 503
+    finally:
+        for _ in acquired:
+            slots.release()
+
+
 @pytest.mark.parametrize("metadata,reason,detail", [
     ({"limit_source": "openrouter_credits"}, "openrouter_credits", "không đủ số dư"),
     ({"limit_source": "openrouter_key_limit"}, "openrouter_key_limit", "chạm hạn mức chi tiêu"),
@@ -175,6 +191,21 @@ def test_heygen_rejects_incompatible_audio_config(client, monkeypatch, audio_for
     response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
     assert response.status_code == 503
     assert "44100" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("voice,sample_rate,expected_fragment", [
+    ("nadine", "24000", "HeyGen"),
+    ("Kore", "44100", "24000"),
+])
+def test_google_tts_rejects_heygen_voice_or_mismatched_sample_rate(client, monkeypatch, voice, sample_rate, expected_fragment):
+    monkeypatch.setenv("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-tts")
+    monkeypatch.setenv("OPENROUTER_TTS_VOICE", voice)
+    monkeypatch.setenv("OPENROUTER_TTS_FORMAT", "pcm")
+    monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", sample_rate)
+    provider(monkeypatch, lambda _: pytest.fail("Incompatible Google TTS config must not reach OpenRouter"))
+    response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
+    assert response.status_code == 503
+    assert expected_fragment in response.json()["detail"]
 
 
 def test_heygen_character_limit_keeps_provider_errors_actionable(client, monkeypatch):
@@ -326,3 +357,93 @@ def test_tts_prewarm_failure_does_not_poison_foreground_speech(client, monkeypat
     assert response.status_code == 200
     assert response.content == b"\x05\x06" * 32
     assert attempts == 2
+
+
+def test_preview_stt_yields_when_voice_slot_is_busy(client, monkeypatch):
+    from app.provider_routing import VOICE, _slots
+
+    provider(monkeypatch, lambda _: pytest.fail("Preview STT must yield immediately when voice slot is occupied"))
+    voice_slots = _slots(VOICE)
+    held = []
+    try:
+        while voice_slots.acquire(blocking=False):
+            held.append(True)
+        response = client.post("/api/v2/voice/transcribe", json={"audio": recording(), "phase": "preview"})
+        assert response.status_code == 503
+    finally:
+        for _ in held:
+            voice_slots.release()
+
+
+def test_live_voice_retries_openrouter_in_flight_budget(client, monkeypatch):
+    monkeypatch.setattr(routes, "_IN_FLIGHT_RETRY_DELAYS", (0.01, 0.01))
+    attempts = {"stt": 0, "tts": 0}
+
+    def handle(request):
+        if request.url.path.endswith("/transcriptions"):
+            attempts["stt"] += 1
+            if attempts["stt"] == 1:
+                return httpx.Response(402, json={"error": {"metadata": {"reason": "in_flight_budget_exhausted"}}})
+            return httpx.Response(200, json={"text": "Xin chào."})
+        attempts["tts"] += 1
+        if attempts["tts"] == 1:
+            return httpx.Response(402, json={"error": {"metadata": {"limit_source": "openrouter_in_flight_budget"}}})
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x01\x02" * 32)
+
+    provider(monkeypatch, handle)
+    stt_resp = client.post("/api/v2/voice/transcribe", json={"audio": recording(), "phase": "final"})
+    assert stt_resp.status_code == 200
+    assert stt_resp.json()["text"] == "Xin chào."
+    assert attempts["stt"] == 2
+
+    tts_resp = client.post("/api/v2/voice/speech", json={"text": "Câu hỏi thử in_flight_budget"})
+    assert tts_resp.status_code == 200
+    assert tts_resp.content == b"\x01\x02" * 32
+    assert attempts["tts"] == 2
+
+
+@pytest.mark.parametrize("model,voice,expected", [
+    ("qwen/qwen-audio-3.1-tts-flash", "Kore", "Qwen TTS"),
+    ("qwen/qwen-audio-3.1-tts-flash", "nadine", "Qwen TTS"),
+    ("google/gemini-3.8-flash-lite-tts", "qwen-audio-3.1-tts-flash-may_vi", "Qwen TTS"),
+    ("google/gemini-3.8-flash-lite-tts", "longanhuan_v3.1", "Qwen TTS"),
+])
+def test_cross_provider_tts_voice_mismatch_rejected_before_openrouter(client, monkeypatch, model, voice, expected):
+    monkeypatch.setenv("OPENROUTER_TTS_MODEL", model)
+    monkeypatch.setenv("OPENROUTER_TTS_VOICE", voice)
+    monkeypatch.setenv("OPENROUTER_TTS_FORMAT", "pcm")
+    monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", "24000")
+    provider(monkeypatch, lambda _: pytest.fail("Mismatched provider voice must not reach OpenRouter"))
+    response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
+    assert response.status_code == 503
+    assert expected in response.json()["detail"]
+
+
+def test_foreground_tts_retries_transient_429_once(client, monkeypatch):
+    attempts = 0
+
+    def handle(request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.1", "x-openrouter-error-origin": "provider"},
+                                  json={"error": {"message": "private-test-key rate limit"}})
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x07\x08" * 32)
+
+    provider(monkeypatch, handle)
+    response = client.post("/api/v2/voice/speech", json={"text": "Kiểm tra retry 429"})
+    assert response.status_code == 200
+    assert response.content == b"\x07\x08" * 32
+    assert attempts == 2
+
+
+def test_provider_400_logs_safe_diagnostic_reason_without_leaking_secrets(client, monkeypatch, caplog):
+    provider(monkeypatch, lambda _: httpx.Response(
+        400, headers={"x-openrouter-error-origin": "provider"},
+        json={"error": {"message": "InvalidParameter private-test-key"}},
+    ))
+    failed = client.post("/api/v2/voice/speech", json={"text": "Kiểm tra log lỗi 400"})
+    assert failed.status_code == 502
+    assert "reason=invalid_parameter" in caplog.text
+    assert "private-test-key" not in caplog.text
+    assert "private-test-key" not in failed.text

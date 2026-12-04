@@ -6,7 +6,7 @@ import dspy
 from pydantic import BaseModel, ConfigDict, Field
 
 from .dspy_modules import compact_prompt_criterion
-from .excerpts import source_excerpt
+from .excerpts import contains_verbatim_excerpt, source_excerpt
 from .models import BlueprintReview, Mode
 
 
@@ -86,7 +86,10 @@ class BlueprintReviewSignature(dspy.Signature):
     For each criterion, copy a short verbatim excerpt from its JD evidence, its normalized description,
     or its verified CV excerpts when the requirement is inferred.
     Choose the words that support the action being graded; use an empty source when no excerpt supports it.
-    For inferred requirements, keep the task within the named skill. If cv_evidence_spans describes
+    For inferred requirements, coverage_ok concerns only the named skill. Other duties listed in the
+    same source sentence do not have to appear in its rubric. When jd_skill_depth is supplied, the
+    scoped JD description sets the minimum and the CV can supply an example for the question.
+    If cv_evidence_spans describes
     concrete work using that skill, prefer a criterion measuring the relevant application shown by
     the excerpt. Copy a short verbatim CV excerpt for that criterion's source and set coverage_ok=false
     if the rubric ignores suitable work in favor of an unrelated generic topic. A bare mention of
@@ -232,10 +235,11 @@ def _open_target_feedback(verdict: RequirementReview, entry: dict) -> list[str]:
     for item in verdict.criteria:
         criterion = entry["criteria"][item.criterion - 1]
         minimum.extend(_condition_issues(item, criterion))
-        grounded = item.criterion in assigned or (len(item.source) >= 3 and (
-            any(item.source in source for source in sources)
-            or any(source_excerpt(item.source, source) for source in cv_sources)
-        ))
+        grounded = (
+            item.criterion in assigned
+            or any(contains_verbatim_excerpt(item.source, source) for source in [*sources, *cv_sources])
+            or (len(item.source) >= 3 and any(source_excerpt(item.source, source) for source in cv_sources))
+        )
         if not grounded or not item.target_ok:
             source_type = "the skill description or a verified CV excerpt" if cv_sources else "a verbatim JD excerpt"
             message = item.correction if grounded and item.correction else f"Align the target evidence with {source_type}."

@@ -106,6 +106,7 @@ try {
           turns: [], pending_turn: { turn_id: `${id}-turn`, objective_id: 'objective', mode: 'DEBUGGING',
             question: 'Bạn sẽ chẩn đoán một truy vấn SQL chậm như thế nào?' }, report: { ...emptyReport } };
       }
+      if (operation === 'candidate-intent') return send({ intent: 'ANSWER' });
       if (operation === 'respond') {
         const payload = JSON.parse(request.postData());
         state.turns.push({ turn_id: state.pending_turn.turn_id, objective_id: state.pending_turn.objective_id,

@@ -106,6 +106,20 @@ def test_result_and_query_change_are_separate_tasks():
     assert single_question("Hai nhóm NULL cho kết quả gì và vì sao?")
 
 
+@pytest.mark.parametrize(("question_text", "valid"), [
+    ("Bạn sẽ cấp IAM role những quyền S3 và PostgreSQL cụ thể nào?", False),
+    ("Bạn sẽ cấp quyền PostgreSQL cụ thể nào cho job nạp dữ liệu?", False),
+    ("Job nạp dữ liệu từ S3 vào PostgreSQL. Bạn sẽ giới hạn quyền đọc theo prefix S3 như thế nào?", True),
+])
+def test_s3_access_questions_only_grade_the_scoped_resource(question_text, valid):
+    contract = {"mode": Mode.TECHNICAL_EXPLANATION, "depth": 2, "criterion_ids": ["s3:1"]}
+    ctx = {"required_question_contract": contract, "objective": {"skill_id": "s3", "criteria": [
+        {"description": "Explain how least privilege applies to the ingestion prefix."},
+    ]}}
+    question = Question(text=question_text, evidence_scope="ingestion", **contract)
+    assert (not validate_question(question, ctx).hard_errors) == valid
+
+
 @pytest.mark.parametrize("text", [
     "So sánh kết quả khi dùng `WHERE` và `HAVING` cho tổng của từng nhóm.",
     "Bạn chọn (A) lọc từng đơn, hay (B) lọc trên tổng của cả nhóm?",

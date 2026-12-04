@@ -26,6 +26,7 @@ _LIMITS = {
 _DEFAULT_CAPACITY_WAIT_SECONDS = 10.0
 CAPACITY_WAIT_SECONDS = _DEFAULT_CAPACITY_WAIT_SECONDS
 BACKGROUND_CAPACITY_WAIT_SECONDS = 30.0
+VOICE_CAPACITY_WAIT_SECONDS = 25.0
 BACKGROUND_RETRY_DELAYS_SECONDS = (1.0, 2.5)
 DEEPSEEK_FLASH_RELEASE_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 DEEPSEEK_FLASH_API_MODEL = "deepseek/deepseek-flash"
@@ -88,6 +89,8 @@ def _slot_wait_seconds(workload: str) -> float:
         return max(0.0, CAPACITY_WAIT_SECONDS)
     if workload == BACKGROUND:
         return max(0.0, float(os.getenv("AI_BACKGROUND_WAIT_SECONDS", str(BACKGROUND_CAPACITY_WAIT_SECONDS))))
+    if workload == VOICE:
+        return max(0.0, float(os.getenv("AI_VOICE_WAIT_SECONDS", str(VOICE_CAPACITY_WAIT_SECONDS))))
     return max(0.0, CAPACITY_WAIT_SECONDS)
 
 

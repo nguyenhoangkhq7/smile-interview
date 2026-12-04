@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -135,6 +136,21 @@ public class EvidenceService {
         var receivedAt = java.time.Instant.now();
         owned(sessionId, user);
         return store.acceptAnswer(sessionId, answer, receivedAt);
+    }
+
+    public JsonNode candidateIntent(UUID sessionId, User user, EvidenceDtos.CandidateIntent command) {
+        Session session = current(owned(sessionId, user), command.expectedVersion(), false);
+        var visible = json.read(session.getPublicJson());
+        var pending = visible.path("pending_turn");
+        if (visible.path("is_finished").asBoolean() || !command.turnId().equals(pending.path("turn_id").asText())
+                || !"INTERVIEW".equals(visible.path("conversation").path("phase").asText("INTERVIEW"))
+                || !Instant.parse(visible.path("deadline_at").asText()).isAfter(Instant.now())) {
+            throw EvidenceStore.conflict("Câu hỏi này không còn mở.");
+        }
+        var clarifications = pending.path("clarifications");
+        return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
+                "clarifications", clarifications.isArray() ? clarifications : List.of(),
+                "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
     }
 
     public JsonNode nextQuestion(UUID sessionId, User user, EvidenceDtos.NextQuestion command) {

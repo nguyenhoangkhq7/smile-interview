@@ -22,6 +22,7 @@ ${source}
 export { VoiceConversation };
 `));
 const settled = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+
 const accepted = (phase, text = 'Em dùng PostgreSQL.') => ({ text, phase, review_required: false,
   verification: phase === 'preview' ? 'not_requested' : 'agreed' });
 const harness = handler => {
@@ -67,6 +68,47 @@ const harness = handler => {
   h.engine.stop();
 }
 {
+  const h = harness(({ phase }) => accepted(phase, h.options.answer ? 'Sau đó em đo lại.' : 'Em xem kế hoạch truy vấn.'));
+  h.options.session = { session_id: 's', state_version: 1, pending_turn: { turn_id: 't', mode: 'DEBUGGING' } };
+  const requests = [];
+  h.options.prefetchCandidateIntent = (text, signal) => { requests.push({ text, signal }); };
+  h.engine.setAuto(true);
+  h.feed(0.5); await settled();
+  assert.equal(requests.length, 0, 'Speech in progress does not start classification');
+  h.feed(1.2, 0); await settled();
+  assert.equal(h.state.countdown, true);
+  assert.deepEqual(requests.map(item => item.text), ['Em xem kế hoạch truy vấn.']);
+  assert.equal(requests[0].signal.aborted, false, 'The final transcript is classified during the countdown');
+
+  h.feed(0.5);
+  assert.equal(requests[0].signal.aborted, true, 'Resuming speech discards the previous classification');
+  h.feed(1.2, 0); await settled();
+  assert.deepEqual(requests.map(item => item.text), ['Em xem kế hoạch truy vấn.', 'Em xem kế hoạch truy vấn. Sau đó em đo lại.']);
+  h.options.submit = async (text) => {
+    assert.equal(text, requests[1].text);
+    assert.equal(requests[1].signal.aborted, false, 'Submitting can await the matching classification');
+    return { session: h.options.session, intent: 'ANSWER' };
+  };
+  await h.engine.send(h.options.answer);
+  assert.equal(requests[1].signal.aborted, true, 'The classification request is released after use');
+  h.engine.stop();
+}
+{
+  const h = harness(({ phase }) => ({ ...accepted(phase, 'Đầu vào có thể rỗng không?'), review_required: true,
+    verification: 'disagreed', alternative_text: 'Đầu ra có thể rỗng không?' }));
+  h.options.session = { session_id: 's', state_version: 1, pending_turn: { turn_id: 't', mode: 'DEBUGGING' } };
+  const requests = [];
+  h.options.prefetchCandidateIntent = (text, signal) => { requests.push({ text, signal }); };
+  h.engine.setAuto(true);
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(requests.length, 0, 'An unresolved review blocks speculative classification');
+  h.engine.confirmReview(h.state.review.segment, true);
+  assert.equal(requests[0].text, 'Đầu ra có thể rỗng không?');
+  h.engine.cancelAutoSubmit();
+  assert.equal(requests[0].signal.aborted, true, 'Choosing to wait cancels speculative classification');
+  h.engine.stop();
+}
+{
   let fail = true;
   const h = harness(({ phase }) => { if (fail) { fail = false; throw new Error('Provider offline'); } return accepted(phase); });
   h.feed(0.5); h.feed(1.2, 0); await settled();
@@ -94,6 +136,44 @@ const harness = handler => {
   h.engine.setAuto(true);
   h.feed(0.5); h.feed(1.2, 0); await settled();
   assert.equal(h.state.countdown, false, 'A CODING turn without requires_code still suppresses auto-submit while coding');
+  h.engine.stop();
+}
+{
+  const question = 'Đầu vào có thể rỗng không ạ.';
+  let spokenText = question;
+  const h = harness(({ phase }) => accepted(phase, spokenText));
+  const pending = { turn_id: 't', mode: 'CODING', requires_code: true };
+  h.options.session = { session_id: 's', state_version: 1, pending_turn: pending };
+  h.engine.setAuto(true);
+  h.engine.announcedTurn = 't';
+  h.engine.context.resume = async () => {};
+  h.engine.player = { stop() {}, close() {}, async play() {} };
+  h.engine.ready = true;
+  const submitted = [], spoken = [];
+  h.options.submit = async (text, code, automatic) => {
+    submitted.push({ text, code, automatic });
+    return { intent: 'CLARIFICATION', session: {
+      ...h.options.session, state_version: 2,
+      pending_turn: { ...pending, clarifications: [{ kind: 'CLARIFY_PROMPT', question, answer: 'Đầu vào có thể rỗng.' }] },
+    } };
+  };
+  globalThis.__recognizer.speech = async (_id, turn) => {
+    spoken.push(turn);
+    return new Response(new Uint8Array(2));
+  };
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.ok(h.engine.timer, 'A coding question schedules intent classification without auto-grading');
+  await new Promise(resolve => setTimeout(resolve, 840));
+  h.options.session = { ...h.options.session, state_version: 2,
+    pending_turn: { ...pending, clarifications: [{ kind: 'CLARIFY_PROMPT', question, answer: 'Đầu vào có thể rỗng.' }] } };
+  h.engine.sync(); await settled();
+  assert.deepEqual(submitted, [{ text: question, code: undefined, automatic: true }]);
+  assert.deepEqual(spoken, [{ turn_id: 't', expected_state_version: 2, clarification: true }]);
+  assert.equal(h.options.answer, '', 'The submitted clarification is removed from the draft');
+  spokenText = 'Em sẽ kiểm tra độ dài của mảng.';
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(h.options.answer, spokenText, 'The next voice answer only contains the new recording');
+  assert.equal(h.state.countdown, false, 'A spoken explanation for the same coding turn still waits for source code');
   h.engine.stop();
 }
 {
@@ -160,7 +240,7 @@ const harness = handler => {
 {
   const submitted = [];
   const h = harness(({ phase }) => accepted(phase, 'Em dùng connection pool.'));
-  h.options.submit = async (text) => { submitted.push(text); return { session_id: 's' }; };
+  h.options.submit = async (text) => { submitted.push(text); return { session: { session_id: 's' }, intent: 'ANSWER' }; };
   h.feed(0.6); // Still actively speaking; no 1.2s silence yet.
   h.engine.flushAndSubmit();
   await settled();
@@ -205,6 +285,96 @@ const harness = handler => {
   releaseFiller();
   await settled();
   assert.deepEqual(played, ['24000', '16000'], 'Real next question plays immediately after filler finishes');
+  h.engine.stop();
+}
+{
+  // Transient 429/503 on final STT retries once automatically before pausing the microphone.
+  let attempts = 0;
+  const h = harness(({ phase }) => {
+    attempts++;
+    if (attempts === 1) {
+      const error = new Error('Rate limited');
+      error.response = { status: 429 };
+      throw error;
+    }
+    return accepted(phase, 'Em dùng B-Tree index.');
+  });
+  h.feed(0.5); h.feed(1.2, 0);
+  await new Promise(resolve => setTimeout(resolve, 900));
+  await settled();
+  assert.equal(attempts, 2, 'Transient 429 final STT retries once automatically');
+  assert.equal(h.options.answer, 'Em dùng B-Tree index.');
+  assert.ok(!h.state.recognitionError);
+  assert.equal(h.engine.canSubmit(), true);
+  h.engine.stop();
+}
+{
+  // Silent/noise 422 on final STT drops the empty segment without locking/pausing the microphone.
+  const h = harness(() => {
+    const error = new Error('Âm thanh quá nhỏ');
+    error.response = { status: 422 };
+    throw error;
+  });
+  h.feed(0.5); h.feed(1.2, 0); await settled();
+  assert.equal(h.options.answer, '');
+  assert.ok(!h.state.recognitionError, 'Quiet 422 noise burst does not raise a blocking recognition error');
+  assert.equal(h.engine.canSubmit(), true);
+  h.engine.stop();
+}
+{
+  // Real turn feedback plays immediately during awaiting_question and chains seamlessly into the next question with skipFeedback=true.
+  let releaseFeedback;
+  const played = [];
+  const speechCalls = [];
+  const feedbackCalls = [];
+  let stops = 0;
+  const h = harness(({ phase }) => accepted(phase));
+  globalThis.__recognizer.feedbackSpeech = async (id, turnId) => {
+    feedbackCalls.push({ id, turnId });
+    return new Response(new Uint8Array(3200), {
+      headers: { 'Content-Type': 'audio/pcm', 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '44100', 'X-Audio-Cached': 'hit' },
+    });
+  };
+  globalThis.__recognizer.speech = async (id, turn, _signal, skipFeedback) => {
+    speechCalls.push({ id, turnId: turn.turn_id, skipFeedback });
+    return new Response(new Uint8Array(3200), {
+      headers: { 'Content-Type': 'audio/pcm', 'X-Audio-Format': 'pcm', 'X-Audio-Sample-Rate': '16000', 'X-Audio-Cached': 'hit' },
+    });
+  };
+  h.engine.context = { sampleRate: 16000, resume: async () => {}, close: async () => {} };
+  h.engine.player = {
+    async play(resp) {
+      const marker = resp.headers.get('X-Audio-Sample-Rate');
+      played.push(marker);
+      if (marker === '44100') await new Promise(resolve => { releaseFeedback = resolve; });
+    },
+    stop() { stops++; },
+    close() {},
+  };
+  h.engine.ready = true;
+  h.engine.turn = null;
+  h.options.session = {
+    session_id: 's', state_version: 2, is_finished: false, awaiting_question: true, pending_turn: null,
+    turns: [{ turn_id: 't1', feedback: 'Cách bạn phân tích transaction rất rõ ràng.' }],
+  };
+  h.engine.sync();
+  await settled();
+  assert.deepEqual(feedbackCalls, [{ id: 's', turnId: 't1' }], 'Turn feedback speech starts immediately while awaiting next question');
+  assert.deepEqual(played, ['44100']);
+  const stopsBeforeQuestion = stops;
+  h.options.session = {
+    session_id: 's', state_version: 3, is_finished: false, awaiting_question: false,
+    turns: [{ turn_id: 't1', feedback: 'Cách bạn phân tích transaction rất rõ ràng.' }],
+    pending_turn: { turn_id: 't2', mode: 'TECHNICAL_EXPLANATION', question: 'Câu 2?' },
+  };
+  h.engine.sync();
+  await settled();
+  assert.equal(stops, stopsBeforeQuestion, 'Next question arrival must not interrupt in-flight turn feedback');
+  assert.deepEqual(speechCalls, [{ id: 's', turnId: 't2', skipFeedback: true }], 'Next question TTS requests skipFeedback=true to avoid repeating spoken feedback');
+  releaseFeedback();
+  await settled();
+  assert.deepEqual(played, ['44100', '16000'], 'Next question plays immediately after turn feedback finishes');
+  delete globalThis.__recognizer.feedbackSpeech;
   h.engine.stop();
 }
 console.log('PASS: provisional/final isolation, contextual audio, review gate, pause flush, retry, cancellation and long speech.');

@@ -185,6 +185,7 @@ class ApplicationProfileServiceTest {
         var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
         assertThat(json.tree(payload).path("verification_sources")).isEqualTo(json.read("""
                 {"cv_document":"Xây dựng REST API\\nbằng Java Spring.",
+                 "jd_document":"Thiết kế hệ thống phân tán Java Spring Boot",
                  "cv":{"Xây dựng REST API bằng Java Spring.":"Xây dựng REST API\\nbằng Java Spring."},
                  "jd":{"Spring Boot":"Spring Boot"}}
                 """));

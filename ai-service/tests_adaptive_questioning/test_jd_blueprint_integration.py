@@ -7,7 +7,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.blueprint_scope import assessable_task_outcomes, source_target
+from adaptive_questioning.evidence.blueprint_scope import (
+    assessable_task_outcomes, cache_question_drift, restore_cache_context, source_target,
+)
+from adaptive_questioning.evidence.models import Blueprint, InterviewSkill, VerificationSources
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
@@ -17,10 +20,79 @@ from skill_gap.adapters.llm_client import DSPyLLMClient
 from skill_gap.domain.models import ExtractedJDSkill, JD_DUTIES_SKILL_ID, JDParserOutput, MatchResult
 from skill_gap.api.schemas import AnalyzeWithReportResponse
 from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
-from skill_gap.services.jd_source_coverage import JDSourceAudit, source_blocks, validate_source_outcomes
+from skill_gap.services.jd_source_coverage import (
+    JDSourceAudit, SourceBlockReview, _task_assignments, source_blocks, validate_source_outcomes,
+)
 from skill_gap.services.resume_segmenter import JobBlockExtraction
 
 SKILL_ID = "incident-response"
+
+
+def test_api_experience_and_distinguishing_test_results_have_separate_routing():
+    from adaptive_questioning.evidence.coding_intent import requests_code, requires_authored_response
+    from adaptive_questioning.evidence.planning import explicit_outcome_mode
+    experience = "Kinh nghiệm phát triển API với Go, SQL và Redis."
+    measurement = "Phân biệt được kết quả chạy thử với số đo production."
+    assert assessable_task_outcomes([experience + " " + measurement]) == [experience, measurement]
+    assert requests_code(experience)
+    assert explicit_outcome_mode(experience, can_code=True) is None
+    assert requires_authored_response(experience + " Viết một hàm Go.")
+
+
+def test_cache_measurement_keeps_the_original_task_and_distinguishes_package_downloads():
+    cache = "Duy trì cache Redis cho tồn kho."
+    measure = "Giải thích cách đo tính đúng và tải xuống PostgreSQL."
+    block, = source_blocks("- " + cache + " " + measure)
+    review = SourceBlockReview(start=block.start, kind="TASK", skill_id="postgresql", outcomes=[cache, measure])
+    assignments = list(_task_assignments(block, review, {"redis": "Redis", "postgresql": "PostgreSQL"}))
+    assert [(b.text, owner.skill_id) for b, owner in assignments] == [(block.text, "redis")]
+    expected = [cache, "Giải thích cách đo tính đúng", "tải xuống PostgreSQL."]
+    assert assessable_task_outcomes([block.text]) == assessable_task_outcomes([cache, measure]) == expected
+    validate_source_outcomes(block.text, expected, check_action_boundaries=False)
+    assert source_target(expected[2], [block.text]).startswith("Giải thích cách đo tải truy vấn tới PostgreSQL")
+    assert "tải truy vấn tới PostgreSQL" in source_target(measure, [block.text])
+    assert source_target(measure, [cache, measure]) == source_target(measure)
+    installer = "Đo thời gian tải xuống PostgreSQL và kiểm tra checksum của bộ cài."
+    assert source_target(installer, [cache + " " + installer]) == source_target(installer)
+    assert cache_question_drift({"description": expected[2]}, "Kiểm tra bộ cài thế nào?", [block.text])
+    assert not cache_question_drift({"description": installer}, "Kiểm tra bộ cài thế nào?", [installer])
+
+
+def test_old_split_task_recovers_only_the_verified_parent_passage():
+    quote = "Giải thích cách đo tính đúng và tải xuống PostgreSQL."
+    first = "Duy trì cache Redis. " + quote
+    jd = "- " + first + "\n- " + quote
+    skill = InterviewSkill(jd_skill_id="postgresql", required_proficiency=3, job_tasks=[{
+        "task_id": "old", "evidence_spans": [quote], "required_level": 3, "source_start": jd.index(quote)}])
+    target = source_target(quote)
+    blueprint = Blueprint(objectives=[dict(requirement_id="postgresql:old", skill_id="postgresql",
+        claim=quote, jd_evidence_spans=[quote], suitable_modes=[dict(mode="TECHNICAL_EXPLANATION")],
+        criteria=[dict(description=quote, expected_evidence=target, at_target=target,
+                       below_target="Chưa đủ", above_target="Chi tiết")])])
+    sources = VerificationSources(jd_document=jd)
+    recovered = blueprint.model_copy(deep=True)
+    restore_cache_context(recovered, [skill], sources)
+    assert recovered.objectives[0].criteria[0].at_target == source_target(quote, [first])
+    assert first in recovered.objectives[0].jd_evidence_spans
+    skill.job_tasks[0].source_start = jd.rindex(quote)
+    restore_cache_context(blueprint, [skill], sources)
+    assert blueprint.objectives[0].criteria[0].at_target == target
+
+
+def test_verified_sql_list_keeps_measuring_and_choosing_an_index_independently_assessable():
+    parts = ["Dùng PostgreSQL và SQL để phân tích truy vấn", "chọn index",
+             "đo hiệu năng trước/sau bằng EXPLAIN ANALYZE", "tránh lock gây gián đoạn khi chuyển schema."]
+    original = ", ".join(parts)
+    assert assessable_task_outcomes([original]) == parts
+    validate_source_outcomes(original, parts, check_action_boundaries=False)
+    format_note = "Có thể có bài SQL trên dữ liệu đơn hàng."
+    combined = original + " " + format_note
+    assert assessable_task_outcomes([combined]) == [*parts, format_note]
+    validate_source_outcomes(combined, [*parts, format_note], check_action_boundaries=False)
+    alternative = original.replace("chọn index", "chọn index hoặc phân vùng")
+    assert assessable_task_outcomes([alternative]) == [alternative]
+
+
 DIAGNOSE = "Diagnose the service failure"
 CONFIRM = "confirm that service is restored"
 BACKUP = "using a backup"
@@ -103,11 +175,12 @@ def review_verdict(outcomes, modes):
                     for index in range(1, len(outcomes) + 1)]}
 
 
-def source_lm(requirement_id, outcomes, modes=None, *, split_minima=False, reviewed_modes=None, verdict=None):
+def source_lm(requirement_id, outcomes, modes=None, *, split_minima=False, reviewed_modes=None, verdict=None,
+              action="Yêu cầu dùng bản sao lưu"):
     modes = modes or ["DEBUGGING", *(["TECHNICAL_EXPLANATION"] * (len(outcomes) - 1))]
     minimum = {"requirement_id": requirement_id, "depth": 3, "depth_rationale": "Phân tích sự cố.",
                "outcomes": [
-                   {"action": "Yêu cầu dùng bản sao lưu", "evidence": "Phải dùng bản sao lưu.",
+                   {"action": action, "evidence": "Phải dùng bản sao lưu.",
                     "source": quote, "modes": [mode]}
                    for quote, mode in zip(outcomes, modes, strict=True)
                ]}
@@ -133,6 +206,30 @@ def run_blueprint(skill, jd_sources, lm):
         return client.post("/api/v2/interview/blueprint", json={
             "skills": [skill], "verification_sources": {"jd": jd_sources},
         })
+
+
+@pytest.mark.parametrize("skill_name", ["S3", "R", "C#", "C++"])
+def test_blueprint_preserves_short_skill_as_a_verified_jd_outcome(skill_name):
+    skill = {
+        "jd_skill_id": "short-skill",
+        "jd_skill_name": skill_name,
+        "required_proficiency": 2,
+        "jd_task_coverage": "VERIFIED",
+        "job_tasks": [{
+            "task_id": "topic", "required_level": 2, "level_basis": "INFERRED",
+            "evidence_spans": [skill_name], "source_outcomes": [skill_name], "source_start": 0,
+        }],
+    }
+    lm = source_lm("short-skill:topic", [skill_name], ["TECHNICAL_EXPLANATION"], action=skill_name)
+
+    response = run_blueprint(skill, {skill_name: skill_name}, lm)
+
+    assert response.status_code == 200, response.text
+    objective, = Blueprint.model_validate_json(response.content).objectives
+    criterion, = objective.criteria
+    assert objective.claim == criterion.description == skill_name
+    assert objective.jd_evidence_spans == [skill_name]
+    assert criterion.at_target == criterion.expected_evidence == source_target(skill_name)
 
 
 @pytest.mark.parametrize("intro", [
@@ -257,8 +354,8 @@ def test_blueprint_rejects_a_minimum_that_omits_a_verified_outcome():
     lm = dspy.utils.DummyLM([incomplete] * 3)
     lm.adapter = dspy.JSONAdapter()
     response = run_blueprint(skill, {task_text: task_text}, lm)
-    assert response.status_code == 422
-    assert "rubric did not match" in response.json()["detail"]
+    assert response.status_code == 503
+    assert "AI_BLUEPRINT_VALIDATION_EXHAUSTED" in response.headers.values()
     assert len(lm.history) == 3
     assert all("minima" in str(item["messages"][0]) for item in lm.history)
 

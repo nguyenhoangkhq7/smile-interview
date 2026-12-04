@@ -66,8 +66,7 @@ async def _dspy() -> None:
 
 async def _stt() -> None:
     audio = base64.b64encode(SAMPLE_AUDIO.read_bytes()).decode("ascii")
-    async with async_provider_slot(VOICE):
-        await transcribe(Transcription(audio=audio))
+    await transcribe(Transcription(audio=audio))
 
 
 async def _tts() -> None:
@@ -87,10 +86,9 @@ async def _simli() -> None:
 async def _voice(config: dict) -> list[dict]:
     if not config["enabled"]:
         return [_result("voice", "DISABLED", "OpenRouter STT/TTS")]
-    stt, tts = await asyncio.gather(
-        _measure("stt", "Phiên âm mẫu", _stt),
-        _measure("tts", "Nhận phần âm thanh đầu tiên", _tts),
-    )
+    # Run sequentially so low-balance OpenRouter keys never trip in_flight_budget during health checks.
+    tts = await _measure("tts", "Nhận phần âm thanh đầu tiên", _tts)
+    stt = await _measure("stt", "Phiên âm mẫu", _stt)
     passed = sum(check["status"] == "UP" for check in (stt, tts))
     status = ("DOWN", "DEGRADED", "UP")[passed]
     return [_result("voice", status, "Đo nhận diện và tổng hợp giọng nói"), stt, tts]

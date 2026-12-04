@@ -156,8 +156,23 @@ export interface EvidenceReport {
   objectives: ObjectiveReport[];
   coaching?: SessionCoaching | null;
 }
+export interface SubmissionTurn {
+  turn_id: string;
+  objective_id?: string;
+  mode?: QuestionMode;
+  question?: string;
+  introduction?: string;
+  clarifications?: TurnClarification[];
+}
 export interface EvidenceSession {
-  submission?: { status: 'QUEUED' | 'FAILED' | 'UNASSESSED'; turn_id: string; received_at: string; candidate_response: string; submitted_code?: string };
+  submission?: {
+    status: 'QUEUED' | 'FAILED' | 'UNASSESSED';
+    turn_id: string;
+    received_at: string;
+    candidate_response: string;
+    submitted_code?: string;
+    turn?: SubmissionTurn;
+  };
   paused_remaining_seconds?: number | null;
   schema_version: 2; session_id: string; state_version: number; is_finished: boolean;
   deadline_at: string; config: InterviewConfig; pending_turn: PendingTurn | null;
@@ -195,6 +210,19 @@ export function voiceTurn(session: EvidenceSession | null) {
 }
 export interface AnswerRequest {
   request_id: string; turn_id: string; expected_state_version: number; candidate_response: string; submitted_code?: string;
+}
+export const inputNotices = {
+  OFF_TOPIC: 'Mình vẫn đang ở câu hỏi hiện tại. Bạn có thể tiếp tục trả lời khi sẵn sàng.',
+  UNCERTAIN: 'Bạn muốn hỏi làm rõ đề bài hay gửi câu trả lời? Bạn có thể nói rõ hơn nhé.',
+} as const;
+export type InputNotice = keyof typeof inputNotices;
+export type CandidateIntent = 'ANSWER' | 'CLARIFICATION' | InputNotice;
+export interface CandidateInputResult {
+  session: EvidenceSession;
+  intent?: CandidateIntent;
+}
+export interface CandidateIntentRequest {
+  turn_id: string; expected_state_version: number; candidate_response: string; has_submitted_code: boolean;
 }
 export interface NextQuestionRequest {
   request_id: string; expected_state_version: number;
@@ -256,8 +284,25 @@ export const evidenceInterview = {
   async answer(id: string, answer: AnswerRequest): Promise<EvidenceSession> {
     return (await axiosClient.post<EvidenceSession>(endpoint(id, 'respond'), answer)).data;
   },
+  async candidateIntent(id: string, request: CandidateIntentRequest, signal?: AbortSignal): Promise<CandidateIntent> {
+    const { data } = await axiosClient.post<{ intent: CandidateIntent }>(endpoint(id, 'candidate-intent'), request, { signal });
+    if (!['ANSWER', 'CLARIFICATION', 'OFF_TOPIC', 'UNCERTAIN'].includes(data?.intent)) {
+      throw new Error('Chưa xác định được ý của bạn. Nội dung vẫn được giữ, hãy thử gửi lại.');
+    }
+    return data.intent;
+  },
   async nextQuestion(id: string, request: NextQuestionRequest): Promise<EvidenceSession> {
-    return (await axiosClient.post<EvidenceSession>(endpoint(id, 'next-question'), request)).data;
+    const generate = () => axiosClient.post<EvidenceSession>(endpoint(id, 'next-question'), request);
+    try {
+      return (await generate()).data;
+    } catch (cause) {
+      if (!axios.isAxiosError(cause) || cause.response?.status !== 503) throw cause;
+      await new Promise(resolve => setTimeout(resolve, START_RETRY_DELAY_MS));
+      const { data: current } = await axiosClient.get<EvidenceSession>(endpoint(id));
+      if (current.state_version !== request.expected_state_version || !current.awaiting_question
+          || current.is_finished || current.pending_turn) return current;
+      return (await generate()).data;
+    }
   },
   async converse(id: string, request: ConversationRequest): Promise<EvidenceSession> {
     return (await axiosClient.post<EvidenceSession>(endpoint(id, 'conversation'), request)).data;
@@ -294,7 +339,10 @@ export function interviewError(error: unknown): string {
   if (axios.isAxiosError<{ message?: string; detail?: string }>(error)) {
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.response?.status === 504)
       return 'Chuẩn bị phỏng vấn mất quá nhiều thời gian. Vui lòng thử lại; dữ liệu hồ sơ của bạn vẫn được giữ nguyên.';
-    if (error.response?.status === 429) return 'Bạn đã hết hạn mức phỏng vấn hôm nay.';
+    if (error.response?.status === 429) {
+      const serverMessage = error.response.data?.message || error.response.data?.detail;
+      return serverMessage || 'Bạn đã hết hạn mức phỏng vấn hôm nay.';
+    }
     if (error.response?.status === 422) {
       const serverMessage = error.response?.data?.message || error.response?.data?.detail;
       return serverMessage || 'Thiết lập vượt giới hạn hoặc chế độ phỏng vấn vừa thay đổi. Tải lại để cập nhật.';

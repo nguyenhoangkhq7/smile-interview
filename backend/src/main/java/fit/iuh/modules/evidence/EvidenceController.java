@@ -34,6 +34,12 @@ public class EvidenceController {
         return candidateView(service.respond(sessionId, user, answer)).toString();
     }
 
+    @PostMapping("/candidate-intent")
+    public String candidateIntent(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
+                                  @Valid @RequestBody EvidenceDtos.CandidateIntent command) {
+        return service.candidateIntent(sessionId, user, command).toString();
+    }
+
     @PostMapping("/next-question")
     public String nextQuestion(@PathVariable UUID sessionId, @AuthenticationPrincipal User user,
                                @Valid @RequestBody EvidenceDtos.NextQuestion command) {

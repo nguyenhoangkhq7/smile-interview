@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import re
 from difflib import SequenceMatcher
 from .clarification_preparation import contains_term
+from .coding_intent import requests_code
 from .models import Action, Mode, Question
 
 
@@ -12,6 +13,12 @@ VOICE_FRAMING_WORD_ALLOWANCE = 15
 MAX_QUOTED_JD_WORDS = 40
 _MISSING_JD_FRAMING = "Add a brief link to a specific fact in the JD excerpt before the task."
 _MISSING_CV_FRAMING = "Briefly link the task to a relevant fact from the candidate's CV excerpt before asking."
+_DATABASE = r"(?:PostgreSQL|MySQL|SQL Server|Oracle|database|cơ sở dữ liệu)"
+_DATABASE_PERMISSION = re.compile(
+    rf"\b(?:quyền|privileges?|permissions?)\s+(?:(?:S3|IAM)\s+(?:và|and)\s+)?(?:trên\s+|cho\s+)?{_DATABASE}\b"
+    rf"|\b{_DATABASE}\s+(?:privileges?|permissions?|grants?)\b|\bGRANT\s+(?:INSERT|UPDATE|SELECT|DELETE)\b",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -462,6 +469,20 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
             )
     if question.mode != contract["mode"]:
         errors.append("mode must equal required_question_contract.mode exactly")
+    objective = context.get("objective", {})
+    if objective.get("skill_id", "").lower() in {"s3", "aws-s3", "amazon-s3"}:
+        criteria = objective.get("criteria", [])
+        # Mentioning a database destination is valid context. Asking which database
+        # privileges to grant belongs to a different access boundary.
+        task = re.split(r"(?<=[.!?])\s+|\n+", question.text)
+        if (any(_DATABASE_PERMISSION.search(part) for part in task if "?" in part or
+                re.search(r"\b(?:hãy|bạn sẽ|explain|describe|which|grant)\b", part, re.I))
+                and not any(_DATABASE_PERMISSION.search(c.get("description", "")) for c in criteria)):
+            errors.append("Assess access to the S3 object or prefix. Do not require database privileges.")
+    if question.mode == Mode.TECHNICAL_EXPLANATION:
+        task = question.text.split("\n\n")[-1]
+        if requests_code(task) or re.search(r"\bbạn (?:sẽ )?viết câu lệnh\b", task, re.I):
+            errors.append("Ask for a verbal explanation of the operation, without requiring a code or SQL submission.")
     if question.depth != contract["depth"]:
         errors.append("depth must equal required_question_contract.depth exactly (L1–L4, not proficiency)")
     if question.mode == Mode.CODING and (platform := _mismatched_native_ui_platform(question.text, context)):
@@ -579,6 +600,24 @@ def _previous_question_and_answer(context: dict[str, object]) -> tuple[str, str]
         previous_question, "text", previous_question,
     )
     return prior_text or "", answer or ""
+
+
+def neutral_assessment_wording(question: Question, action: Action, jd_sources: list[str]) -> Question:
+    """Trim answer examples from mechanism probes and preserve an explicitly optional JD exercise."""
+    text = question.text
+    if action == Action.CLARIFY and question.mode == Mode.TECHNICAL_EXPLANATION:
+        text = re.sub(r"(\b(?:cơ chế|ràng buộc|biện pháp) nào)\s*[,—–-]\s*(?:ví dụ|chẳng hạn)\b"
+                      r"[^?\n`]{3,350}\?", r"\1?", text, flags=re.I)
+    claim = re.match(r"^JD (?:của vị trí )?(?:(?:có ghi|nêu|ghi)(?: rằng)? sẽ có|(?:có )?yêu cầu (?:làm|viết)) "
+                     r"(?P<exercise>bài (?:SQL|coding Python))\b", text, re.I)
+    if claim:
+        exercise = re.escape(claim["exercise"]) + r"\b"
+        optional = r"\bcó thể (?:có|triển khai) " + exercise
+        required = r"\b(?:sẽ có|phải làm|bắt buộc(?: làm)?|yêu cầu làm) " + exercise
+        if any(re.search(optional, span, re.I) for span in jd_sources) and not any(
+                re.search(required, span, re.I) for span in jd_sources):
+            text = "Theo JD, có thể có " + text[claim.start("exercise"):]
+    return question if text == question.text else question.model_copy(update={"text": text})
 
 
 def validate_question(question: Question, context: dict[str, object]) -> ValidationOutcome:

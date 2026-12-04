@@ -138,6 +138,7 @@ try {
         ],
       });
     }
+    if (path.endsWith('/interview/candidate-intent')) return send({ intent: 'ANSWER' });
     if (path.endsWith('/interview/respond')) {
       const payload = JSON.parse(request.postData());
       respondCalls.push(payload);

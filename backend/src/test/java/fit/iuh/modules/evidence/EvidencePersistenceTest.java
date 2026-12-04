@@ -81,6 +81,7 @@ class EvidencePersistenceTest {
         var answer = new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "saved answer");
         var ack = store.acceptAnswer(sessionId, answer, received);
         assertThat(ack.path("submission").path("status").asText()).isEqualTo("QUEUED");
+        assertThat(ack.path("submission").path("turn").path("turn_id").asText()).isEqualTo("turn-1");
         assertThat(ack.path("paused_remaining_seconds").asDouble()).isEqualTo(5.0);
         assertThat(json.read(sessions.findById(sessionId).orElseThrow().getPublicJson())).isEqualTo(ack);
         assertThat(store.acceptAnswer(sessionId, answer, received.plusSeconds(20))).isEqualTo(ack);
@@ -91,6 +92,7 @@ class EvidencePersistenceTest {
         var second = store.claimAnswer(java.time.Duration.ofMinutes(1));
         assertThat(second.payload().path("candidate_response").asText()).isEqualTo("saved answer");
         assertThat(second.payload().path("received_at").asText()).isEqualTo(received.toString());
+        assertThat(second.payload().has("turn")).isFalse();
         assertThat(second.attempt()).isEqualTo(2);
         assertThat(store.claimAnswer(java.time.Duration.ofMinutes(1))).isNull();
         var transition = input(2, null).result();

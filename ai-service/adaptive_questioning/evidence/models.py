@@ -1,7 +1,7 @@
 """Internal snapshots and public contracts for evidence interviewing V2."""
 from datetime import datetime
 from enum import Enum
-from typing import Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
+
+
+NonBlankText = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
 
 class GroundedRequirement(TypedDict):
@@ -22,6 +25,7 @@ class GroundedRequirement(TypedDict):
     cv_evidence_spans: NotRequired[list[str]]
     jd_skill_depth: NotRequired[int]
     jd_skill_quotes: NotRequired[list[str]]
+    metric_reading: NotRequired[bool]
     foundation_topic: NotRequired[str]
     foundation_process: NotRequired[str]
     source_outcomes: NotRequired[list[str]]
@@ -131,7 +135,7 @@ class InterviewSkill(InterviewSkillContext):
 
 
 class CriterionDraft(BaseModel):
-    description: str = Field(min_length=3)
+    description: NonBlankText
     expected_evidence: str = Field(min_length=3)
     below_target: str = Field(min_length=3)
     at_target: str = Field(min_length=3)
@@ -169,9 +173,9 @@ class BlueprintDraft(BaseModel):
 class TaskOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    action: str = Field(min_length=3, max_length=360)
+    action: NonBlankText = Field(max_length=360)
     evidence: str = Field(min_length=3, max_length=600)
-    source: str = Field(min_length=3)
+    source: NonBlankText
     modes: list[Mode] = Field(min_length=1)
 
 
@@ -205,7 +209,7 @@ class BlueprintReview(BaseModel):
 class Objective(ObjectiveDraft):
     model_config = ConfigDict(extra="forbid")
     objective_id: str = ""
-    claim: str = Field(min_length=3)
+    claim: NonBlankText
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     criteria: list[Criterion] = Field(min_length=1)
     jd_evidence_spans: list[str] = Field(default_factory=list)
@@ -355,6 +359,7 @@ class VerificationSources(BaseModel):
     cv: dict[str, str] = Field(default_factory=dict)
     jd: dict[str, str] = Field(default_factory=dict)
     cv_document: str = ""
+    jd_document: str = ""
 
 
 class VerificationFocus(BaseModel):
@@ -417,6 +422,7 @@ class Turn(BaseModel):
     judgment: Judgment | None = None
     prepared_clarification: PreparedClarification | None = None
     evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list)
+    clarification_requirement_id: int | None = Field(default=None, ge=1)
     introduction: str = ""
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
 
@@ -598,6 +604,21 @@ class RunCodeResponse(BaseModel):
     stdout: str = ""
     results: list[CodingCaseResult] = Field(default_factory=list)
     environment_notice: str = ""
+
+
+CandidateIntent = Literal["ANSWER", "CLARIFICATION", "OFF_TOPIC", "UNCERTAIN"]
+
+
+class CandidateIntentRequest(BaseModel):
+    session_id: str
+    question: NonBlankText
+    clarifications: list[TurnClarification] = Field(default_factory=list)
+    candidate_response: NonBlankText = Field(max_length=50000)
+    has_submitted_code: bool = False
+
+
+class CandidateIntentResult(BaseModel):
+    intent: CandidateIntent
 
 
 class ClarifyRequest(BaseModel):

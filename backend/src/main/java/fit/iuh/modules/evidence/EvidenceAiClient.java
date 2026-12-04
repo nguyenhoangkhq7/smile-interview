@@ -12,9 +12,12 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import lombok.extern.slf4j.Slf4j;
 import java.util.concurrent.TimeUnit;
+import java.util.Set;
+import java.util.function.Predicate;
 
 @Component @Slf4j
 public class EvidenceAiClient {
+    private static final Set<String> CANDIDATE_INTENTS = Set.of("ANSWER", "CLARIFICATION", "OFF_TOPIC", "UNCERTAIN");
     private final RestClient client;
     private final EvidenceJson json;
 
@@ -24,6 +27,14 @@ public class EvidenceAiClient {
     }
 
     public JsonNode compute(String operation, Object payload) {
+        return compute(operation, payload, result -> result.has("snapshot") && result.has("public"));
+    }
+
+    public JsonNode candidateIntent(Object payload) {
+        return compute("candidate-intent", payload, result -> CANDIDATE_INTENTS.contains(result.path("intent").asText()));
+    }
+
+    private JsonNode compute(String operation, Object payload, Predicate<JsonNode> validResponse) {
         JsonNode request = json.tree(payload);
         String sessionId = request.path("session_id").asText(request.path("snapshot").path("session_id").asText("-"));
         long started = System.nanoTime();
@@ -33,8 +44,8 @@ public class EvidenceAiClient {
                     .contentType(MediaType.APPLICATION_JSON).body(request.toString())
                     .retrieve().body(String.class);
             JsonNode result = body == null ? null : json.read(body);
-            if (result == null || !result.has("snapshot") || !result.has("public")) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid AI transition");
+            if (result == null || !validResponse.test(result)) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Dịch vụ phỏng vấn trả về phản hồi không hợp lệ.");
             }
             log.info("Interview AI request completed session_id={} operation={} elapsed_ms={}",
                     sessionId, operation, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
