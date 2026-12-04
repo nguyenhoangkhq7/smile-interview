@@ -36,6 +36,7 @@ from skill_gap.domain.models import (
     SkillGapResult,
 )
 from skill_gap.services.source_checks import ASYNC, has, source_checks
+from skill_gap.services.task_evidence import compare_task_evidence
 from skill_gap.services.gap_detector import GapDetector
 from skill_gap.services.jd_requirement_parser import JDRequirementParser
 from skill_gap.services.jd_source_coverage import optional_skill_ids
@@ -158,7 +159,7 @@ class SkillGapWorkflow:
         logger.info("[LangGraph] Parallel branch 1B: JD requirement parsing")
         jd_skills = state.get("jd_skills", [])
         cache_parts = (
-            5,  # JD source audit contract version
+            7,  # JD source audit contract version
             active_runtime.get().revision,
             state["jd_text"],
             [(s.skill_id, s.skill_name, tuple(s.evidence_spans)) for s in jd_skills],
@@ -305,12 +306,17 @@ class SkillGapWorkflow:
         segment_output = final_state.get("segment_output")
         jd_parser_output = final_state["jd_parser_output"]
         gap_results = final_state["gap_results"]
+        evidence_unavailable = (
+            getattr(type(self.llm_client), "supports_task_evidence", False) is True
+            and compare_task_evidence(self.llm_client, cv_text, gap_results)
+        )
         degraded = bool(
             (segment_output and segment_output.degraded)
             or jd_parser_output.degraded
             or (segment_output and segment_output.flags)
             or jd_parser_output.flags
             or any(g.degraded for g in gap_results)
+            or evidence_unavailable
         )
         if degraded:
             logger.warning(

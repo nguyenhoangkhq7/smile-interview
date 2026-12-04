@@ -39,7 +39,7 @@ public class SkillGapJobs {
     private final AiPolicyConfigService aiPolicy;
     private final ProfileRubricSyncService rubricSync;
 
-    @Value("${app.skill-gap.pipeline-version:6}")
+    @Value("${app.skill-gap.pipeline-version:7}")
     private String pipelineVersion;
 
     record Input(String cv, String jd, UUID profileId, JsonNode skills, JsonNode report,

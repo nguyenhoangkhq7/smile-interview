@@ -508,6 +508,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "candidate_background": data.get("candidate_background"),
         "candidate_introduction": data.get("candidate_introduction"),
         "cv_evidence": data.get("cv_evidence"),
+        "cv_verification_points": data.get("cv_verification_points"),
         "verification_context": data.get("verification_context"),
         "criterion_progress": _compact_progress(data.get("criterion_progress")),
         "history": _compact_history(data.get("history", [])),

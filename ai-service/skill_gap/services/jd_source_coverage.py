@@ -57,6 +57,8 @@ _SECTION_KINDS = {
     "what we are looking for": "REQUIRED", "must have qualifications": "REQUIRED",
     "required skills & qualifications": "REQUIRED",
     "yêu cầu": "REQUIRED", "yêu cầu bắt buộc": "REQUIRED",
+    "phạm vi và tiêu chí thành công": "REQUIRED", "scope and success criteria": "REQUIRED",
+    "mục tiêu vị trí": "UNSPECIFIED", "role overview": "UNSPECIFIED", "about the role": "UNSPECIFIED",
     "nice to have": "OPTIONAL", "nice-to-have": "OPTIONAL", "preferred qualifications": "OPTIONAL",
     "nice to have qualifications": "OPTIONAL", "nice-to-have qualifications": "OPTIONAL",
     'preferred / "nice-to-have" skills': "OPTIONAL",
@@ -313,10 +315,57 @@ def cache_origin_load(quote: str, spans) -> bool:
 
 _CAPABILITY = re.compile(r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
                          r"knowledge of|understanding of|ability to|familiarity with", re.I)
+_OTHER_TEAM = re.compile(
+    r"\b(?:do (?:nhóm|đội|bộ phận) [^.!?]+ phụ trách|(?:owned|managed) by (?:the )?[^.!?]+ team)\b",
+    re.I,
+)
+_LOG_PERMISSION = re.compile(
+    r"\bcấp\s+(?:(?![.!?]).){0,100}?quyền\s+ghi\s+log\b[^.!?]*"
+    r"|\bgrant\s+(?:(?![.!?]).){0,100}?\b(?:write|writing)\s+(?:to\s+)?logs?\b[^.!?]*", re.I | re.S,
+)
+_ROLE_OVERVIEW = re.compile(r"^(?:mục tiêu vị trí|role overview|about the role)$", re.I)
+_DELIVERY_ORDER = re.compile(r"^(?:ưu tiên .+ trước:|prioriti[sz]e .+ first:)", re.I | re.S)
+
+
+def is_other_team_context(text: str) -> bool:
+    return bool(_OTHER_TEAM.search(text) and len(re.findall(r"[^.!?]+", text)) == 1
+                and not _introduces_action(text.strip()))
 
 
 def _task_assignments(block, review, catalog):
     named = _named_skills(block.text, catalog)
+    if (_ROLE_OVERVIEW.fullmatch(block.section) and re.search(r"\b(?:năm|years?)\b", block.text, re.I)
+            and re.search(r"\b(?:đội|nhóm|team)\b", block.text, re.I)):
+        return
+    if _OTHER_TEAM.search(block.text):
+        constraints = list(re.finditer(r"[^.!?]+[.!?]?", block.text))
+        if is_other_team_context(block.text):
+            return
+        if constraints and _OTHER_TEAM.search(constraints[-1].group()) and not _introduces_action(constraints[-1].group().strip()):
+            duty = block.text[:constraints[-1].start()].rstrip()
+            if duty:
+                block = SourceBlock(block.start, duty, block.section, block.kind)
+                review = review.model_copy(update={"outcomes": _source_outcomes(duty)})
+    if block.section in {"phạm vi và tiêu chí thành công", "scope and success criteria"} and _DELIVERY_ORDER.match(block.text):
+        _, boundary, remainder = block.text.partition(". ")
+        if boundary and remainder:
+            yield SourceBlock(block.start + len(block.text) - len(remainder), remainder, block.section, block.kind), (
+                review.model_copy(update={"kind": "TASK", "skill_id": JD_DUTIES_SKILL_ID, "outcomes": [remainder]})
+            )
+        return
+    if review.kind == "TASK" and {"aws-cloudwatch", "aws-iam"}.issubset(named):
+        match = _LOG_PERMISSION.search(block.text)
+        if match:
+            alarm = re.sub(r"\s+(?:và|and)\s*$", "", block.text[:match.start()], flags=re.I).rstrip()
+            if alarm:
+                yield SourceBlock(block.start, alarm, block.section, block.kind), review.model_copy(update={
+                    "skill_id": "aws-cloudwatch", "outcomes": _source_outcomes(alarm),
+                })
+            permission = match.group().strip()
+            yield SourceBlock(block.start + match.start(), permission, block.section, block.kind), review.model_copy(
+                update={"skill_id": "aws-iam", "outcomes": [permission]},
+            )
+            return
     if review.kind == "TASK" and cache_origin_load(block.text, [block.text]):
         # The cache is the system under test. Keep the paragraph that identifies the origin DB.
         owner = "redis" if "redis" in named else review.skill_id

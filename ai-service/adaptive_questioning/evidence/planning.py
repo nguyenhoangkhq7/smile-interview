@@ -10,7 +10,7 @@ import hashlib
 import json
 from time import monotonic
 from pydantic import ValidationError
-from skill_gap.services.jd_source_coverage import cache_origin_load
+from skill_gap.services.jd_source_coverage import cache_origin_load, is_other_team_context
 
 from .blueprint_scope import (
     JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
@@ -265,6 +265,31 @@ def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]
     return context
 
 
+_EXPERIENCE_DURATION = re.compile(
+    r"^(?:(?:cần ít nhất|cần|ít nhất|từ|at least|minimum of)\s+)?"
+    r"\d+(?:[.,]\d+)?\s*\+?\s*(?:năm|tháng|years?|months?)\b", re.I,
+)
+
+
+def covered_skill_aliases(skills: list[InterviewSkill]) -> dict[str, str]:
+    """A task-free skill can share an existing requirement only when its complete JD evidence does."""
+    duties = [(skill.jd_skill_id, " ".join(task.evidence_text.casefold().split()))
+              for skill in skills for task in skill.job_tasks if task.cv_review is not None]
+    aliases = {}
+    for skill in skills:
+        if skill.job_tasks:
+            continue
+        spans = [" ".join(span.casefold().split()) for span in skill.jd_evidence_spans
+                 if span.strip() and not is_other_team_context(span)
+                 and not _EXPERIENCE_DURATION.match(span.strip())]
+        if not spans:
+            continue
+        owners = {owner for owner, duty in duties if all(span in duty for span in spans)}
+        if len(owners) == 1:
+            aliases[skill.jd_skill_id] = owners.pop()
+    return aliases
+
+
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
     *, reuse_saved: bool = False,
@@ -274,7 +299,10 @@ def requirements_for(
         raise ValueError("Duplicate skill identifiers")
     if any(skill.jd_task_coverage == "INCOMPLETE" for skill in skills):
         raise ValueError("Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ trước khi tạo bộ tiêu chí.")
+    aliases = covered_skill_aliases(skills)
     for skill in skills:
+        if skill.jd_skill_id in aliases:
+            continue
         tasks = skill.job_tasks or [None]
         skill_display = skill.jd_skill_name.strip() if skill.jd_skill_name else skill.jd_skill_id
         for task in tasks:
@@ -1333,6 +1361,8 @@ def plan(
     by_skill = {skill.jd_skill_id: skill for skill in skills}
     prior_map = prior_attempts.objective_assessments if prior_attempts else {}
     focus_skills = {sid.strip() for sid in config.focus_skill_ids if sid and sid.strip()}
+    aliases = covered_skill_aliases(skills)
+    focus_skills = {aliases.get(skill_id, skill_id) for skill_id in focus_skills}
     mastered = set() if config.include_mastered_skills else (
         set(prior_attempts.mastered_skill_ids) if prior_attempts else set()
     )

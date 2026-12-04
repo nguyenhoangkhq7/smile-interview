@@ -352,6 +352,7 @@ class ObjectiveState(BaseModel):
     active_criterion_id: str | None = None
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
     probe_reason: str = "Initial evidence for an essential criterion"
+    cv_verification_points: list[str] = Field(default_factory=list)
 
 
 class VerificationSources(BaseModel):

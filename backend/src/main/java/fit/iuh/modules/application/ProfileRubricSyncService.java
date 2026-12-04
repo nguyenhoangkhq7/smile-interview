@@ -314,6 +314,9 @@ public class ProfileRubricSyncService {
                 if (task.getSourceStart() != null) {
                     taskNode.put("source_start", task.getSourceStart());
                 }
+                if (task.getCvReview() != null) {
+                    taskNode.set("cv_review", task.getCvReview());
+                }
                 tasksArray.add(taskNode);
             }
             node.set("job_tasks", tasksArray);
@@ -562,6 +565,7 @@ public class ProfileRubricSyncService {
                         .requirementKind(reqKind)
                         .levelBasis(levelBasis)
                         .sourceStart(sourceStart)
+                        .cvReview(taskNode.path("cv_review").isObject() ? taskNode.get("cv_review") : null)
                         .sortOrder(taskIdx++)
                         .build());
 

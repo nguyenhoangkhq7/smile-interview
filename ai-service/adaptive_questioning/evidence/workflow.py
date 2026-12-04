@@ -210,6 +210,12 @@ class EvidenceWorkflow:
             objectives, queue = plan(
                 blueprint, request.skills, request.config, policy, request.prior_attempts, opening=request.opening,
             )
+            task_reviews = {f"{skill.jd_skill_id}:{task.task_id}": task.cv_review
+                            for skill in request.skills for task in skill.job_tasks if task.cv_review}
+            for state in objectives.values():
+                review = task_reviews.get(state.objective.requirement_id)
+                if review:
+                    state.cv_verification_points = review.needs_verification
         event("preparation.planned", objectives=len(objectives), queued=len(queue))
         if not target and queue and request.opening is not None and not parallel_opening:
             opening_text = self._generate_opening(request)
@@ -1494,6 +1500,13 @@ class EvidenceWorkflow:
             context["async_filter_diagnosis_opening"] = True
         if turn_mode == Mode.DESIGN and open_draft_recovery_design(state.objective.claim):
             context["open_draft_recovery_design"] = True
+        if action == Action.INITIAL and state.cv_verification_points:
+            context["probe_instruction"] = (
+                "Prioritize one CV verification point that fits the selected criterion and depth. "
+                "These points are gaps to check, not facts about the candidate. "
+                "Ignore points outside the selected criterion. Do not reveal the expected answer."
+            )
+            context["cv_verification_points"] = state.cv_verification_points
         if action == Action.CLARIFY and history_turns and state.practice_step != "TRANSFER":
             context["clarification_focus"] = self._clarification_focus(history_turns[-1], targets[0])
             context["probe_instruction"] = (

@@ -81,6 +81,18 @@ JD_DUTIES_SKILL_ID = "jd-source-duties"
 JD_DUTIES_SKILL_NAME = "Nhiệm vụ theo mô tả công việc"
 
 
+class TaskCvFinding(BaseModel):
+    kind: Literal["DEMONSTRATED", "LIMITATION"]
+    statement: str = Field(min_length=1)
+    cv_quote: str = Field(min_length=1)
+
+
+class TaskEvidenceReview(BaseModel):
+    status: Literal["SUPPORTED", "PARTIAL", "NEEDS_VERIFICATION", "UNAVAILABLE"]
+    evidence: list[TaskCvFinding] = Field(default_factory=list)
+    needs_verification: list[str] = Field(default_factory=list)
+
+
 class JobTask(BaseModel):
     task_id: str = ""
     evidence_spans: List[str] = Field(default_factory=list)
@@ -89,6 +101,7 @@ class JobTask(BaseModel):
     level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
     source_outcomes: List[str] = Field(default_factory=list)
     source_start: int | None = Field(default=None, ge=0)
+    cv_review: TaskEvidenceReview | None = None
 
     @model_serializer(mode="wrap")
     def serialize_task(self, handler: SerializerFunctionWrapHandler):
@@ -97,6 +110,8 @@ class JobTask(BaseModel):
             data.pop("source_outcomes", None)
         if self.source_start is None:
             data.pop("source_start", None)
+        if self.cv_review is None:
+            data.pop("cv_review", None)
         return data
 
     @property
