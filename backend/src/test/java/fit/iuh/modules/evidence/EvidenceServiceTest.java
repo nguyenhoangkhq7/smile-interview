@@ -180,6 +180,7 @@ class EvidenceServiceTest {
         assertThat(payloadCaptor.getValue().has("policy")).isFalse();
         assertThat(payloadCaptor.getValue().path("verification_sources")).isEqualTo(json.read("""
                 {"cv_document":"CV. Đã xử lý lỗi tạo đơn\\r\\nhàng trùng. Kết thúc.",
+                 "jd_document":"JD. Xử lý yêu cầu\\t gửi lại sau timeout. Kết thúc.",
                  "cv":{"Đã xử lý lỗi tạo đơn hàng trùng.":"Đã xử lý lỗi tạo đơn\\r\\nhàng trùng."},
                  "jd":{"Xử lý yêu cầu gửi lại sau timeout.":"Xử lý yêu cầu\\t gửi lại sau timeout."}}
                 """));
