@@ -70,6 +70,9 @@ public class DocumentContentValidator {
     }
 
     public String validateText(String value, Kind kind) {
+        if (value == null) {
+            throw invalid(kind, "MISSING_DOCUMENT", "Vui lòng chọn tệp hoặc nhập nội dung %s.".formatted(kind));
+        }
         String text = Objects.toString(value, "").strip();
         if (text.codePoints().filter(Character::isLetter).limit(12).count() < 12) {
             throw unreadable(kind, "Không đọc được nội dung %s. Vui lòng dùng tệp có văn bản chọn được và đủ nội dung.");

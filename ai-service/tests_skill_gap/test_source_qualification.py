@@ -12,6 +12,24 @@ from skill_gap.services.jd_source_coverage import optional_skill_ids, source_blo
 
 
 class SourceQualificationTest(unittest.TestCase):
+    def test_wrapped_labeled_duty_keeps_its_subject_and_conditions(self):
+        paragraph = ("Redis: chọn cơ chế làm mới sau khi cập nhật\nnguồn dữ liệu và kiểm soát tải "
+                     "dồn vào PostgreSQL khi cache hết\nhạn hàng loạt.")
+        jd = "Yêu cầu bắt buộc (tiếp theo)\n" + paragraph + "\nĐiểm cộng\nTerraform."
+        duty, optional = source_blocks(jd)
+        self.assertEqual((duty.text, duty.kind), (paragraph, "REQUIRED"))
+        self.assertEqual(optional.kind, "OPTIONAL")
+        self.assertTrue(jd.startswith(duty.text, duty.start))
+
+    def test_demonstrated_index_and_explicit_version_restore_matches(self):
+        cv = "Experience\nBuilt a composite index for order history. Used Java 17 in production."
+        names = {"index": "index", "java-17": "Java 17", "java-21": "Java 21"}
+        jd = {key: ProficiencySkill(skill_id=key, skill_name=name, type="explicit") for key, name in names.items()}
+        matches = [MatchResult(jd_skill_id=key, matched_cv_skill_id="none", soft_match=0, w_j=1) for key in jd]
+        java = ProficiencySkill(skill_id="java", skill_name="Java", type="explicit")
+        _, resolved = apply_resume_evidence(cv, {"java": java}, jd, matches)
+        self.assertEqual([item.matched_cv_skill_id for item in resolved], ["index", "java-17", "none"])
+
     def test_named_backend_mechanisms_keep_their_own_evidence(self):
         clauses = ("Thiết kế idempotency cho API.\nDuy trì cache Redis với TTL và invalidation.\n"
                    "Thử partition key và commit offset trong Kafka lab.")

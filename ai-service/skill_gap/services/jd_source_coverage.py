@@ -43,7 +43,7 @@ _ACTION = re.compile(
     r"publish|report|resolve|restore|retest|review|roll out|run|share|suggest|support|test|track|"
     r"troubleshoot|use|validate|verify|work|write|"
     r"báo cáo|bảo trì|bảo đảm|cải tiến|chẩn đoán|chịu trách nhiệm|đảm bảo|đánh giá|điều tra|"
-    r"giám sát|khôi phục|kiểm thử|kiểm tra|phân tích|phát triển|phối hợp|quản lý|rà soát|"
+    r"giám sát|khôi phục|kiểm thử|kiểm tra|chọn|phân tích|phát triển|phối hợp|quản lý|rà soát|"
     r"thiết kế|theo dõi|thực hiện|tối ưu|triển khai|vận hành|viết|xác nhận|xây dựng|xử lý)\b", re.I,
 )
 _RESPONSIBILITY_SECTIONS = {
@@ -123,7 +123,7 @@ def source_blocks(jd: str) -> list[SourceBlock]:
         body = raw[offset:].rstrip()
         if not body:
             continue
-        heading = normalize_line(raw)
+        heading = re.sub(r"\s*\((?:tiếp theo|continued)\)$", "", normalize_line(raw))
         section_type = JD_SECTION_ALIASES.get(heading)
         if heading in _SECTION_KINDS or section_type or _responsibility_section(heading):
             section = heading
@@ -136,7 +136,9 @@ def source_blocks(jd: str) -> list[SourceBlock]:
         nested = bullet and parent_indent is not None and (indent > parent_indent or _QUALIFIER.match(body))
         # PDF extraction can left-align a wrapped bullet, including a single trailing word.
         wraps_bullet = (parent_indent is not None and blocks and
-                        not re.search(r"[.!?:]$", blocks[-1].text) and body[0].islower())
+                        not re.search(r"[.!?:]$", blocks[-1].text) and
+                        (body[0].islower() or re.match(r"^[\w.-]+[.!?](?:\s|$)", body)
+                         or (body[0].isdigit() and re.search(r"\b(?:từ|than|least|of)$", blocks[-1].text, re.I))))
         continued = not bullet and (indent > 0 or _CONTINUATION.match(body) or wraps_bullet) and not body.endswith(":")
         if (blocks and blocks[-1].section == section and (nested or (
             continued and not _BLANK_LINE.search(jd[blocks[-1].start + len(blocks[-1].text):line.start()])
@@ -146,7 +148,10 @@ def source_blocks(jd: str) -> list[SourceBlock]:
                                       section, section_kind))
             continue
         blocks.append(SourceBlock(line.start() + offset, body, section, section_kind))
-        parent_indent = indent if bullet or _ACTION.match(body) else None
+        # PDF extractors left-align wrapped prose under a technology or duty label.
+        # Keep its continuation just as we do for a list item, preserving source offsets.
+        labeled_paragraph = re.match(r"^[^:.!?\n]{1,80}:\s+\S", body)
+        parent_indent = indent if bullet or _ACTION.match(body) or labeled_paragraph else None
         if not bullet and body.endswith(":") and not _ACTION.match(body):
             section, section_kind = body, "UNSPECIFIED"
     qualified = []

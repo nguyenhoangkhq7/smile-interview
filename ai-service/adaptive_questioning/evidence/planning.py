@@ -538,7 +538,7 @@ class BlueprintBuilder:
             pending = {key: req for key, req in requirements.items() if key not in accepted}
             try:
                 new_tasks = {key: req for key, req in pending.items() if req["has_task"] and key not in minima}
-                if attempt == 0 and len(new_tasks) > 1 and callable(getattr(self.provider, "review_blueprint", None)):
+                if attempt == 0 and callable(getattr(self.provider, "review_blueprint", None)):
                     for key, req in list(new_tasks.items()):
                         seed = self._source_minimum(key, req, base_payload)
                         if seed is not None:
@@ -1385,7 +1385,20 @@ def plan(
         if by_skill[skill_id].importance_weight >= policy.core_importance
     }
     # Stable grouping preserves the first pass across skills within each group.
-    ordered = sorted(first + additional, key=lambda obj: (obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL"))
+    # An inferred skill can cite the same JD sentence as a concrete duty in another
+    # skill. Give the duty the first slot and keep the inferred objective available.
+    task_sources = [" ".join(span.casefold().split()) for obj in first
+                    if obj.requirement_kind == "REQUIRED" and obj.skill_id not in mastered
+                    for span in obj.jd_evidence_spans if span.strip()]
+
+    def overlaps_required_task(obj: Objective) -> bool:
+        sources = [" ".join(span.casefold().split()) for span in obj.jd_evidence_spans if span.strip()]
+        return (obj.requirement_kind == "UNSPECIFIED" and bool(sources)
+                and all(any(source in task for task in task_sources) for source in sources))
+
+    ordered = sorted(first + additional, key=lambda obj: (
+        obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL", overlaps_required_task(obj),
+    ))
     return _allocate(
         ordered, core_skills, config, policy, mastered,
         focus_skills=focus_skills,
@@ -1413,6 +1426,13 @@ def _fits_session(objective: Objective, config: InterviewConfig) -> bool:
 
 def _essential_turn_cost(objective: Objective) -> int:
     return max(1, sum(1 for criterion in objective.criteria if criterion.essential))
+
+
+def repeats_planned_duty(objective: Objective, planned: list[Objective]) -> bool:
+    sources = [" ".join(span.casefold().split()) for span in objective.jd_evidence_spans if span.strip()]
+    covered = [" ".join(span.casefold().split()) for other in planned if other.requirement_kind == "REQUIRED"
+               for span in other.jd_evidence_spans if span.strip()]
+    return bool(sources) and all(any(source in span for span in covered) for source in sources)
 
 
 def _allocate(
@@ -1463,6 +1483,9 @@ def _allocate(
         )
         turn_cost = _essential_turn_cost(obj)
         exceeds_slots = bool(queue) and (planned_slots + turn_cost > initial_limit)
+        if (config.session_purpose == "ASSESSMENT" and obj.requirement_kind == "UNSPECIFIED"
+                and repeats_planned_duty(obj, [states[key].objective for key in queue])):
+            exceeds_slots = True
         reason = _check_plan_exclusion(
             mode, modes, exceeds_slots, obj.estimated_seconds, remaining, reserve_for_core,
         )

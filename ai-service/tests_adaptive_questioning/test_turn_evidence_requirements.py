@@ -39,7 +39,8 @@ def test_wrong_statistical_claim_is_not_promoted_by_all_present_checks(setup, mo
     assert judged.requirement_checks[0].status == "INCORRECT"
 
 
-def test_technical_verifier_checks_a_proposed_pass_against_the_original_passage():
+@pytest.mark.parametrize("mode", ["TECHNICAL_EXPLANATION", "DESIGN", "DEBUGGING"])
+def test_technical_verifier_checks_a_proposed_pass_against_the_original_passage(mode):
     wrong = "Mọi giá trị thiếu đều bằng 0 nên không có sai lệch."
     lm = dspy.utils.DummyLM([{"reasoning": "Có đề xuất xử lý.", "assessment": {"observations": [{
         "criterion_id": "r:1", "observation": "SUPPORTS", "performance": "AT_TARGET",
@@ -49,7 +50,7 @@ def test_technical_verifier_checks_a_proposed_pass_against_the_original_passage(
          "rationale": "Chưa xác minh ý nghĩa của giá trị thiếu nên không thể khẳng định như vậy."}])
     lm.adapter = dspy.JSONAdapter()
     result = DSPyAssessmentProvider(lm=lm).judge(json.dumps({
-        "turn": {"mode": "TECHNICAL_EXPLANATION", "question": {"text": "Vì sao thay dữ liệu thiếu bằng 0?"}, "answer": wrong},
+        "turn": {"mode": mode, "question": {"text": "Vì sao thay dữ liệu thiếu bằng 0?"}, "answer": wrong},
         "assessment_requirements": [{"requirement_id": 1, "check": "Giải thích tác động lên tỷ lệ."}],
     }))
     assert result.observations[0].performance == "BELOW"
@@ -269,7 +270,7 @@ def test_real_provider_returns_checks_and_numbered_evidence_in_one_grading_call(
     assert len(lm.history) == 1
 
 
-def test_grounded_single_anchor_routes_to_extension_without_a_second_grade(setup, monkeypatch):
+def test_verified_technical_anchor_routes_to_extension(setup, monkeypatch):
     provider, engine, _ = setup
     engine.policy = InterviewPolicy(allow_extension_probes=True)
     initial = start(engine).snapshot
@@ -279,7 +280,8 @@ def test_grounded_single_anchor_routes_to_extension_without_a_second_grade(setup
     lm = dspy.utils.DummyLM([{"reasoning": "Đã chứng minh mốc hỏi.", "assessment": {"observations": [{
         "criterion_id": criterion_id, "observation": "SUPPORTS", "performance": "AT_TARGET",
         "rationale": "Ứng viên chỉ ra đúng lỗi so sánh.", "response_line_range": [1, 1],
-    }]}, "clarification_draft": ""}])
+    }]}, "clarification_draft": ""}, {"checks": [{"requirement_id": 1, "status": "PRESENT", "passage": 1}],
+                                    "rationale": "Ứng viên chỉ ra đúng lỗi so sánh."}])
     lm.adapter = dspy.JSONAdapter()
     grading_provider = DSPyAssessmentProvider(lm=lm)
 
@@ -296,7 +298,7 @@ def test_grounded_single_anchor_routes_to_extension_without_a_second_grade(setup
     assert not judgment.observations[0].unresolved_aspects
     assert result.pending_turn.action == Action.DEEPER
     assert result.pending_turn.question_depth == state.objective.extension_depth
-    assert len(lm.history) == 1
+    assert len(lm.history) == 2
 
 
 def test_single_anchor_clarification_keeps_the_specific_missing_detail(setup, monkeypatch):

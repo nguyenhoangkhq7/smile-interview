@@ -39,7 +39,7 @@ from .blueprint_scope import cache_load_wording, cache_question_drift, restore_c
 from .planning import (
     ALL_COMPATIBLE_SKILLS_MASTERED, BEHAVIORAL_FALLBACK_SKILL_ID, BlueprintBuilder,
     asks_for_remediation, async_filter_diagnosis, diagnosis_only, open_draft_recovery_design, plan, plan_recheck,
-    select_mode,
+    select_mode, repeats_planned_duty,
 )
 from .depth import DEPTH_DEFINITIONS, question_depth
 from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
@@ -2104,8 +2104,15 @@ class EvidenceWorkflow:
 
     def _reallocate(self, snapshot: Snapshot) -> str | None:
         remaining = self._remaining(snapshot)
-        for state in snapshot.objectives.values():
-            if state.excluded_reason == "PLAN_BUDGET" and state.objective.estimated_seconds <= remaining:
+        candidates = [state for state in snapshot.objectives.values() if state.excluded_reason == "PLAN_BUDGET"]
+        if snapshot.config.session_purpose == "ASSESSMENT":
+            covered = [state.objective for state in snapshot.objectives.values() if state.turns_spent]
+            candidates.sort(key=lambda s: (
+                s.objective.requirement_kind == "OPTIONAL", repeats_planned_duty(s.objective, covered),
+                s.objective.requirement_kind == "UNSPECIFIED",
+            ))
+        for state in candidates:
+            if state.objective.estimated_seconds <= remaining:
                 modes = [item.mode for item in state.objective.suitable_modes]
                 usage = Counter(t.mode for t in snapshot.turns)
                 mode = select_mode(state.objective, snapshot.config, usage)

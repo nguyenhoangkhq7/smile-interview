@@ -172,7 +172,13 @@ def assessable_task_outcomes(quotes: list[str]) -> list[str]:
             outcomes.extend(parts)
             outcomes.extend(sentences[1:])
         else:
-            outcomes.append(quote)
+            # Multiple complete obligations in one verified PDF paragraph still need
+            # separately observable anchors. Keep qualifications and examples attached.
+            outcomes.extend(re.split(
+                r"(?<=[.!?])\s+(?=(?:cần (?:giải thích|kiểm tra|xác minh)|mô tả cách|"
+                r"chọn cơ chế|tự ra quyết định|mọi thay đổi phải|"
+                r"explain how|describe how|verify that)\b)", quote, flags=re.I,
+            ))
     return outcomes
 
 
