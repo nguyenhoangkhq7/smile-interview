@@ -104,6 +104,9 @@ def reconcile_requirements(
         observation.observation, observation.performance = "CONTRADICTS", "BELOW"
         observation.response_excerpt = incorrect.response_excerpt
     elif not missing and present:
+        if observation.observation == "CONTRADICTS" or observation.performance == "BELOW":
+            raise ValueError("The technical verdict conflicts with all checks marked PRESENT. Identify the "
+                             "specific wrong assertion and mark its check INCORRECT, or correct the verdict.")
         observation.observation = "SUPPORTS"
         if observation.performance != "ABOVE":
             observation.performance = "AT_TARGET"

@@ -5,6 +5,7 @@ import re
 from uuid import uuid4
 
 from .conversation import display_skill_name
+from .excerpts import contains_whole_term
 from .models import (
     ConversationMessage, ConversationOpening, ConversationState, InterviewOpening,
     InterviewSkillContext, MAX_DIALOGUE_TEXT_LENGTH, Snapshot, StartRequest,
@@ -41,9 +42,7 @@ def introduction_bridge(introduction: str, skills: Sequence[InterviewSkillContex
                 display_skill_name(item.jd_skill_id, skills),
             ]
             for label in candidates:
-                if not label or len(label) < 2:
-                    continue
-                if re.search(rf"(?<!\w){re.escape(label.casefold())}(?!\w)", lowered):
+                if contains_whole_term(lowered, label.casefold()):
                     if label not in mentioned:
                         mentioned.append(label)
                     break

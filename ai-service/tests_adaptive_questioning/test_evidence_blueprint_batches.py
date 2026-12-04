@@ -135,6 +135,43 @@ def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
     assert objective.criteria[0].expected_evidence == objective.criteria[0].at_target
 
 
+def test_blueprint_endpoint_keeps_six_extracted_jd_outcomes():
+    topics = ["HTTP", "DNS", "TLS", "TCP", "UDP", "IP"]
+    task = "Giải thích kiến thức nền về HTTP, DNS, TLS, TCP, UDP và IP."
+    requirement_id = "networking:fundamentals"
+    reference = {"requirement_id": requirement_id, "outcomes": [{"outcome": topic, "source": topic} for topic in topics]}
+    outcomes = [{"action": f"Giải thích vai trò của {topic}.", "evidence": f"Nêu đúng mục đích của {topic}.",
+                 "source": topic, "modes": ["TECHNICAL_EXPLANATION"]} for topic in topics]
+    minimum = {"requirement_id": requirement_id, "depth": 1, "depth_rationale": "Giải thích kiến thức nền.",
+               "outcomes": outcomes}
+    rubric = {"requirement_id": requirement_id, "anchors": [
+        {"below_target": f"Nhầm vai trò của {topic}.", "above_target": f"Giải thích thêm giới hạn của {topic}."}
+        for topic in topics
+    ]}
+    review = {"entry": 1, "coverage_ok": True, "correction": "", "criteria": [
+        criterion_verdict(topic, criterion=index, required_depth=1, conditions=[supported_condition()])
+        for index, topic in enumerate(topics, 1)
+    ], "outcomes": [{"outcome": index, "criterion": index, "conditions": [1]}
+                    for index in range(1, len(topics) + 1)]}
+    lm = dspy.utils.DummyLM([{"entries": [reference]}, {"minima": [minimum]}, {"rubrics": [rubric]},
+                            threshold_response(*(outcome["evidence"] for outcome in outcomes)), {"entries": [review]}])
+    lm.adapter = dspy.JSONAdapter()
+    app = FastAPI()
+    app.include_router(router)
+    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm))
+    interview_skill = skill("networking", job_tasks=[{
+        "task_id": "fundamentals", "required_level": 2, "level_basis": "EXPLICIT", "evidence_spans": [task],
+    }])
+
+    with TestClient(app) as client:
+        response = client.post("/api/v2/interview/blueprint", json={"skills": [interview_skill.model_dump(mode="json")]})
+
+    assert response.status_code == 200, response.text
+    objective, = response.json()["objectives"]
+    assert [criterion["description"] for criterion in objective["criteria"]] == [outcome["action"] for outcome in outcomes]
+    assert explicit_task_outcomes(task) == topics
+
+
 @pytest.mark.parametrize(("task", "depth", "modes", "repair_depth", "repair_modes", "feedback"), [
     ("Chẩn đoán nguyên nhân truy vấn trả về bản ghi trùng.", 2, ["DEBUGGING"], 3, ["DEBUGGING"], "L3"),
     ("Phối hợp với đồng đội để thống nhất yêu cầu.", 2, ["BEHAVIORAL", "DESIGN"], 2, ["BEHAVIORAL"], "BEHAVIORAL"),
@@ -214,6 +251,31 @@ def test_review_requires_affirmative_grounded_verdicts_for_each_criterion(broken
     else:
         assert result.minimum_corrections.keys() == {"script:main"}
         assert not result.rubric_corrections
+
+
+@pytest.mark.parametrize(("source", "excerpt", "grounded"), [
+    ("Quen thuộc AWS (S3, EC2).", "S3", True),
+    ("Có kinh nghiệm dùng R.", "R", True),
+    ("Có kinh nghiệm dùng RDS.", "R", False),
+    ("Có kinh nghiệm dùng C++.", "C", False),
+    ("Có kinh nghiệm dùng C#.", "C#", True),
+    ("Có kinh nghiệm dùng S3.", " ", False),
+])
+def test_review_grounds_short_jd_excerpts_only_when_complete(source, excerpt, grounded):
+    entry = {
+        "requirement": {"description": source, "jd_evidence_spans": [], "inferred": False},
+        "target_depth": 2, "jd_outcomes": [], "criteria": [{
+            "modes": ["TECHNICAL_EXPLANATION"], "at_target": "Giải thích cách dùng kỹ năng trong JD.",
+            "below_target": "Chưa giải thích được cách dùng.", "essential": True, "conditions": [],
+        }],
+    }
+    verdict = RequirementReview(entry=1, coverage_ok=True, correction="", outcomes=[],
+                                criteria=[criterion_verdict(excerpt)])
+
+    result = review_feedback([verdict], [entry], ("short-skill:main",))
+
+    assert (not result.minimum_corrections) == grounded
+    assert not result.rubric_corrections
 
 
 @pytest.mark.parametrize("extra_field", ["at_target", "expected_evidence"])

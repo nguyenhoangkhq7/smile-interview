@@ -12,6 +12,20 @@ from skill_gap.services.jd_source_coverage import optional_skill_ids, source_blo
 
 
 class SourceQualificationTest(unittest.TestCase):
+    def test_workshop_is_partial_and_a_measured_query_improvement_has_direct_evidence(self):
+        cv = ("Experience\n- Reduced p95 query time from 2.4 seconds to 610 ms using EXPLAIN ANALYZE.\n"
+              "- Built a nightly batch job that loaded events from storage into the database.\n"
+              "Projects\nKafka exposure through a\nworkshop only.")
+        names = {"kafka": "Kafka", "batch-data-pipeline": "batch data pipeline", "optimize-slow-queries": "optimize slow queries"}
+        skills = {k: ProficiencySkill(skill_id=k, skill_name=v, type="explicit", evidence_spans=[v]) for k, v in names.items()}
+        matches = [MatchResult(jd_skill_id=k, matched_cv_skill_id="none", soft_match=0, w_j=1) for k in names]
+        recovered, resolved = apply_resume_evidence(cv, {}, skills, matches)
+        self.assertEqual(set(recovered), set(skills))
+        self.assertFalse(resolved[0].has_verified_equivalence)
+        for item in resolved:
+            self.assertGreater(item.soft_match, 0)
+            self.assertIn(recovered[item.jd_skill_id].evidence_spans[0], cv)
+
     def test_preserves_markdown_sections_and_raw_offsets(self):
         jd = ("### 4. Yêu cầu kỹ thuật\r\n**4.1. Kiến thức nền tảng**\r\n"
               "1. Có kiến thức về Java; ưu tiên CompletableFuture.\r\n"

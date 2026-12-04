@@ -1,7 +1,7 @@
 """Internal snapshots and public contracts for evidence interviewing V2."""
 from datetime import datetime
 from enum import Enum
-from typing import Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
+
+
+NonBlankText = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
 
 class GroundedRequirement(TypedDict):
@@ -131,7 +134,7 @@ class InterviewSkill(InterviewSkillContext):
 
 
 class CriterionDraft(BaseModel):
-    description: str = Field(min_length=3)
+    description: NonBlankText
     expected_evidence: str = Field(min_length=3)
     below_target: str = Field(min_length=3)
     at_target: str = Field(min_length=3)
@@ -169,9 +172,9 @@ class BlueprintDraft(BaseModel):
 class TaskOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    action: str = Field(min_length=3, max_length=360)
+    action: NonBlankText = Field(max_length=360)
     evidence: str = Field(min_length=3, max_length=600)
-    source: str = Field(min_length=3)
+    source: NonBlankText
     modes: list[Mode] = Field(min_length=1)
 
 
@@ -205,7 +208,7 @@ class BlueprintReview(BaseModel):
 class Objective(ObjectiveDraft):
     model_config = ConfigDict(extra="forbid")
     objective_id: str = ""
-    claim: str = Field(min_length=3)
+    claim: NonBlankText
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     criteria: list[Criterion] = Field(min_length=1)
     jd_evidence_spans: list[str] = Field(default_factory=list)

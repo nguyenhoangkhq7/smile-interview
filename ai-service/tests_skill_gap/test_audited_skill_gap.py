@@ -3,6 +3,25 @@ from skill_gap.services.jd_source_coverage import SourceBlockReview, SourceCover
 from skill_gap.services.source_checks import source_checks
 
 
+def test_wrapped_duties_keep_their_named_owner_and_skill_lists_are_not_actions():
+    jd = ("Responsibilities\n- PostgreSQL: Review schemas; write ingestion queries; validate duplicates;\n"
+          "monitor latency; optimize slow queries; document rollback.\n"
+          "- Configure S3 access on the ingestion\nprefix.\nRequirements\n"
+          "- At least two years delivering pipelines. Working knowledge of PostgreSQL, S3, and R.")
+    catalog = {"postgresql": "PostgreSQL", "optimize-slow-queries": "optimize slow queries", "s3": "S3", "r": "R"}
+    pg, access, years, names = blocks = source_blocks(jd)
+    assert access.text.endswith("ingestion\nprefix.") and years.text.endswith("pipelines.")
+    assert all(jd.startswith(b.text, b.start) for b in blocks)
+    outcomes = [part.strip().rstrip(".") for part in pg.text.split(";")]
+    reviews = {b.start: SourceBlockReview(start=b.start, kind="SKILL_ONLY") for b in blocks}
+    reviews[pg.start] = SourceBlockReview(start=pg.start, kind="TASK", skill_id="optimize-slow-queries", outcomes=outcomes)
+    reviews[names.start] = SourceBlockReview(start=names.start, kind="TASK", skill_id="r", outcomes=[names.text])
+    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, reasoning="test", required_level=2) for k in catalog])
+    result = {r.jd_skill_id: r for r in apply_jd_coverage(parsed, SourceCoverage(blocks, reviews, catalog)).requirements}
+    assert result["postgresql"].tasks[0].source_outcomes == outcomes and len(outcomes) == 6
+    assert not result["r"].tasks and not result["optimize-slow-queries"].tasks
+
+
 def test_quote_checks_keep_transfer_separate_from_direct_evidence():
     jd = ("### 4. Yêu cầu kỹ thuật\n1. Có kiến thức về xử lý bất đồng bộ trong Java; ưu tiên CompletableFuture.\n"
           "2. Có kiến thức cơ bản về Angular hoặc đã tìm hiểu cách xử lý biểu mẫu trong Angular.\n"

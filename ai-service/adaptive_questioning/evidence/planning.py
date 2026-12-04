@@ -15,7 +15,7 @@ from .blueprint_scope import (
     JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
     verified_task_outcomes,
 )
-from .excerpts import verified_spans
+from .excerpts import contains_verbatim_excerpt, verified_spans
 from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, VerificationSources,
@@ -200,7 +200,7 @@ def explicit_task_outcomes(task: str) -> list[str]:
         return []
     scope = task[match.end():].strip().rstrip(".")
     topics = [topic.strip() for topic in re.split(r",\s*(?:và\s+|and\s+)?|\s+(?:và|and)\s+", scope, flags=re.I)]
-    return topics if 2 <= len(topics) <= 5 and all(topics) and not re.search(r"\b(?:hoặc|or)\b", scope, re.I) else []
+    return topics if len(topics) >= 2 and all(topics) and not re.search(r"\b(?:hoặc|or)\b", scope, re.I) else []
 
 
 def open_query_optimization(requirement: GroundedRequirement) -> bool:
@@ -620,7 +620,7 @@ class BlueprintBuilder:
             raise ValueError(f"Use target depth L{target_depth} for this explicit JD action and align the evidence with it.")
         can_code = key in payload["coding_eligible_requirements"]
         for outcome in minimum.outcomes:
-            if not any(outcome.source in span for span in spans):
+            if not any(contains_verbatim_excerpt(outcome.source, span) for span in spans):
                 raise ValueError("Task minimum requires a verbatim excerpt from its own requirement")
             if len(outcome.modes) != len(set(outcome.modes)):
                 raise ValueError("Task minimum contains duplicate modes")

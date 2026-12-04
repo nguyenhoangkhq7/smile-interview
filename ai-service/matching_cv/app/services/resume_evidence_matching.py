@@ -52,7 +52,7 @@ _QUERY = re.compile(r"\b(?:query (?:optimi[sz]ation|tuning|indexing)|optimi[sz](
 _SCHEMA_DESIGN = re.compile(rf"\b(?:{SCHEMA_DESIGN_MENTION})\b")
 _QUERY_PERFORMANCE_TECHNIQUE = (
     r"(?:query (?:indexing|tuning|optimi[sz]ation)|(?:sql|database) (?:indexing|tuning)|"
-    r"(?:added|created) (?:[\w-]+ ){0,3}indexes|"
+    r"explain analyze|(?:added|created) (?:[\w-]+ ){0,3}indexes|"
     r"(?:rewrote|optimi[sz]ed) (?:[\w-]+ ){0,3}queries|"
     r"tối ưu truy vấn|lập chỉ mục (?:truy vấn|cơ sở dữ liệu))"
 )
@@ -82,6 +82,9 @@ _JENKINS = re.compile(r"\bjenkins\b")
 _WORK_REQUIREMENTS = {
     "query-optimization": (_QUERY, _DEMONSTRATED),
     "query-performance": (_QUERY_PERFORMANCE, _DEMONSTRATED),
+    "optimize-slow-queries": (_QUERY_PERFORMANCE, _DEMONSTRATED),
+    "batch-data-pipeline": (re.compile(r"\bbatch (?:data )?(?:pipelines?|(?:jobs?|process(?:es)?) that "
+                                       r"(?:loaded|ingested|transformed|processed)\b)"), _DEMONSTRATED),
     "schema-design": (_SCHEMA_DESIGN, _DEMONSTRATED),
     "relational-schemas": (re.compile(rf"\b(?:{RELATIONAL_SCHEMA_DESIGN})\b"), _DEMONSTRATED),
 }
@@ -285,18 +288,21 @@ def apply_resume_evidence(
     matches: list[MatchResult],
 ) -> tuple[dict[str, ProficiencySkill], list[MatchResult]]:
     """Prefer source-backed matches for requirements with known misleading name matches."""
-    if _REQUIREMENTS.isdisjoint(jd_skills):
-        return cv_skills, matches
     passages = list(_resume_passages(cv_text))
     skills = dict(cv_skills)
     resolved: list[MatchResult] = []
     for match in matches:
         jd_id = match.jd_skill_id
-        if jd_id not in _REQUIREMENTS:
+        if jd_id in _REQUIREMENTS:
+            support = _confirmed_match(jd_id, passages, skills)
+        elif jd_id in jd_skills and match.matched_cv_skill_id in {"", "none"}:
+            name = re.escape(jd_skills[jd_id].skill_name or jd_id)
+            training = re.compile(rf"(?<!\w)(?:{name}\s+(?:exposure (?:through|via|in) (?:a |an )?)?"
+                                  rf"(?:workshop|course)|(?:workshop|course) (?:on|in) {name})(?!\w)", re.I)
+            support = _evidence([p.span for p in passages if training.search(p.normalized)], jd_id, _RELATED_TOOL)
+        else:
             resolved.append(match)
             continue
-
-        support = _confirmed_match(jd_id, passages, skills)
         if support is not None:
             skill = skills.get(support.cv_skill_id)
             name = (

@@ -576,11 +576,18 @@ class EvidenceWorkflow:
         if coding_language is None and self._coding_language_options(snapshot):
             return
         has_intro = bool(snapshot.conversation and snapshot.conversation.introduction.strip())
-        prewarmed, finished_reason = self._consume_prewarmed_next(snapshot) if coding_language is None else (None, None)
+        rejected_opening = False
+        try:
+            prewarmed, finished_reason = self._consume_prewarmed_next(snapshot) if coding_language is None else (None, None)
+        except QuestionUnavailableError:
+            if action != Action.INITIAL or snapshot.turns or snapshot.recheck_target or len(snapshot.queue) < 2:
+                raise
+            prewarmed, finished_reason = None, None
+            rejected_opening = True
         if finished_reason is not None:
             self._finish(snapshot, finished_reason)
             return
-        if coding_language is None and prewarmed is None and not snapshot.turns and action == Action.INITIAL and not has_intro:
+        if not rejected_opening and coding_language is None and prewarmed is None and not snapshot.turns and action == Action.INITIAL and not has_intro:
             prewarmed = self._consume_prewarmed_q1(snapshot)
         if prewarmed is not None:
             if self._remaining(snapshot) <= 0:
@@ -592,7 +599,23 @@ class EvidenceWorkflow:
             snapshot.pending_turn = prewarmed
             event("question.prewarm_hit", turn_id=prewarmed.turn_id, mode=prewarmed.mode.value)
         else:
-            self._ask(snapshot, action, coding_language)
+            try:
+                if not rejected_opening:
+                    self._ask(snapshot, action, coding_language)
+            except QuestionUnavailableError:
+                if action != Action.INITIAL or snapshot.turns or snapshot.recheck_target or coding_language or len(snapshot.queue) < 2:
+                    raise
+                rejected_opening = True
+            if rejected_opening:
+                # Keep the rejected objective on the plan. Use the usual alignment
+                # gate for the next opening, and respect its language-choice flow.
+                deferred = snapshot.queue.pop(0)
+                snapshot.objectives[deferred].lifecycle = "PLANNED"
+                snapshot.queue.append(deferred)
+                event("question.opening_deferred", objective_id=deferred)
+                if self._coding_language_options(snapshot):
+                    return
+                self._ask(snapshot, action)
         snapshot.next_question_action = None
         self._resume_clock(snapshot)
         if snapshot.pending_turn and snapshot.conversation and not snapshot.turns:
@@ -676,6 +699,13 @@ class EvidenceWorkflow:
             payload["coding_contract"] = self._coding_clarification_contract(turn.question.coding_spec)
         if kind == "CLARIFY_PROMPT" and asks_for_answer(question_text):
             return "Bạn hãy tự đề xuất lời giải. Mình có thể làm rõ dữ kiện, phạm vi hoặc định dạng câu trả lời."
+        if kind == "CLARIFY_PROMPT" and re.search(
+            r"\b(?:định dạng|trả lời bằng lời|hay (?:chỉ cần )?(?:mô tả|giải thích)|answer format|or (?:describe|explain))\b",
+            question_text, re.I,
+        ):
+            if turn.question.requires_code:
+                return "Bạn hãy gửi mã theo định dạng trong đề. Bạn có thể giải thích ngắn gọn các giả định kèm theo."
+            return "Bạn có thể trả lời bằng lời, nêu cách làm và các giả định của mình."
         generator = getattr(self.provider, "clarify_prompt", None)
         if callable(generator):
             try:
@@ -1469,6 +1499,9 @@ class EvidenceWorkflow:
             prior_coding_partial_failure=prior_coding_partial,
             prior_coding_zero_pass=prior_coding_zero_pass,
         )
+        guidance_parts.append("Only the selected criterion is assessed. Other technologies in the CV, introduction "
+                              "or earlier answers are background. Do not ask for permissions, operations or "
+                              "artifacts on those other platforms. In explanation mode ask for reasoning in words.")
         if context.get("case_notes"):
             guidance_parts.append("Continue the same scenario when relevant. Use the candidate's stated decisions "
                                   "and agreed assumptions in case_notes; ask only about the current criterion.")
@@ -1863,6 +1896,8 @@ class EvidenceWorkflow:
                                       "action": item.action, "depth": item.question_depth})
         payload = {
             "question": question.text,
+            "scope_rule": "Reject a task or required check about a different skill even if the CV mentions it. "
+                          "In explanation mode the candidate must be able to respond in words.",
             "request_required_checks": len(contract["criterion_ids"]) == 1
             and context["action"] not in {Action.CLARIFY, Action.EASIER},
             "skill_id": objective.get("skill_id", ""),

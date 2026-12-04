@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from skill_gap.domain.models import JobTask
 from skill_gap.services.jd_source_coverage import validate_source_outcomes
-from .excerpts import verified_spans
-from .models import Objective, TaskMinimum, VerificationSources
+from .excerpts import contains_verbatim_excerpt, verified_spans
+from .models import NonBlankText, Objective, TaskMinimum, VerificationSources
 
 _THRESHOLD_TOKEN = re.compile(r"\w+|[<>=≤≥≠%+−±*/]")
 _HIRING_INTRO = re.compile(
@@ -27,15 +27,15 @@ _HIRING_QUALIFICATION = re.compile(
 class JDOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    outcome: str = Field(min_length=3)
-    source: str = Field(min_length=3)
+    outcome: NonBlankText
+    source: NonBlankText
 
 
 class JDOutcomes(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     requirement_id: str
-    outcomes: list[JDOutcome] = Field(min_length=1, max_length=5)
+    outcomes: list[JDOutcome] = Field(min_length=1)
 
 
 class JDOutcomeSignature(dspy.Signature):
@@ -98,7 +98,7 @@ def jd_outcomes_by_id(entries: list[JDOutcomes], requirements: dict) -> dict[str
     for key, outcomes in by_id.items():
         requirement = requirements[key]
         sources = [requirement["description"], *requirement["jd_evidence_spans"]]
-        if any(not any(outcome.source in source for source in sources) for outcome in outcomes):
+        if any(not any(contains_verbatim_excerpt(outcome.source, source) for source in sources) for outcome in outcomes):
             raise ValueError(f"JD outcomes for {key} require verbatim source excerpts")
         expected = requirement["explicit_task_outcomes"]
         if expected and len(outcomes) != len(expected):

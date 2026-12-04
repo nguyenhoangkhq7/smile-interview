@@ -6,7 +6,7 @@ import dspy
 from pydantic import BaseModel, ConfigDict, Field
 
 from .dspy_modules import compact_prompt_criterion
-from .excerpts import source_excerpt
+from .excerpts import contains_verbatim_excerpt, source_excerpt
 from .models import BlueprintReview, Mode
 
 
@@ -232,10 +232,11 @@ def _open_target_feedback(verdict: RequirementReview, entry: dict) -> list[str]:
     for item in verdict.criteria:
         criterion = entry["criteria"][item.criterion - 1]
         minimum.extend(_condition_issues(item, criterion))
-        grounded = item.criterion in assigned or (len(item.source) >= 3 and (
-            any(item.source in source for source in sources)
-            or any(source_excerpt(item.source, source) for source in cv_sources)
-        ))
+        grounded = (
+            item.criterion in assigned
+            or any(contains_verbatim_excerpt(item.source, source) for source in [*sources, *cv_sources])
+            or (len(item.source) >= 3 and any(source_excerpt(item.source, source) for source in cv_sources))
+        )
         if not grounded or not item.target_ok:
             source_type = "the skill description or a verified CV excerpt" if cv_sources else "a verbatim JD excerpt"
             message = item.correction if grounded and item.correction else f"Align the target evidence with {source_type}."

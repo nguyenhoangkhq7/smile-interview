@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.blueprint_scope import assessable_task_outcomes, source_target
+from adaptive_questioning.evidence.models import Blueprint
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
@@ -103,11 +104,12 @@ def review_verdict(outcomes, modes):
                     for index in range(1, len(outcomes) + 1)]}
 
 
-def source_lm(requirement_id, outcomes, modes=None, *, split_minima=False, reviewed_modes=None, verdict=None):
+def source_lm(requirement_id, outcomes, modes=None, *, split_minima=False, reviewed_modes=None, verdict=None,
+              action="Yêu cầu dùng bản sao lưu"):
     modes = modes or ["DEBUGGING", *(["TECHNICAL_EXPLANATION"] * (len(outcomes) - 1))]
     minimum = {"requirement_id": requirement_id, "depth": 3, "depth_rationale": "Phân tích sự cố.",
                "outcomes": [
-                   {"action": "Yêu cầu dùng bản sao lưu", "evidence": "Phải dùng bản sao lưu.",
+                   {"action": action, "evidence": "Phải dùng bản sao lưu.",
                     "source": quote, "modes": [mode]}
                    for quote, mode in zip(outcomes, modes, strict=True)
                ]}
@@ -133,6 +135,30 @@ def run_blueprint(skill, jd_sources, lm):
         return client.post("/api/v2/interview/blueprint", json={
             "skills": [skill], "verification_sources": {"jd": jd_sources},
         })
+
+
+@pytest.mark.parametrize("skill_name", ["S3", "R", "C#", "C++"])
+def test_blueprint_preserves_short_skill_as_a_verified_jd_outcome(skill_name):
+    skill = {
+        "jd_skill_id": "short-skill",
+        "jd_skill_name": skill_name,
+        "required_proficiency": 2,
+        "jd_task_coverage": "VERIFIED",
+        "job_tasks": [{
+            "task_id": "topic", "required_level": 2, "level_basis": "INFERRED",
+            "evidence_spans": [skill_name], "source_outcomes": [skill_name], "source_start": 0,
+        }],
+    }
+    lm = source_lm("short-skill:topic", [skill_name], ["TECHNICAL_EXPLANATION"], action=skill_name)
+
+    response = run_blueprint(skill, {skill_name: skill_name}, lm)
+
+    assert response.status_code == 200, response.text
+    objective, = Blueprint.model_validate_json(response.content).objectives
+    criterion, = objective.criteria
+    assert objective.claim == criterion.description == skill_name
+    assert objective.jd_evidence_spans == [skill_name]
+    assert criterion.at_target == criterion.expected_evidence == source_target(skill_name)
 
 
 @pytest.mark.parametrize("intro", [

@@ -3,6 +3,19 @@ import re
 import unicodedata
 
 
+def contains_whole_term(text: str, term: str) -> bool:
+    # Keep suffixes such as # and ++ attached to a technical term.
+    return bool(term and re.search(rf"(?<![\w+#]){re.escape(term)}(?![\w+#])", text))
+
+
+def contains_verbatim_excerpt(excerpt: str, source: str) -> bool:
+    if not excerpt.strip():
+        return False
+    if len(excerpt) >= 3:
+        return excerpt in source
+    return contains_whole_term(source, excerpt)
+
+
 def verified_spans(spans: list[str], sources: dict[str, str]) -> list[str]:
     matched = {}
     for span in spans:

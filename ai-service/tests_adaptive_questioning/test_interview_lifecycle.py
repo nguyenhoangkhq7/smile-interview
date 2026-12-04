@@ -5,8 +5,9 @@ import json
 import pytest
 
 from adaptive_questioning.evidence.errors import ProviderUnavailableError
+from adaptive_questioning.evidence.lifecycle import INTRODUCTION_BRIDGE
 from adaptive_questioning.evidence.models import (
-    ConversationRequest, DialogueMessage, InterviewConfig, InterviewOpening, Snapshot, StartRequest, TransitionRequest,
+    ConversationRequest, DialogueMessage, InterviewConfig, InterviewOpening, NextQuestionRequest, Snapshot, StartRequest, TransitionRequest,
 )
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
@@ -16,11 +17,11 @@ from fastapi.testclient import TestClient
 from test_evidence_workflow import ScriptedProvider, skill
 
 
-def setup(mode="TEXT"):
+def setup(mode="TEXT", *, interview_skill=None):
     provider = ScriptedProvider()
     now = [datetime(2026, 11, 12, tzinfo=timezone.utc)]
     engine = EvidenceWorkflow(provider, clock=lambda: now[0])
-    result = engine.start(StartRequest(session_id="lifecycle", skills=[skill()],
+    result = engine.start(StartRequest(session_id="lifecycle", skills=[interview_skill or skill()],
         config=InterviewConfig(interaction_mode=mode, max_questions=1),
         opening=InterviewOpening(company="Smile", role_title="Backend Developer")))
     return provider, now, engine, result.snapshot
@@ -30,6 +31,26 @@ def command(engine, snapshot, action, introduction=""):
     return engine.converse(ConversationRequest(snapshot=snapshot,
         message_id=snapshot.conversation.message.message_id, expected_state_version=snapshot.state_version,
         action=action, introduction=introduction))
+
+
+def test_rejected_opening_defers_objective_and_validates_next_planned_one(monkeypatch):
+    provider = ScriptedProvider()
+    engine = EvidenceWorkflow(provider)
+    initial = engine.start(StartRequest(session_id="opening-recovery", skills=[skill("r"), skill("s3")],
+                                        opening=InterviewOpening())).snapshot
+    snapshot = engine.converse(ConversationRequest(snapshot=initial, message_id=initial.conversation.message.message_id,
+        expected_state_version=initial.state_version, action="SKIP_INTRODUCTION", defer_question=True)).snapshot
+    first, second = snapshot.queue
+    seen = []
+    def review(context):
+        key = json.loads(context)["skill_id"]
+        seen.append(key)
+        return "MULTIPLE_TASKS" if key == snapshot.objectives[first].objective.skill_id else "ALIGNED"
+    monkeypatch.setattr(provider, "review_question", review)
+    result = engine.next_question(NextQuestionRequest(snapshot=snapshot, expected_state_version=snapshot.state_version)).snapshot
+    assert result.pending_turn.objective_id == second and result.queue == [second, first]
+    assert result.objectives[first].turns_spent == 0 and result.objectives[first].lifecycle == "PLANNED"
+    assert len(set(seen)) == 2
 
 
 @pytest.mark.parametrize("mode", ["TEXT", "VOICE"])
@@ -61,6 +82,24 @@ def test_opening_introduction_and_farewell_are_separate_from_assessment(mode):
     assert len(snapshot.turns) == 1
     assert "chào bạn" in snapshot.conversation.message.text
     assert command(engine, snapshot, "NEXT").snapshot.conversation.phase == "FINISHED"
+
+
+@pytest.mark.parametrize(("name", "mention", "recognized"), [
+    ("R", "R", True),
+    ("R", "r", True),
+    ("R", "RDS", False),
+    ("C", "C++", False),
+])
+def test_first_question_acknowledges_a_complete_one_character_skill(name, mention, recognized):
+    _, _, engine, snapshot = setup(interview_skill=skill(name.lower(), jd_skill_name=name))
+
+    result = command(engine, snapshot, "SUBMIT_INTRODUCTION", f"Em tên Nam, từng dùng {mention} trong một dự án.")
+
+    bridge = result.public.pending_turn.introduction
+    if recognized:
+        assert f"kinh nghiệm với {name}." in bridge
+    else:
+        assert bridge == INTRODUCTION_BRIDGE
 
 
 def test_introduction_personalizes_first_question_without_entering_judge():

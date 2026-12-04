@@ -52,7 +52,7 @@ def start_coding(provider, engine, monkeypatch, **config):
 
     def draft(context):
         question = generate(context)
-        if json.loads(context)["action"] == "INITIAL":
+        if json.loads(context)["action"] == "INITIAL" and question.mode == Mode.CODING:
             question.text = EVENT_TASK
             question.coding_spec = EVENT_SPEC
         return question
