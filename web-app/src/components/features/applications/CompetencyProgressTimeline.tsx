@@ -82,26 +82,27 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
               const y = padY + innerH - (level / 100) * innerH;
               return (
                 <g key={level}>
-                  <line x1={padX} y1={y} x2={width - padX} y2={y} stroke="currentColor" strokeOpacity={0.12} strokeDasharray="3 3" />
-                  <text x={4} y={y + 4} fontSize="11" fill="currentColor" fillOpacity={0.65}>{level}%</text>
+                  <line x1={padX} y1={y} x2={width - padX} y2={y} className="stroke-border" strokeDasharray="3 3" />
+                  <text x={4} y={y + 4} fontSize="11" className="fill-muted-foreground">{level}%</text>
                 </g>
               );
             })}
-            <polyline fill="none" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
+            <polyline fill="none" className="stroke-[#059669] dark:stroke-brand-green" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
             {coords.map(({ x, y, point }, index) => (
               <g key={point.sessionId}>
                 <circle
                   cx={x}
                   cy={y}
                   r={point.kind === 'RECHECK' ? 4.5 : 5.5}
-                  fill={point.kind === 'RECHECK' ? '#ea580c' : '#059669'}
-                  stroke="#ffffff"
+                  className={point.kind === 'RECHECK'
+                    ? 'fill-[#ea580c] stroke-background dark:fill-brand-orange'
+                    : 'fill-[#059669] stroke-background dark:fill-brand-green'}
                   strokeWidth="1.5"
                 >
                   <title>{labels[index]} · {point.weightedReadinessPercent}%</title>
                 </circle>
                 {(index === 0 || index === lastIndex || (index % labelStride === 0 && lastIndex - index >= labelStride)) && (
-                  <text x={x} y={height - 3} textAnchor="middle" fontSize="12" fill="currentColor" fillOpacity={0.75}>
+                  <text x={x} y={height - 3} textAnchor="middle" fontSize="12" className="fill-muted-foreground">
                     {labels[index]}
                   </text>
                 )}

@@ -149,7 +149,7 @@ export function TaskNotesSection({ task, disabled, onUpdate }: TaskNotesSectionP
         )}
 
         {justSaved && (
-          <p role="status" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+          <p role="status" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-brand-green">
             <Check size={13} aria-hidden="true" />
             Đã lưu ghi chú
           </p>

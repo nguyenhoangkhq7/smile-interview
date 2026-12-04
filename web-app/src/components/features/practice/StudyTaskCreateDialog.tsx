@@ -168,7 +168,7 @@ export function StudyTaskCreateDialog({ skillIds, onCreate, disabled, parent, br
         <DialogTrigger render={<button type="button" disabled={disabled}
           aria-label={parent ? `Thêm đầu việc con cho ${parent.title}` : `Thêm đầu việc vào ${branch?.title}`}
           title={parent ? 'Thêm đầu việc con' : 'Thêm đầu việc'}
-          style={connector?.filled ? { backgroundColor: connector.color, color: 'white', borderColor: 'white' }
+          style={connector?.filled ? { backgroundColor: connector.color, color: 'var(--primary-foreground)', borderColor: 'var(--card)' }
             : connector ? { color: connector.color, borderColor: connector.color } : undefined}
           className="absolute top-1/2 right-0 z-10 grid size-5 translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-(--practice-blue-strong) bg-card text-(--practice-primary) shadow-xs hover:border-(--practice-primary) hover:bg-(--practice-orange) hover:shadow-sm focus-visible:outline-2 disabled:opacity-50" />}>
           <Plus size={12} aria-hidden="true" />

@@ -343,6 +343,7 @@ class ObjectiveState(BaseModel):
     assessment: Assessment = Assessment.NOT_ASSESSED
     stop_reason: str | None = None
     turns_spent: int = 0
+    first_pass_required: bool = False
     evidence_history: list[RecordedEvidence] = Field(default_factory=list)
     assisted_criteria: list[str] = Field(default_factory=list)
     hinted_criteria: list[str] = Field(default_factory=list)

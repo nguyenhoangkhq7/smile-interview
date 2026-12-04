@@ -53,7 +53,9 @@ export function PracticePlanList({ plans }: PracticePlanListProps) {
               aria-pressed={status === value}
               onClick={() => setStatus(value)}
               className={cn('h-8 rounded-full px-3 text-xs font-semibold sm:px-4',
-                status === value ? 'bg-card text-(--practice-primary) shadow-xs hover:bg-card' : 'text-(--practice-muted) hover:bg-white/60 dark:hover:bg-card/60')}
+                status === value
+                  ? 'bg-card text-(--practice-primary) shadow-xs hover:bg-card hover:text-(--practice-primary) dark:hover:bg-card'
+                  : 'text-(--practice-muted) hover:bg-white/60 dark:hover:bg-card/60')}
             >
               {label} ({counts[value]})
             </Button>
@@ -70,7 +72,7 @@ export function PracticePlanList({ plans }: PracticePlanListProps) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Tìm theo vị trí hoặc công ty..."
-            className="h-10 rounded-full border-slate-200/60 dark:border-border/60 bg-card pr-4 pl-9 shadow-xs"
+            className="h-10 rounded-full border-slate-200/60 bg-card pr-4 pl-9 shadow-xs dark:border-input dark:bg-card dark:focus-visible:border-ring"
           />
         </div>
       </div>

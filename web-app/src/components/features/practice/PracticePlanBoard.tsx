@@ -120,9 +120,9 @@ function ProgressSummary({ progress }: { progress: StudyProgress }) {
   const displayPercent = percent === null ? '0%' : formatPercent(percent);
 
   const textColorByLevel: Record<ProgressLevel, string> = {
-    red: 'text-red-600',
-    yellow: 'text-amber-500',
-    green: 'text-emerald-600',
+    red: 'text-red-600 dark:text-destructive',
+    yellow: 'text-amber-500 dark:text-amber-300',
+    green: 'text-emerald-600 dark:text-brand-green',
   };
 
   return (
@@ -601,7 +601,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
             value={taskFilters.query}
             onChange={(event) => setTaskFilters((current) => ({ ...current, query: event.target.value }))}
             placeholder="Tìm theo tên đầu việc…"
-            className="h-8.5 rounded-xl border-0 bg-slate-100/70 dark:bg-muted/70 pl-8 pr-3 text-xs placeholder:text-slate-400 dark:placeholder:text-muted-foreground focus-visible:bg-card focus-visible:ring-1 focus-visible:ring-(--practice-primary)"
+            className="h-8.5 rounded-xl border-0 bg-slate-100/70 dark:bg-muted/70 pl-8 pr-3 text-xs placeholder:text-slate-400 dark:placeholder:text-muted-foreground focus-visible:bg-card dark:focus-visible:bg-card focus-visible:ring-1 focus-visible:ring-(--practice-primary)"
           />
         </div>
         <div className="relative">
@@ -640,7 +640,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           className={cn(
             "flex h-8.5 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-all duration-150 cursor-pointer",
             taskFilters.checklistOpenOnly
-              ? "bg-blue-100 text-blue-800 ring-1 ring-blue-300 font-semibold"
+              ? "bg-blue-100 text-blue-800 ring-1 ring-blue-300 font-semibold dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-400/50"
               : "bg-slate-100/70 dark:bg-muted/70 text-slate-600 dark:text-muted-foreground hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-900 dark:hover:text-foreground"
           )}
         >

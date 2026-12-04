@@ -57,6 +57,69 @@ def test_technical_verifier_checks_a_proposed_pass_against_the_original_passage(
     assert result.requirement_checks == [check(1, "INCORRECT", wrong)]
 
 
+def test_review_recovers_grounded_actions_without_passing_an_unverified_result():
+    sentences = [
+        "Lỗi callback tăng trong ca trực của em.",
+        "Em đề nghị tạm dừng rollout ở phút thứ tám.",
+        "Em báo cho đối tác phạm vi ảnh hưởng của sự cố.",
+        "Em chưa xác nhận backlog đã phục hồi.",
+    ]
+    asks = freeze_requirements(["Nêu tình huống.", "Nêu quyết định trong 15 phút đầu.",
+                                "Nêu thông tin báo đối tác.", "Nêu cách xác minh phục hồi."])
+    lm = dspy.utils.DummyLM([{
+        "reasoning": "Một kết quả còn thiếu.",
+        "assessment": {"observations": [{
+            "criterion_id": "incident:1", "observation": "UNCLEAR", "performance": "UNDETERMINED",
+            "rationale": "Đã nêu tạm dừng rollout và báo đối tác, chưa xác minh phục hồi.",
+        }]},
+        "requirement_checks": [check(1, "PRESENT", sentences[0]).model_dump(),
+                               *(check(i, "MISSING").model_dump() for i in (2, 3, 4))],
+    }, {
+        "checks": [{"requirement_id": i, "status": "PRESENT" if i < 4 else "MISSING",
+                    "passage": i if i < 4 else 0} for i in (1, 2, 3, 4)],
+        "rationale": "Có hành động và thông báo cụ thể. Chưa xác minh phục hồi.",
+    }])
+    lm.adapter = dspy.JSONAdapter()
+    result = DSPyAssessmentProvider(lm=lm).judge(json.dumps({
+        "turn": {"mode": "BEHAVIORAL", "question": {"text": "Bạn đã xử lý sự cố như thế nào?"},
+                 "answer": " ".join(sentences)},
+        "assessment_requirements": [item.model_dump() for item in asks],
+    }))
+    assert result.requirement_checks == [*(check(i, "PRESENT", sentences[i - 1]) for i in (1, 2, 3)),
+                                         check(4, "MISSING")]
+    assert result.observations[0].performance == "UNDETERMINED"
+
+
+def test_behavioral_clarification_checks_the_original_past_experience_question():
+    answer_text = "Em chưa đo trong ca đó. Em sẽ so backlog với baseline."
+    original = "Kể một sự cố bạn đã trực tiếp xử lý và cách bạn xác minh phục hồi."
+    lm = dspy.utils.DummyLM([{
+        "reasoning": "Có giải thích cách sẽ đo.",
+        "assessment": {"observations": [{
+            "criterion_id": "incident:1", "observation": "SUPPORTS", "performance": "AT_TARGET",
+            "rationale": "Có cách so backlog.", "response_excerpt": answer_text,
+        }]},
+        "requirement_checks": [check(1, "PRESENT", answer_text).model_dump(), check(2, "NOT_ASKED").model_dump()],
+    }, {
+        "checks": [{"requirement_id": 1, "status": "PRESENT", "passage": 2, "evidence_form": "HYPOTHETICAL"}],
+        "rationale": "Nêu phương án sẽ làm.",
+    }])
+    lm.adapter = dspy.JSONAdapter()
+    result = DSPyAssessmentProvider(lm=lm).judge(json.dumps({
+        "turn": {"mode": "BEHAVIORAL", "action": "CLARIFY", "clarification_requirement_id": 1,
+                 "question": {"text": "Bạn sẽ đo gì?", "evidence_scope": "payment-incident"},
+                 "answer": answer_text},
+        "assessment_requirements": [{"requirement_id": 1, "check": "Xác minh phục hồi"},
+                                    {"requirement_id": 2, "check": "Phối hợp với các nhóm"}],
+        "prior_turns": [{"question": original, "action": "INITIAL", "evidence_scope": "payment-incident"}],
+    }, ensure_ascii=False))
+    assert result.requirement_checks == [check(1, "MISSING"), check(2, "NOT_ASKED")]
+    assert result.observations[0].performance == "UNDETERMINED"
+    verification_prompt = lm.history[1]["messages"]
+    assert any("original_question" in message.get("content", "") and original in message["content"]
+               for message in verification_prompt)
+
+
 def test_clarify_closes_only_after_both_grounded_parts_are_proven(setup, monkeypatch):
     provider, engine, _ = setup
     calls = []

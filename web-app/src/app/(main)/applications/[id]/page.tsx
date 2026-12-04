@@ -14,7 +14,7 @@ import { ApplicationDocumentsPanel } from '@/components/features/applications/Ap
 import { CurrentCompetencyPanel } from '@/components/features/applications/CurrentCompetencyPanel';
 import { activeAttempt, AttemptBadge, finishedAttempt, formatProfileDate } from '@/components/features/applications/applicationUi';
 
-const tabClass = 'gap-1.5 px-1 text-xs sm:gap-2 sm:px-0 sm:text-sm group-data-horizontal/tabs:after:bottom-0 after:bg-brand-orange data-active:text-brand-orange';
+const tabClass = 'gap-1.5 px-1 text-xs sm:gap-2 sm:px-0 sm:text-sm group-data-horizontal/tabs:after:bottom-0 after:bg-brand-orange data-active:text-brand-orange dark:data-active:text-brand-orange';
 
 function InterviewHistory({ profile }: { profile: ApplicationProfile }) {
   const [limit, setLimit] = useState(8);
@@ -120,7 +120,7 @@ function ProfileDetail({ id }: { id: string }) {
             variant={tab === 'competency' ? 'ghost' : 'outline'}
             className={tab === 'competency'
               ? 'min-h-11 min-w-11 shrink-0 text-muted-foreground hover:text-destructive sm:min-h-0 sm:min-w-0'
-              : 'w-full shrink-0 text-destructive hover:bg-destructive/5 hover:text-destructive sm:w-auto'}
+              : 'w-full shrink-0 text-destructive hover:bg-destructive/5 hover:text-destructive dark:hover:bg-destructive/10 sm:w-auto'}
             disabled={deleting}
             onClick={() => setConfirmDelete(true)}
           >

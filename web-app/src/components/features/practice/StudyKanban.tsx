@@ -114,8 +114,8 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, selectedT
         className={cn(styles.kanbanCard, 'relative z-0 group block w-full min-w-0 rounded-lg p-1 text-left select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--practice-primary) sm:p-1.5', draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', draggingId === task.id && 'opacity-45')}>
         <span className="mb-2 flex items-start justify-between gap-1.5">
           <span className="flex min-w-0 items-center gap-1.5">
-            {task.status === 'DONE' ? <CircleCheck size={13} className="shrink-0" style={{ color: tone.color }} aria-hidden="true" />
-              : <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.color }} aria-hidden="true" />}
+            {task.status === 'DONE' ? <CircleCheck size={13} className="shrink-0" style={{ color: tone.screenColor }} aria-hidden="true" />
+              : <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.screenColor }} aria-hidden="true" />}
             {task.skillId && <span className="min-w-0 rounded-md bg-(--practice-pale) px-1.5 py-0.5 text-[11px] font-medium wrap-anywhere">{skillLabel(task.skillId)}</span>}
             {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">Đã cải thiện</span>}
           </span>
@@ -347,7 +347,7 @@ export function StudyKanban({ tasks, selectedTaskId, disabled, hasActiveFilters,
                 void onChangeParent(draggedTask, null, status);
               }}>
               <h3 className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide uppercase text-slate-700 dark:text-foreground">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: studyTaskTones[status].color }} aria-hidden="true" />
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: studyTaskTones[status].screenColor }} aria-hidden="true" />
                 {label}
               </h3>
               <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-500 dark:text-muted-foreground shadow-2xs border border-slate-100 dark:border-border">{visibleCardCount}</span>

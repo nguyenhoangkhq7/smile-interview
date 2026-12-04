@@ -20,7 +20,7 @@ export function TaskModalTopBar({ task, onClose }: TaskModalTopBarProps) {
         <View size={16} className="shrink-0 text-(--practice-primary)" aria-hidden="true" />
         <span className="truncate">
           Trong danh sách:{' '}
-          <span className="font-semibold text-foreground underline decoration-slate-300 underline-offset-4">
+          <span className="font-semibold text-foreground underline decoration-slate-300 underline-offset-4 dark:decoration-input">
             {currentStatus?.label}
           </span>
         </span>
@@ -33,7 +33,7 @@ export function TaskModalTopBar({ task, onClose }: TaskModalTopBarProps) {
         aria-label="Đóng cửa sổ chi tiết đầu việc (Esc)"
         title="Đóng (Esc)"
         onClick={onClose}
-        className="rounded-full text-(--practice-muted) hover:bg-red-50 hover:text-destructive"
+        className="rounded-full text-(--practice-muted) hover:bg-red-50 hover:text-destructive dark:hover:bg-destructive/15"
       >
         <X size={18} aria-hidden="true" />
       </Button>

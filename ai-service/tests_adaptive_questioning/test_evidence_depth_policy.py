@@ -5,10 +5,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from adaptive_questioning.evidence.assessment import apply_judgment
-from adaptive_questioning.evidence.models import Action, Assessment, InterviewOpening, Mode, Snapshot, StartRequest, SuitableMode
+from adaptive_questioning.evidence.models import Action, Assessment, Blueprint, InterviewOpening, Mode, Snapshot, StartRequest, SuitableMode
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
-from adaptive_questioning.evidence.planning import requirements_for
+from adaptive_questioning.evidence.planning import plan, requirements_for
 from adaptive_questioning.evidence.planning import BlueprintBuilder
 from adaptive_questioning.evidence.answer_scope import narrowing_reason
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
@@ -510,6 +510,32 @@ def test_followup_reserve_and_early_finish_reallocate_to_unasked_objectives(audi
         result = answer(engine, result.snapshot)
     assert result.public.is_finished
     assert all(s.assessment == Assessment.AT for s in result.snapshot.objectives.values())
+
+
+def test_mixed_assessment_covers_verified_duties_before_using_followup_slots(audit):
+    provider, engine, _ = audit
+    skills = [task_skill(f"Explain the failure scenario for service {i}", f"service-{i}",
+                         importance_weight=0.4, priority=(8 - i) / 10)
+              for i in range(8)]
+    snapshot = start(engine, skills, max_questions=10, duration_seconds=1800).snapshot
+    blueprint = Blueprint(objectives=[state.objective for state in snapshot.objectives.values()])
+    for row in skills:
+        task = row.job_tasks[0]
+        task.requirement_kind = "REQUIRED"
+        task.source_outcomes = task.evidence_spans
+    for objective in blueprint.objectives:
+        objective.requirement_kind = "REQUIRED"
+    snapshot.objectives, snapshot.queue = plan(blueprint, skills, snapshot.config, snapshot.policy)
+    assert len(snapshot.queue) == 8
+    snapshot.pending_turn = None
+    engine._ask(snapshot, Action.INITIAL)
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    for _ in range(10):
+        snapshot = answer(engine, snapshot, "Em chỉ giải thích được một phần.").snapshot
+    assert len({turn.skill_id for turn in snapshot.turns[:8]}) == 8
+    assert all(turn.action == Action.INITIAL for turn in snapshot.turns[:8])
+    assert snapshot.turns[8].action == Action.CLARIFY
+    assert snapshot.termination_reason == "QUESTION_BUDGET"
 
 
 def test_ambiguous_jd_is_inferred_with_configurable_fallback_and_no_title_mapping(audit):

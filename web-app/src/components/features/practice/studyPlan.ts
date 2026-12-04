@@ -58,9 +58,9 @@ export interface NewStudyTask extends StudyTaskFields {
 export type StudyTaskUpdate = Partial<StudyTaskFields>;
 
 export const studyTaskTones = {
-  TODO: { color: '#665956', badge: 'bg-(--practice-blue) text-(--practice-muted)' },
-  IN_PROGRESS: { color: '#2563eb', badge: 'bg-blue-100 text-blue-800' },
-  DONE: { color: '#146535', badge: 'bg-(--practice-green-bg) text-(--practice-green)' },
+  TODO: { color: '#665956', screenColor: 'var(--practice-task-todo)', badge: 'bg-(--practice-blue) text-(--practice-muted)' },
+  IN_PROGRESS: { color: '#2563eb', screenColor: 'var(--practice-task-in-progress)', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' },
+  DONE: { color: '#146535', screenColor: 'var(--practice-green)', badge: 'bg-(--practice-green-bg) text-(--practice-green)' },
 };
 
 const percentFormat = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 2 });

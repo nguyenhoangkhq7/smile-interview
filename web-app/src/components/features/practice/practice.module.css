@@ -11,9 +11,15 @@
   --practice-blue-strong: light-dark(#dbe3ef, var(--border));
   --practice-green: light-dark(#146535, var(--brand-green));
   --practice-green-bg: light-dark(#a9f3ba, var(--brand-green-light));
+  --practice-task-todo: light-dark(#665956, var(--muted-foreground));
+  --practice-task-in-progress: light-dark(#2563eb, #93c5fd);
 }
 
 .surface {
+  --practice-map-grid: light-dark(#d8c9c6, var(--border));
+  --practice-map-weak-line: light-dark(#d53e15, var(--brand-orange));
+  --practice-map-verify: light-dark(#92400e, #f9cc86);
+  --practice-map-verify-line: light-dark(#e68b0a, #f9cc86);
   background: light-dark(#f4f7fd, var(--background));
   color: var(--practice-ink);
 }

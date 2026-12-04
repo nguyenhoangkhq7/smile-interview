@@ -3,6 +3,10 @@ import re
 
 
 _ALTERNATIVE = re.compile(r"\b(?:hoặc|or|either)\b", re.I)
+_PAST_STORY = re.compile(
+    r"\b(?:kể (?:lại |về )?(?:một|lần)|(?:tell|describe)\b.+\b(?:a time|an experience))",
+    re.IGNORECASE,
+)
 _HELP = re.compile(r"(?:giúp|hộ|cho|gợi ý).{0,30}(?:trả lời|đáp án|lời giải|cách giải)|"
                    r"(?:đáp án|lời giải).{0,18}(?:là gì|đi)|(?:give|tell|show|help) .{0,24}(?:answer|solution)", re.I)
 _INDEX = re.compile(r"\b(?:chỉ mục|index(?:es)?|đánh index)\b", re.I)
@@ -13,6 +17,10 @@ _NEGATION = re.compile(r"(?:không|chưa chắc|not|never|doesn't|doesn’t)\b",
 
 def has_alternative(text: str) -> bool:
     return bool(_ALTERNATIVE.search(text))
+
+
+def asks_for_past_story(text: str) -> bool:
+    return bool(_PAST_STORY.search(text))
 
 
 def asks_only_for_benefit(question: str) -> bool:

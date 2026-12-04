@@ -1074,7 +1074,11 @@ class EvidenceWorkflow:
         elif self._should_yield(snapshot, state, action):
             state.lifecycle = "PLANNED"
             snapshot.queue.append(snapshot.queue.pop(0))
-            snapshot.queue.sort(key=lambda key: snapshot.objectives[key].turns_spent)
+            snapshot.queue.sort(key=lambda key: (
+                not (snapshot.objectives[key].first_pass_required and not snapshot.objectives[key].turns_spent),
+                snapshot.objectives[key].assessment in TERMINAL,
+                snapshot.objectives[key].turns_spent,
+            ) if state.first_pass_required else (snapshot.objectives[key].turns_spent,))
             action = Action.INITIAL
         if not snapshot.queue:
             self._reallocate(snapshot)
@@ -1107,6 +1111,12 @@ class EvidenceWorkflow:
     def _should_yield(self, snapshot: Snapshot, state: ObjectiveState, action: Action | None = None) -> bool:
         if len(snapshot.queue) < 2:
             return False
+        queued = [snapshot.objectives[key] for key in snapshot.queue[1:]]
+        if any(other.first_pass_required and not other.turns_spent for other in queued):
+            return True
+        if action == Action.DEEPER and state.first_pass_required and any(
+                other.first_pass_required and other.assessment not in TERMINAL for other in queued):
+            return True
         last = snapshot.turns[-1]
         key = state.active_criterion_id
         if (key in last.question.criterion_ids and progress_for(state, key).turns_spent == 1
@@ -1117,7 +1127,7 @@ class EvidenceWorkflow:
         available = snapshot.config.max_questions - len(snapshot.turns)
         reserved_seconds = sum(snapshot.objectives[key].objective.estimated_seconds for key in snapshot.queue[1:])
         time_remaining = self._remaining(snapshot)
-        other_turns = [snapshot.objectives[key].turns_spent for key in snapshot.queue[1:]]
+        other_turns = [other.turns_spent for other in queued]
         if min(other_turns) == 0 and (available <= reserve or time_remaining <= reserved_seconds):
             return True
         # Do not interrupt an immediate code-repair, STAR follow-up, or contradiction verification mid-flow.
@@ -2121,6 +2131,7 @@ class EvidenceWorkflow:
         if snapshot.config.session_purpose == "ASSESSMENT":
             covered = [state.objective for state in snapshot.objectives.values() if state.turns_spent]
             candidates.sort(key=lambda s: (
+                not s.first_pass_required,
                 s.objective.requirement_kind == "OPTIONAL", repeats_planned_duty(s.objective, covered),
                 s.objective.requirement_kind == "UNSPECIFIED",
             ))
