@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: smile_perf
+      POSTGRES_USER: smile_perf
+      POSTGRES_PASSWORD: smile-perf-local-password
+    networks: [isolated]
+    healthcheck:
+      test: [CMD, pg_isready, -U, smile_perf, -d, smile_perf]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  backend:
+    image: smile-interview-backend:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/smile_perf
+      SPRING_DATASOURCE_USERNAME: smile_perf
+      SPRING_DATASOURCE_PASSWORD: smile-perf-local-password
+      JWT_SECRET: smile-perf-sandbox-key-for-disposable-accounts-only-1234567890
+      FASTAPI_AI_BASE_URL: http://ai:8000
+      APP_AI_RUNTIME_AUTO_PROVISION: "true"
+      AI_RUNTIME_KEY_FILE: /run/smile-ai/ai-runtime.key
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx768m"
+    ports:
+      - "127.0.0.1:18081:8081"
+    volumes:
+      - runtime-key:/run/smile-ai
+    networks: [isolated, host-access]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  ai:
+    image: smile-interview-ai-service:latest
+    command: [uvicorn, smile_perf_ai:app, --app-dir, /perf, --host, 0.0.0.0, --port, "8000", --no-access-log]
+    environment:
+      AI_RUNTIME_BACKEND_URL: http://backend:8081
+      PYTHONPATH: /app:/perf
+      AI_RUNTIME_KEY_FILE: /run/smile-ai/ai-runtime.key
+      OPENROUTER_API_KEY: smile-perf-fixture-only
+      OPENROUTER_BASE_URL: http://127.0.0.1:9
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      SMILE_PERF_LLM_DELAY_MS: "150"
+      CODE_RUNNER_URL: http://runner:8090
+    volumes:
+      - ./smile_perf_ai.py:/perf/smile_perf_ai.py:ro
+      - runtime-key:/run/smile-ai:ro
+      - embeddings:/app/.cache/huggingface:ro
+      - ${SMILE_PERF_CHECKPOINTS}:/app/matching_cv/data/checkpoints/paper_aligned_gnn:ro
+    networks: [isolated]
+  runner:
+    image: smile-interview-code-runner:latest
+    mem_limit: 384m
+    cpus: "0.5"
+    pids_limit: 64
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=48m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks: [isolated]
+
+volumes:
+  runtime-key:
+  embeddings:
+    external: true
+    name: ${SMILE_PERF_HF_VOLUME:-smile-interview_sbert_cache}
+networks:
+  isolated:
+    internal: true
+  host-access:
+    driver: bridge
