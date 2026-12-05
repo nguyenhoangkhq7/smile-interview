@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Eye, ListVideo, RefreshCw, Unplug, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, ListVideo, RefreshCw, RotateCcw, Unplug, Zap } from 'lucide-react';
 import type { AdminQueuePage, QueueJobStatus, SkillGapJobItem } from './types';
 import { queueFailure, queueTime } from './queueStorageFormat';
 
@@ -8,35 +8,49 @@ const badges: Record<QueueJobStatus, string> = {
   SUCCEEDED: 'bg-[#daf8e0] dark:bg-emerald-950 text-[#006b2f] dark:text-emerald-300',
   PENDING: 'bg-[#e0e8ff] dark:bg-secondary text-[#293041] dark:text-foreground',
 };
+const statusLabels: Record<QueueJobStatus, string> = {
+  FAILED: 'Thất bại',
+  RUNNING: 'Đang chạy',
+  SUCCEEDED: 'Thành công',
+  PENDING: 'Đang chờ',
+};
 const columns = ['Mã job', 'Ứng viên / Vị trí', 'Trạng thái', 'Lần thử', 'Tạo lúc', 'Thao tác'];
-const actionClass = 'inline-flex items-center gap-1 rounded-md bg-[#f1f3ff] dark:bg-muted px-2 py-1.5 text-xs font-semibold disabled:opacity-50';
-const pagingClass = 'grid size-8 place-items-center rounded-lg bg-white dark:bg-card disabled:opacity-45';
+const actionClass = 'inline-flex items-center gap-1 rounded-md bg-[#f1f3ff] dark:bg-muted px-2 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer';
+const pagingClass = 'grid size-8 place-items-center rounded-lg bg-white dark:bg-card disabled:opacity-45 cursor-pointer';
 
 interface SkillGapQueueTableProps {
   data: AdminQueuePage;
   busy: boolean;
   onInspect: (id: string) => void;
-  onAction: (job: SkillGapJobItem, action: 'release' | 'prioritize') => void;
+  onAction: (job: SkillGapJobItem, action: 'release' | 'prioritize' | 'retry') => void;
   onPageChange: (page: number) => void;
   onRefresh: () => void;
 }
 
 function JobActions({ job, busy, onInspect, onAction }: Pick<SkillGapQueueTableProps, 'busy' | 'onInspect' | 'onAction'> & { job: SkillGapJobItem }) {
-  if (job.status === 'RUNNING' && job.claimToken) {
-    return <button type="button" className={actionClass + ' text-[#186392] dark:text-sky-300'} disabled={busy}
-      onClick={() => onAction(job, 'release')}><Unplug className="size-3.5" /> Giải phóng</button>;
-  }
-  if (job.status === 'PENDING' && !job.prioritized) {
-    return <button type="button" className={actionClass + ' text-[#ad2c00] dark:text-orange-300'} disabled={busy}
-      onClick={() => onAction(job, 'prioritize')}><Zap className="size-3.5" /> Ưu tiên</button>;
-  }
-  return <button type="button" className={actionClass} onClick={() => onInspect(job.id)}><Eye className="size-3.5" /> Chi tiết</button>;
+  return (
+    <div className="inline-flex flex-wrap justify-end gap-1.5">
+      {job.status === 'RUNNING' && job.claimToken && (
+        <button type="button" className={actionClass + ' text-[#186392] dark:text-sky-300'} disabled={busy}
+          onClick={() => onAction(job, 'release')}><Unplug className="size-3.5" /> Giải phóng</button>
+      )}
+      {job.status === 'PENDING' && !job.prioritized && (
+        <button type="button" className={actionClass + ' text-[#ad2c00] dark:text-orange-300'} disabled={busy}
+          onClick={() => onAction(job, 'prioritize')}><Zap className="size-3.5" /> Ưu tiên</button>
+      )}
+      {job.status === 'FAILED' && (
+        <button type="button" className={actionClass + ' text-[#ad2c00] dark:text-orange-300'} disabled={busy}
+          onClick={() => onAction(job, 'retry')}><RotateCcw className="size-3.5" /> Thử lại</button>
+      )}
+      <button type="button" className={actionClass} onClick={() => onInspect(job.id)}><Eye className="size-3.5" /> Chi tiết</button>
+    </div>
+  );
 }
 
 function JobState({ job }: { job: SkillGapJobItem }) {
   return (
     <>
-      <span className={'inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ' + badges[job.status]}>{job.status}</span>
+      <span className={'inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ' + badges[job.status]}>{statusLabels[job.status]}</span>
       {job.status === 'RUNNING' && job.leaseUntil && <p className="mt-1 text-xs text-[#186392] dark:text-sky-300">Lease đến {queueTime(job.leaseUntil)}</p>}
       {job.status === 'FAILED' && <p className="mt-1 text-xs text-[#93000a] dark:text-red-200">{queueFailure(job.failureCode) ?? 'Chưa ghi nhận nguyên nhân'}</p>}
       {job.status === 'PENDING' && job.prioritized && <p className="mt-1 text-xs text-[#ad2c00] dark:text-orange-300">Đã ưu tiên</p>}

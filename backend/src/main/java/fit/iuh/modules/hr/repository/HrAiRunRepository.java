@@ -25,7 +25,10 @@ public class HrAiRunRepository {
             ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
             """ : """
             SELECT id, status, started_at, ended_at, attempt_number
-            FROM interview_sessions WHERE application_profile_id = ? AND status <> 'NOT_STARTED'
+            FROM interview_sessions
+            WHERE application_profile_id = ?
+              AND session_purpose = 'ASSESSMENT'
+              AND status NOT IN ('NOT_STARTED', 'CANCELLED')
             ORDER BY attempt_number DESC, id DESC LIMIT ? OFFSET ?
             """;
         return db.query(query, (rs, row) -> new Run(rs.getObject(1, UUID.class), rs.getString(2),
@@ -48,7 +51,9 @@ public class HrAiRunRepository {
                    t.objective_code, t.created_at
             FROM interview_sessions s
             LEFT JOIN interview_turns t ON t.session_id = s.id AND btrim(t.question_text) <> ''
-            WHERE s.application_profile_id = ? AND s.id = ? AND s.status <> 'NOT_STARTED'
+            WHERE s.application_profile_id = ? AND s.id = ?
+              AND s.session_purpose = 'ASSESSMENT'
+              AND s.status NOT IN ('NOT_STARTED', 'CANCELLED')
             ORDER BY t.turn_index, t.created_at, t.id
             """, (rs, row) -> new Question(rs.getString(1), rs.getInt(2), rs.getString(3),
                 rs.getString(4), rs.getObject(5, Integer.class), rs.getString(6),

@@ -62,7 +62,7 @@ public class AdminStorageService {
             List<UUID> orphanIds = new ArrayList<>();
             long[] orphanBytes = {0};
             long cvBytes = objects.mapToLong(object -> measureCv(object, candidates, orphanIds, orphanBytes)).sum();
-            long jdBytes = jobDescriptions.mapToLong(S3Object::size).sum();
+            long jdBytes = jobDescriptions.mapToLong(object -> Objects.requireNonNullElse(object.size(), 0L)).sum();
             return new Inventory(cvBytes, jdBytes, new Orphans(List.copyOf(orphanIds), orphanBytes[0], (int) MINIMUM_AGE.toHours()));
         } catch (SdkException ex) {
             log.warn("Could not measure S3 storage ({})", ex.getClass().getSimpleName());
@@ -117,7 +117,10 @@ public class AdminStorageService {
         if (candidate.isEmpty()) return CleanupStatus.SKIPPED;
         try {
             var status = s3.delete(candidate.get());
-            if (status == AdminS3Inventory.DeleteStatus.CHANGED) return CleanupStatus.SKIPPED;
+            if (status == AdminS3Inventory.DeleteStatus.CHANGED) {
+                storage.unretire(id);
+                return CleanupStatus.SKIPPED;
+            }
             storage.acknowledgeDeletion(id);
             return status == AdminS3Inventory.DeleteStatus.DELETED ? CleanupStatus.DELETED : CleanupStatus.SKIPPED;
         } catch (SdkException ex) {

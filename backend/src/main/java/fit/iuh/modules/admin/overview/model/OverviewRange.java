@@ -15,6 +15,10 @@ public enum OverviewRange {
         this.days = days;
     }
 
+    public String key() {
+        return key;
+    }
+
     public static Optional<OverviewRange> fromKey(String key) {
         return Arrays.stream(values()).filter(range -> range.key.equals(key)).findFirst();
     }

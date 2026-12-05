@@ -5,8 +5,26 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+ChoiceText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Passage = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1800)]
 Kind = Literal["LOG", "METRIC", "GUIDED"]
+
+
+class QuizSuggestRequest(BaseModel):
+    skill: Label
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class QuizData(BaseModel):
+    question: Passage
+    choices: list[ChoiceText] = Field(min_length=4, max_length=4)
+    correct_index: int = Field(ge=0, le=3)
+    explanation: Passage
+
+    @model_validator(mode="after")
+    def validate_unique_choices(self):
+        unique(self.choices)
+        return self
 
 
 class CriterionContext(BaseModel):

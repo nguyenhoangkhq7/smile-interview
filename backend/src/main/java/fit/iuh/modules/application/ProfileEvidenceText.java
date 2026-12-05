@@ -20,6 +20,7 @@ public class ProfileEvidenceText {
         ELIGIBILITY_CV,
         TASK_EVIDENCE,
         TASK_OUTCOME,
+        TASK_VERIFY,
         OBJECTIVE_DEPTH,
         OBJECTIVE_JD
     }

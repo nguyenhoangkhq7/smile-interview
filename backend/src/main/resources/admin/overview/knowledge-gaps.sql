@@ -1,5 +1,5 @@
 WITH profile_skill_rows AS (
-    SELECT resume_owner(p.resume_id) AS user_id, ps.skill_code AS skill_id,
+    SELECT application_profile_owner(p.id) AS user_id, ps.skill_code AS skill_id,
            nullif(btrim(ps.skill_name), '') AS title,
            ps.semantic_alignment AS alignment
     FROM application_profiles p

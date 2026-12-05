@@ -210,6 +210,35 @@ public final class AnalysisEnums {
         }
     }
 
+    public enum TaskCvReviewStatus {
+        SUPPORTED,
+        PARTIAL,
+        NEEDS_VERIFICATION,
+        UNAVAILABLE;
+
+        public static TaskCvReviewStatus parseOrDefault(String value) {
+            if (value == null || value.isBlank()) return UNAVAILABLE;
+            return switch (value.strip().toUpperCase(Locale.ROOT)) {
+                case "SUPPORTED" -> SUPPORTED;
+                case "PARTIAL" -> PARTIAL;
+                case "NEEDS_VERIFICATION" -> NEEDS_VERIFICATION;
+                default -> UNAVAILABLE;
+            };
+        }
+    }
+
+    public enum TaskCvFindingKind {
+        DEMONSTRATED,
+        LIMITATION;
+
+        public static TaskCvFindingKind parseOrDefault(String value) {
+            if (value != null && "LIMITATION".equalsIgnoreCase(value.strip())) {
+                return LIMITATION;
+            }
+            return DEMONSTRATED;
+        }
+    }
+
     @Converter
     public static class SkillExtractionTypeConverter implements AttributeConverter<SkillExtractionType, String> {
         @Override

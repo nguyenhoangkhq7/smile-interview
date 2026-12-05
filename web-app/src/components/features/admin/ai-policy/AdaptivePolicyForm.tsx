@@ -176,7 +176,7 @@ export default function AdaptivePolicyForm({
                     onChange={(e) =>
                       onUpdateField(
                         'minFailureContexts',
-                        Math.min(5, Math.max(1, Number(e.target.value)))
+                        Math.min(5, Math.max(2, Number(e.target.value) || 2))
                       )
                     }
                     className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"

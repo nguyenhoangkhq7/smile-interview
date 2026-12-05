@@ -87,16 +87,21 @@ public class AiPolicyHealthService {
 
     private List<Check> configuredRuntime() {
         var status = ai.status();
-        if (status == null) return unavailableRuntime();
+        if (status == null || status.settings() == null || status.settings().models() == null || status.settings().policy() == null) {
+            return unavailableRuntime();
+        }
         var settings = status.settings();
-        var voiceEnabled = status.openRouterConfigured() && settings.policy().voiceEnabled();
+        var models = settings.models();
+        var policy = settings.policy();
+        var voiceEnabled = status.openRouterConfigured() && Boolean.TRUE.equals(policy.voiceEnabled());
+        var faceId = models.simliFaceId();
         return List.of(
                 new Check("embedding", status.embeddingLoaded() ? "UP" : "CONFIGURED",
-                        null, settings.models().embeddingModel()),
+                        null, models.embeddingModel()),
                 configured("dspy", status.evidenceReady(), "OpenRouter / DSPy"),
                 configured("voice", voiceEnabled, "OpenRouter STT/TTS"),
-                configured("simli", voiceEnabled && status.simliConfigured() && settings.policy().simliAvatarEnabled()
-                        && !settings.models().simliFaceId().isBlank() && "pcm".equals(settings.models().ttsFormat()), "Simli"));
+                configured("simli", voiceEnabled && status.simliConfigured() && Boolean.TRUE.equals(policy.simliAvatarEnabled())
+                        && faceId != null && !faceId.isBlank() && "pcm".equals(models.ttsFormat()), "Simli"));
     }
 
     private static List<Check> unavailableRuntime() {

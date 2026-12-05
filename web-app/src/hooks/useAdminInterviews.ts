@@ -17,6 +17,7 @@ export function useAdminInterviews(search: string, status: InterviewFilter, page
   const detailKey = JSON.stringify([selected, revision]);
 
   useEffect(() => {
+    if (selected) return;
     const request = new AbortController();
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,7 +40,7 @@ export function useAdminInterviews(search: string, status: InterviewFilter, page
       clearTimeout(pollTimer);
       request.abort();
     };
-  }, [catalogKey, page, search, status]);
+  }, [catalogKey, page, search, status, selected]);
 
   useEffect(() => {
     if (!selected) return;

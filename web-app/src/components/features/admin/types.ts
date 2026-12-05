@@ -2,11 +2,14 @@ export type TimeRangeKey = '7d' | '30d' | '90d' | 'all';
 
 export type AdminSectionKey =
   | 'tong-quan'
+  | 'bao-cao-thong-ke'
   | 'nguoi-dung'
   | 'phien-phong-van'
   | 'hang-doi-va-luu-tru'
   | 'ai-va-chinh-sach'
-  | 'nhat-ky-quan-tri';
+  | 'ket-qua-hr'
+  | 'nhat-ky-quan-tri'
+  | 'quan-ly-luyen-ngay';
 
 export interface AdminNavItem {
   key: AdminSectionKey;

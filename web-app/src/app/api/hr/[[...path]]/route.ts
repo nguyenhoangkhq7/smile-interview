@@ -4,7 +4,7 @@ import { proxyBackend } from '@/lib/server/proxyBackend';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const actions: Record<string, string[]> = {
   assignment: ['PUT'], decision: ['PUT'], findings: ['PUT'], criteria: ['GET', 'PUT'], comparison: ['POST'],
-  'interview-monitor': ['GET'], 'ai-runs': ['GET'],
+  'stage-evaluations': ['GET', 'PUT'], 'interview-monitor': ['GET'], 'ai-runs': ['GET'],
 };
 
 async function forward(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {

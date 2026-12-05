@@ -7,11 +7,13 @@ import { readHrInterview, type InterviewSnapshot } from '@/services/hrInterview'
 const LIVE_INTERVAL = 1_000;
 const HIDDEN_INTERVAL = 10_000;
 const RETRY_INTERVAL = 3_000;
+const TERMINAL_STATUSES = new Set(['COMPLETED', 'STOPPED_EARLY', 'CANCELLED']);
 type Connection = 'connecting' | 'connected' | 'reconnecting' | 'unavailable';
 
 export function useHrInterview(profileId: string) {
   const [snapshot, setSnapshot] = useState<InterviewSnapshot>();
   const [connection, setConnection] = useState<Connection>('connecting');
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -19,9 +21,10 @@ export function useHrInterview(profileId: string) {
     let timer: ReturnType<typeof setTimeout>;
     let polling = false;
     let unavailable = false;
+    let finished = false;
 
     async function refresh() {
-      if (polling || unavailable || controller.signal.aborted) return;
+      if (polling || unavailable || finished || controller.signal.aborted) return;
       polling = true;
       let delay = LIVE_INTERVAL;
       try {
@@ -30,6 +33,9 @@ export function useHrInterview(profileId: string) {
         if (next) {
           revision = next.revision;
           setSnapshot(next);
+          if (next.interview && TERMINAL_STATUSES.has(next.interview.status)) {
+            finished = true;
+          }
         }
         setConnection('connected');
       } catch (error) {
@@ -41,14 +47,14 @@ export function useHrInterview(profileId: string) {
         delay = RETRY_INTERVAL;
       } finally {
         polling = false;
-        if (!unavailable && !controller.signal.aborted) {
+        if (!unavailable && !finished && !controller.signal.aborted) {
           timer = setTimeout(refresh, document.hidden ? HIDDEN_INTERVAL : delay);
         }
       }
     }
 
     function resume() {
-      if (document.hidden) return;
+      if (document.hidden || finished) return;
       clearTimeout(timer);
       void refresh();
     }
@@ -59,7 +65,7 @@ export function useHrInterview(profileId: string) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [profileId]);
+  }, [profileId, retryCount]);
 
-  return { snapshot, connection };
+  return { snapshot, connection, retry: () => setRetryCount((n) => n + 1) };
 }

@@ -18,7 +18,7 @@ async function forward(request: NextRequest, { params }: Context) {
     return proxyBackend(request, users + '/' + id);
   }
   if (path.length === 2 && uuid.test(id) && (
-    (method === 'PATCH' && action === 'status')
+    (method === 'PATCH' && (action === 'status' || action === 'role'))
     || (method === 'POST' && action === 'password-setup')
   )) {
     return proxyBackend(request, users + '/' + id + '/' + action);

@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { ChevronDown, FilterX, Search } from 'lucide-react';
 import type { AdminUserStatus, UserCatalogFilter } from './types';
 
@@ -47,8 +46,10 @@ export default function UsersFilterBar({
             className="w-full cursor-pointer appearance-none rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-3 pr-8 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
           >
             <option value="">Tất cả vai trò</option>
-            <option value="USER">USER (Ứng viên)</option>
-            <option value="CANDIDATE">CANDIDATE</option>
+            <option value="ADMIN">Quản trị viên (ADMIN)</option>
+            <option value="HR">Tuyển dụng (HR)</option>
+            <option value="USER">Ứng viên (USER)</option>
+            <option value="CANDIDATE">Ứng viên (CANDIDATE)</option>
           </select>
           <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
         </div>
@@ -61,8 +62,8 @@ export default function UsersFilterBar({
             className="w-full cursor-pointer appearance-none rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-3 pr-8 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="ACTIVE">ACTIVE (Hoạt động)</option>
-            <option value="LOCKED">LOCKED (Bị khóa)</option>
+            <option value="ACTIVE">Đang hoạt động</option>
+            <option value="LOCKED">Đã khóa</option>
           </select>
           <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
         </div>

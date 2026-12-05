@@ -59,4 +59,20 @@ public final class AiPolicyDtos {
         @Override public String toString() { return "Runtime[revision=" + revision + "]"; }
     }
     public record SealedRuntime(String payload) {}
+
+    public record RevealKeyRequest(
+            @NotBlank @Pattern(regexp = "openRouterKey|simliKey") String field,
+            @NotBlank @Size(max = 256) String passkey) {
+        @Override public String toString() { return "RevealKeyRequest[field=" + field + ", passkey=redacted]"; }
+    }
+
+    public record RevealKeyResponse(String field, String source, String value) {
+        @Override public String toString() { return "RevealKeyResponse[field=" + field + ", source=" + source + ", value=redacted]"; }
+    }
+
+    public record PasskeyStatus(boolean configured, boolean locked, int failedAttempts, int maxAttempts,
+                                int remainingAttempts, Instant lockedUntil, long retryAfterSeconds) {}
+
+    public record PasskeyError(String code, String message, int failedAttempts, int maxAttempts,
+                               int remainingAttempts, Instant lockedUntil, long retryAfterSeconds) {}
 }

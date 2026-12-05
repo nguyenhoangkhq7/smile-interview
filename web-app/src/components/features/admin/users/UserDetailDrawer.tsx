@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, FileText, KeyRound, Lock, Unlock, Video, X } from 'lucide-react';
+import { Calendar, FileText, KeyRound, Lock, Unlock, UserCog, Video, X } from 'lucide-react';
 import type { AdminUserDetail, AdminUserRecord } from './types';
 import { userDate, userInitials } from './userDisplay';
 
@@ -18,6 +18,7 @@ interface UserDetailDrawerProps {
   onClose: () => void;
   onResetPassword: (user: AdminUserRecord) => void;
   onRequestLockAction: (user: AdminUserRecord) => void;
+  onRequestRoleChange: (user: AdminUserRecord) => void;
 }
 
 const entry =
@@ -32,6 +33,7 @@ export default function UserDetailDrawer({
   onClose,
   onResetPassword,
   onRequestLockAction,
+  onRequestRoleChange,
 }: UserDetailDrawerProps) {
   const [tab, setTab] = useState<(typeof tabs)[number]['key']>('interviews');
   const user = detail?.user;
@@ -258,6 +260,16 @@ export default function UserDetailDrawer({
                 <button
                   type="button"
                   disabled={busy}
+                  className={action}
+                  onClick={() => onRequestRoleChange(user)}
+                >
+                  <UserCog className="size-3.5 text-[#186392] dark:text-sky-300" />
+                  Đổi vai trò
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || user.status === 'LOCKED'}
+                  title={user.status === 'LOCKED' ? 'Mở khóa tài khoản trước khi đặt lại mật khẩu' : undefined}
                   className={action}
                   onClick={() => onResetPassword(user)}
                 >

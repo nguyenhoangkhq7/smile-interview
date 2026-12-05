@@ -76,3 +76,35 @@ class DrillApiTest(unittest.TestCase):
                                  checklist=["Phát hiện mã trùng", "Nêu cách ngăn tải lại"]))
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["kind"], "GUIDED")
+
+    def test_suggest_quiz_returns_validated_question_and_rejects_duplicates(self):
+        valid = {
+            "question": "Trong SQL, mệnh đề nào dùng để lọc kết quả sau GROUP BY?",
+            "choices": ["HAVING", "WHERE", "ORDER BY", "DISTINCT"],
+            "correct_index": 0,
+            "explanation": "HAVING lọc theo điều kiện trên các nhóm đã tổng hợp bởi GROUP BY.",
+        }
+        response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(valid)))])
+        create = AsyncMock(return_value=response)
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch("app.study_drills.get_shared_async_openai_client", return_value=client):
+            result = self.http.post(
+                "/api/v1/study-drills/suggest-quiz",
+                headers=self.headers,
+                json={"skill": "sql", "topic": "GROUP BY"},
+            )
+        self.assertEqual(result.status_code, 200, result.text)
+        body = result.json()
+        self.assertEqual(body["correctIndex"], 0)
+        self.assertEqual(len(body["choices"]), 4)
+
+        dup = {**valid, "choices": ["HAVING", "having", "ORDER BY", "DISTINCT"]}
+        dup_resp = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(dup)))])
+        dup_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(return_value=dup_resp))))
+        with patch("app.study_drills.get_shared_async_openai_client", return_value=dup_client):
+            bad = self.http.post(
+                "/api/v1/study-drills/suggest-quiz",
+                headers=self.headers,
+                json={"skill": "sql"},
+            )
+        self.assertEqual(bad.status_code, 422)

@@ -3,10 +3,12 @@ package fit.iuh.modules.hr.controller;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.hr.dto.HrAiRunDtos;
 import fit.iuh.modules.hr.dto.HrDtos.*;
+import fit.iuh.modules.hr.dto.HrStageEvaluationDtos;
 import fit.iuh.modules.hr.repository.HrCaseRepository;
 import fit.iuh.modules.hr.service.HrAiRunService;
 import fit.iuh.modules.hr.service.HrCaseService;
 import fit.iuh.modules.hr.service.HrComparisonService;
+import fit.iuh.modules.hr.service.HrStageEvaluationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +26,7 @@ public class HrCaseController {
     private final HrCaseService reviews;
     private final HrComparisonService criteria;
     private final HrAiRunService aiRuns;
+    private final HrStageEvaluationService stageEvaluations;
 
     @GetMapping("/cases")
     public Page queue(@RequestParam(defaultValue = "ALL") QueueFilter filter,
@@ -46,6 +49,19 @@ public class HrCaseController {
     public HrAiRunDtos.Result aiRun(@PathVariable UUID id, @PathVariable UUID runId,
                                    @RequestParam(defaultValue = "ANALYSIS") HrAiRunDtos.Kind kind) {
         return aiRuns.result(id, runId, kind);
+    }
+
+    @GetMapping("/cases/{id}/stage-evaluations")
+    public List<HrStageEvaluationDtos.EvaluationItem> stageEvaluations(@PathVariable UUID id) {
+        return stageEvaluations.list(id);
+    }
+
+    @PutMapping("/cases/{id}/stage-evaluations")
+    public List<HrStageEvaluationDtos.EvaluationItem> saveStageEvaluation(
+            @PathVariable UUID id,
+            @Valid @RequestBody HrStageEvaluationDtos.SaveEvaluationInput input,
+            @AuthenticationPrincipal User actor) {
+        return stageEvaluations.save(id, input, actor.getId());
     }
 
     @PutMapping("/cases/{id}/findings")

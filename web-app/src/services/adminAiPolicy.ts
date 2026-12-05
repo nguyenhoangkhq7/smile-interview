@@ -56,6 +56,34 @@ export interface AiServiceCheck {
   detail: string;
 }
 
+export type ApiKeyField = 'openRouterKey' | 'simliKey';
+
+export interface PasskeyStatus {
+  configured: boolean;
+  locked: boolean;
+  failedAttempts: number;
+  maxAttempts: number;
+  remainingAttempts: number;
+  lockedUntil: string | null;
+  retryAfterSeconds: number;
+}
+
+export interface PasskeyErrorPayload {
+  code?: 'PASSKEY_NOT_CONFIGURED' | 'INVALID_PASSKEY' | 'PASSKEY_LOCKED';
+  message?: string;
+  failedAttempts?: number;
+  maxAttempts?: number;
+  remainingAttempts?: number;
+  lockedUntil?: string | null;
+  retryAfterSeconds?: number;
+}
+
+export interface RevealKeyResponse {
+  field: ApiKeyField;
+  source: 'ADMIN' | 'ENVIRONMENT' | 'NONE';
+  value: string | null;
+}
+
 export const adminAiPolicy = {
   async configuration(signal?: AbortSignal) {
     return (await axiosClient.get<AiConfiguration>(path, { ...config, signal })).data;
@@ -72,7 +100,48 @@ export const adminAiPolicy = {
   async reset(revision: number) {
     await axiosClient.post(path + '/reset', { revision }, config);
   },
+  async passkeyStatus(signal?: AbortSignal) {
+    return (await axiosClient.get<PasskeyStatus>(path + '/reveal-key/status', { ...config, signal })).data;
+  },
+  async revealKey(field: ApiKeyField, passkey: string) {
+    return (await axiosClient.post<RevealKeyResponse>(path + '/reveal-key', { field, passkey }, config)).data;
+  },
 };
+
+export function parsePasskeyError(error: unknown): {
+  message: string;
+  status?: Partial<PasskeyStatus>;
+  locked?: boolean;
+  notConfigured?: boolean;
+} {
+  if (axios.isAxiosError<PasskeyErrorPayload>(error)) {
+    const data = error.response?.data;
+    const statusCode = error.response?.status;
+    if (data && typeof data === 'object') {
+      return {
+        message: data.message || 'Xác thực passkey thất bại. Vui lòng thử lại.',
+        locked: data.code === 'PASSKEY_LOCKED' || statusCode === 429,
+        notConfigured: data.code === 'PASSKEY_NOT_CONFIGURED' || statusCode === 503,
+        status:
+          typeof data.maxAttempts === 'number'
+            ? {
+                configured: data.code !== 'PASSKEY_NOT_CONFIGURED',
+                locked: data.code === 'PASSKEY_LOCKED' || statusCode === 429,
+                failedAttempts: data.failedAttempts ?? 0,
+                maxAttempts: data.maxAttempts,
+                remainingAttempts: data.remainingAttempts ?? 0,
+                lockedUntil: data.lockedUntil ?? null,
+                retryAfterSeconds: data.retryAfterSeconds ?? 0,
+              }
+            : undefined,
+      };
+    }
+    if (statusCode === 403) {
+      return { message: 'Passkey không chính xác hoặc bạn không có quyền thực hiện thao tác này.' };
+    }
+  }
+  return { message: 'Không thể kết nối máy chủ để xác thực passkey. Vui lòng thử lại.' };
+}
 
 export function aiHealthError(error: unknown, measuring: boolean) {
   if (axios.isAxiosError(error) && error.response?.status === 429) {

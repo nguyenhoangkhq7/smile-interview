@@ -70,6 +70,13 @@ public class AdminUsersController {
         service.changeStatus(actor.getId(), id, request);
     }
 
+    @PatchMapping("/{id}/role")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeRole(@AuthenticationPrincipal User actor, @PathVariable UUID id,
+                           @Valid @RequestBody ChangeRole request) {
+        service.changeRole(actor.getId(), id, request);
+    }
+
     @PostMapping("/{id}/password-setup")
     public ResponseEntity<Link> passwordSetup(@AuthenticationPrincipal User actor, @PathVariable UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.resetPassword(actor.getId(), id));

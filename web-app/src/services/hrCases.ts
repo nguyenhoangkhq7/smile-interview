@@ -1,6 +1,17 @@
+import axios from 'axios';
 import axiosClient from '@/lib/axiosClient';
 
 export type Finding = 'SUFFICIENT' | 'VERIFY' | 'REANALYZE';
+export type HrStageKey = 'SKILL_EXTRACTION' | 'SKILL_GAP' | 'QUESTION_GENERATION' | 'INTERVIEW_PERFORMANCE';
+
+export interface HrStageEvaluation {
+  stage: HrStageKey;
+  score: number;
+  comment: string;
+  reviewerName: string;
+  reviewerEmail: string | null;
+  reviewedAt: string | null;
+}
 export type Decision = 'NEXT_ROUND' | 'MORE_ASSESSMENT' | 'STOP';
 export type QueueFilter = 'ALL' | 'OPEN' | 'DECIDED';
 export type AnalysisStatus = 'WAITING' | 'PENDING' | 'RUNNING' | 'FAILED' | 'READY';
@@ -50,6 +61,12 @@ export const hrCases = {
   async detail(id: string, signal?: AbortSignal) {
     return (await axiosClient.get<HrDetail>(casePath(id), { ...sameOrigin, signal })).data;
   },
+  async stageEvaluations(id: string, signal?: AbortSignal) {
+    return (await axiosClient.get<HrStageEvaluation[]>(casePath(id) + '/stage-evaluations', { ...sameOrigin, signal })).data;
+  },
+  async saveStageEvaluation(id: string, body: { stage: HrStageKey; score: number; comment: string }) {
+    return (await axiosClient.put<HrStageEvaluation[]>(casePath(id) + '/stage-evaluations', body, sameOrigin)).data;
+  },
   async update(id: string, action: 'findings' | 'assignment' | 'decision',
     payload: { skillId: string; finding: Finding } | { reviewerId: string | null } | { decision: Decision; reason: string }) {
     return (await axiosClient.put<HrDetail>(casePath(id) + '/' + action, payload, sameOrigin)).data;
@@ -64,3 +81,16 @@ export const hrCases = {
     return (await axiosClient.put<HrComparison>(casePath(id) + '/criteria', { rules, revision, apply }, sameOrigin)).data;
   },
 };
+
+export function hrApiError(error: unknown, fallback = 'Chưa thực hiện được thao tác. Vui lòng thử lại.'): string {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
+    const serverMessage = error.response?.data?.message;
+    if (typeof serverMessage === 'string' && serverMessage.trim()) return serverMessage;
+    const status = error.response?.status;
+    if (status === 403) return 'Bạn cần quyền HR để thực hiện thao tác này.';
+    if (status === 404) return 'Không tìm thấy hồ sơ trong không gian hiệu chỉnh HR.';
+    if (status === 409) return 'Dữ liệu vừa được cập nhật. Vui lòng tải lại trước khi lưu.';
+    if (status === 422) return 'Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các tham số.';
+  }
+  return fallback;
+}

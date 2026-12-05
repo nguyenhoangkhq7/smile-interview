@@ -76,10 +76,10 @@ export default function AuditLogsView() {
         canExport={Boolean(data?.total)} onExportCsv={() => void exportCsv()} />
       <AuditLogsFilterBar filter={filter} actors={actors}
         onChange={change} onResetFilters={() => change(empty)} />
-      {notice && <p className="text-sm text-red-700" role="alert">{notice}</p>}
+      {notice && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{notice}</p>}
       {list?.failed ? (
-        <p className="rounded-xl bg-white dark:bg-card p-5 text-sm text-red-700" role="alert">
-          Không thể tải nhật ký quản trị.
+        <p className="rounded-xl bg-white dark:bg-card p-5 text-sm text-red-700 dark:text-red-300" role="alert">
+          {list.error ?? 'Không thể tải nhật ký quản trị.'}
           <button type="button" className="ml-3 underline" onClick={reload}>Thử lại</button>
         </p>
       ) : data ? <AuditLogsTable logs={data.rows} totalCount={data.total} page={data.page} size={data.size}

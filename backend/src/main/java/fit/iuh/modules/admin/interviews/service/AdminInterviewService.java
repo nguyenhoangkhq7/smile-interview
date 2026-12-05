@@ -133,7 +133,10 @@ public class AdminInterviewService {
         var evidence = new HashMap<String, List<Evidence>>();
         if (objectives.isArray()) {
             for (var objective : objectives) {
-                skills.put(text(objective, "objective_id"), text(objective, "skill_id"));
+                String objId = text(objective, "objective_id");
+                if (objId != null) {
+                    skills.put(objId, text(objective, "skill_id"));
+                }
                 for (var entry : objective.path("evidence")) {
                     String turn = text(entry, "turn_id");
                     if (turn != null) {
@@ -178,8 +181,10 @@ public class AdminInterviewService {
     }
 
     private static String interactionMode(JsonNode config, String fallback) {
-        String mode = fallback != null ? fallback : config.isObject() ? config.path("interaction_mode").asText("TEXT") : null;
-        String normalized = mode == null ? "" : mode.toUpperCase(Locale.ROOT);
+        String mode = fallback != null && !fallback.isBlank()
+                ? fallback
+                : config.isObject() ? config.path("interaction_mode").asText("TEXT") : null;
+        String normalized = mode == null ? "" : mode.trim().toUpperCase(Locale.ROOT);
         return "VOICE".equals(normalized) || "TEXT".equals(normalized) ? normalized : null;
     }
 

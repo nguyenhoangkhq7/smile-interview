@@ -66,6 +66,9 @@ public class AiPolicyConfigService {
     public void save(Save request, UUID actor) {
         validate(request.settings());
         var old = repository.active();
+        if (old.revision() != request.revision()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cấu hình đã được cập nhật. Hãy tải lại trước khi lưu.");
+        }
         var originalSecrets = credentials(old);
         var secrets = new HashMap<>(originalSecrets);
         var changes = request.credentials();
@@ -92,6 +95,9 @@ public class AiPolicyConfigService {
     @Transactional
     public void reset(Reset request, UUID actor) {
         var old = repository.active();
+        if (old.revision() != request.revision()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cấu hình đã được cập nhật. Hãy tải lại trước khi lưu.");
+        }
         update(request.revision(), null, old.credentials(), actor);
         audit.record(actor, AuditAction.RESET_POLICY, request.revision() + 1, "Khôi phục cấu hình AI mặc định.",
                 settingChanges(settings(old), null), Map.of("previousRevision", request.revision(),
@@ -122,6 +128,38 @@ public class AiPolicyConfigService {
         if (!key.authenticate(clientToken)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var stored = repository.active();
         return new SealedRuntime(key.seal(stringify(new Runtime(stored.revision(), settings(stored), credentials(stored))), TRANSPORT));
+    }
+
+    @Transactional
+    public RevealKeyResponse revealCredential(String field, UUID actor) {
+        var stored = repository.active();
+        var secrets = credentials(stored);
+        String value = secrets.get(field);
+        String source;
+        if (value != null && !value.isEmpty()) {
+            source = "ADMIN";
+        } else {
+            var defaults = sources.defaults();
+            boolean envConfigured = defaults != null && ("openRouterKey".equals(field)
+                    ? defaults.openRouterConfigured()
+                    : defaults.simliConfigured());
+            source = envConfigured ? "ENVIRONMENT" : "NONE";
+            value = null;
+        }
+        String label = "openRouterKey".equals(field) ? "OpenRouter" : "Simli";
+        audit.record(actor, AuditAction.REVEAL_API_KEY, stored.revision(),
+                "Xác thực passkey để xem API key " + label + ".", List.of(),
+                Map.of("field", field, "source", source, "outcome", "VERIFIED"));
+        return new RevealKeyResponse(field, source, value);
+    }
+
+    @Transactional
+    public void recordPasskeyLockout(String field, UUID actor, int failedAttempts) {
+        long revision = repository.active().revision();
+        String label = "openRouterKey".equals(field) ? "OpenRouter" : "Simli";
+        audit.record(actor, AuditAction.REVEAL_API_KEY, revision,
+                "Khóa tạm thời tính năng xem API key " + label + " do nhập sai passkey " + failedAttempts + " lần.",
+                List.of(), Map.of("field", field, "outcome", "LOCKED", "failedAttempts", failedAttempts));
     }
 
     private void update(long revision, String settings, String credentials, UUID actor) {

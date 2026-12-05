@@ -1,12 +1,10 @@
 package fit.iuh.modules.application;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.application.AnalysisEnums.TaskCvReviewStatus;
 import fit.iuh.modules.application.AnalysisEnums.TaskLevelBasis;
 import fit.iuh.modules.application.AnalysisEnums.TaskRequirementKind;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -50,9 +48,9 @@ public class ProfileSkillTask {
     @Column(name = "source_start")
     private Integer sourceStart;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "cv_review")
-    private JsonNode cvReview;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cv_review_status", length = 32)
+    private TaskCvReviewStatus cvReviewStatus;
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;

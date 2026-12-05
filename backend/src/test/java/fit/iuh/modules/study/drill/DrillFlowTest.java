@@ -48,6 +48,14 @@ class DrillFlowTest {
                 x.getResponseHeaders().add("Content-Type","application/json");
                 x.sendResponseHeaders(200,body.length);x.getResponseBody().write(body);x.close();
             });
+            server.createContext("/api/v1/study-drills/suggest-quiz", x -> {
+                if (x.getRequestHeaders().getFirst("X-Smile-Runtime-Token") == null) { x.sendResponseHeaders(401, -1); x.close(); return; }
+                byte[] body = """
+                    {"question":"Câu hỏi gợi ý về ETL?","choices":["Đáp án A","Đáp án B","Đáp án C","Đáp án D"],"correctIndex":1,"explanation":"Giải thích ngắn."}
+                    """.getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().add("Content-Type", "application/json");
+                x.sendResponseHeaders(200, body.length); x.getResponseBody().write(body); x.close();
+            });
             server.start();return server;
         } catch(java.io.IOException ex){throw new IllegalStateException(ex);}
     }
@@ -196,5 +204,47 @@ class DrillFlowTest {
         var refreshed = call(200, "GET", path, owner, null);
         assertThat(refreshed.at("/currentAttempt/id")).isEqualTo(focused.path("id"));
         assertThat(refreshed.path("attempts")).hasSize(2);
+    }
+
+    @Test void questionBankSuggestCreatePracticeAndDelete() throws Exception {
+        var candidate = user(Role.CANDIDATE);
+        var admin = user(Role.ADMIN);
+        var path = task(candidate);
+        var staff = "/api/v1/admin/study-drills";
+
+        var suggestion = call(200, "POST", staff + "/suggest", admin, Map.of("skill", "etl", "topic", "pipeline"));
+        assertThat(suggestion.path("choices")).hasSize(4);
+        assertThat(suggestion.path("correctIndex").asInt()).isEqualTo(1);
+
+        var quizInput = Map.of(
+            "skill", "etl",
+            "objective", suggestion.path("question").asText(),
+            "kind", "QUIZ",
+            "published", true,
+            "revision", 0,
+            "choices", List.of("Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"),
+            "correctIndex", 1,
+            "explanation", "Giải thích ngắn."
+        );
+        template = call(200, "POST", staff + "/templates", admin, quizInput).asLong();
+
+        var workspace = call(200, "GET", path, candidate, null);
+        assertThat(workspace.at("/templates/0/id").asLong()).isEqualTo(template);
+        assertThat(workspace.at("/templates/0/correctIndex").isNull()).isTrue();
+
+        var attempt = call(200, "POST", path, candidate, Map.of("templateId", template, "requestId", UUID.randomUUID()));
+        assertThat(attempt.path("kind").asText()).isEqualTo("QUIZ");
+        assertThat(attempt.at("/questions/0/choices")).hasSize(4);
+        assertThat(attempt.at("/questions/0/correct").isNull()).isTrue();
+
+        String attemptId = attempt.path("id").asText();
+        var graded = call(200, "PUT", path + "/" + attemptId, candidate, Map.of("choices", List.of(1)));
+        assertThat(graded.path("score").asInt()).isEqualTo(1);
+        assertThat(graded.at("/questions/0/correct").asInt()).isEqualTo(1);
+        assertThat(graded.at("/questions/0/explanation").asText()).isEqualTo("Giải thích ngắn.");
+
+        call(200, "DELETE", staff + "/templates/" + template, admin, null);
+        template = 0;
+        assertThat(call(200, "GET", path, candidate, null).path("templates")).isEmpty();
     }
 }

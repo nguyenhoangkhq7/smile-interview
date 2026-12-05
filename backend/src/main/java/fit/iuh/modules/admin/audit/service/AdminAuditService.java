@@ -75,7 +75,8 @@ public class AdminAuditService {
         try {
             audit.export(filter, row -> {
                 try {
-                    writer.write(String.join(",", row.id(), text(row.occurredAt().toString()), text(row.actorId().toString()),
+                    writer.write(String.join(",", row.id(), text(row.occurredAt().toString()),
+                            text(row.actorId() == null ? "" : row.actorId().toString()),
                             text(row.actorName()), text(row.action().name()), text(row.targetType().name()),
                             text(row.targetCode()), text(row.summary())));
                     writer.write("\r\n");

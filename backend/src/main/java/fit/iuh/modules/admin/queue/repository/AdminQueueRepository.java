@@ -22,7 +22,7 @@ import java.util.UUID;
 public class AdminQueueRepository {
     private static final String JOIN = """
             FROM skill_gap_jobs j JOIN application_profiles p ON p.id = j.application_profile_id
-            JOIN users u ON u.id = resume_owner(p.resume_id)
+            JOIN users u ON u.id = application_profile_owner(p.id)
             """;
     private static final String FILTER = """
             WHERE (CAST(:status AS text) IS NULL OR j.status = :status)
@@ -88,6 +88,45 @@ public class AdminQueueRepository {
                     priority_at = NULL, failure_code = NULL
                 WHERE id = :id AND status = 'RUNNING' AND claim_token = :token
                 """, idParam(id).addValue("token", token));
+    }
+
+    public int retry(UUID id) {
+        return jdbc.update("""
+                UPDATE skill_gap_jobs j
+                SET status = 'PENDING', attempts = 0, available_at = clock_timestamp(),
+                    lease_until = NULL, claim_token = NULL, claimed_at = NULL,
+                    finished_at = NULL, failure_code = NULL, priority_at = NULL
+                WHERE j.id = :id AND j.status = 'FAILED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM skill_gap_jobs active
+                      WHERE active.application_profile_id = j.application_profile_id
+                        AND active.input_key = j.input_key
+                        AND active.status IN ('PENDING', 'RUNNING')
+                  )
+                """, idParam(id));
+    }
+
+    public int retryFailed() {
+        return jdbc.getJdbcTemplate().update("""
+                WITH latest_failed AS (
+                    SELECT DISTINCT ON (j.application_profile_id, j.input_key) j.id
+                    FROM skill_gap_jobs j
+                    WHERE j.status = 'FAILED'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM skill_gap_jobs active
+                          WHERE active.application_profile_id = j.application_profile_id
+                            AND active.input_key = j.input_key
+                            AND active.status IN ('PENDING', 'RUNNING')
+                      )
+                    ORDER BY j.application_profile_id, j.input_key, j.created_at DESC, j.id DESC
+                )
+                UPDATE skill_gap_jobs j
+                SET status = 'PENDING', attempts = 0, available_at = clock_timestamp(),
+                    lease_until = NULL, claim_token = NULL, claimed_at = NULL,
+                    finished_at = NULL, failure_code = NULL, priority_at = NULL
+                FROM latest_failed lf
+                WHERE j.id = lf.id
+                """);
     }
 
     public boolean exists(UUID id) {

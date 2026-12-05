@@ -36,12 +36,17 @@ class ProfileAnalysis3nfRoundtripTest {
     void persistsAnalysisInRelationalTablesAndReconstructsApiContract() {
         // Verify legacy JSONB and redundant columns are completely removed from schema.
         Integer legacyColumns = db.queryForObject("""
-                SELECT count(*) FROM information_schema.columns
-                WHERE table_schema = current_schema()
-                  AND ((table_name = 'application_profiles' AND column_name IN ('gap_report_json', 'matching_score', 'input_key', 'runtime_revision', 'analyzed_at'))
-                    OR (table_name = 'profile_skills' AND column_name IN ('details_json', 'is_core', 'matched_cv_skill_code', 'matched_cv_skill_name'))
-                    OR (table_name = 'profile_cv_skills' AND column_name = 'confidence')
-                    OR (table_name = 'skill_gap_jobs' AND column_name = 'result_json'))
+                SELECT count(*) FROM information_schema.columns c
+                JOIN information_schema.tables t
+                  ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                WHERE c.table_schema = current_schema()
+                  AND (
+                    (t.table_type = 'BASE TABLE' AND c.data_type IN ('json', 'jsonb'))
+                    OR (c.table_name = 'application_profiles' AND c.column_name IN ('gap_report_json', 'matching_score', 'input_key', 'runtime_revision', 'analyzed_at'))
+                    OR (c.table_name = 'profile_skills' AND c.column_name IN ('details_json', 'is_core', 'matched_cv_skill_code', 'matched_cv_skill_name'))
+                    OR (c.table_name = 'profile_cv_skills' AND c.column_name = 'confidence')
+                    OR (c.table_name = 'skill_gap_jobs' AND c.column_name = 'result_json')
+                  )
                 """, Integer.class);
         assertThat(legacyColumns).isZero();
 
@@ -94,7 +99,23 @@ class ProfileAnalysis3nfRoundtripTest {
                         "level_basis": "EXPLICIT",
                         "source_start": 9,
                         "evidence_spans": ["Optimize PostgreSQL queries"],
-                        "source_outcomes": ["Reduce p95 latency", "Eliminate sequential scans"]
+                        "source_outcomes": ["Reduce p95 latency", "Eliminate sequential scans"],
+                        "cv_review": {
+                          "status": "PARTIAL",
+                          "evidence": [
+                            {
+                              "kind": "DEMONSTRATED",
+                              "statement": "Indexed large tables in production",
+                              "cv_quote": "Indexed 20M-row tables"
+                            },
+                            {
+                              "kind": "LIMITATION",
+                              "statement": "No latency metric cited",
+                              "cv_quote": "PostgreSQL query tuning"
+                            }
+                          ],
+                          "needs_verification": ["Verify p95 latency before and after indexing"]
+                        }
                       }
                     ]
                   }
@@ -186,6 +207,18 @@ class ProfileAnalysis3nfRoundtripTest {
                 JOIN profile_skill_tasks t ON t.id = te.skill_task_id
                 JOIN profile_skills s ON s.id = t.profile_skill_id
                 WHERE s.application_profile_id = ? AND te.kind = 'TASK_OUTCOME'
+                """, Integer.class, profileId)).isEqualTo(2);
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM profile_evidence_texts te
+                JOIN profile_skill_tasks t ON t.id = te.skill_task_id
+                JOIN profile_skills s ON s.id = t.profile_skill_id
+                WHERE s.application_profile_id = ? AND te.kind = 'TASK_VERIFY'
+                """, Integer.class, profileId)).isEqualTo(1);
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM profile_skill_task_cv_findings f
+                JOIN profile_skill_tasks t ON t.id = f.skill_task_id
+                JOIN profile_skills s ON s.id = t.profile_skill_id
+                WHERE s.application_profile_id = ?
                 """, Integer.class, profileId)).isEqualTo(2);
 
         // Verify reconstructed API payloads match original contract.

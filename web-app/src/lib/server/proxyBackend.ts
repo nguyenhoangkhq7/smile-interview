@@ -29,7 +29,10 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(response.body, { status: response.status, headers });
+    const body = response.status === 204 || response.status === 205 || response.status === 304
+      ? null
+      : response.body;
+    return new Response(body, { status: response.status, headers });
   } catch (error) {
     if (!request.signal.aborted) console.error('Backend request failed', error);
     return Response.json({ message: 'Backend unavailable' }, { status: 502, headers });
