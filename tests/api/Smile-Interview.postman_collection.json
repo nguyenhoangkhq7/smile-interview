@@ -1,0 +1,2271 @@
+{
+  "info": {
+    "name": "Smile Interview API Tests",
+    "description": "TC04 – Đối sánh CV–JD hợp lệ.\n\nKhởi động Backend và AI Service ở môi trường kiểm thử. Dùng tài khoản test.\n\nĐặt access_token trong biến môi trường cục bộ và chọn môi trường đó khi chạy.\n\nChọn Run cho thư mục TC04 hoặc toàn bộ collection. Giữ cả ba request được chọn.\n\nMỗi lượt chạy tạo một hồ sơ nháp từ CV và JD giả lập dạng văn bản.\n\nĐợi tác vụ phân tích và xác minh điểm, trạng thái kết quả và kỹ năng SQL còn thiếu.\n\nTC07 – Sinh câu hỏi phỏng vấn theo JD. Chạy toàn bộ thư mục TC07 bằng Collection Runner. Dùng chung sample_cv_text và sample_jd_text. TC02 có thể dùng sample_jd_text và tệp CV .docx chứa sample_cv_text để chủ động kiểm tra định dạng không hỗ trợ.\n\nKiểm thử tích hợp. Chạy thư mục IT01 để đối chiếu kết quả phân tích với hồ sơ đọc lại. Chạy thư mục IT02 để đối chiếu kỹ năng, mục tiêu phỏng vấn và trích dẫn JD giữa hồ sơ nguồn và phiên. Hai ca dùng cùng mẫu CV–JD của TC04 và TC07.\n\nKiểm thử phân quyền SEC01 và SEC02. Dùng hai tài khoản thử nghiệm khác nhau có vai trò người dùng, trên môi trường kiểm thử. Đặt JWT chủ sở hữu vào access_token và JWT tài khoản thứ hai vào non_owner_access_token trong môi trường cục bộ. Hai ca tự tạo tài nguyên từ CV–JD mẫu của TC04 và TC07. Chạy từng thư mục bằng Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sample_cv_text",
+      "value": "CURRICULUM VITAE\nAlex Tran | Backend Developer\nExperience: Built Java and Spring Boot REST APIs for an inventory application. Implemented input validation, documented API routes, and wrote JUnit tests for service logic.\nSkills: Java, Spring Boot, REST APIs, JUnit.\nEducation: Bachelor of Software Engineering.",
+      "type": "string"
+    },
+    {
+      "key": "sample_jd_text",
+      "value": "JOB DESCRIPTION | Backend Developer\nResponsibilities: Develop and maintain Java and Spring Boot REST APIs for an inventory platform. Write technical documentation and automated tests.\nRequired qualifications: Experience developing REST APIs in Java and Spring Boot. Proficiency in SQL is required. The developer must write SQL queries that use joins and aggregations for operational reporting.\nPreferred qualifications: Experience with JUnit.",
+      "type": "string"
+    },
+    {
+      "key": "non_owner_access_token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "TC04 - Đối sánh CV–JD hợp lệ",
+      "item": [
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC04 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"TC04 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"tc04_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "TC04 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"TC04 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"TC04 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"tc04_job_id\", job.job_id);",
+                  "        pm.variables.set(\"tc04_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{tc04_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    pm.test(\"TC04 - Kết quả thuộc hồ sơ vừa tạo\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"tc04_profile_id\"));",
+                  "    });",
+                  "    pm.test(\"TC04 - Có điểm đối sánh từ 0 đến 1 và kết quả đầy đủ\", () => {",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(result?.report?.matching_score).to.be.a(\"number\").and.within(0, 1);",
+                  "    });",
+                  "    pm.test(\"TC04 - SQL được xác định là kỹ năng còn thiếu\", () => {",
+                  "        pm.expect(result?.skills).to.be.an(\"array\").and.not.be.empty;",
+                  "        const sql = result.skills.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "            .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "        pm.expect(sql, \"Kỹ năng SQL trong kết quả đối sánh\").to.be.an(\"object\");",
+                  "        pm.expect(sql.semantic_alignment).to.equal(\"MISSING\");",
+                  "    });",
+                  "}",
+                  "",
+                  "pm.test(\"TC04 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"tc04_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"TC04 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{tc04_profile_id}}/analysis/{{tc04_job_id}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "TC07 - Sinh câu hỏi phỏng vấn theo JD",
+      "item": [
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC07 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"TC07 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"tc07_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "TC07 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"TC07 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"TC07 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"tc07_job_id\", job.job_id);",
+                  "        pm.variables.set(\"tc07_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{tc07_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    const sql = result?.skills?.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "        .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "    pm.test(\"TC07 - Phân tích JD xác định được kỹ năng SQL\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"tc07_profile_id\"));",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(sql?.jd_skill_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (result?.analysis_id === pm.variables.get(\"tc07_profile_id\") && result?.report?.degraded === false && sql?.jd_skill_id) {",
+                  "        pm.variables.set(\"tc07_sql_id\", sql.jd_skill_id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "pm.test(\"TC07 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"tc07_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"TC07 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{tc07_profile_id}}/analysis/{{tc07_job_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Kích hoạt hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC07 - Kích hoạt hồ sơ trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const attempt = data.attempts?.find(({ status }) => status === \"Not started\");",
+                  "    pm.test(\"TC07 - Hồ sơ có phiên phỏng vấn mới\", () => {",
+                  "        pm.expect(data.id).to.equal(pm.variables.get(\"tc07_profile_id\"));",
+                  "        pm.expect(attempt?.id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (data.id === pm.variables.get(\"tc07_profile_id\") && attempt?.id) {",
+                  "        pm.variables.set(\"tc07_session_id\", attempt.id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{tc07_profile_id}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"TC07 - Backend Developer\", \"company\": \"Smile Test\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Bắt đầu phỏng vấn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC07 - Bắt đầu phỏng vấn trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const phase = data.conversation?.phase;",
+                  "    const messageId = data.conversation?.message?.message_id;",
+                  "    const ready = data.session_id === pm.variables.get(\"tc07_session_id\")",
+                  "        && [\"SELF_INTRODUCTION\", \"OPENING\"].includes(phase) && Boolean(messageId)",
+                  "        && Number.isInteger(data.state_version) && data.state_version > 0;",
+                  "    pm.test(\"TC07 - Phiên đúng và có thể chuyển đến phần kỹ thuật\", () => {",
+                  "        pm.expect(ready, \"Giai đoạn phiên: \" + phase).to.equal(true);",
+                  "        pm.expect(data.config?.focused_question_mode).to.equal(\"CODING\");",
+                  "    });",
+                  "    if (ready) {",
+                  "        pm.variables.set(\"tc07_message_id\", messageId);",
+                  "        pm.variables.set(\"tc07_state_version\", data.state_version);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{tc07_session_id}}/interview/start",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"interaction_mode\": \"TEXT\",\n    \"session_purpose\": \"ASSESSMENT\",\n    \"focused_question_mode\": \"CODING\",\n    \"focus_skill_ids\": [\"{{tc07_sql_id}}\"],\n    \"max_questions\": 3,\n    \"duration_seconds\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Chuyển đến phần kỹ thuật",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC07 - Chuyển đến phần kỹ thuật trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const ready = data.conversation?.phase === \"INTERVIEW\" && data.awaiting_question === true",
+                  "        && Number.isInteger(data.state_version) && data.state_version > Number(pm.variables.get(\"tc07_state_version\"));",
+                  "    pm.test(\"TC07 - Phiên đang chờ câu hỏi kỹ thuật đầu tiên\", () => {",
+                  "        pm.expect(ready).to.equal(true);",
+                  "    });",
+                  "    if (ready) {",
+                  "        pm.variables.set(\"tc07_state_version\", data.state_version);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{tc07_session_id}}/interview/conversation",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"request_id\": \"{{$guid}}\",\n    \"message_id\": \"{{tc07_message_id}}\",\n    \"expected_state_version\": {{tc07_state_version}},\n    \"action\": \"SKIP_INTRODUCTION\",\n    \"introduction\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Sinh câu hỏi theo JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC07 - Sinh câu hỏi theo JD trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const turn = data.pending_turn;",
+                  "    const objective = data.report?.objectives?.find(({ objective_id }) => objective_id === turn?.objective_id);",
+                  "    const jdText = String(pm.variables.get(\"sample_jd_text\")).toLowerCase().replace(/\\s+/g, \" \");",
+                  "    pm.test(\"TC07 - Câu hỏi đầu tiên có nội dung và thuộc đúng phiên\", () => {",
+                  "        pm.expect(data.session_id).to.equal(pm.variables.get(\"tc07_session_id\"));",
+                  "        pm.expect(data.conversation?.phase).to.equal(\"INTERVIEW\");",
+                  "        pm.expect(data.is_finished).to.equal(false);",
+                  "        pm.expect(turn?.turn_id).to.be.a(\"string\").and.not.be.empty;",
+                  "        pm.expect(turn?.question?.trim()).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    pm.test(\"TC07 - Câu hỏi bám mục tiêu SQL và có bằng chứng trong JD\", () => {",
+                  "        pm.expect(objective?.skill_id).to.equal(pm.variables.get(\"tc07_sql_id\"));",
+                  "        const hasSqlSource = objective.jd_evidence_spans?.some((span) => {",
+                  "            const source = span.trim().toLowerCase().replace(/\\s+/g, \" \");",
+                  "            return /\\bsql\\b/.test(source) && jdText.includes(source);",
+                  "        });",
+                  "        pm.expect(Boolean(hasSqlSource), \"Trích dẫn SQL trong JD mẫu\").to.equal(true);",
+                  "    });",
+                  "    pm.test(\"TC07 - Câu hỏi yêu cầu viết truy vấn SQL\", () => {",
+                  "        pm.expect(turn?.mode).to.equal(\"CODING\");",
+                  "        pm.expect(turn?.coding_spec?.language ?? turn?.coding_language).to.equal(\"sql\");",
+                  "        pm.expect(turn?.question ?? \"\").to.match(/\\bsql\\b|truy vấn|\\bquer(?:y|ies)\\b|\\bselect\\b/i);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{tc07_session_id}}/interview/next-question",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"request_id\": \"{{$guid}}\",\n    \"expected_state_version\": {{tc07_state_version}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "IT01 - Lưu và truy xuất kết quả đối sánh",
+      "item": [
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT01 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"IT01 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"it01_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "IT01 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"IT01 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"IT01 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"it01_job_id\", job.job_id);",
+                  "        pm.variables.set(\"it01_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it01_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    const sql = result?.skills?.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "        .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "    pm.test(\"IT01 - Phân tích JD xác định được kỹ năng SQL\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"it01_profile_id\"));",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(sql?.jd_skill_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (result?.analysis_id === pm.variables.get(\"it01_profile_id\") && result?.report?.degraded === false && sql?.jd_skill_id) {",
+                  "        pm.variables.set(\"it01_sql_id\", sql.jd_skill_id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "pm.test(\"IT01 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"it01_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"IT01 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const job = pm.response.json();",
+                  "    if (job.status === \"SUCCEEDED\" && pm.variables.get(\"it01_sql_id\")) {",
+                  "        const sql = job.result.skills.find(({ jd_skill_id }) => jd_skill_id === pm.variables.get(\"it01_sql_id\"));",
+                  "        const reference = {",
+                  "            score: job.result.report.matching_score,",
+                  "            degraded: job.result.report.degraded,",
+                  "            sqlId: sql.jd_skill_id,",
+                  "            sqlAlignment: sql.semantic_alignment",
+                  "        };",
+                  "        pm.test(\"IT01 - Kết quả phân tích có điểm hợp lệ và SQL còn thiếu\", () => {",
+                  "            pm.expect(reference.score).to.be.a(\"number\").and.within(0, 1);",
+                  "            pm.expect(reference.sqlAlignment).to.equal(\"MISSING\");",
+                  "        });",
+                  "        if (typeof reference.score === \"number\" && reference.sqlAlignment === \"MISSING\") {",
+                  "            pm.variables.set(\"it01_analysis_reference\", JSON.stringify(reference));",
+                  "        } else {",
+                  "            pm.execution.setNextRequest(null);",
+                  "        }",
+                  "    }",
+                  "}",
+                  ""
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it01_profile_id}}/analysis/{{it01_job_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Kích hoạt hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT01 - Kích hoạt hồ sơ trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const attempt = data.attempts?.find(({ status }) => status === \"Not started\");",
+                  "    pm.test(\"IT01 - Hồ sơ có phiên phỏng vấn mới\", () => {",
+                  "        pm.expect(data.id).to.equal(pm.variables.get(\"it01_profile_id\"));",
+                  "        pm.expect(attempt?.id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (data.id === pm.variables.get(\"it01_profile_id\") && attempt?.id) {",
+                  "        pm.variables.set(\"it01_session_id\", attempt.id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it01_profile_id}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"IT01 - Backend Developer\", \"company\": \"Smile Test\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Đọc lại kết quả đã lưu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT01 - Đọc hồ sơ qua API trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const profile = pm.response.json();",
+                  "    const expected = JSON.parse(pm.variables.get(\"it01_analysis_reference\"));",
+                  "    const sql = profile.skills?.find(({ jd_skill_id }) => jd_skill_id === expected.sqlId);",
+                  "",
+                  "    pm.test(\"IT01 - API trả đúng hồ sơ vừa được phân tích\", () => {",
+                  "        pm.expect(profile.id).to.equal(pm.variables.get(\"it01_profile_id\"));",
+                  "    });",
+                  "    pm.test(\"IT01 - Điểm và trạng thái báo cáo đọc lại khớp kết quả tác vụ\", () => {",
+                  "        pm.expect(profile.analysis?.matching_score).to.equal(expected.score);",
+                  "        pm.expect(profile.analysis?.degraded).to.equal(expected.degraded);",
+                  "    });",
+                  "    pm.test(\"IT01 - Mã kỹ năng SQL và trạng thái MISSING được giữ khi đọc lại\", () => {",
+                  "        pm.expect(sql?.jd_skill_id).to.equal(expected.sqlId);",
+                  "        pm.expect(sql?.semantic_alignment).to.equal(expected.sqlAlignment);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it01_profile_id}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "IT02 - Chuyển kỹ năng SQL sang phiên phỏng vấn",
+      "item": [
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT02 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"IT02 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"it02_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "IT02 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"IT02 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"IT02 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"it02_job_id\", job.job_id);",
+                  "        pm.variables.set(\"it02_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it02_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    const sql = result?.skills?.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "        .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "    pm.test(\"IT02 - Phân tích JD xác định được kỹ năng SQL\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"it02_profile_id\"));",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(sql?.jd_skill_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (result?.analysis_id === pm.variables.get(\"it02_profile_id\") && result?.report?.degraded === false && sql?.jd_skill_id) {",
+                  "        pm.variables.set(\"it02_sql_id\", sql.jd_skill_id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "pm.test(\"IT02 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"it02_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"IT02 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it02_profile_id}}/analysis/{{it02_job_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Kích hoạt hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT02 - Kích hoạt hồ sơ trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const attempt = data.attempts?.find(({ status }) => status === \"Not started\");",
+                  "    pm.test(\"IT02 - Hồ sơ có phiên phỏng vấn mới\", () => {",
+                  "        pm.expect(data.id).to.equal(pm.variables.get(\"it02_profile_id\"));",
+                  "        pm.expect(attempt?.id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (data.id === pm.variables.get(\"it02_profile_id\") && attempt?.id) {",
+                  "        pm.variables.set(\"it02_session_id\", attempt.id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it02_profile_id}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"IT02 - Backend Developer\", \"company\": \"Smile Test\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Đọc kỹ năng SQL từ hồ sơ nguồn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT02 - Đọc hồ sơ nguồn trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const profile = pm.response.json();",
+                  "    const sql = profile.skills?.find(({ jd_skill_id }) => jd_skill_id === pm.variables.get(\"it02_sql_id\"));",
+                  "    const belongs = profile.attempts?.some(({ id }) => id === pm.variables.get(\"it02_session_id\"));",
+                  "    const quotes = [",
+                  "        ...(sql?.jd_evidence_spans ?? []),",
+                  "        ...(sql?.job_tasks ?? []).flatMap(({ evidence_spans }) => evidence_spans ?? [])",
+                  "    ].filter((span) => /\\bsql\\b/i.test(span));",
+                  "",
+                  "    pm.test(\"IT02 - Phiên phỏng vấn thuộc hồ sơ nguồn\", () => {",
+                  "        pm.expect(profile.id).to.equal(pm.variables.get(\"it02_profile_id\"));",
+                  "        pm.expect(belongs).to.equal(true);",
+                  "    });",
+                  "    pm.test(\"IT02 - Hồ sơ nguồn có kỹ năng SQL và trích dẫn từ JD\", () => {",
+                  "        pm.expect(sql?.jd_skill_id).to.equal(pm.variables.get(\"it02_sql_id\"));",
+                  "        pm.expect(quotes).to.be.an(\"array\").and.not.be.empty;",
+                  "    });",
+                  "    if (profile.id === pm.variables.get(\"it02_profile_id\") && belongs && sql && quotes.length) {",
+                  "        pm.variables.set(\"it02_source_quotes\", JSON.stringify(quotes));",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{it02_profile_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Bắt đầu phiên với kỹ năng SQL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT02 - Bắt đầu phỏng vấn trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const phase = data.conversation?.phase;",
+                  "    const messageId = data.conversation?.message?.message_id;",
+                  "    const ready = data.session_id === pm.variables.get(\"it02_session_id\")",
+                  "        && [\"SELF_INTRODUCTION\", \"OPENING\"].includes(phase) && Boolean(messageId)",
+                  "        && Number.isInteger(data.state_version) && data.state_version > 0;",
+                  "    pm.test(\"IT02 - Phiên đúng và có thể chuyển đến phần kỹ thuật\", () => {",
+                  "        pm.expect(ready, \"Giai đoạn phiên: \" + phase).to.equal(true);",
+                  "        pm.expect(data.config?.focused_question_mode).to.equal(\"CODING\");",
+                  "    });",
+                  "    if (ready) {",
+                  "        pm.variables.set(\"it02_message_id\", messageId);",
+                  "        pm.variables.set(\"it02_state_version\", data.state_version);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const session = pm.response.json();",
+                  "    const sqlId = pm.variables.get(\"it02_sql_id\");",
+                  "    const objectives = session.report?.objectives?.filter(({ skill_id }) => skill_id === sqlId) ?? [];",
+                  "    pm.test(\"IT02 - AI Service tạo mục tiêu phỏng vấn cho kỹ năng SQL từ hồ sơ\", () => {",
+                  "        pm.expect(session.config?.focus_skill_ids).to.include(sqlId);",
+                  "        pm.expect(objectives).to.be.an(\"array\").and.not.be.empty;",
+                  "    });",
+                  "    if (objectives.length) {",
+                  "        pm.variables.set(\"it02_started_objective_ids\", JSON.stringify(objectives.map(({ objective_id }) => objective_id)));",
+                  "        pm.variables.set(\"it02_started_version\", session.state_version);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  ""
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{it02_session_id}}/interview/start",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"interaction_mode\": \"TEXT\",\n    \"session_purpose\": \"ASSESSMENT\",\n    \"focused_question_mode\": \"CODING\",\n    \"focus_skill_ids\": [\"{{it02_sql_id}}\"],\n    \"max_questions\": 3,\n    \"duration_seconds\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Đọc lại phiên và đối chiếu kỹ năng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"IT02 - Đọc phiên phỏng vấn trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const session = pm.response.json();",
+                  "    const sqlId = pm.variables.get(\"it02_sql_id\");",
+                  "    const expectedIds = JSON.parse(pm.variables.get(\"it02_started_objective_ids\"));",
+                  "    const sqlObjectives = session.report?.objectives?.filter(({ skill_id }) => skill_id === sqlId) ?? [];",
+                  "    const normalize = (quote) => quote.trim().toLowerCase().replace(/\\s+/g, \" \");",
+                  "    const sourceQuotes = JSON.parse(pm.variables.get(\"it02_source_quotes\")).map(normalize);",
+                  "    const sessionQuotes = sqlObjectives.flatMap(({ jd_evidence_spans }) => jd_evidence_spans ?? []).map(normalize);",
+                  "",
+                  "    pm.test(\"IT02 - Đọc lại đúng phiên và phiên bản trạng thái vừa lưu\", () => {",
+                  "        pm.expect(session.session_id).to.equal(pm.variables.get(\"it02_session_id\"));",
+                  "        pm.expect(session.state_version).to.equal(Number(pm.variables.get(\"it02_started_version\")));",
+                  "    });",
+                  "    pm.test(\"IT02 - Phiên giữ nguyên các mục tiêu SQL đã tạo\", () => {",
+                  "        pm.expect(sqlObjectives.map(({ objective_id }) => objective_id)).to.have.members(expectedIds);",
+                  "    });",
+                  "    pm.test(\"IT02 - Mục tiêu SQL trong phiên giữ trích dẫn từ hồ sơ nguồn\", () => {",
+                  "        pm.expect(sessionQuotes.some((quote) => sourceQuotes.includes(quote))).to.equal(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{it02_session_id}}/interview"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "SEC01 - Phân quyền truy cập hồ sơ CV–JD",
+      "item": [
+        {
+          "name": "00a - Xác minh tài khoản chủ sở hữu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Tài khoản chủ sở hữu đã xác thực\", () => pm.response.to.have.status(200));",
+                  "const ownerId = pm.response.code === 200 ? pm.response.json().id : undefined;",
+                  "pm.test(\"SEC01 - API nhận diện được chủ sở hữu\", () => {",
+                  "    pm.expect(ownerId).to.be.a(\"string\").and.not.be.empty;",
+                  "});",
+                  "if (typeof ownerId === \"string\" && ownerId.length) {",
+                  "    pm.variables.set(\"sec01_owner_id\", ownerId);",
+                  "} else {",
+                  "    pm.execution.setNextRequest(null);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/me"
+          },
+          "response": []
+        },
+        {
+          "name": "00b - Xác minh tài khoản thứ hai",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Tài khoản thứ hai đã xác thực\", () => pm.response.to.have.status(200));",
+                  "const otherId = pm.response.code === 200 ? pm.response.json().id : undefined;",
+                  "const ownerId = pm.variables.get(\"sec01_owner_id\");",
+                  "pm.test(\"SEC01 - Hai tài khoản có định danh khác nhau\", () => {",
+                  "    pm.expect(otherId).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(otherId).to.not.equal(ownerId);",
+                  "});",
+                  "if (!otherId || !ownerId || otherId === ownerId) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{non_owner_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"SEC01 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"sec01_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "SEC01 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"SEC01 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"SEC01 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"sec01_job_id\", job.job_id);",
+                  "        pm.variables.set(\"sec01_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    const sql = result?.skills?.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "        .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "    pm.test(\"SEC01 - Phân tích JD xác định được kỹ năng SQL\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"sec01_profile_id\"));",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(sql?.jd_skill_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (result?.analysis_id === pm.variables.get(\"sec01_profile_id\") && result?.report?.degraded === false && sql?.jd_skill_id) {",
+                  "        pm.variables.set(\"sec01_sql_id\", sql.jd_skill_id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "pm.test(\"SEC01 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"sec01_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"SEC01 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}/analysis/{{sec01_job_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Kích hoạt hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Kích hoạt hồ sơ trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const attempt = data.attempts?.find(({ status }) => status === \"Not started\");",
+                  "    pm.test(\"SEC01 - Hồ sơ có phiên phỏng vấn mới\", () => {",
+                  "        pm.expect(data.id).to.equal(pm.variables.get(\"sec01_profile_id\"));",
+                  "        pm.expect(attempt?.id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (data.id === pm.variables.get(\"sec01_profile_id\") && attempt?.id) {",
+                  "        pm.variables.set(\"sec01_session_id\", attempt.id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"SEC01 - Backend Developer\", \"company\": \"Smile Test\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Chủ sở hữu đọc hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Chủ sở hữu đọc được hồ sơ của mình (HTTP 200)\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const profile = pm.response.json();",
+                  "    pm.test(\"SEC01 - Hồ sơ đọc được có đúng mã và kết quả đối sánh\", () => {",
+                  "        pm.expect(profile.id).to.equal(pm.variables.get(\"sec01_profile_id\"));",
+                  "        pm.expect(profile.analysis?.matching_score).to.be.a(\"number\").and.within(0, 1);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Chủ sở hữu đọc tài liệu CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Chủ sở hữu đọc được tài liệu CV–JD (HTTP 200)\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const documents = pm.response.json();",
+                  "    const sameText = (actual, expected) => typeof actual === \"string\"",
+                  "        && actual.trim().replace(/\\s+/g, \" \") === expected.trim().replace(/\\s+/g, \" \");",
+                  "    pm.test(\"SEC01 - Tài liệu trả về đúng nội dung CV–JD mẫu\", () => {",
+                  "        pm.expect(sameText(documents.cvText, pm.variables.get(\"sample_cv_text\")), \"CV khớp dữ liệu mẫu\").to.equal(true);",
+                  "        pm.expect(sameText(documents.jdText, pm.variables.get(\"sample_jd_text\")), \"JD khớp dữ liệu mẫu\").to.equal(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}/documents"
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Tài khoản thứ hai đọc hồ sơ đã tạo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Tài khoản thứ hai bị từ chối đọc hồ sơ (HTTP 403)\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"SEC01 - Phản hồi từ chối không chứa dữ liệu hồ sơ\", () => {",
+                  "    pm.expect(pm.response.code, \"Phản hồi phải là lỗi phân quyền\").to.equal(403);",
+                  "    const body = pm.response.text().trim();",
+                  "    if (body) pm.expect(pm.response.json()).to.not.have.any.keys(\"id\", \"skills\", \"analysis\", \"attempts\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{non_owner_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08 - Tài khoản thứ hai đọc tài liệu đã tạo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC01 - Tài khoản thứ hai bị từ chối đọc tài liệu CV–JD (HTTP 403)\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"SEC01 - Phản hồi từ chối không chứa dữ liệu tài liệu CV–JD\", () => {",
+                  "    pm.expect(pm.response.code, \"Phản hồi phải là lỗi phân quyền\").to.equal(403);",
+                  "    const body = pm.response.text().trim();",
+                  "    if (body) pm.expect(pm.response.json()).to.not.have.any.keys(\"cvText\", \"jdText\", \"cvFileUrl\", \"jdFileUrl\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec01_profile_id}}/documents",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{non_owner_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "SEC02 - Phân quyền truy cập phiên phỏng vấn",
+      "item": [
+        {
+          "name": "00a - Xác minh tài khoản chủ sở hữu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Tài khoản chủ sở hữu đã xác thực\", () => pm.response.to.have.status(200));",
+                  "const ownerId = pm.response.code === 200 ? pm.response.json().id : undefined;",
+                  "pm.test(\"SEC02 - API nhận diện được chủ sở hữu\", () => {",
+                  "    pm.expect(ownerId).to.be.a(\"string\").and.not.be.empty;",
+                  "});",
+                  "if (typeof ownerId === \"string\" && ownerId.length) {",
+                  "    pm.variables.set(\"sec02_owner_id\", ownerId);",
+                  "} else {",
+                  "    pm.execution.setNextRequest(null);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/me"
+          },
+          "response": []
+        },
+        {
+          "name": "00b - Xác minh tài khoản thứ hai",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Tài khoản thứ hai đã xác thực\", () => pm.response.to.have.status(200));",
+                  "const otherId = pm.response.code === 200 ? pm.response.json().id : undefined;",
+                  "const ownerId = pm.variables.get(\"sec02_owner_id\");",
+                  "pm.test(\"SEC02 - Hai tài khoản có định danh khác nhau\", () => {",
+                  "    pm.expect(otherId).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(otherId).to.not.equal(ownerId);",
+                  "});",
+                  "if (!otherId || !ownerId || otherId === ownerId) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{non_owner_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "01 - Tạo hồ sơ CV–JD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Tạo hồ sơ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const draft = pm.response.json();",
+                  "    pm.test(\"SEC02 - Hồ sơ được tạo và có mã định danh\", () => {",
+                  "        pm.expect(draft.success).to.equal(true);",
+                  "        pm.expect(draft.profileId).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (draft.success === true && typeof draft.profileId === \"string\" && draft.profileId.length > 0) {",
+                  "        pm.variables.set(\"sec02_profile_id\", draft.profileId);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "roleTitle",
+                  "value": "SEC02 - Backend Developer",
+                  "type": "text"
+                },
+                {
+                  "key": "cvText",
+                  "value": "{{sample_cv_text}}",
+                  "type": "text"
+                },
+                {
+                  "key": "jdText",
+                  "value": "{{sample_jd_text}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/application-profiles/drafts"
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Gửi yêu cầu đối sánh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollTimeoutMs = 240000;",
+                  "",
+                  "pm.test(\"SEC02 - Tạo tác vụ phân tích trả HTTP 202\", () => {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 202) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    pm.test(\"SEC02 - Tác vụ có mã định danh\", () => {",
+                  "        pm.expect(job.job_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "",
+                  "    if (typeof job.job_id === \"string\" && job.job_id.length > 0) {",
+                  "        pm.variables.set(\"sec02_job_id\", job.job_id);",
+                  "        pm.variables.set(\"sec02_poll_deadline\", Date.now() + pollTimeoutMs);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec02_profile_id}}/analysis?forceRefresh=true"
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Chờ kết quả và kiểm tra",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pollIntervalMs = 1500;",
+                  "setTimeout(() => {}, pollIntervalMs);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function verifyResult(result) {",
+                  "    const sql = result?.skills?.find((skill) => [skill.jd_skill_id, skill.jd_skill_name]",
+                  "        .some((label) => typeof label === \"string\" && label.trim().toLowerCase() === \"sql\"));",
+                  "    pm.test(\"SEC02 - Phân tích JD xác định được kỹ năng SQL\", () => {",
+                  "        pm.expect(result?.analysis_id).to.equal(pm.variables.get(\"sec02_profile_id\"));",
+                  "        pm.expect(result?.report?.degraded).to.equal(false);",
+                  "        pm.expect(sql?.jd_skill_id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (result?.analysis_id === pm.variables.get(\"sec02_profile_id\") && result?.report?.degraded === false && sql?.jd_skill_id) {",
+                  "        pm.variables.set(\"sec02_sql_id\", sql.jd_skill_id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}",
+                  "",
+                  "pm.test(\"SEC02 - Đọc trạng thái tác vụ trả HTTP 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const job = pm.response.json();",
+                  "    const inProgress = [\"PENDING\", \"RUNNING\"].includes(job.status);",
+                  "    const withinDeadline = Date.now() <= Number(pm.variables.get(\"sec02_poll_deadline\"));",
+                  "",
+                  "    if (inProgress && withinDeadline) {",
+                  "        pm.execution.setNextRequest(pm.info.requestName);",
+                  "    } else {",
+                  "        pm.test(\"SEC02 - Tác vụ hoàn tất trong 240 giây\", () => {",
+                  "            pm.expect(job.status, \"Trạng thái khi dừng: \" + job.status).to.equal(\"SUCCEEDED\");",
+                  "            pm.expect(withinDeadline, \"Đã hết thời gian chờ tác vụ\").to.equal(true);",
+                  "        });",
+                  "",
+                  "        if (job.status === \"SUCCEEDED\" && withinDeadline) verifyResult(job.result);",
+                  "        else pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec02_profile_id}}/analysis/{{sec02_job_id}}"
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Kích hoạt hồ sơ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Kích hoạt hồ sơ trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const attempt = data.attempts?.find(({ status }) => status === \"Not started\");",
+                  "    pm.test(\"SEC02 - Hồ sơ có phiên phỏng vấn mới\", () => {",
+                  "        pm.expect(data.id).to.equal(pm.variables.get(\"sec02_profile_id\"));",
+                  "        pm.expect(attempt?.id).to.be.a(\"string\").and.not.be.empty;",
+                  "    });",
+                  "    if (data.id === pm.variables.get(\"sec02_profile_id\") && attempt?.id) {",
+                  "        pm.variables.set(\"sec02_session_id\", attempt.id);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/application-profiles/{{sec02_profile_id}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"SEC02 - Backend Developer\", \"company\": \"Smile Test\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Bắt đầu phỏng vấn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Bắt đầu phỏng vấn trả HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "    const data = pm.response.json();",
+                  "    const phase = data.conversation?.phase;",
+                  "    const messageId = data.conversation?.message?.message_id;",
+                  "    const ready = data.session_id === pm.variables.get(\"sec02_session_id\")",
+                  "        && [\"SELF_INTRODUCTION\", \"OPENING\"].includes(phase) && Boolean(messageId)",
+                  "        && Number.isInteger(data.state_version) && data.state_version > 0;",
+                  "    pm.test(\"SEC02 - Phiên đúng và có thể chuyển đến phần kỹ thuật\", () => {",
+                  "        pm.expect(ready, \"Giai đoạn phiên: \" + phase).to.equal(true);",
+                  "        pm.expect(data.config?.focused_question_mode).to.equal(\"CODING\");",
+                  "    });",
+                  "    if (ready) {",
+                  "        pm.variables.set(\"sec02_message_id\", messageId);",
+                  "        pm.variables.set(\"sec02_state_version\", data.state_version);",
+                  "    } else {",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{sec02_session_id}}/interview/start",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"interaction_mode\": \"TEXT\",\n    \"session_purpose\": \"ASSESSMENT\",\n    \"focused_question_mode\": \"CODING\",\n    \"focus_skill_ids\": [\"{{sec02_sql_id}}\"],\n    \"max_questions\": 3,\n    \"duration_seconds\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Chủ sở hữu đọc phiên phỏng vấn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Chủ sở hữu đọc được phiên của mình (HTTP 200)\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const session = pm.response.json();",
+                  "    pm.test(\"SEC02 - Phiên trả về đúng mã và có mục tiêu SQL\", () => {",
+                  "        pm.expect(session.session_id).to.equal(pm.variables.get(\"sec02_session_id\"));",
+                  "        pm.expect(session.report?.objectives?.some(objective => objective.skill_id === pm.variables.get(\"sec02_sql_id\"))).to.equal(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{sec02_session_id}}/interview"
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Tài khoản thứ hai đọc phiên đã tạo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SEC02 - Tài khoản thứ hai bị từ chối đọc phiên phỏng vấn (HTTP 403)\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"SEC02 - Phản hồi từ chối không chứa dữ liệu phiên phỏng vấn\", () => {",
+                  "    pm.expect(pm.response.code, \"Phản hồi phải là lỗi phân quyền\").to.equal(403);",
+                  "    const body = pm.response.text().trim();",
+                  "    if (body) pm.expect(pm.response.json()).to.not.have.any.keys(\"session_id\", \"report\", \"pending_turn\", \"turns\", \"submission\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v2/sessions/{{sec02_session_id}}/interview",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{non_owner_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
