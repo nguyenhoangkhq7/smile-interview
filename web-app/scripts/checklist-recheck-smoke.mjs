@@ -57,6 +57,8 @@ try {
       }
       if (path.endsWith('/application-profiles/' + profile)) return send({ id: profile, roleTitle: 'Developer', title: 'SQL',
         cvFilename: 'CV.pdf', jdTitle: 'Developer', skills: [{ jd_skill_id: 'sql' }], attempts: [], analysis: {} });
+      if (path.endsWith('/practice/plans/' + profile)) return send({ id: profile, roleTitle: 'Developer', title: 'SQL',
+        jdOnly: false, skills: [{ id: 'sql', name: 'SQL' }], attempts: [] });
       if (path === '/api/v1/sessions/' + id) return send({ id, applicationProfileId: profile, attemptNumber: 2, turns: [] });
       if (path.endsWith('/interview')) return session ? send(session) : send({}, 404);
       if (path.endsWith('/start')) {

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { applicationProfiles } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
 import { studyPlans } from '@/services/studyPlans';
 
@@ -33,19 +32,23 @@ export function usePracticeRequest<T>(load: (signal: AbortSignal) => Promise<T>,
 
   function retry() {
     setState({ status: 'loading' });
+    refresh();
+  }
+
+  function refresh() {
     setRevision((current) => current + 1);
   }
 
-  return { state, retry };
+  return { state, retry, refresh };
 }
 
 export function usePracticeProfiles() {
-  return usePracticeRequest(applicationProfiles.list);
+  return usePracticeRequest(studyPlans.listPracticeProfiles);
 }
 
 export function usePracticePlanDetail(profileId: string) {
   const load = useCallback(async (signal: AbortSignal) => {
-    const [profile, plan] = await Promise.all([applicationProfiles.get(profileId, signal), studyPlans.get(profileId, signal)]);
+    const [profile, plan] = await Promise.all([studyPlans.getPracticeProfile(profileId, signal), studyPlans.get(profileId, signal)]);
     return { profile, plan };
   }, [profileId]);
   return usePracticeRequest(load);

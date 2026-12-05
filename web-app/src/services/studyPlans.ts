@@ -2,7 +2,7 @@ import axiosClient from '@/lib/axiosClient';
 import type {
   NewStudyTask, StudyChecklistItem, StudyProgress, StudyTask, StudyTaskFields, StudyResource,
 } from '@/components/features/practice/studyPlan';
-import type { CompetencySource, CompetencyStatus, CurrentCompetency } from './applicationProfiles';
+import type { CompetencySource, CompetencyStatus, CurrentCompetency, InterviewAttempt } from './applicationProfiles';
 
 type TaskRecord = Omit<StudyTask, 'checklist' | 'resources'>;
 export type StudySkill = CurrentCompetency['skills'][number];
@@ -60,6 +60,18 @@ interface PlanProgress {
   progress: StudyProgress;
 }
 
+export interface PracticeProfile {
+  id: string;
+  title: string;
+  roleTitle: string;
+  company: string | null;
+  jdOnly: boolean;
+  createdAt: string;
+  skills: { id: string; name: string }[];
+  attempts: InterviewAttempt[];
+}
+
+const practicePlansPath = '/api/v1/practice/plans';
 const profilesPath = '/api/v1/application-profiles';
 const planPath = (profileId: string) => `${profilesPath}/${encodeURIComponent(profileId)}/study-plan`;
 const taskPath = (profileId: string, taskId: number) => `${planPath(profileId)}/tasks/${taskId}`;
@@ -74,6 +86,15 @@ export interface CriterionAttempt {
 }
 export interface RecheckResult { checklistItemId: number; before: CriterionAttempt | null; after: CriterionAttempt }
 export const studyPlans = {
+  async listPracticeProfiles(signal: AbortSignal) {
+    return (await axiosClient.get<PracticeProfile[]>(practicePlansPath, { signal })).data;
+  },
+  async getPracticeProfile(profileId: string, signal: AbortSignal) {
+    return (await axiosClient.get<PracticeProfile>(`${practicePlansPath}/${encodeURIComponent(profileId)}`, { signal })).data;
+  },
+  async createFromJd(input: { title: string; jdText: string }) {
+    return (await axiosClient.post<{ id: string }>(practicePlansPath, input)).data;
+  },
   async recheckPreview(profileId: string, taskId: number, itemId: number, signal?: AbortSignal) {
     return (await axiosClient.get<{ description: string; before: CriterionAttempt | null; goal?: string | null }>(
       `${taskPath(profileId, taskId)}/checklist/${itemId}/recheck`, { signal })).data;
@@ -119,8 +140,8 @@ export const studyPlans = {
   async addChecklist(profileId: string, taskId: number, content: string, sortOrder: number) {
     await axiosClient.post(`${taskPath(profileId, taskId)}/checklist`, { content, sortOrder });
   },
-  async updateChecklist(profileId: string, taskId: number, { id, content, sortOrder, isCompleted }: StudyChecklistItem) {
-    await axiosClient.put(`${taskPath(profileId, taskId)}/checklist/${id}`, { content, sortOrder, isCompleted });
+  async updateChecklist(profileId: string, taskId: number, { id, content, sortOrder, isCompleted }: StudyChecklistItem, recheckReady?: boolean) {
+    await axiosClient.put(`${taskPath(profileId, taskId)}/checklist/${id}`, { content, sortOrder, isCompleted, recheckReady });
   },
   async deleteChecklist(profileId: string, taskId: number, itemId: number) {
     await axiosClient.delete(`${taskPath(profileId, taskId)}/checklist/${itemId}`);

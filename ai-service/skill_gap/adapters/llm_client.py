@@ -49,6 +49,7 @@ class OpenRouterClient(LLMClient):
     để đạt tốc độ phản hồi tức thì (1-3s) và độ ổn định cao nhất trên Qwen và các model khác.
     """
     supports_jd_coverage = True
+    supports_task_evidence = True
 
     def __init__(self, api_key: str = None, model: str = "qwen/qwen3.7-flash"):
         self.api_key = api_key or background_key(os.environ.get("OPENROUTER_API_KEY", ""))
@@ -125,6 +126,7 @@ class DSPyLLMClient(LLMClient):
     for 100% compatibility with all existing services, baselines, and tests.
     """
     supports_jd_coverage = True
+    supports_task_evidence = True
 
     def __init__(
         self,

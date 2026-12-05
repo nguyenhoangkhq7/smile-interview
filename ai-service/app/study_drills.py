@@ -27,6 +27,14 @@ async def generate_data(spec):
                    "METRIC: có phương án vượt giới hạn, có duy nhất một đáp án tốt nhất hợp lệ. "
                    "GUIDED: đề tự luyện cụ thể, các bước thực hành và tiêu chí tự đối chiếu, không tuyên bố đã chấm. "
                    "Đổi tình huống theo trọng tâm ôn lại nếu có. Không thêm thông tin cá nhân.")
+    if spec.criterion is not None:
+        instruction += (
+            " Chỉ luyện criterion.description. Dùng criterion.goal và criterion.depth làm chuẩn đạt, "
+            "dùng criterion.feedback để chọn lỗi hoặc phần còn thiếu cần thực hành. "
+            "Tạo một tình huống mới có đủ dữ liệu để làm bài và các bước tự đối chiếu trực tiếp với chuẩn đạt. "
+            "Dùng mục tiêu chung và JD làm bối cảnh. Nếu không có phản hồi, chỉ dựa vào tiêu chí, "
+            "không suy diễn lỗi của ứng viên. Không chép nguyên văn nội dung từ phản hồi."
+        )
     messages = [{"role":"system","content":instruction},
                 {"role":"user","content":json.dumps({"context":spec.model_dump(),
                   "schema":schemas[spec.kind].model_json_schema()}, ensure_ascii=False)}]

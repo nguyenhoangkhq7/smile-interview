@@ -32,7 +32,14 @@ export default function RootLayout({
   return (
     <html lang="vi" suppressHydrationWarning className={cn("font-sans", atlassianSans.variable)}>
       <body className="flex min-h-screen flex-col font-sans bg-background">
-        <ThemeProvider attribute="class" defaultTheme="light" storageKey="smile-interview-theme" enableSystem enableColorScheme={false}>
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          storageKey="smile-interview-theme"
+          enableSystem
+          enableColorScheme={false}
+          disableTransitionOnChange
+        >
           <TooltipProvider>
             <AuthSessionMonitor />
             {children}

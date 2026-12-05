@@ -436,7 +436,7 @@ export default function AdaptivePolicyForm({
           <button
             type="submit"
             disabled={isSaving}
-            className="flex items-center gap-1.5 rounded-lg bg-[#ad2c00] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#d83900] disabled:opacity-60 cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-all hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-60 cursor-pointer"
           >
             {isSaving ? (
               <>

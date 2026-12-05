@@ -9,6 +9,7 @@ import fit.iuh.modules.study.dto.StudyPlanDtos.TaskInput;
 import fit.iuh.modules.study.entity.StudyPlan;
 import fit.iuh.modules.study.entity.StudyTask;
 import fit.iuh.modules.study.entity.StudyTaskChecklistItem;
+import fit.iuh.modules.study.entity.StudyTaskChecklistItem.RecheckState;
 import fit.iuh.modules.study.entity.StudyTaskResource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
@@ -45,7 +46,7 @@ public class StudyPlanRepository {
             """;
     private static final String CHECKLIST_SELECT = """
             SELECT c.id, c.task_id, c.content, (c.completed_at IS NOT NULL) AS is_completed, c.sort_order,
-                   c.completed_at, c.created_at, c.updated_at,
+                   c.completed_at, c.created_at, c.updated_at, c.recheck_state,
                    pc.criterion_code AS source_criterion_id,
                    c.source_session_id::text AS source_session_id,
                    s.attempt_number AS source_attempt_number
@@ -96,7 +97,8 @@ public class StudyPlanRepository {
             instant(rs, "updated_at"),
             rs.getString("source_criterion_id"),
             rs.getString("source_session_id"),
-            rs.getObject("source_attempt_number", Integer.class)
+            rs.getObject("source_attempt_number", Integer.class),
+            rs.getString("recheck_state") == null ? null : RecheckState.valueOf(rs.getString("recheck_state"))
     );
 
     private static final RowMapper<StudyTaskResource> RESOURCE_ROW = (rs, rowNum) -> new StudyTaskResource(
@@ -121,7 +123,7 @@ public class StudyPlanRepository {
                     count(t.id) AS total, p.target_completion_percent
                 FROM study_plans p JOIN application_profiles a ON a.id = p.application_profile_id
                 LEFT JOIN study_tasks t ON t.plan_id = p.id
-                WHERE resume_owner(a.resume_id) = :user AND a.deleted_at IS NULL AND p.status = 'ACTIVE'
+                WHERE job_description_owner(a.jd_id) = :user AND a.deleted_at IS NULL AND p.status = 'ACTIVE'
                 GROUP BY p.id
                 """).param("user", userId).query(PlanTotals.class).list();
     }
@@ -231,13 +233,20 @@ public class StudyPlanRepository {
                 .param("plan", planId).param("task", taskId).update() == 1;
     }
 
+    public List<StudyTaskChecklistItem> checklistForCriterion(long planId, UUID criterionId) {
+        return jdbc.sql(CHECKLIST_SELECT + """
+                JOIN study_tasks t ON t.id = c.task_id
+                WHERE t.plan_id = :plan AND c.source_profile_criterion_id = :criterion
+                """).param("plan", planId).param("criterion", criterionId).query(CHECKLIST_ROW).list();
+    }
+
     public StudyTaskChecklistItem createChecklistItem(long taskId, ChecklistInput input,
                                                       UUID sourceProfileCriterionId, UUID sourceSessionId) {
         long itemId = checklistFields("""
                 INSERT INTO study_task_checklist_items (task_id, content, sort_order, completed_at,
-                    source_profile_criterion_id, source_session_id)
-                VALUES (:task, :content, :sort, CASE WHEN :completed THEN clock_timestamp() END,
-                    :criterion, :session)
+                    source_profile_criterion_id, source_session_id, recheck_state)
+                VALUES (:task, :content, :sort, CASE WHEN :completed AND CAST(:criterion AS uuid) IS NULL THEN clock_timestamp() END,
+                    :criterion, :session, CASE WHEN CAST(:criterion AS uuid) IS NOT NULL THEN 'STUDYING' END)
                 RETURNING id
                 """, taskId, input)
                 .param("criterion", sourceProfileCriterionId)
@@ -250,7 +259,8 @@ public class StudyPlanRepository {
         int updated = checklistFields("""
                 UPDATE study_task_checklist_items SET content = :content,
                     sort_order = :sort, updated_at = clock_timestamp(),
-                    completed_at = CASE WHEN :completed THEN COALESCE(completed_at, clock_timestamp()) END
+                    completed_at = CASE WHEN recheck_state IS NOT NULL THEN completed_at
+                        WHEN :completed THEN COALESCE(completed_at, clock_timestamp()) END
                 WHERE task_id = :task AND id = :id
                 """, taskId, input).param("id", itemId).update();
         return updated == 1 ? findChecklistItem(taskId, itemId) : Optional.empty();
@@ -260,10 +270,18 @@ public class StudyPlanRepository {
         int updated = jdbc.sql("""
                 UPDATE study_task_checklist_items
                 SET updated_at = CASE WHEN completed_at IS NOT NULL THEN updated_at ELSE clock_timestamp() END,
-                    completed_at = COALESCE(completed_at, clock_timestamp())
+                    completed_at = COALESCE(completed_at, clock_timestamp()),
+                    recheck_state = CASE WHEN recheck_state IS NOT NULL THEN 'VERIFIED' END
                 WHERE task_id = :task AND id = :id AND source_profile_criterion_id IS NOT NULL
                 """).param("task", taskId).param("id", itemId).update();
         return updated == 1 ? findChecklistItem(taskId, itemId) : Optional.empty();
+    }
+
+    public void setRecheckState(long taskId, long itemId, RecheckState state) {
+        jdbc.sql("""
+                UPDATE study_task_checklist_items SET recheck_state = :state, updated_at = clock_timestamp()
+                WHERE task_id = :task AND id = :id AND recheck_state IS NOT NULL
+                """).param("state", state.name()).param("task", taskId).param("id", itemId).update();
     }
 
     private JdbcClient.StatementSpec checklistFields(String sql, long taskId, ChecklistInput input) {

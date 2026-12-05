@@ -568,8 +568,8 @@
   background: rgba(30, 41, 59, 0.86);
 }
 
-.dockCircleBtn:focus-visible {
-  outline: 2px solid var(--brand-orange);
+.dockControls button:focus-visible {
+  outline: 2px solid var(--primary-fixed);
   outline-offset: 2px;
 }
 
@@ -596,9 +596,9 @@
 }
 
 .dockCircleBtn[data-active='true'] {
-  background: var(--primary);
+  background: var(--primary-fixed);
   border-color: transparent;
-  color: var(--primary-foreground);
+  color: var(--primary-fixed-foreground);
 }
 
 .dockPrimaryPill {
@@ -606,8 +606,8 @@
   padding: 0 18px;
   border-radius: 999px;
   border: none;
-  background: #10b981;
-  color: #ffffff;
+  background: var(--primary-fixed);
+  color: var(--primary-fixed-foreground);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -619,7 +619,7 @@
 }
 
 .dockPrimaryPill:hover:not(:disabled) {
-  background: #059669;
+  background: color-mix(in srgb, var(--primary-fixed) 80%, white);
 }
 
 .dockPrimaryPill:disabled {
@@ -657,7 +657,7 @@
   width: 9px;
   height: 9px;
   border-radius: 999px;
-  background: var(--brand-orange);
+  background: var(--primary-fixed);
   border: 2px solid #121722;
 }
 

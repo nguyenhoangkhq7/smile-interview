@@ -10,8 +10,9 @@ import hashlib
 import json
 from time import monotonic
 from pydantic import ValidationError
-from skill_gap.services.jd_source_coverage import cache_origin_load
+from skill_gap.services.jd_source_coverage import cache_origin_load, is_other_team_context
 
+from .answer_scope import asks_for_past_story
 from .blueprint_scope import (
     JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
     source_target, verified_task_outcomes,
@@ -58,10 +59,6 @@ MODE_PATTERNS: dict[str, str] = {
         r"kể (?:lại |về )?(?:một|lần)|\bbất\s+đồng\b(?!\s+bộ\b)|xung đột (?:trong nhóm|với đồng nghiệp)"
     ),
 }
-_PAST_STORY = re.compile(
-    r"\b(?:kể (?:lại |về )?(?:một|lần)|(?:tell|describe)\b.+\b(?:a time|an experience))",
-    re.IGNORECASE,
-)
 _DESIGN_TRADEOFF = re.compile(r"đánh đổi|trade[ -]?offs?", re.IGNORECASE)
 _DESIGN_DISCUSSION = re.compile(r"tham gia thảo luận thiết kế|participat\w* in (?:system )?design discussions?", re.I)
 _SIMPLE_DEBUG = re.compile(r"\b(?:simple|basic|straightforward)\b|đơn giản|cơ bản", re.IGNORECASE)
@@ -155,7 +152,7 @@ _ASYNC_WORK = re.compile(r"bất đồng bộ|\basync\w*\b", re.IGNORECASE)
 def task_intent_modes(description: str) -> list[Mode]:
     modes = [Mode(mode) for mode, pattern in MODE_PATTERNS.items()
              if re.search(pattern, description, re.IGNORECASE)]
-    if Mode.BEHAVIORAL in modes and _PAST_STORY.search(description):
+    if Mode.BEHAVIORAL in modes and asks_for_past_story(description):
         modes = [mode for mode in modes if mode != Mode.TECHNICAL_EXPLANATION]
     if not modes and (_FOUNDATION.search(description) or _OPERATIONAL_ASSESSMENT.search(description)):
         return [Mode.TECHNICAL_EXPLANATION]
@@ -265,6 +262,31 @@ def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]
     return context
 
 
+_EXPERIENCE_DURATION = re.compile(
+    r"^(?:(?:cần ít nhất|cần|ít nhất|từ|at least|minimum of)\s+)?"
+    r"\d+(?:[.,]\d+)?\s*\+?\s*(?:năm|tháng|years?|months?)\b", re.I,
+)
+
+
+def covered_skill_aliases(skills: list[InterviewSkill]) -> dict[str, str]:
+    """A task-free skill can share an existing requirement only when its complete JD evidence does."""
+    duties = [(skill.jd_skill_id, " ".join(task.evidence_text.casefold().split()))
+              for skill in skills for task in skill.job_tasks if task.cv_review is not None]
+    aliases = {}
+    for skill in skills:
+        if skill.job_tasks:
+            continue
+        spans = [" ".join(span.casefold().split()) for span in skill.jd_evidence_spans
+                 if span.strip() and not is_other_team_context(span)
+                 and not _EXPERIENCE_DURATION.match(span.strip())]
+        if not spans:
+            continue
+        owners = {owner for owner, duty in duties if all(span in duty for span in spans)}
+        if len(owners) == 1:
+            aliases[skill.jd_skill_id] = owners.pop()
+    return aliases
+
+
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
     *, reuse_saved: bool = False,
@@ -274,7 +296,10 @@ def requirements_for(
         raise ValueError("Duplicate skill identifiers")
     if any(skill.jd_task_coverage == "INCOMPLETE" for skill in skills):
         raise ValueError("Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ trước khi tạo bộ tiêu chí.")
+    aliases = covered_skill_aliases(skills)
     for skill in skills:
+        if skill.jd_skill_id in aliases:
+            continue
         tasks = skill.job_tasks or [None]
         skill_display = skill.jd_skill_name.strip() if skill.jd_skill_name else skill.jd_skill_id
         for task in tasks:
@@ -538,7 +563,7 @@ class BlueprintBuilder:
             pending = {key: req for key, req in requirements.items() if key not in accepted}
             try:
                 new_tasks = {key: req for key, req in pending.items() if req["has_task"] and key not in minima}
-                if attempt == 0 and len(new_tasks) > 1 and callable(getattr(self.provider, "review_blueprint", None)):
+                if attempt == 0 and callable(getattr(self.provider, "review_blueprint", None)):
                     for key, req in list(new_tasks.items()):
                         seed = self._source_minimum(key, req, base_payload)
                         if seed is not None:
@@ -1333,6 +1358,8 @@ def plan(
     by_skill = {skill.jd_skill_id: skill for skill in skills}
     prior_map = prior_attempts.objective_assessments if prior_attempts else {}
     focus_skills = {sid.strip() for sid in config.focus_skill_ids if sid and sid.strip()}
+    aliases = covered_skill_aliases(skills)
+    focus_skills = {aliases.get(skill_id, skill_id) for skill_id in focus_skills}
     mastered = set() if config.include_mastered_skills else (
         set(prior_attempts.mastered_skill_ids) if prior_attempts else set()
     )
@@ -1384,12 +1411,35 @@ def plan(
         skill_id for skill_id in seen - mastered
         if by_skill[skill_id].importance_weight >= policy.core_importance
     }
+    coverage_requirements = {
+        f"{skill.jd_skill_id}:{task.task_id or task.evidence_id(skill.jd_skill_id)}"
+        for skill in skills if skill.jd_skill_id not in mastered
+        and (not focus_skills or skill.jd_skill_id in focus_skills)
+        for task in skill.job_tasks if task.requirement_kind == "REQUIRED" and task.source_outcomes
+    } if config.mode == "MIXED" and config.session_purpose == "ASSESSMENT" else set()
+    coverage_ids = {obj.objective_id for obj in first + additional
+                    if obj.requirement_id in coverage_requirements and _fits_session(obj, config)}
     # Stable grouping preserves the first pass across skills within each group.
-    ordered = sorted(first + additional, key=lambda obj: (obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL"))
+    # An inferred skill can cite the same JD sentence as a concrete duty in another
+    # skill. Give the duty the first slot and keep the inferred objective available.
+    task_sources = [" ".join(span.casefold().split()) for obj in first
+                    if obj.requirement_kind == "REQUIRED" and obj.skill_id not in mastered
+                    for span in obj.jd_evidence_spans if span.strip()]
+
+    def overlaps_required_task(obj: Objective) -> bool:
+        sources = [" ".join(span.casefold().split()) for span in obj.jd_evidence_spans if span.strip()]
+        return (obj.requirement_kind == "UNSPECIFIED" and bool(sources)
+                and all(any(source in task for task in task_sources) for source in sources))
+
+    ordered = sorted(first + additional, key=lambda obj: (
+        obj.objective_id not in coverage_ids,
+        obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL", overlaps_required_task(obj),
+    ))
     return _allocate(
         ordered, core_skills, config, policy, mastered,
         focus_skills=focus_skills,
         allow_synthesized_behavioral=needs_focused_behavioral,
+        coverage_ids=coverage_ids,
     )
 
 
@@ -1415,6 +1465,13 @@ def _essential_turn_cost(objective: Objective) -> int:
     return max(1, sum(1 for criterion in objective.criteria if criterion.essential))
 
 
+def repeats_planned_duty(objective: Objective, planned: list[Objective]) -> bool:
+    sources = [" ".join(span.casefold().split()) for span in objective.jd_evidence_spans if span.strip()]
+    covered = [" ".join(span.casefold().split()) for other in planned if other.requirement_kind == "REQUIRED"
+               for span in other.jd_evidence_spans if span.strip()]
+    return bool(sources) and all(any(source in span for span in covered) for source in sources)
+
+
 def _allocate(
     objectives: list[Objective],
     core_skills: set[str],
@@ -1424,13 +1481,14 @@ def _allocate(
     *,
     focus_skills: set[str] | None = None,
     allow_synthesized_behavioral: bool = False,
+    coverage_ids: set[str],
 ) -> tuple[dict[str, ObjectiveState], list[str]]:
     states, queue, remaining = {}, [], config.duration_seconds
     mode_usage: Counter[Mode] = Counter()
     reserve = 0
     if config.max_questions_per_objective > 1 and config.max_questions >= 3:
         reserve = ceil(config.max_questions * policy.reserve_followup_fraction)
-    initial_limit = max(1, config.max_questions - reserve)
+    initial_limit = max(1, config.max_questions - reserve, min(len(coverage_ids), config.max_questions))
     planned_slots = 0
     compatible = 0
     skill_matched = 0
@@ -1454,15 +1512,20 @@ def _allocate(
             )
             continue
         mode = select_mode(obj, config, mode_usage)
-        state = ObjectiveState(objective=obj)
+        first_pass = obj.objective_id in coverage_ids
+        state = ObjectiveState(objective=obj, first_pass_required=first_pass)
         compatible += int(mode in modes)
         is_core = obj.skill_id in core_skills
         reserve_for_core = (
-            not is_core
+            not first_pass and not is_core
             and queued_core_objectives * config.max_questions_per_objective >= config.max_questions
         )
-        turn_cost = _essential_turn_cost(obj)
+        # The first pass budgets first questions. Essential follow-ups draw from slots left after coverage.
+        turn_cost = 1 if first_pass else _essential_turn_cost(obj)
         exceeds_slots = bool(queue) and (planned_slots + turn_cost > initial_limit)
+        if (config.session_purpose == "ASSESSMENT" and obj.requirement_kind == "UNSPECIFIED"
+                and repeats_planned_duty(obj, [states[key].objective for key in queue])):
+            exceeds_slots = True
         reason = _check_plan_exclusion(
             mode, modes, exceeds_slots, obj.estimated_seconds, remaining, reserve_for_core,
         )

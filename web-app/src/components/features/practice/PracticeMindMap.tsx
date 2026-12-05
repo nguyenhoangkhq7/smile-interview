@@ -82,8 +82,16 @@ function NodeHandle({ id, title, point, position, className }: {
 
 const taskIcons = { TODO: Circle, IN_PROGRESS: Clock, DONE: CircleCheck };
 const gapTones = {
-  weak: { label: 'Cần ôn', color: '#b02700', lineColor: '#d53e15', badge: 'bg-[#ffded6] dark:bg-orange-950 text-[#81230f] dark:text-orange-200' },
-  needsVerification: { label: 'Cần kiểm chứng', color: '#92400e', lineColor: '#e68b0a', badge: 'bg-[#fef0bd] dark:bg-amber-950 text-[#78350f] dark:text-amber-200' },
+  weak: {
+    label: 'Cần ôn', color: '#b02700', lineColor: '#d53e15',
+    screenColor: 'var(--practice-primary)', screenLineColor: 'var(--practice-map-weak-line)',
+    badge: 'bg-[#ffded6] dark:bg-orange-950 text-[#81230f] dark:text-orange-200',
+  },
+  needsVerification: {
+    label: 'Cần kiểm chứng', color: '#92400e', lineColor: '#e68b0a',
+    screenColor: 'var(--practice-map-verify)', screenLineColor: 'var(--practice-map-verify-line)',
+    badge: 'bg-[#fef0bd] dark:bg-amber-950 text-[#78350f] dark:text-amber-200',
+  },
 };
 
 function layoutMap(tasks: readonly StudyTask[], gaps?: KnowledgeGaps) {
@@ -131,7 +139,7 @@ function layoutMap(tasks: readonly StudyTask[], gaps?: KnowledgeGaps) {
     top += nodes.length * rowHeight + groupGap;
     const done = nodes.filter(({ task }) => task.status === 'DONE').length;
     const tone = tones.get(skillId ?? '');
-    return { skillId, nodes, y, done, tone, color: tone?.color ?? '#665956' };
+    return { skillId, nodes, y, done, tone, color: tone?.color ?? studyTaskTones.TODO.color };
   });
 
   return {
@@ -778,6 +786,7 @@ export function PracticeMindMap({
               const StatusIcon = taskIcons[value];
               const count = tasks.filter((task) => task.status === value && (!hasTaskFilters || matchingTaskIds.has(task.id))).length;
               const selected = filterStatus === value;
+              const color = studyTaskTones[value].screenColor;
               return (
                 <button
                   key={value}
@@ -796,7 +805,7 @@ export function PracticeMindMap({
                     'flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-xs font-semibold sm:gap-2 sm:text-sm',
                     selected ? 'bg-card shadow-sm' : 'border-transparent bg-(--practice-pale) hover:bg-(--practice-blue)',
                   )}
-                  style={{ color: studyTaskTones[value].color, ...(selected ? { borderColor: studyTaskTones[value].color } : {}) }}
+                  style={{ color, borderColor: selected ? color : undefined }}
                 >
                   <StatusIcon size={15} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">{saving ? 'Đang chuyển…' : label}</span>
@@ -827,7 +836,7 @@ export function PracticeMindMap({
           isPanning ? 'cursor-grabbing' : isHandActive ? 'cursor-grab' : 'cursor-default',
         )}
         style={{
-          backgroundImage: showGrid ? 'radial-gradient(#d8c9c6 1px, transparent 1px)' : undefined,
+          backgroundImage: showGrid ? 'radial-gradient(var(--practice-map-grid) 1px, transparent 1px)' : undefined,
           backgroundPosition: `${camera.x}px ${camera.y}px`,
           backgroundSize: `${20 * camera.zoom}px ${20 * camera.zoom}px`,
         }}
@@ -857,10 +866,12 @@ export function PracticeMindMap({
           onDrop={(event) => void detachDroppedTask(event)}
         >
           <svg width={width} height={height} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible fill-none">
-            {branches.map(({ skillId, nodes, y, done: branchDone, color, tone }) => {
+            {branches.map(({ skillId, nodes, y, done: branchDone, tone }) => {
               const branchPoint = nodePoint(skillNodeId(skillId), { x: skill.x, y });
               const branchPath = connection(rootPoint.x + root.width, rootPoint.y, branchPoint.x, branchPoint.y);
-              const branchStroke = branchDone === nodes.length ? studyTaskTones.DONE.color : tone?.lineColor ?? color;
+              const branchStroke = branchDone === nodes.length
+                ? studyTaskTones.DONE.screenColor
+                : tone?.screenLineColor ?? studyTaskTones.TODO.screenColor;
               const branchHovered = hoverContext?.skillIdsInPath.has(skillId) ?? false;
               const branchHasInProgress = nodes.some((n) => n.task.status === 'IN_PROGRESS');
 
@@ -882,7 +893,7 @@ export function PracticeMindMap({
                     <path
                       d={branchPath}
                       data-hover-context={branchHovered || undefined}
-                      className={styles.mindMapFlowLight}
+                      className={cn(styles.mindMapFlowLight, branchHasInProgress && 'dark:stroke-blue-300')}
                       stroke={branchHasInProgress ? '#3b82f6' : branchStroke}
                       strokeWidth={branchHovered ? 2.5 : 2}
                       opacity={branchHovered ? 0.75 : 0.45}
@@ -900,7 +911,7 @@ export function PracticeMindMap({
                     const isSelectedPath = selectedTaskPathIds.has(task.id);
                     const isHoveredPath = hoverContext?.taskIdsInPath.has(task.id) ?? false;
                     const shouldFlow = task.status === 'IN_PROGRESS' || isSelectedPath || isHoveredPath;
-                    const statusColor = studyTaskTones[task.status].color;
+                    const statusColor = studyTaskTones[task.status].screenColor;
 
                     return (
                       <g key={task.id}>
@@ -927,7 +938,7 @@ export function PracticeMindMap({
                           <path
                             d={taskPath}
                             data-hover-context={isHoveredPath || undefined}
-                            className={styles.mindMapFlowLight}
+                            className={cn(styles.mindMapFlowLight, task.status === 'IN_PROGRESS' && 'dark:stroke-blue-300')}
                             stroke={task.status === 'IN_PROGRESS' ? '#60a5fa' : statusColor}
                             strokeWidth={task.id === selectedTaskId || isHoveredPath ? 2.5 : 2}
                             opacity={isSelectedPath || isHoveredPath ? 0.85 : 0.65}
@@ -985,11 +996,13 @@ export function PracticeMindMap({
           </div>
 
           {/* Skill Branches & Task Nodes */}
-          {branches.map(({ skillId, nodes, y, done: completed, tone: gapTone, color }) => {
+          {branches.map(({ skillId, nodes, y, done: completed, tone: gapTone }) => {
             const branchProgress = (completed / nodes.length) * 100;
             const branchId = skillNodeId(skillId);
             const branchPoint = nodePoint(branchId, { x: skill.x, y });
             const branchTitle = skillId ? skillLabel(skillId) : 'Chưa gắn kỹ năng';
+            const color = gapTone?.screenColor ?? studyTaskTones.TODO.screenColor;
+            const lineColor = gapTone?.screenLineColor ?? color;
             return (
               <div key={skillId ?? ''}>
                 <div
@@ -1005,11 +1018,11 @@ export function PracticeMindMap({
                     position.draft?.id === branchId && 'z-20',
                     isHandActive && 'pointer-events-none',
                   )}
-                  style={{ left: branchPoint.x, top: branchPoint.y, width: skill.width, borderColor: gapTone?.lineColor ?? color }}
+                  style={{ left: branchPoint.x, top: branchPoint.y, width: skill.width, borderColor: lineColor }}
                 >
                   <span
                     className="absolute top-1/2 left-0 size-3 -translate-x-2/3 -translate-y-1/2 rounded-full border-[1.5px] bg-card"
-                    style={{ borderColor: gapTone?.lineColor ?? color }}
+                    style={{ borderColor: lineColor }}
                   />
                   <div className="flex items-center gap-1.5 pl-5">
                     <p title={branchTitle} className="min-w-0 truncate text-sm font-bold">{branchTitle}</p>
@@ -1023,7 +1036,7 @@ export function PracticeMindMap({
                   <NodeHandle id={branchId} title={branchTitle} point={branchPoint} position={position} />
                   <StudyTaskCreateDialog
                     branch={{ title: branchTitle, skillId }}
-                    connector={{ color: gapTone?.lineColor ?? color }}
+                    connector={{ color: lineColor }}
                     skillIds={skillIds}
                     onCreate={onCreate}
                     disabled={disabled}
@@ -1070,7 +1083,7 @@ export function PracticeMindMap({
                         data-node-dragging={isDraggingPos || undefined}
                         data-node-settled={position.settledId === id || undefined}
                         data-node-entering={enteringTaskIds.has(task.id) || undefined}
-                        style={filterMatch ? { color: tone.color } : undefined}
+                        style={filterMatch ? { color: tone.screenColor } : undefined}
                         data-nest-target={nestTargetId === task.id || undefined}
                         draggable={!disabled && !isHandActive}
                         onDragStart={(event) => drag.startDrag(event, task)}
@@ -1093,13 +1106,13 @@ export function PracticeMindMap({
                         className={cn(
                           styles.kanbanCard,
                           styles.mindMapNode,
-                          'relative flex h-11 w-full items-center gap-2 rounded-xl border border-transparent bg-card py-1 pl-2.5 pr-6 text-left shadow-sm select-none hover:border-(--practice-blue-strong) hover:shadow-md focus-visible:outline-2 aria-pressed:border-blue-400 aria-pressed:ring-2 aria-pressed:ring-blue-100',
+                          'relative flex h-11 w-full items-center gap-2 rounded-xl border border-transparent bg-card py-1 pl-2.5 pr-6 text-left shadow-sm select-none hover:border-(--practice-blue-strong) hover:shadow-md focus-visible:outline-2 aria-pressed:border-blue-400 aria-pressed:ring-2 aria-pressed:ring-blue-100 dark:aria-pressed:ring-blue-400/30',
                           disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
                           drag.draggingId === task.id && 'opacity-45',
                         )}
                       >
-                        <span className="absolute top-1/2 -left-1 size-2 -translate-y-1/2 rounded-full" style={{ backgroundColor: tone.color }} />
-                        <Icon size={14} className="shrink-0" style={{ color: tone.color }} aria-hidden="true" />
+                        <span className="absolute top-1/2 -left-1 size-2 -translate-y-1/2 rounded-full" style={{ backgroundColor: tone.screenColor }} />
+                        <Icon size={14} className="shrink-0" style={{ color: tone.screenColor }} aria-hidden="true" />
                         <span
                           className={cn(
                             'line-clamp-2 min-w-0 flex-1 text-xs leading-4 font-semibold [overflow-wrap:anywhere]',
@@ -1115,7 +1128,7 @@ export function PracticeMindMap({
                             role="img"
                             aria-label="Kỹ năng đã cải thiện, task chờ xác nhận"
                             title="Kỹ năng đã cải thiện · task chờ xác nhận"
-                            className="shrink-0 text-emerald-700"
+                            className="shrink-0 text-emerald-700 dark:text-brand-green"
                           >
                             <CircleCheck size={14} aria-hidden="true" />
                           </span>
@@ -1467,13 +1480,13 @@ export function PracticeMindMap({
             className="block w-full cursor-crosshair overflow-hidden rounded-md bg-(--practice-pale) focus-visible:outline-2"
           >
             <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true" className="block h-20 w-full">
-              {branches.map(({ skillId, y, nodes, color, tone }) => {
+              {branches.map(({ skillId, y, nodes, tone }) => {
                 const branchPt = nodePoint(skillNodeId(skillId), { x: skill.x, y });
                 return (
                   <g key={`mm-edge-${skillId ?? ''}`}>
                     <path
                       d={connection(rootPoint.x + root.width, rootPoint.y, branchPt.x, branchPt.y)}
-                      stroke={tone?.lineColor ?? color}
+                      stroke={tone?.screenLineColor ?? studyTaskTones.TODO.screenColor}
                       strokeWidth="6"
                       opacity="0.35"
                       fill="none"
@@ -1486,7 +1499,7 @@ export function PracticeMindMap({
                         <path
                           key={`mm-e-${task.id}`}
                           d={connection(start.x + (parent ? leaf.width : skill.width), start.y, taskPt.x, taskPt.y)}
-                          stroke={studyTaskTones[task.status].color}
+                          stroke={studyTaskTones[task.status].screenColor}
                           strokeWidth="4"
                           opacity="0.35"
                           fill="none"
@@ -1497,12 +1510,12 @@ export function PracticeMindMap({
                 );
               })}
 
-              <rect x={rootPoint.x} y={rootPoint.y - 35} width={root.width} height={70} rx="12" fill="#b02700" opacity=".65" />
-              {branches.map(({ skillId, y, nodes, color }) => {
+              <rect x={rootPoint.x} y={rootPoint.y - 35} width={root.width} height={70} rx="12" fill="var(--practice-primary)" opacity=".65" />
+              {branches.map(({ skillId, y, nodes, tone }) => {
                 const point = nodePoint(skillNodeId(skillId), { x: skill.x, y });
                 return (
                   <g key={skillId ?? ''}>
-                    <rect x={point.x} y={point.y - 20} width={skill.width} height={40} rx="10" fill={color} opacity=".8" />
+                    <rect x={point.x} y={point.y - 20} width={skill.width} height={40} rx="10" fill={tone?.screenColor ?? studyTaskTones.TODO.screenColor} opacity=".8" />
                     {nodes.map(({ task, point: defaultPoint }) => {
                       const taskPosition = nodePoint(taskNodeId(task.id), defaultPoint);
                       return (
@@ -1513,7 +1526,7 @@ export function PracticeMindMap({
                           width={leaf.width}
                           height={24}
                           rx="8"
-                          fill={studyTaskTones[task.status].color}
+                          fill={studyTaskTones[task.status].screenColor}
                           opacity=".65"
                         />
                       );
@@ -1528,8 +1541,9 @@ export function PracticeMindMap({
                 width={Math.max(10, windowBox.width)}
                 height={Math.max(10, windowBox.height)}
                 rx="8"
-                fill="#b0270014"
-                stroke="#b02700"
+                fill="var(--practice-primary)"
+                fillOpacity="0.08"
+                stroke="var(--practice-primary)"
                 strokeWidth="1.5"
                 vectorEffect="non-scaling-stroke"
               />

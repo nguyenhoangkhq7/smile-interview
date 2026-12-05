@@ -16,7 +16,8 @@ public final class DrillTypes {
     public record Answer(@NotNull @Size(max=10) List<@NotNull Integer> choices, @Size(max=4000) String reflection) {}
     public record Preview(@NotBlank @Size(max=1600) String source) {}
     public record Review(@NotNull Verdict verdict, @NotBlank @Size(max=1000) String note, String previousReview) {}
-    public record Task(long id, UUID profileId, String skill, String objective, String source) {}
+    public record Criterion(long itemId, String description, String goal, Integer depth, List<String> feedback) {}
+    public record Task(long id, UUID profileId, String skill, String objective, String source, Criterion criterion) {}
     public record Question(String prompt, List<String> choices, int correct, String explanation) {}
     public record Exercise(Kind kind, String model, String material, List<Question> questions, List<String> checklist) {}
     public record PublicQuestion(String prompt, List<String> choices, Integer selected, Integer correct, String explanation) {}
@@ -25,5 +26,5 @@ public final class DrillTypes {
                           Integer score, String createdAt, String submittedAt, String review) {}
     public record Quality(long generated, long approved, long rejected, long pending) {}
     public record StaffAttempt(Attempt attempt, String model, String note, String reviewedAt, Long templateId, Integer revision) {}
-    public record Workspace(List<Template> templates, List<Attempt> attempts) {}
+    public record Workspace(List<Template> templates, List<Attempt> attempts, Attempt currentAttempt, String criterion) {}
 }

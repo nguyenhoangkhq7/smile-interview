@@ -52,10 +52,10 @@ function Profiles() {
 
     {profiles.length > 0 && <section aria-label="Tìm và lọc hồ sơ" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3.5 focus-within:border-brand-orange focus-within:ring-2 focus-within:ring-brand-orange/10 sm:max-w-sm"><Search className="shrink-0 text-muted-foreground" size={17} /><input aria-label="Tìm hồ sơ ứng tuyển" className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Tìm theo vị trí hoặc công ty…" value={query} onChange={e => setQuery(e.target.value)} /></div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-input bg-card px-3.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring sm:max-w-sm"><Search className="shrink-0 text-muted-foreground" size={17} /><input aria-label="Tìm hồ sơ ứng tuyển" className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Tìm theo vị trí hoặc công ty…" value={query} onChange={e => setQuery(e.target.value)} /></div>
         <p className="text-sm text-muted-foreground">{filtered.length} hồ sơ</p>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc trạng thái hồ sơ">{filters.map(item => <button key={item.value} aria-pressed={filter === item.value} onClick={() => setFilter(item.value)} className={`rounded-lg px-3 py-2 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-orange ${filter === item.value ? 'bg-foreground font-medium text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{item.label}</button>)}</div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc trạng thái hồ sơ">{filters.map(item => <button key={item.value} aria-pressed={filter === item.value} onClick={() => setFilter(item.value)} className={`rounded-lg border px-3 py-2 text-sm transition-colors ${filter === item.value ? 'border-primary bg-accent font-semibold text-accent-foreground' : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{item.label}</button>)}</div>
     </section>}
 
     {loading && !profiles.length && <div role="status" aria-label="Đang tải hồ sơ" className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map(item => <div key={item} className="h-56 animate-pulse rounded-2xl border bg-muted/30 p-6"><div className="mb-5 h-5 w-2/3 rounded bg-muted" /><div className="mb-3 h-3 w-1/2 rounded bg-muted" /><div className="h-3 w-4/5 rounded bg-muted" /></div>)}</div>}
@@ -76,4 +76,12 @@ function Profiles() {
   </div>;
 }
 
-export default function ApplicationsPage() { return <ProtectedRoute><Profiles /></ProtectedRoute>; }
+export default function ApplicationsPage() {
+  return (
+    <div className="min-h-page">
+      <ProtectedRoute>
+        <Profiles />
+      </ProtectedRoute>
+    </div>
+  );
+}

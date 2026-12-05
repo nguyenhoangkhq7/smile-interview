@@ -184,7 +184,7 @@ function SessionCard({
             onClick={onNavigate}
             className={cn(
               buttonVariants({ size: 'sm' }),
-              'h-8 flex-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700 dark:bg-brand-green dark:text-background dark:hover:bg-brand-green/85'
+              'h-8 flex-1 text-xs'
             )}
           >
             <Play size={12} fill="currentColor" className="mr-1.5 shrink-0" />

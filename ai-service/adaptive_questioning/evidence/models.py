@@ -343,6 +343,7 @@ class ObjectiveState(BaseModel):
     assessment: Assessment = Assessment.NOT_ASSESSED
     stop_reason: str | None = None
     turns_spent: int = 0
+    first_pass_required: bool = False
     evidence_history: list[RecordedEvidence] = Field(default_factory=list)
     assisted_criteria: list[str] = Field(default_factory=list)
     hinted_criteria: list[str] = Field(default_factory=list)
@@ -352,6 +353,7 @@ class ObjectiveState(BaseModel):
     active_criterion_id: str | None = None
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
     probe_reason: str = "Initial evidence for an essential criterion"
+    cv_verification_points: list[str] = Field(default_factory=list)
 
 
 class VerificationSources(BaseModel):

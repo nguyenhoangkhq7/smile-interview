@@ -1,7 +1,5 @@
 import axiosClient, { API_BASE_URL } from '@/lib/axiosClient';
 import { documentUploadError } from '@/services/cvJdMatching';
-import { applicationProfiles } from '@/services/applicationProfiles';
-import { studyPlans } from '@/services/studyPlans';
 import type { User } from '@/store/authStore';
 
 export interface SavedResume {
@@ -15,14 +13,6 @@ export interface SavedResume {
 export interface ResumeRawContent {
   fileName: string;
   rawText: string;
-}
-
-export interface ProfileWorkspaceSummary {
-  profilesCount: number;
-  sessionsCount: number;
-  completedSessionsCount: number;
-  studyDone: number;
-  studyTotal: number;
 }
 
 export interface UpdateProfilePayload {
@@ -42,10 +32,6 @@ interface UploadDefaultResumeResponse {
   success: boolean;
   defaultResumeId: string;
   resume: SavedResume;
-}
-
-interface SessionSummaryRow {
-  status?: string;
 }
 
 const MAX_PASSWORD_BYTES = 72;
@@ -143,28 +129,5 @@ export const profileService = {
 
   async changePassword(payload: ChangePasswordPayload): Promise<void> {
     await axiosClient.post('/api/auth/change-password', payload);
-  },
-
-  async loadWorkspaceSummary(signal: AbortSignal): Promise<ProfileWorkspaceSummary> {
-    const [profilesRes, sessionsRes, progressRes] = await Promise.allSettled([
-      applicationProfiles.list(signal),
-      axiosClient.get<SessionSummaryRow[]>('/api/v1/sessions/user', { signal }),
-      studyPlans.listProgress(signal),
-    ]);
-
-    const profilesCount = profilesRes.status === 'fulfilled' ? profilesRes.value.length : 0;
-    const sessions = sessionsRes.status === 'fulfilled' ? (sessionsRes.value.data ?? []) : [];
-    const completedSessionsCount = sessions.filter((s) => s.status === 'Completed').length;
-    const studyItems = progressRes.status === 'fulfilled' ? progressRes.value : [];
-    const studyDone = studyItems.reduce((sum, item) => sum + (item.progress?.done ?? 0), 0);
-    const studyTotal = studyItems.reduce((sum, item) => sum + (item.progress?.total ?? 0), 0);
-
-    return {
-      profilesCount,
-      sessionsCount: sessions.length,
-      completedSessionsCount,
-      studyDone,
-      studyTotal,
-    };
   },
 };

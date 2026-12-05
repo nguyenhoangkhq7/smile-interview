@@ -171,6 +171,10 @@ def confirmed_months(records: list[Period]) -> int:
 
 
 def experience(condition: Experience, records: list[Period]) -> Outcome:
+    if condition.requires_prior_practice and condition.domain and condition.months is None and not condition.operator:
+        if any(r.relevance == "confirmed" for r in records):
+            return "met", f"CV có bằng chứng trực tiếp về kinh nghiệm {condition.domain}."
+        return unknown(f"CV chưa xác nhận ứng viên trực tiếp đảm nhiệm công việc {condition.domain}.")
     if not condition.operator or condition.months is None or not condition.domain:
         return unknown("JD chưa đủ thông tin để so sánh thời lượng kinh nghiệm.")
     relevant = [r for r in records if r.relevance == "confirmed"]
@@ -188,7 +192,7 @@ def experience(condition: Experience, records: list[Period]) -> Outcome:
     uncertain = [r for r in records if r.relevance == "unknown" and r.scope == "role"]
     if len(uncertain) == 1 and uncertain[0].months:
         return unknown(f"Đã xác nhận ít nhất {lower} tháng. Có giai đoạn {uncertain[0].months} tháng chưa rõ lĩnh vực.")
-    if not records:
+    if not records or (not lower and not totals):
         return unknown("Chưa tìm thấy bằng chứng về thời gian làm việc trong lĩnh vực yêu cầu.")
     return unknown(f"Đã xác nhận ít nhất {lower} tháng. CV chưa xác định đủ tổng thời gian trong lĩnh vực yêu cầu.")
 

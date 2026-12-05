@@ -2,10 +2,14 @@ package fit.iuh.modules.study.drill;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
+import fit.iuh.modules.application.ApplicationProfileService;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.auth.entity.*;
 import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.auth.security.JwtService;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.session.entity.SessionStatus;
+import fit.iuh.modules.session.repository.SessionRepository;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,12 +20,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DrillFlowTest {
     @org.junit.jupiter.api.io.TempDir static java.nio.file.Path temporary;
+    private static final AtomicReference<String> lastGeneration = new AtomicReference<>();
     private static final HttpServer ai = stub();
     private static final String GRADED = """
         {"kind":"LOG","model":"fixture","material":"L1 FAIL / L2 SKIP","checklist":[],
@@ -33,6 +40,7 @@ class DrillFlowTest {
             server.createContext("/api/v1/study-drills/generate",x->{
                 if(x.getRequestHeaders().getFirst("X-Smile-Runtime-Token")==null){x.sendResponseHeaders(401,-1);x.close();return;}
                 String request=new String(x.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
+                lastGeneration.set(request);
                 if(request.contains("invalid-fixture")) { x.sendResponseHeaders(422,-1);x.close();return; }
                 String reply=request.contains("GUIDED")?
                     "{\"kind\":\"GUIDED\",\"model\":\"fixture\",\"material\":\"Exercise\",\"questions\":[],\"checklist\":[\"Review the output\"]}" : GRADED;
@@ -53,6 +61,9 @@ class DrillFlowTest {
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
     @Autowired EvidenceJson json;
+    @Autowired ApplicationProfileService applicationProfiles;
+    @Autowired ProfileRubricSyncService rubric;
+    @Autowired SessionRepository sessions;
     @LocalServerPort int port;
     final HttpClient client=HttpClient.newHttpClient();
     final UUID profile=UUID.randomUUID();
@@ -132,5 +143,58 @@ class DrillFlowTest {
         db.update("UPDATE application_profiles SET hr_withdrawn_at=now() WHERE id=?",profile);
         assertThat(call(200,"GET",staff+"/reviews",hr,null).toString()).doesNotContain(id);
         call(409,"PUT",staff+"/reviews/"+guided,hr,Map.of("verdict","REJECTED","note","Outside scope"));
+    }
+
+    @Test void criterionDrillUsesOnlyItsInterviewFeedbackAndKeepsTheOlderDraft() throws Exception {
+        var owner = user(Role.CANDIDATE);
+        var path = task(owner);
+        var old = call(200, "POST", path, owner, Map.of("requestId", UUID.randomUUID()));
+        var taskPath = path.substring(0, path.lastIndexOf("/drills"));
+        var taskId = Long.parseLong(taskPath.substring(taskPath.lastIndexOf('/') + 1));
+        var objective = """
+                {"objective_id":"diagnose","skill_id":"etl","claim":"Debug ETL","target_depth":3,
+                 "criteria":[{"criterion_id":"checks","description":"Validate IDs before loading",
+                   "at_target":"Describe how to prevent duplicate IDs","essential":true},
+                   {"criterion_id":"alerts","description":"Configure alerts","at_target":"Send a notification","essential":true}]}
+                """;
+        assertThat(rubric.savePrewarmedBlueprintIfAbsent(profile, json.read("{\"objectives\":[" + objective + "]}"))).isTrue();
+        var runId = applicationProfiles.newAttempt(profile, owner).id();
+        var snapshot = """
+                {"is_finished":true,"turns":[{"turn_id":"t1","objective_id":"diagnose","answer":"private full answer",
+                  "question":{"criterion_ids":["checks","alerts"]},
+                  "judgment":{"observations":[{"criterion_id":"alerts","rationale":"Alert threshold missing"},
+                    {"criterion_id":"checks","rationale":"Did not check for duplicate IDs"}]}}],
+                 "objectives":{"diagnose":{"objective":%s}}}
+                """.formatted(objective);
+        var run = sessions.findById(runId).orElseThrow();
+        sessions.storeConfiguration(runId, "{}");
+        sessions.storePayloads(runId, snapshot, "{\"is_finished\":true}");
+        run.setStatus(SessionStatus.COMPLETED);
+        run.setStateVersion(2L);
+        run.setEndedAt(Instant.now());
+        sessions.save(run);
+        db.update("""
+                UPDATE study_tasks SET source_profile_objective_id =
+                  (SELECT id FROM profile_objectives WHERE application_profile_id=? AND objective_code='diagnose')
+                WHERE id=?
+                """, profile, taskId);
+        call(201, "POST", taskPath + "/checklist", owner,
+                Map.of("content", "Read material", "sourceCriterionId", "checks", "sourceSessionId", runId));
+
+        var workspace = call(200, "GET", path, owner, null);
+        assertThat(workspace.path("criterion").asText()).isEqualTo("Validate IDs before loading");
+        assertThat(workspace.path("currentAttempt").isNull()).isTrue();
+        assertThat(workspace.at("/attempts/0/id")).isEqualTo(old.path("id"));
+        var focused = call(200, "POST", path, owner, Map.of("requestId", UUID.randomUUID()));
+        assertThat(focused.path("id")).isNotEqualTo(old.path("id"));
+        assertThat(focused.path("objective").asText()).isEqualTo("Validate IDs before loading");
+        var payload = json.read(lastGeneration.get());
+        assertThat(payload.at("/criterion/goal").asText()).isEqualTo("Describe how to prevent duplicate IDs");
+        assertThat(payload.at("/criterion/depth").asInt()).isEqualTo(3);
+        assertThat(payload.at("/criterion/feedback/0").asText()).isEqualTo("Did not check for duplicate IDs");
+        assertThat(payload.toString()).doesNotContain("Alert threshold missing", "private full answer");
+        var refreshed = call(200, "GET", path, owner, null);
+        assertThat(refreshed.at("/currentAttempt/id")).isEqualTo(focused.path("id"));
+        assertThat(refreshed.path("attempts")).hasSize(2);
     }
 }

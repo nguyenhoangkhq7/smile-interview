@@ -22,7 +22,7 @@ public class ApplicationProfile {
     @Id
     private UUID id;
 
-    @Formula("resume_owner(resume_id)")
+    @Formula("job_description_owner(jd_id)")
     private UUID userId;
 
     @Column(name = "title", nullable = false, length = 200)
@@ -34,8 +34,8 @@ public class ApplicationProfile {
     @Column(name = "role_title", nullable = false)
     private String roleTitle;
 
-    @ManyToOne(optional = false)
-    @JoinColumn(name = "resume_id", nullable = false)
+    @ManyToOne
+    @JoinColumn(name = "resume_id")
     private Resume resume;
 
     @ManyToOne(optional = false)
@@ -44,6 +44,7 @@ public class ApplicationProfile {
 
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_ACTIVE = "ACTIVE";
+    public static final String STATUS_PRACTICE = "PRACTICE";
 
     /** DRAFT while CV/JD are being prepared and analyzed; ACTIVE once the user saved the profile. */
     @Column(name = "status", nullable = false, length = 16)
@@ -55,6 +56,11 @@ public class ApplicationProfile {
     @Transient
     public boolean isDraft() {
         return STATUS_DRAFT.equals(status);
+    }
+
+    @Transient
+    public boolean isPractice() {
+        return STATUS_PRACTICE.equals(status);
     }
 
     @Formula("cast(read_profile_blueprint(id) as text)")

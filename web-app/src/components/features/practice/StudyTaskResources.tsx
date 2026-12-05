@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, type FormEvent, type RefObject } from 'react';
-import { BookOpen, Download, ExternalLink, Eye, FileText, FileUp, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Download, ExternalLink, Eye, FileText, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getStudyReferenceUrl, type StudyResource } from './studyPlan';
@@ -15,11 +15,10 @@ export interface StudyTaskResourceActions {
   remove: (resource: StudyResource) => void;
 }
 
-export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
+export function StudyTaskResources({ items, actions, disabled }: {
   items: readonly StudyResource[];
   actions: StudyTaskResourceActions;
   disabled: boolean;
-  detailsRef?: RefObject<HTMLDetailsElement | null>;
 }) {
   const [error, setError] = useState<string>();
   const [downloading, setDownloading] = useState<number | null>(null);
@@ -94,19 +93,16 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
   }
 
   return (
-    <section className="flex flex-col gap-2.5">
-      <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
-        <Paperclip size={17} className="text-(--practice-muted)" aria-hidden="true" />
-        Tài liệu tham khảo &amp; Liên kết
-      </h3>
+    <section className="grid gap-1.5">
+      <h3 className="text-sm font-semibold">Tài liệu</h3>
 
       {items.length > 0 && (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <ul className="grid gap-1">
           {items.map((item) => {
             const reference = item.url && getStudyReferenceUrl(item.url);
             if (editingId === item.id) {
               return (
-                <li key={item.id} className="rounded-xl border border-slate-200 dark:border-border bg-(--practice-pale) p-3 sm:col-span-2">
+                <li key={item.id} className="rounded-lg border p-2.5">
                   <form onSubmit={(event) => void saveLink(event, item)} className="space-y-2">
                     <fieldset disabled={disabled} className="space-y-2">
                       <Input name="title" aria-label="Sửa tên tài liệu" maxLength={255} defaultValue={item.title} />
@@ -123,51 +119,40 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
             return (
               <li
                 key={item.id}
-                className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 dark:border-border/70 bg-(--practice-pale)/60 p-2.5 text-xs transition-colors hover:bg-(--practice-pale)"
+                className="flex min-w-0 items-center justify-between gap-2 rounded-md px-1.5 text-sm hover:bg-muted/65"
               >
                 {reference ? (
                   <a
                     href={reference}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex min-w-0 flex-1 items-center gap-2.5"
+                    title={reference}
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5 hover:underline"
                   >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-200/70 dark:bg-muted/70 text-(--practice-primary)">
-                      <BookOpen size={15} aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-foreground group-hover:text-(--practice-primary)">
-                        {item.title}
-                      </span>
-                      <span className="block truncate text-[11px] text-(--practice-muted)">{reference}</span>
-                    </span>
-                    <ExternalLink size={14} className="shrink-0 text-(--practice-muted) group-hover:text-(--practice-primary)" aria-hidden="true" />
+                    <Link2 size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="truncate">{item.title}</span>
+                    <ExternalLink size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   </a>
                 ) : item.fileName ? (
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-200/70 dark:bg-muted/70 text-(--practice-primary)">
-                      <FileText size={15} aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-foreground">{item.title}</span>
-                      <span className="block truncate text-[11px] text-(--practice-muted)">{item.fileName}</span>
-                    </span>
+                  <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5" title={item.fileName}>
+                    <FileText size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="truncate">{item.title}</span>
                   </div>
                 ) : (
                   <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
                 )}
                 <div className="flex shrink-0 gap-0.5">
                   {item.fileName && !reference && <>
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Xem trước ${item.title}`}
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Xem trước ${item.title}`}
                       onClick={() => viewAttachment(item)}><Eye aria-hidden="true" /></Button>
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Tải xuống ${item.title}`}
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Tải xuống ${item.title}`}
                       disabled={downloading !== null} onClick={() => void download(item)}><Download aria-hidden="true" /></Button>
                   </>}
                   {reference && (
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       disabled={disabled}
                       aria-label={`Sửa tài liệu ${item.title}`}
                       onClick={() => setEditingId(item.id)}
@@ -178,7 +163,7 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-xs"
+                    size="icon-sm"
                     disabled={disabled}
                     aria-label={`Xóa tài liệu ${item.title}`}
                     onClick={() => actions.remove(item)}
@@ -193,27 +178,25 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
         </ul>
       )}
 
-      <details ref={detailsRef} className="rounded-xl border border-(--practice-blue-strong) bg-card p-3">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-semibold text-foreground select-none">
-          <Plus size={14} className="text-(--practice-primary)" aria-hidden="true" />
-          Thêm tài liệu hoặc tệp đính kèm
+      <details className="group/resources">
+        <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 text-sm font-medium text-muted-foreground select-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          <Plus size={14} className="group-open/resources:rotate-45" aria-hidden="true" />
+          Thêm tài liệu
         </summary>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <form onSubmit={(event) => void saveLink(event)} className="space-y-2 rounded-lg bg-slate-50 p-2.5 dark:bg-secondary">
+        <div className="mt-2 grid gap-3 rounded-lg border p-2.5 sm:grid-cols-2">
+          <form onSubmit={(event) => void saveLink(event)}>
             <fieldset disabled={disabled} className="space-y-2">
-              <p className="text-[11px] font-bold tracking-wide text-(--practice-muted) uppercase">Liên kết ngoài</p>
-              <Input name="title" aria-label="Tên tài liệu" maxLength={255} placeholder="Tên tài liệu (tùy chọn)" className="h-8 text-xs" />
-              <Input name="url" aria-label="Đường dẫn tài liệu" type="url" maxLength={2048} placeholder="https://…" required className="h-8 text-xs" />
-              <Button type="submit" size="sm" variant="outline" className="w-full text-xs">Thêm đường dẫn</Button>
+              <legend className="text-xs font-medium text-muted-foreground">Liên kết</legend>
+              <Input name="title" aria-label="Tên tài liệu" maxLength={255} placeholder="Tên tài liệu (tùy chọn)" />
+              <Input name="url" aria-label="Đường dẫn tài liệu" type="url" maxLength={2048} placeholder="https://…" required />
+              <Button type="submit" size="sm" variant="outline">Thêm liên kết</Button>
             </fieldset>
           </form>
-          <form onSubmit={uploadFile} className="space-y-2 rounded-lg bg-slate-50 p-2.5 dark:bg-secondary">
-            <fieldset disabled={disabled} className="space-y-2">
-              <p className="flex items-center gap-1 text-[11px] font-bold tracking-wide text-(--practice-muted) uppercase">
-                <FileUp size={12} aria-hidden="true" /> Tệp đính kèm (≤ 10MB)
-              </p>
+          <form onSubmit={uploadFile} className="min-w-0">
+            <fieldset disabled={disabled} className="min-w-0 space-y-2">
+              <legend className="text-xs font-medium text-muted-foreground">Tệp đính kèm · tối đa 10 MiB</legend>
               <div className="flex min-w-0 items-center gap-1.5">
-                <Input name="file" aria-label="Tệp ôn tập" type="file" required className="h-8 min-w-0 text-xs"
+                <Input name="file" aria-label="Tệp ôn tập" type="file" required className="min-w-0 text-sm"
                   onChange={event => setChosenFile(event.target.files?.[0])} />
                 {chosenFile && <Button type="button" variant="ghost" size="icon-sm"
                   aria-label={`Xem trước ${chosenFile.name}`}
@@ -221,7 +204,7 @@ export function StudyTaskResources({ items, actions, disabled, detailsRef }: {
                   <Eye aria-hidden="true" />
                 </Button>}
               </div>
-              <Button type="submit" size="sm" variant="outline" className="w-full text-xs">Tải tệp lên</Button>
+              <Button type="submit" size="sm" variant="outline">Tải tệp lên</Button>
             </fieldset>
           </form>
         </div>

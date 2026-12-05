@@ -1,5 +1,5 @@
 import { finishedAttempt } from '@/components/features/applications/applicationUi';
-import type { ApplicationProfile } from '@/services/applicationProfiles';
+import type { PracticeProfile } from '@/services/studyPlans';
 import type { StudyProgress } from './studyPlan';
 
 export const practiceStatuses = [
@@ -15,7 +15,6 @@ export interface PracticePlan {
   title: string;
   roleTitle: string;
   company: string | null;
-  cvFilename: string;
   createdAt: string;
   status: PracticeStatus;
   skillCount: number;
@@ -24,7 +23,7 @@ export interface PracticePlan {
   progressStatus: 'loading' | 'ready' | 'error';
 }
 
-export function toPracticePlan(profile: ApplicationProfile, progress: StudyProgress | undefined,
+export function toPracticePlan(profile: PracticeProfile, progress: StudyProgress | undefined,
                                progressStatus: PracticePlan['progressStatus']): PracticePlan {
   const hasResult = profile.attempts.some((attempt) => finishedAttempt(attempt) && attempt.answeredCount > 0);
 
@@ -33,7 +32,6 @@ export function toPracticePlan(profile: ApplicationProfile, progress: StudyProgr
     title: profile.title,
     roleTitle: profile.roleTitle,
     company: profile.company,
-    cvFilename: profile.cvFilename,
     createdAt: profile.createdAt,
     status: hasResult ? 'has-result' : 'no-result',
     skillCount: profile.skills.length,

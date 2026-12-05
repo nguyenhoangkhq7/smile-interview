@@ -3,16 +3,16 @@ import { Reveal } from './HomeMotion';
 
 export function StepsSection() {
   return (
-    <section id="quy-trinh" className="scroll-mt-20 bg-[#fef9ee] dark:bg-background py-20 sm:py-24">
+    <section id="quy-trinh" className="scroll-mt-20 bg-background py-20 sm:py-24">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
         <Reveal className="mb-10 max-w-2xl sm:mb-12">
-          <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#647a68] dark:text-muted-foreground">
+          <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-muted-foreground">
             Quy trình khép kín
           </p>
-          <h2 className="mt-2 font-sans text-3xl leading-tight tracking-[-0.01em] text-[#113426] dark:text-foreground sm:text-4xl">
+          <h2 className="mt-2 font-sans text-3xl leading-tight tracking-[-0.01em] text-foreground sm:text-4xl">
             4 bước chuẩn bị từ CV–JD đến kiểm chứng năng lực
           </h2>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-[#68726b] dark:text-muted-foreground">
+          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
             Phân tích tài liệu một lần cho từng hồ sơ ứng tuyển, luyện phỏng vấn nhiều lượt và theo dõi tiến bộ qua
             từng tiêu chí.
           </p>
@@ -20,15 +20,15 @@ export function StepsSection() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PROCESS_STEPS.map(({ number, title, description, note, Icon, NoteIcon }, index) => (
             <Reveal key={number} delay={index * 90} className="h-full">
-              <article className="group flex h-full min-h-[240px] flex-col rounded-md border border-[#eee9df] dark:border-border bg-white dark:bg-card p-5 transition duration-300 hover:-translate-y-1 hover:border-[#ccd8cc] dark:hover:border-border hover:shadow-[0_16px_35px_rgba(25,52,38,.09)] sm:p-6">
+              <article className="group flex h-full min-h-[240px] flex-col rounded-md border border-border bg-card p-5 transition duration-300 hover:-translate-y-1 hover:border-[#ccd8cc] dark:hover:border-border hover:shadow-[0_16px_35px_rgba(25,52,38,.09)] sm:p-6">
                 <div className="mb-4 flex items-center justify-between">
                   <span className="font-sans text-2xl text-[#335d47] dark:text-emerald-300">{number}</span>
-                  <span className="flex size-9 items-center justify-center rounded-lg bg-[#f3ede2] dark:bg-secondary text-[#335d47] dark:text-emerald-300 transition-colors group-hover:bg-[#e4eee2] dark:group-hover:bg-emerald-950/70">
+                  <span className="flex size-9 items-center justify-center rounded-lg bg-secondary text-[#335d47] dark:text-emerald-300 transition-colors group-hover:bg-[#e4eee2] dark:group-hover:bg-emerald-950/70">
                     <Icon size={17} />
                   </span>
                 </div>
-                <h3 className="text-sm font-semibold text-[#113426] dark:text-foreground">{title}</h3>
-                <p className="mt-2 text-xs leading-5 text-[#73786f] dark:text-muted-foreground">{description}</p>
+                <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">{description}</p>
                 <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[10px] font-medium text-[#587060] dark:text-emerald-300">
                   <NoteIcon size={12} />
                   {note}

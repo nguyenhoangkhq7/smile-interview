@@ -49,7 +49,7 @@ export default function AuditLogsHeader({
           type="button"
           onClick={onExportCsv}
           disabled={!canExport || exporting}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#ad2c00] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#d83900] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition-all hover:bg-primary-hover active:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Download className="size-4" />
           <span>{exporting ? 'Đang xuất…' : 'Xuất CSV'}</span>

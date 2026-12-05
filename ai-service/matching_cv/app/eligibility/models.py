@@ -40,6 +40,7 @@ class Experience(Condition):
     domain: str | None = None
     operator: Operator | None = None
     months: Months | None = None
+    requires_prior_practice: bool = False
 
 
 class Manual(Condition):

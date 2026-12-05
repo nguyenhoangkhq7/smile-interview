@@ -39,7 +39,7 @@ from .blueprint_scope import cache_load_wording, cache_question_drift, restore_c
 from .planning import (
     ALL_COMPATIBLE_SKILLS_MASTERED, BEHAVIORAL_FALLBACK_SKILL_ID, BlueprintBuilder,
     asks_for_remediation, async_filter_diagnosis, diagnosis_only, open_draft_recovery_design, plan, plan_recheck,
-    select_mode,
+    select_mode, repeats_planned_duty,
 )
 from .depth import DEPTH_DEFINITIONS, question_depth
 from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
@@ -210,6 +210,12 @@ class EvidenceWorkflow:
             objectives, queue = plan(
                 blueprint, request.skills, request.config, policy, request.prior_attempts, opening=request.opening,
             )
+            task_reviews = {f"{skill.jd_skill_id}:{task.task_id}": task.cv_review
+                            for skill in request.skills for task in skill.job_tasks if task.cv_review}
+            for state in objectives.values():
+                review = task_reviews.get(state.objective.requirement_id)
+                if review:
+                    state.cv_verification_points = review.needs_verification
         event("preparation.planned", objectives=len(objectives), queued=len(queue))
         if not target and queue and request.opening is not None and not parallel_opening:
             opening_text = self._generate_opening(request)
@@ -1068,7 +1074,11 @@ class EvidenceWorkflow:
         elif self._should_yield(snapshot, state, action):
             state.lifecycle = "PLANNED"
             snapshot.queue.append(snapshot.queue.pop(0))
-            snapshot.queue.sort(key=lambda key: snapshot.objectives[key].turns_spent)
+            snapshot.queue.sort(key=lambda key: (
+                not (snapshot.objectives[key].first_pass_required and not snapshot.objectives[key].turns_spent),
+                snapshot.objectives[key].assessment in TERMINAL,
+                snapshot.objectives[key].turns_spent,
+            ) if state.first_pass_required else (snapshot.objectives[key].turns_spent,))
             action = Action.INITIAL
         if not snapshot.queue:
             self._reallocate(snapshot)
@@ -1101,6 +1111,12 @@ class EvidenceWorkflow:
     def _should_yield(self, snapshot: Snapshot, state: ObjectiveState, action: Action | None = None) -> bool:
         if len(snapshot.queue) < 2:
             return False
+        queued = [snapshot.objectives[key] for key in snapshot.queue[1:]]
+        if any(other.first_pass_required and not other.turns_spent for other in queued):
+            return True
+        if action == Action.DEEPER and state.first_pass_required and any(
+                other.first_pass_required and other.assessment not in TERMINAL for other in queued):
+            return True
         last = snapshot.turns[-1]
         key = state.active_criterion_id
         if (key in last.question.criterion_ids and progress_for(state, key).turns_spent == 1
@@ -1111,7 +1127,7 @@ class EvidenceWorkflow:
         available = snapshot.config.max_questions - len(snapshot.turns)
         reserved_seconds = sum(snapshot.objectives[key].objective.estimated_seconds for key in snapshot.queue[1:])
         time_remaining = self._remaining(snapshot)
-        other_turns = [snapshot.objectives[key].turns_spent for key in snapshot.queue[1:]]
+        other_turns = [other.turns_spent for other in queued]
         if min(other_turns) == 0 and (available <= reserve or time_remaining <= reserved_seconds):
             return True
         # Do not interrupt an immediate code-repair, STAR follow-up, or contradiction verification mid-flow.
@@ -1494,6 +1510,13 @@ class EvidenceWorkflow:
             context["async_filter_diagnosis_opening"] = True
         if turn_mode == Mode.DESIGN and open_draft_recovery_design(state.objective.claim):
             context["open_draft_recovery_design"] = True
+        if action == Action.INITIAL and state.cv_verification_points:
+            context["probe_instruction"] = (
+                "Prioritize one CV verification point that fits the selected criterion and depth. "
+                "These points are gaps to check, not facts about the candidate. "
+                "Ignore points outside the selected criterion. Do not reveal the expected answer."
+            )
+            context["cv_verification_points"] = state.cv_verification_points
         if action == Action.CLARIFY and history_turns and state.practice_step != "TRANSFER":
             context["clarification_focus"] = self._clarification_focus(history_turns[-1], targets[0])
             context["probe_instruction"] = (
@@ -2104,8 +2127,16 @@ class EvidenceWorkflow:
 
     def _reallocate(self, snapshot: Snapshot) -> str | None:
         remaining = self._remaining(snapshot)
-        for state in snapshot.objectives.values():
-            if state.excluded_reason == "PLAN_BUDGET" and state.objective.estimated_seconds <= remaining:
+        candidates = [state for state in snapshot.objectives.values() if state.excluded_reason == "PLAN_BUDGET"]
+        if snapshot.config.session_purpose == "ASSESSMENT":
+            covered = [state.objective for state in snapshot.objectives.values() if state.turns_spent]
+            candidates.sort(key=lambda s: (
+                not s.first_pass_required,
+                s.objective.requirement_kind == "OPTIONAL", repeats_planned_duty(s.objective, covered),
+                s.objective.requirement_kind == "UNSPECIFIED",
+            ))
+        for state in candidates:
+            if state.objective.estimated_seconds <= remaining:
                 modes = [item.mode for item in state.objective.suitable_modes]
                 usage = Counter(t.mode for t in snapshot.turns)
                 mode = select_mode(state.objective, snapshot.config, usage)

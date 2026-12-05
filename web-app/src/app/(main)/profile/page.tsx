@@ -8,8 +8,10 @@ export const metadata: Metadata = {
 
 export default function ProfilePage() {
   return (
-    <ProtectedRoute>
-      <ProfileView />
-    </ProtectedRoute>
+    <div className="min-h-page">
+      <ProtectedRoute>
+        <ProfileView />
+      </ProtectedRoute>
+    </div>
   );
 }

@@ -15,6 +15,8 @@ For education use the institution or degree as named, and enrolled or graduated 
 For GPA preserve the operator and explicit scale. Convert decimal commas to decimal points.
 For experience convert stated years to months. Use 'any' for explicitly general experience.
 Preserve any tools, frameworks or other scope explicitly tied to the duration in the domain.
+Set requires_prior_practice=true only for a requirement of demonstrated prior practice
+with no duration threshold. Include the requested responsibility and environment in domain.
 Distinguish strict 'over' (>) from 'at least' (>=). Use null for unstated numbers or scales.
 Classify priority as required, preferred or unspecified only as justified by the wording."""
 
@@ -33,6 +35,9 @@ For experience, distinguish confirmed work in the requested domain, possibly rel
 (unknown), and unrelated roles. Do not equate generic software work with backend work.
 When the domain requires multiple named technologies together, confirm a record only if the CV
 ties that period to all of them. Mark experience with only some of them as unknown.
+For prior-practice requirements, confirm only direct personal experience at the requested
+scope. Include verbatim statements that limit ownership or environment as unknown evidence.
+For duration thresholds include any CV summary explicitly stating total experience with the named technologies.
 Use explicit_domain_total only for an explicit total for that domain across the entire career.
 For role dates use YYYY-MM only when known, with inclusive first and last worked months.
 Preserve explicit durations in months. Do not invent dates from durations or from today's date.

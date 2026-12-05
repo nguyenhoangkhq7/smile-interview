@@ -46,6 +46,16 @@ class EligibilityRulesTest(unittest.TestCase):
         self.assertEqual(experience(self.exp, [role("one", 6), role("two", 8)])[0], "insufficient_evidence")
         self.assertEqual(experience(self.exp, [role("one", 6), role("then two", 8, after_quote="one")])[0], "met")
 
+    def test_prior_practice_uses_responsibility_instead_of_months(self):
+        condition = Experience(type="experience", priority="required", quote="Hands-on monitoring required",
+                               domain="monitoring", requires_prior_practice=True)
+        direct = role("I set up alarms in production")
+        limited = role("Platform set up the alarms").model_copy(update={"relevance": "unknown"})
+        self.assertEqual(experience(condition, [direct])[0], "met")
+        status, reason = experience(condition, [limited])
+        self.assertEqual(status, "insufficient_evidence")
+        self.assertNotIn("thời lượng", reason)
+
     def test_explicit_total_vs_partial_history(self):
         six = role("6 months", 6)
         self.assertEqual(experience(self.exp, [six])[0], "insufficient_evidence")

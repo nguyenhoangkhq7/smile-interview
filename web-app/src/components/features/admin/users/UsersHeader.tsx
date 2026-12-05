@@ -38,7 +38,7 @@ export default function UsersHeader({
         <button
           type="button"
           onClick={onOpenAddAdmin}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#d83900] px-5 py-2.5 text-sm font-semibold text-[#fffbff] shadow-sm transition-all hover:bg-[#ad2c00] hover:shadow-md cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:bg-primary-hover active:bg-primary-pressed hover:shadow-md cursor-pointer"
         >
           <UserPlus className="size-4.5" />
           <span>+ Thêm quản trị viên</span>

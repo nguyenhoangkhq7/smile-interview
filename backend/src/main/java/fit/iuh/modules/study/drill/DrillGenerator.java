@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Objects;
 import static fit.iuh.modules.study.drill.DrillTypes.*;
 
 @Component
@@ -22,7 +24,12 @@ class DrillGenerator {
         this.json = json;
     }
     Exercise generate(Task task, Kind kind, String focus) {
-        var payload = Map.of("skill",task.skill(),"objective",task.objective(),"source",task.source(),"kind",kind.name(),"focus",focus);
+        var payload = new LinkedHashMap<String, Object>(Map.of("skill", task.skill(), "objective", task.objective(),
+                "source", Objects.requireNonNullElse(task.source(), ""), "kind", kind.name(), "focus", focus));
+        if (task.criterion() != null) {
+            var criterion = task.criterion();
+            payload.put("criterion", new CriterionContext(criterion.description(), criterion.goal(), criterion.depth(), criterion.feedback()));
+        }
         try {
             String body = client.post().uri("/api/v1/study-drills/generate")
                 .header("X-Smile-Runtime-Token",key.token()).body(payload).retrieve().body(String.class);
@@ -49,4 +56,6 @@ class DrillGenerator {
     private ResponseStatusException unavailable() {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Dịch vụ tạo bài đang bận. Hãy thử lại.");
     }
+
+    private record CriterionContext(String description, String goal, Integer depth, java.util.List<String> feedback) {}
 }

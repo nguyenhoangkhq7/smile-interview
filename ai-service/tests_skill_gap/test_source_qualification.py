@@ -8,10 +8,52 @@ from matching_cv.app.eligibility.rules import education
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
 from skill_gap.domain.models import MatchResult
 from skill_gap.domain.models import ExtractedJDSkill
-from skill_gap.services.jd_source_coverage import optional_skill_ids, source_blocks
+from skill_gap.services.jd_source_coverage import (
+    SourceBlockReview, SourceCoverage, apply_jd_coverage, optional_skill_ids, source_blocks,
+)
+from skill_gap.domain.models import JDParserOutput, JDRequirement
 
 
 class SourceQualificationTest(unittest.TestCase):
+    def test_scope_owned_by_another_team_and_independent_log_grant(self):
+        jd = ("Yêu cầu bắt buộc\nAWS CloudWatch và AWS IAM: thiết lập cảnh báo. "
+              "Kiểm tra ngưỡng và cấp cho dịch vụ quyền ghi log tối thiểu.\n"
+              "Điểm cộng\nProduction Kubernetes do nhóm nền tảng phụ trách.")
+        blocks = source_blocks(jd)
+        names = {"aws-cloudwatch": "AWS CloudWatch", "aws-iam": "AWS IAM", "kubernetes": "Kubernetes"}
+        parsed = JDParserOutput(requirements=[
+            JDRequirement(jd_skill_id=id, required_level=3, reasoning="verified")
+            for id in names
+        ])
+        coverage = SourceCoverage(blocks, {
+            block.start: SourceBlockReview(start=block.start, kind="TASK", outcomes=[block.text])
+            for block in blocks
+        }, names)
+        results = {item.jd_skill_id: item.tasks for item in apply_jd_coverage(parsed, coverage).requirements}
+        assert not results["kubernetes"]
+        assert results["aws-iam"][0].evidence_text == "cấp cho dịch vụ quyền ghi log tối thiểu"
+        assert "Kiểm tra ngưỡng" in results["aws-cloudwatch"][0].evidence_text
+        for task in results["aws-cloudwatch"] + results["aws-iam"]:
+            assert jd.startswith(task.evidence_text, task.source_start)
+
+    def test_wrapped_labeled_duty_keeps_its_subject_and_conditions(self):
+        paragraph = ("Redis: chọn cơ chế làm mới sau khi cập nhật\nnguồn dữ liệu và kiểm soát tải "
+                     "dồn vào PostgreSQL khi cache hết\nhạn hàng loạt.")
+        jd = "Yêu cầu bắt buộc (tiếp theo)\n" + paragraph + "\nĐiểm cộng\nTerraform."
+        duty, optional = source_blocks(jd)
+        self.assertEqual((duty.text, duty.kind), (paragraph, "REQUIRED"))
+        self.assertEqual(optional.kind, "OPTIONAL")
+        self.assertTrue(jd.startswith(duty.text, duty.start))
+
+    def test_demonstrated_index_and_explicit_version_restore_matches(self):
+        cv = "Experience\nBuilt a composite index for order history. Used Java 17 in production."
+        names = {"index": "index", "java-17": "Java 17", "java-21": "Java 21"}
+        jd = {key: ProficiencySkill(skill_id=key, skill_name=name, type="explicit") for key, name in names.items()}
+        matches = [MatchResult(jd_skill_id=key, matched_cv_skill_id="none", soft_match=0, w_j=1) for key in jd]
+        java = ProficiencySkill(skill_id="java", skill_name="Java", type="explicit")
+        _, resolved = apply_resume_evidence(cv, {"java": java}, jd, matches)
+        self.assertEqual([item.matched_cv_skill_id for item in resolved], ["index", "java-17", "none"])
+
     def test_named_backend_mechanisms_keep_their_own_evidence(self):
         clauses = ("Thiết kế idempotency cho API.\nDuy trì cache Redis với TTL và invalidation.\n"
                    "Thử partition key và commit offset trong Kafka lab.")

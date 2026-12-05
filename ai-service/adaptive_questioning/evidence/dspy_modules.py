@@ -508,6 +508,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "candidate_background": data.get("candidate_background"),
         "candidate_introduction": data.get("candidate_introduction"),
         "cv_evidence": data.get("cv_evidence"),
+        "cv_verification_points": data.get("cv_verification_points"),
         "verification_context": data.get("verification_context"),
         "criterion_progress": _compact_progress(data.get("criterion_progress")),
         "history": _compact_history(data.get("history", [])),
@@ -872,6 +873,7 @@ class ReflectiveJudgeModule(dspy.Module):
         ).append_instructions(
             "Grade as usual. If the output includes reasoning, use at most 12 words there; put the evidence "
             "and explanation in assessment.observations[].rationale. Keep clarification_draft separate from feedback. "
+            "For a past experience question, ask for one detail the candidate actually did or observed in that story. "
             "For UNCLEAR or NO_EVIDENCE without explicit inability, ask one short Vietnamese question about one "
             "missing detail. When a response has both PRESENT and INCORRECT, ask about a single concrete "
             "correction to the candidate's own attempt. Use ID|question, where ID is the unresolved check. "

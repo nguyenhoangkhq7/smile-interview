@@ -18,13 +18,13 @@ function SectionHeading({
 }) {
   return (
     <Reveal className="mx-auto mb-14 max-w-2xl text-center">
-      <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#647a68] dark:text-muted-foreground">
+      <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-muted-foreground">
         {eyebrow}
       </p>
-      <h2 className="mt-2 font-sans text-3xl leading-tight tracking-[-0.01em] text-[#113426] dark:text-foreground sm:text-4xl">
+      <h2 className="mt-2 font-sans text-3xl leading-tight tracking-[-0.01em] text-foreground sm:text-4xl">
         {title}
       </h2>
-      <p className="mt-4 text-sm leading-6 text-[#68726b] dark:text-muted-foreground">{description}</p>
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">{description}</p>
     </Reveal>
   );
 }
@@ -42,14 +42,14 @@ function FeatureCopy({
 }) {
   return (
     <div>
-      <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#70321b] dark:text-orange-300">
+      <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-tertiary">
         Tính năng {index}
       </p>
-      <h3 className="mt-2 font-sans text-2xl leading-snug text-[#113426] dark:text-foreground">{title}</h3>
-      <p className="mt-3 text-sm leading-6 text-[#68726b] dark:text-muted-foreground">{children}</p>
+      <h3 className="mt-2 font-sans text-2xl leading-snug text-foreground">{title}</h3>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">{children}</p>
       <ul className="mt-4 space-y-2">
         {bullets.map((bullet) => (
-          <li key={bullet} className="flex items-start gap-2 text-xs leading-5 text-[#43564a] dark:text-foreground">
+          <li key={bullet} className="flex items-start gap-2 text-xs leading-5 text-foreground">
             <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#587060] dark:text-emerald-300" />
             {bullet}
           </li>
@@ -61,7 +61,7 @@ function FeatureCopy({
 
 export function FeaturesSection() {
   return (
-    <section id="tinh-nang" className="scroll-mt-20 bg-[#f7f2e8] dark:bg-muted/40 py-20 sm:py-24">
+    <section id="tinh-nang" className="scroll-mt-20 bg-muted py-20 sm:py-24">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
         <SectionHeading
           eyebrow="Kiến trúc & Trải nghiệm thực tế"

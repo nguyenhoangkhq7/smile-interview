@@ -69,7 +69,7 @@ export function InterviewProgressStepper({
           <div className="absolute top-6 left-12 right-12 h-1 bg-muted/70 rounded-full z-0 hidden sm:block">
             {/* Animated active progress fill */}
             <div
-              className="h-full bg-gradient-to-r from-brand-orange via-amber-500 to-emerald-500 rounded-full transition-all duration-500 ease-out"
+              className="h-full rounded-full bg-primary transition-all duration-500 ease-out"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -86,6 +86,7 @@ export function InterviewProgressStepper({
               return (
                 <div
                   key={step.id}
+                  aria-current={step.isCurrent ? 'step' : undefined}
                   onClick={() => {
                     if (isClickable) onSelectStep(step.id);
                   }}
@@ -97,9 +98,9 @@ export function InterviewProgressStepper({
                   <div
                     className={`relative flex size-12 sm:size-13 items-center justify-center rounded-2xl border-2 transition-all duration-300 shadow-md ${
                       step.isCurrent
-                        ? 'border-brand-orange bg-brand-orange text-primary-foreground ring-4 ring-brand-orange/20 scale-105 shadow-brand-orange/25'
+                        ? 'border-tertiary bg-tertiary text-tertiary-foreground ring-4 ring-tertiary-container scale-105'
                         : step.isCompleted
-                        ? 'border-emerald-500 bg-emerald-500 text-white shadow-emerald-500/20'
+                        ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-background text-muted-foreground'
                     } ${isClickable ? 'group-hover:ring-2 group-hover:ring-brand-orange/30 group-hover:scale-105' : ''}`}
                   >
@@ -116,9 +117,9 @@ export function InterviewProgressStepper({
                     <span
                       className={`absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full text-[10px] font-bold border ${
                         step.isCurrent
-                          ? 'bg-white dark:bg-card text-brand-orange border-brand-orange shadow-sm'
+                          ? 'border-tertiary bg-card text-tertiary shadow-sm'
                           : step.isCompleted
-                          ? 'bg-white dark:bg-card text-emerald-600 border-emerald-500'
+                          ? 'border-primary bg-card text-primary'
                           : 'bg-muted text-muted-foreground border-border'
                       }`}
                     >
@@ -131,7 +132,7 @@ export function InterviewProgressStepper({
                     <p
                       className={`text-xs sm:text-sm font-bold tracking-tight transition-colors ${
                         step.isCurrent
-                          ? 'text-brand-orange'
+                          ? 'text-tertiary'
                           : step.isCompleted
                           ? 'text-foreground'
                           : 'text-muted-foreground'

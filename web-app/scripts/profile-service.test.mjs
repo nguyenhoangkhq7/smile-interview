@@ -74,16 +74,6 @@ function setupProfileService(responses = {}) {
         return null;
       },
     },
-    '@/services/applicationProfiles': {
-      applicationProfiles: {
-        list: async () => responses['/api/v1/application-profiles'] ?? [],
-      },
-    },
-    '@/services/studyPlans': {
-      studyPlans: {
-        listProgress: async () => responses['/api/v1/application-profiles/study-plan-progress'] ?? [],
-      },
-    },
   });
 
   return { ...serviceMod, calls };
@@ -129,29 +119,4 @@ test('apiErrorMessage extracts 422 document validation and API error messages', 
     'Mật khẩu hiện tại không chính xác.'
   );
   assert.equal(apiErrorMessage(new Error('network'), 'fallback'), 'fallback');
-});
-
-test('loadWorkspaceSummary aggregates real profile, session, and study-plan counts', async () => {
-  const { profileService } = setupProfileService({
-    '/api/v1/application-profiles': [{ id: 'p1' }, { id: 'p2' }],
-    '/api/v1/sessions/user': [
-      { status: 'Completed' },
-      { status: 'In progress' },
-      { status: 'Completed' },
-    ],
-    '/api/v1/application-profiles/study-plan-progress': [
-      { applicationProfileId: 'p1', progress: { done: 2, total: 5 } },
-      { applicationProfileId: 'p2', progress: { done: 1, total: 3 } },
-    ],
-  });
-
-  const controller = new AbortController();
-  const summary = await profileService.loadWorkspaceSummary(controller.signal);
-  assert.deepEqual({ ...summary }, {
-    profilesCount: 2,
-    sessionsCount: 3,
-    completedSessionsCount: 2,
-    studyDone: 3,
-    studyTotal: 8,
-  });
 });

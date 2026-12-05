@@ -21,7 +21,12 @@ export interface DrillAttempt {
 export interface DrillQuality { generated: number; approved: number; rejected: number; pending: number }
 export interface DrillReview { attempt: DrillAttempt; model: string; note: string; reviewedAt: string | null; templateId: number | null; revision: number | null }
 export interface DrillPreview { kind: DrillKind; model: string; material: string; questions: DrillQuestion[]; checklist: string[] }
-export interface DrillWorkspace { templates: DrillTemplate[]; attempts: DrillAttempt[] }
+export interface DrillWorkspace {
+  templates: DrillTemplate[];
+  attempts: DrillAttempt[];
+  currentAttempt?: DrillAttempt | null;
+  criterion?: string | null;
+}
 const config = { baseURL: '/' };
 const base = '/api/study-drills';
 export const taskUrl = (profile: string, task: number) => `${base}/task/${profile}/${task}`;

@@ -61,8 +61,8 @@ function StageChecklist({ stage, status, step }: {
 
           return (
             <li key={label} aria-current={index === activeIndex ? 'step' : undefined}
-              className={`flex min-h-9 items-start gap-2.5 rounded-md px-2 py-2 text-sm leading-5 ${active ? 'bg-brand-orange/8 font-medium text-foreground' : 'text-muted-foreground'}`}>
-              <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${done ? 'text-emerald-700 dark:text-emerald-400' : active ? 'text-brand-orange motion-safe:animate-spin' : 'text-muted-foreground/60'}`} />
+              className={`flex min-h-9 items-start gap-2.5 rounded-md px-2 py-2 text-sm leading-5 ${active ? 'bg-tertiary-container font-medium text-tertiary-container-foreground' : 'text-muted-foreground'}`}>
+              <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${done ? 'text-primary' : active ? 'motion-safe:animate-spin' : 'text-muted-foreground/60'}`} />
               <span>{label}<span className="sr-only">. {state}</span></span>
             </li>
           );
@@ -125,7 +125,7 @@ export function AnalysisWorkflow({ progress, accepted }: { progress: AnalysisPro
   return (
     <section aria-labelledby="analysis-workflow-title" className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex items-start gap-3 border-b border-border/70 p-4 sm:gap-4 sm:p-6">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-orange/10 text-brand-orange">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-tertiary-container text-tertiary-container-foreground">
           <Workflow size={22} aria-hidden="true" />
         </span>
         <div className="min-w-0 space-y-1">

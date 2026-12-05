@@ -5,7 +5,7 @@ import { CheckCircle2 } from 'lucide-react';
 import type { AdminUserRecord } from './types';
 
 const input = 'mt-1 w-full rounded-lg bg-[#f1f3ff] dark:bg-muted p-2 text-sm';
-const button = 'rounded-lg bg-[#ad2c00] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60';
+const button = 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-60';
 
 function Dialog({ title, busy, onClose, children }: {
   title: string; busy: boolean; onClose: () => void; children: ReactNode;

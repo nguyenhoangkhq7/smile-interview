@@ -103,6 +103,7 @@ Return the required proficiency level and a concise reasoning for ALL provided S
                     raise ValueError("Task evidence must be grounded in the JD")
                 task.source_outcomes = []
                 task.source_start = None
+                task.cv_review = None
                 task.task_id = task.evidence_id(req.jd_skill_id)
                 tasks_by_id.setdefault(task.task_id, task)
             req.tasks = list(tasks_by_id.values())

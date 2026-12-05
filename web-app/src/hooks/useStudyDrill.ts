@@ -15,7 +15,8 @@ export function useStudyDrill(url: string, skill: string | null | undefined) {
       if (controller.signal.aborted) return;
       setWorkspace(data);
       setError('');
-      setCurrent(data.attempts.find(a => a.skill === skill && !a.submittedAt && a.review !== 'REJECTED'));
+      setCurrent('currentAttempt' in data ? data.currentAttempt ?? undefined :
+        data.attempts.find(a => a.skill === skill && !a.submittedAt && a.review !== 'REJECTED'));
     }).catch(err => { if (!controller.signal.aborted) setError(drillError(err)); });
     return () => controller.abort();
   }, [url, skill, refresh]);

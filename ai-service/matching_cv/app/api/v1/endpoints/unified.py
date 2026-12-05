@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.ai_runtime import ERROR_CODE_HEADER, active
@@ -244,6 +245,40 @@ async def analyze_gaps(request: Request, documents: MatchedDocuments, analysis_i
     report.matching_score = documents.matching_score if uses_gnn else round(coverage / weight, 4) if weight else 0.0
     report.eligibility = match_result.eligibility
     return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=skills, report=report)
+
+
+class PracticeJDInput(BaseModel):
+    jd_text: str = Field(min_length=20, max_length=30_000)
+
+
+class PracticeJDSkill(BaseModel):
+    code: str
+    name: str
+    evidence: str
+
+
+class PracticeJDResult(BaseModel):
+    text: str
+    skills: list[PracticeJDSkill]
+
+
+@router.post("/practice/jd-skills", tags=["Study Practice"])
+async def extract_practice_jd_skills(payload: PracticeJDInput) -> PracticeJDResult:
+    extraction = await unified_skill_service.extract_unified_from_texts(jd_text=payload.jd_text)
+    jd = extraction.jd
+    if not jd or not jd.explicit or not jd.raw_text:
+        raise HTTPException(status_code=503, detail="Không thể phân tích JD lúc này. Vui lòng thử lại.")
+
+    skills = []
+    for skill in jd.explicit.skills:
+        if skill.kind in {"context", "certification"} or len(skill.skill_id) > 128 or len(skill.label) > 255:
+            continue
+        evidence = next((item.sentence for item in skill.evidences
+                         if item.verbatim_ok and item.offset_resolved and item.sentence.strip()
+                         and item.sentence in jd.raw_text), None)
+        if evidence:
+            skills.append(PracticeJDSkill(code=skill.skill_id, name=skill.label, evidence=evidence))
+    return PracticeJDResult(text=jd.raw_text, skills=skills)
 
 
 @router.post(

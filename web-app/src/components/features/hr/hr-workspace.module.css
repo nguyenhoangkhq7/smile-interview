@@ -64,9 +64,8 @@
 
 .navItem:hover { background: var(--muted); color: var(--foreground); }
 .navItem[aria-current] {
-  border-color: color-mix(in oklab, var(--brand-orange) 19%, var(--card));
-  background: color-mix(in oklab, var(--brand-orange) 10%, var(--card));
-  color: color-mix(in oklab, var(--brand-orange) 74%, var(--foreground));
+  background: var(--accent);
+  color: var(--accent-foreground);
   font-weight: 680;
 }
 

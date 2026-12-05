@@ -20,7 +20,7 @@ class DrillManagementController {
     @PostMapping("/templates/{id}/preview") Exercise preview(@PathVariable long id,@AuthenticationPrincipal User user,
                                                               @Valid @RequestBody Preview input) {
         var template=catalog.manage(user).stream().filter(t -> t.id()==id && t.editable()).findFirst().orElseThrow(DrillCatalog::missing);
-        var sample=new Task(0,null,template.skill(),template.objective(),input.source().strip());
+        var sample=new Task(0,null,template.skill(),template.objective(),input.source().strip(),null);
         try { return generator.generate(sample,template.kind(),""); }
         catch(org.springframework.web.server.ResponseStatusException e) {
             if(e.getStatusCode().value()==422) catalog.countRejected(id);

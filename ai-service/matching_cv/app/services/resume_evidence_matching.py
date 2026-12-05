@@ -91,6 +91,7 @@ _WORK_REQUIREMENTS = {
 }
 _CICD_IDS = {"ci-cd", "ci-cd-pipeline", "ci-cd-pipelines"}
 _LISTABLE_REQUIREMENTS = {
+    "index": re.compile(r"\b(?:composite|compound|partial|covering|btree|b-tree|database) index(?:es)?\b"),
     "idempotency": re.compile(r"\bidempotency\b"),
     "invalidation": re.compile(r"\binvalidation\b"),
     "ttl": re.compile(r"\bttl\b"),
@@ -299,7 +300,11 @@ def apply_resume_evidence(
     resolved: list[MatchResult] = []
     for match in matches:
         jd_id = match.jd_skill_id
-        if jd_id in _REQUIREMENTS:
+        versioned = re.fullmatch(r"([a-z][a-z0-9+.#]*)-(\d+(?:\.\d+)*)", jd_id)
+        if versioned and versioned[1] in skills:
+            exact = re.compile(rf"(?<!\w){re.escape(versioned[1])}[ -]?{re.escape(versioned[2])}(?![\w.])")
+            support = _evidence(_tool_spans(passages, exact), jd_id, _DIRECT)
+        elif jd_id in _REQUIREMENTS:
             support = _confirmed_match(jd_id, passages, skills)
         elif jd_id in jd_skills and match.matched_cv_skill_id in {"", "none"}:
             name = re.escape(jd_skills[jd_id].skill_name or jd_id)
