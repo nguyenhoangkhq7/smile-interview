@@ -35,6 +35,8 @@ public class EvidenceStore {
     private final ProfileRubricSyncService rubricSync;
     private final ApplicationEventPublisher events;
 
+    public record RecheckFinished(Session session, EvidenceDtos.ChecklistRef ref) {}
+
     @Autowired
     public EvidenceStore(SessionRepository sessions,
                          InterviewCommandRepository commands,
@@ -222,6 +224,11 @@ public class EvidenceStore {
         Long responsePayloadId = sessions.storePayloads(session.getId(), session.getSnapshotJson(), session.getPublicJson());
         sessions.save(session);
         if (input.requestId() != null) saveReceipt(input, responsePayloadId);
+        var recheck = normalizedConfig(input.config()).path("recheck");
+        if (session.getEndedAt() != null && recheck.isObject()) {
+            events.publishEvent(new RecheckFinished(session,
+                    new EvidenceDtos.ChecklistRef(recheck.path("taskId").asLong(), recheck.path("checklistItemId").asLong())));
+        }
         return json.read(session.getPublicJson());
     }
 

@@ -75,6 +75,7 @@ public class ApplicationProfileService {
     @Transactional
     public View activate(User user, UUID id, Activate request) {
         ApplicationProfile profile = profiles.lockById(id)
+                .filter(p -> !p.isPractice())
                 .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
         requireOwner(profile.getUserId(), user);
         if (profile.getDeletedAt() != null) throw error(HttpStatus.GONE, "Application profile is in the trash");
@@ -212,7 +213,8 @@ public class ApplicationProfileService {
 
     @Transactional
     public void moveToTrash(UUID id, User user) {
-        ApplicationProfile profile = profiles.lockById(id).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
+        ApplicationProfile profile = profiles.lockById(id).filter(p -> !p.isPractice())
+                .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
         requireOwner(profile.getUserId(), user);
         if (profile.getDeletedAt() == null) {
             profile.setDeletedAt(Instant.now());
@@ -222,7 +224,8 @@ public class ApplicationProfileService {
 
     @Transactional
     public void restore(UUID id, User user) {
-        ApplicationProfile profile = profiles.lockById(id).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
+        ApplicationProfile profile = profiles.lockById(id).filter(p -> !p.isPractice())
+                .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
         requireOwner(profile.getUserId(), user);
         if (profile.getDeletedAt() == null) return;
         if (!profile.getDeletedAt().plus(30, ChronoUnit.DAYS).isAfter(Instant.now())) {
@@ -293,7 +296,7 @@ public class ApplicationProfileService {
         return segment.replaceFirst("^\\d+_", "");
     }
 
-    private Attempt attempt(Session session) {
+    Attempt attempt(Session session) {
         JsonNode visible = session.getPublicJson() == null ? null : json.read(session.getPublicJson());
         Instant started = session.getStartedAt() != null ? session.getStartedAt() : session.getCreatedAt();
         String termination = session.getTerminationReason() != null
@@ -308,7 +311,7 @@ public class ApplicationProfileService {
     }
 
     private void requireActive(ApplicationProfile profile) {
-        if (profile.isDraft()) throw error(HttpStatus.NOT_FOUND, "Application profile not found");
+        if (profile.isDraft() || profile.isPractice()) throw error(HttpStatus.NOT_FOUND, "Application profile not found");
         if (profile.getDeletedAt() != null) throw error(HttpStatus.GONE, "Application profile is in the trash");
     }
 

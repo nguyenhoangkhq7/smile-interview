@@ -20,17 +20,23 @@ function InterviewResult({ sessionId }: { sessionId: string }) {
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <BrandLoading label="Đang tải kết quả phỏng vấn…" description="Đang chuẩn bị báo cáo và nhận xét của bạn." />
-      </main>
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <BrandLoading label="Đang tải kết quả phỏng vấn…" />
+      </div>
     );
   }
 
   if (error) {
     return (
-      <div role="alert" className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 p-8">
-        <p>{error}</p>
-        <Button variant="outline" onClick={() => void reload()}>Thử lại</Button>
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <section className="space-y-4 rounded-2xl border bg-card p-6 sm:p-8">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Không tải được kết quả</h1>
+          <p role="alert" className="text-sm text-muted-foreground">{error}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void reload()}>Thử lại</Button>
+            <Link href="/history" className={buttonVariants({ variant: 'ghost' })}>Về lịch sử phỏng vấn</Link>
+          </div>
+        </section>
       </div>
     );
   }
@@ -38,7 +44,7 @@ function InterviewResult({ sessionId }: { sessionId: string }) {
   if (!session) {
     const isArchived = Boolean(metadata);
     return (
-      <main className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <section className="space-y-5 rounded-2xl border bg-card p-6 shadow-xs sm:p-8">
           <div className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             {isArchived ? <Archive size={20} aria-hidden="true" /> : <FolderOpen size={20} aria-hidden="true" />}
@@ -75,7 +81,7 @@ function InterviewResult({ sessionId }: { sessionId: string }) {
             </Link>
           </div>
         </section>
-      </main>
+      </div>
     );
   }
 

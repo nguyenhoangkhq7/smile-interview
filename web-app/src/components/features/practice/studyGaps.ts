@@ -1,5 +1,5 @@
 import { isCriterionRecommended, type ObjectiveSuggestion } from '@/services/studyPlans';
-import type { StudyTask } from './studyPlan';
+import type { StudyChecklistItem, StudyTask } from './studyPlan';
 
 export function buildStudyGaps(suggestions: readonly ObjectiveSuggestion[], tasks: readonly StudyTask[]) {
   const byObjective = new Map<string, StudyTask[]>();
@@ -12,17 +12,37 @@ export function buildStudyGaps(suggestions: readonly ObjectiveSuggestion[], task
   }
 
   return suggestions.map(objective => {
-    const recommended = objective.criteria.filter(isCriterionRecommended);
     const linkedTasks = byObjective.get(objective.objectiveId) ?? [];
-    const coveredIds = new Set(linkedTasks.flatMap(task =>
-      task.checklist.flatMap(item => item.sourceCriterionId ? [item.sourceCriterionId] : [])));
+    const itemsByCriterion = new Map<string, StudyChecklistItem[]>();
+    for (const task of linkedTasks) for (const item of task.checklist) {
+      if (!item.sourceCriterionId) continue;
+      const items = itemsByCriterion.get(item.sourceCriterionId) ?? [];
+      items.push(item);
+      itemsByCriterion.set(item.sourceCriterionId, items);
+    }
+    const coveredIds = new Set<string>();
+    const reopenedIds = new Set<string>();
+    const criteria = objective.criteria.map(criterion => {
+      const items = itemsByCriterion.get(criterion.criterionId);
+      if (!items?.length) return criterion;
+      const latest = criterion.lastAssessment;
+      const assessedAt = Date.parse(latest?.assessedAt ?? '');
+      if (isCriterionRecommended(criterion) && latest && items.every(item =>
+        item.isCompleted && Date.parse(item.completedAt ?? '') < assessedAt)) {
+        reopenedIds.add(criterion.criterionId);
+        return { ...criterion, source: latest };
+      }
+      coveredIds.add(criterion.criterionId);
+      return criterion;
+    });
+    const recommended = criteria.filter(isCriterionRecommended);
     const remaining = recommended.filter(criterion => !coveredIds.has(criterion.criterionId)).length;
-    const linkedTask = linkedTasks.find(task =>
-      task.status !== 'DONE' && task.checklist.some(item =>
-        recommended.some(criterion => criterion.criterionId === item.sourceCriterionId)))
-      ?? linkedTasks.find(task => task.status !== 'DONE') ?? linkedTasks[0];
+    const relatedTasks = linkedTasks.filter(task => task.checklist.some(item =>
+      recommended.some(criterion => criterion.criterionId === item.sourceCriterionId)));
+    const linkedTask = relatedTasks.find(task => task.status !== 'DONE') ?? relatedTasks[0];
 
-    return { skillId: objective.skillId, objective, recommended, coveredIds, remaining, linkedTask };
+    return { skillId: objective.skillId, objective: { ...objective, criteria },
+      recommended, coveredIds, reopenedIds, remaining, linkedTask };
   });
 }
 

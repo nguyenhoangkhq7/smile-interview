@@ -8,16 +8,20 @@ import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -38,6 +42,26 @@ public class SkillGapClient {
 
     private static final int MAX_PIPELINE_ATTEMPTS = 2;
     private static final long RETRY_DELAY_MS = 1500L;
+
+    public record PracticeSkill(String code, String name, String evidence) {}
+    public record PracticeJd(String text, List<PracticeSkill> skills) {}
+
+    public PracticeJd extractPracticeJd(String jdText) {
+        try {
+            var result = restClient.post().uri("/api/v1/practice/jd-skills").contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("jd_text", jdText.strip())).retrieve().body(PracticeJd.class);
+            if (result != null) return result;
+        } catch (RestClientResponseException error) {
+            int status = error.getStatusCode().value();
+            if (status == 400 || status == 422) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Hãy nhập JD có mô tả các kỹ năng cần cho vị trí.");
+            }
+            log.warn("Practice JD extraction returned HTTP {}", status);
+        } catch (RestClientException error) {
+            log.warn("Practice JD extraction failed ({})", error.getClass().getSimpleName());
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Không thể phân tích JD lúc này. Vui lòng thử lại.");
+    }
 
     public AnalyzeWithReportResponseDto analyzeGap(String sessionId, String cvText, String jdText) {
         log.info("[SkillGapClient] Calling POST /api/v1/pipeline/analyze for sessionId={}", sessionId);

@@ -2,19 +2,38 @@
 import random
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 Passage = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1800)]
 Kind = Literal["LOG", "METRIC", "GUIDED"]
 
 
+class CriterionContext(BaseModel):
+    description: Passage
+    goal: Passage | None = None
+    depth: int | None = Field(default=None, ge=1, le=4)
+    feedback: list[Annotated[str, StringConstraints(min_length=1, max_length=500)]] = Field(
+        default_factory=list, max_length=3
+    )
+
+
 class Generate(BaseModel):
     skill: Label
     kind: Kind
     objective: Passage
-    source: Passage
+    source: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1800)]
     focus: str = Field(default="", max_length=1000)
+    criterion: CriterionContext | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if self.criterion is not None:
+            if self.kind != "GUIDED":
+                raise ValueError("Criterion exercises require the guided format")
+        elif not self.source:
+            raise ValueError("A JD excerpt is required for exercises without a criterion")
+        return self
 
 
 class LogData(BaseModel):

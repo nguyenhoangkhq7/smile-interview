@@ -1,7 +1,11 @@
 package fit.iuh.modules.study.drill;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
+import fit.iuh.modules.application.CompetencyProjection;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.evidence.EvidenceJson;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -9,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 import static fit.iuh.modules.study.drill.DrillTypes.*;
@@ -16,6 +21,7 @@ import static fit.iuh.modules.study.drill.DrillTypes.*;
 @Repository @RequiredArgsConstructor
 class DrillCatalog {
     private final JdbcTemplate db;
+    private final EvidenceJson json;
 
     List<Template> available(String skill) {
         return db.query("SELECT *,false AS editable FROM study_drill_templates WHERE published AND lower(skill)=lower(?) ORDER BY objective,id",
@@ -51,15 +57,90 @@ class DrillCatalog {
                         JOIN profile_evidence_texts te ON te.skill_task_id = tk.id AND te.kind = 'TASK_EVIDENCE'
                         WHERE tk.profile_skill_id = s.id
                         ORDER BY tk.sort_order, tk.id, te.sort_order, te.id LIMIT 1), ''),
-                nullif(s.context_job,''),CASE WHEN strpos(lower(j.raw_text),lower(s.skill_name))>0 THEN
-                substr(j.raw_text,greatest(1,strpos(lower(j.raw_text),lower(s.skill_name))-80),240) END),1600) AS source
+                CASE WHEN strpos(lower(j.raw_text),lower(s.skill_name))>0 THEN
+                substr(j.raw_text,greatest(1,strpos(lower(j.raw_text),lower(s.skill_name))-80),240) END),1600) AS source,
+              o.objective_code, target.item_id, target.criterion_code, target.description,
+              CASE WHEN target.item_id IS NOT NULL THEN read_profile_blueprint(a.id)::text END AS blueprint,
+              CASE WHEN run.id IS NOT NULL THEN read_interview_snapshot(run.id) END AS snapshot
             FROM study_tasks t JOIN study_plans p ON p.id=t.plan_id JOIN application_profiles a ON a.id=p.application_profile_id
             JOIN job_descriptions j ON j.id=a.jd_id
             LEFT JOIN profile_skills s ON s.application_profile_id=a.id AND s.skill_code=t.skill_code
             LEFT JOIN profile_objectives o ON o.id=t.source_profile_objective_id AND o.skill_code=s.skill_code
-            WHERE t.id=? AND a.id=? AND resume_owner(a.resume_id)=? AND a.deleted_at IS NULL AND p.status='ACTIVE'
-            """,(rs,n)->new Task(id,profile,rs.getString("skill_code"),rs.getString("objective"),rs.getString("source")),
+            LEFT JOIN LATERAL (
+                SELECT c.id AS item_id, pc.criterion_code,
+                    coalesce(nullif(btrim(pc.description), ''), c.content) AS description, c.source_session_id
+                FROM study_task_checklist_items c
+                JOIN profile_criteria pc ON pc.id=c.source_profile_criterion_id AND pc.profile_objective_id=o.id
+                WHERE c.task_id=t.id
+                ORDER BY (c.completed_at IS NOT NULL), c.sort_order, c.id LIMIT 1
+            ) target ON true
+            LEFT JOIN interview_sessions run ON target.item_id IS NOT NULL AND run.application_profile_id=a.id
+                AND run.id=coalesce(target.source_session_id,t.source_session_id)
+            WHERE t.id=? AND a.id=? AND j.user_id=? AND a.deleted_at IS NULL AND p.status='ACTIVE'
+            """,(rs,n)->new Task(id,profile,rs.getString("skill_code"),rs.getString("objective"),
+                rs.getString("source"), criterion(rs)),
             id,profile,user.getId()).stream().findFirst().orElseThrow(DrillCatalog::missing);
+    }
+
+    private Criterion criterion(ResultSet row) throws SQLException {
+        Long itemId = row.getObject("item_id", Long.class);
+        if (itemId == null) return null;
+        String objectiveId = row.getString("objective_code");
+        String criterionId = row.getString("criterion_code");
+        String storedBlueprint = row.getString("blueprint");
+        var blueprint = storedBlueprint == null ? MissingNode.getInstance() : json.read(storedBlueprint);
+        var objective = find(blueprint.path("objectives"), "objective_id", objectiveId);
+        var definition = find(objective.path("criteria"), "criterion_id", criterionId);
+        String description = row.getString("description");
+        return new Criterion(itemId, limit(definition.path("description").asText(description), 500),
+                limit(definition.path("at_target").asText(null), 1800), objective.path("target_depth").isInt()
+                        ? objective.path("target_depth").intValue() : null,
+                feedback(row.getString("snapshot"), objective, objectiveId, criterionId));
+    }
+
+    private List<String> feedback(String persisted, JsonNode objective, String objectiveId, String criterionId) {
+        if (persisted == null) return List.of();
+        var snapshot = json.read(persisted);
+        var state = snapshot.path("objectives").path(objectiveId);
+        if (!snapshot.path("is_finished").asBoolean() || !CompetencyProjection.compatible(objective, state.path("objective"))) {
+            return List.of();
+        }
+        var notes = new LinkedHashSet<String>();
+        for (var aspect : state.path("criterion_progress").path(criterionId).path("unresolved_aspects")) {
+            addFeedback(notes, aspect.asText());
+        }
+        var turns = snapshot.path("turns");
+        for (int i = turns.size() - 1; i >= 0 && notes.size() < 3; i--) {
+            var turn = turns.get(i);
+            if (!objectiveId.equals(turn.path("objective_id").asText()) || turn.path("answer").asText("").isBlank()) continue;
+            for (var observation : turn.path("judgment").path("observations")) {
+                if (!criterionId.equals(observation.path("criterion_id").asText())) continue;
+                addFeedback(notes, observation.path("rationale").asText());
+                for (var aspect : observation.path("unresolved_aspects")) addFeedback(notes, aspect.asText());
+            }
+        }
+        var evidence = state.path("evidence_history");
+        for (int i = evidence.size() - 1; i >= 0 && notes.size() < 3; i--) {
+            if (criterionId.equals(evidence.get(i).path("criterion_id").asText())) {
+                addFeedback(notes, evidence.get(i).path("rationale").asText());
+            }
+        }
+        return List.copyOf(notes);
+    }
+
+    private static JsonNode find(JsonNode nodes, String key, String id) {
+        for (var node : nodes) if (id.equals(node.path(key).asText())) return node;
+        return MissingNode.getInstance();
+    }
+
+    private static void addFeedback(LinkedHashSet<String> notes, String value) {
+        if (notes.size() < 3 && !value.isBlank()) notes.add(limit(value, 500));
+    }
+
+    private static String limit(String value, int length) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.strip();
+        return trimmed.substring(0, Math.min(trimmed.length(), length));
     }
     void countRejected(Long id) {
         if(id!=null) db.update("UPDATE study_drill_templates SET rejected_generations=rejected_generations+1 WHERE id=?",id);

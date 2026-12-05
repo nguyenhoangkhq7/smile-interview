@@ -43,7 +43,11 @@ class DrillApiTest(unittest.TestCase):
         call = create.call_args.kwargs
         self.assertEqual(call["model"], "qwen/qwen3.7-flash")
         self.assertEqual(call["response_format"], {"type":"json_object"})
-        self.assertIn(self.context["source"], call["messages"][1]["content"])
+        sent = json.loads(call["messages"][1]["content"])["context"]
+        self.assertEqual(sent["source"], self.context["source"])
+        if "criterion" in self.context:
+            self.assertEqual(sent["criterion"], self.context["criterion"])
+            self.assertIn("criterion.feedback", call["messages"][0]["content"])
         return result
 
     def test_checks_machine_token_before_generation(self):
@@ -62,3 +66,13 @@ class DrillApiTest(unittest.TestCase):
         result = self.reply(dict(scenario="Đọc yêu cầu",instructions="Thực hành",checklist=["So sánh", "Ghi kết quả"]))
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["questions"], [])
+
+    def test_criterion_can_use_rubric_and_feedback_without_jd_excerpt(self):
+        self.context.update(kind="GUIDED", source="", criterion={
+            "description": "Validate IDs", "goal": "Detect duplicate IDs", "depth": 3,
+            "feedback": ["Did not check if the ID was already loaded"],
+        })
+        result = self.reply(dict(scenario="Hai lô có cùng mã", instructions="Kiểm tra trùng trước khi nạp",
+                                 checklist=["Phát hiện mã trùng", "Nêu cách ngăn tải lại"]))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["kind"], "GUIDED")

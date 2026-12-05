@@ -37,11 +37,11 @@ interface PlanDocumentsProps {
   plan: PracticePlan;
 }
 
-function PlanDocuments({ plan }: PlanDocumentsProps) {
+function PlanSkills({ plan }: PlanDocumentsProps) {
   return (
     <div className="inline-flex max-w-full w-fit items-center gap-1.5 rounded-md bg-(--practice-pale) px-2.5 py-1 text-xs text-(--practice-muted)">
       <FileText size={14} className="shrink-0 text-(--practice-primary)" aria-hidden="true" />
-      <span className="[overflow-wrap:anywhere]">{plan.cvFilename}</span>
+      <span>{plan.skillCount} kỹ năng trong JD</span>
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function PracticePlanCard({ plan }: PracticePlanCardProps) {
   return (
     <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-100 dark:border-border bg-card p-5 shadow-xs sm:p-6">
       <PlanHeading plan={plan} />
-      <PlanDocuments plan={plan} />
+      <PlanSkills plan={plan} />
       <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-(--practice-muted)">
         <span>Tiến độ ôn tập</span>
         <span>{plan.progress?.percent != null

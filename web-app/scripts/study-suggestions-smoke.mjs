@@ -57,8 +57,8 @@ try {
     if (url.pathname.endsWith('/study-plan')) return send({ plan: { title: 'Kế hoạch SQL', description: null,
       targetCompletionPercent: 80, targetDate: null, sourceSessionId: null },
       progress: { done: 0, total: tasks.length, percent: tasks.length ? 0 : null, meetsTarget: false }, tasks });
-    return send({ id: profileId, title: 'Kế hoạch SQL', roleTitle: 'Backend Developer', cvFilename: 'CV.pdf',
-      jdTitle: 'Backend', createdAt: '2026-11-12T09:00:00', skills: [{ jd_skill_id: 'sql' }], analysis: {},
+    return send({ id: profileId, title: 'Kế hoạch SQL', roleTitle: 'Backend Developer', jdOnly: false,
+      createdAt: '2026-11-12T09:00:00', skills: [{ id: 'sql', name: 'SQL' }],
       attempts: Array.from({ length: phase }, (_, i) => ({ id: `s${i + 1}`, number: i + 1, status: 'Completed', answeredCount: 3 })) });
   });
   const waitText = text => page.waitForFunction(text => document.body.innerText.includes(text), {}, text);

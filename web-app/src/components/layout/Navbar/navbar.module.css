@@ -15,7 +15,7 @@
   align-items: center;
   gap: 1.25rem;
   width: min(100% - 3rem, 1360px);
-  min-height: 4.25rem;
+  min-height: var(--site-navbar-min-height);
   margin-inline: auto;
 }
 
@@ -227,7 +227,6 @@
 }
 
 @media (max-width: 520px) {
-  .inner { min-height: 3.9rem; }
   .logoImg { width: 2.65rem; height: 2.65rem; }
   .brandName { font-size: 0.98rem; }
   .brandTagline { font-size: 0.45rem; }

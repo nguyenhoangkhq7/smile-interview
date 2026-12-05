@@ -4,40 +4,45 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
-  ArrowRight, ClipboardList, LayoutGrid, ListChecks, Network, Radar, Search, Settings2, X, type LucideIcon,
+  ArrowLeft, ArrowRight, LayoutGrid, Network, Radar, Search, SlidersHorizontal, X,
 } from 'lucide-react';
-import { activeAttempt, finishedAttempt, skillLabel } from '@/components/features/applications/applicationUi';
+import { activeAttempt, skillLabel } from '@/components/features/applications/applicationUi';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { usePracticeKnowledgeGaps } from '@/hooks/usePracticeProfiles';
 import { useStudyPlan } from '@/hooks/useStudyPlan';
+import { useStudyRecheckQueue } from '@/hooks/useStudyRecheckQueue';
 import { cn } from '@/lib/utils';
-import { hasOpenVerificationCriteria } from '@/lib/studyRecheck';
-import type { ApplicationProfile } from '@/services/applicationProfiles';
-import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type StudyPlanDetails, type StudyPlanView } from '@/services/studyPlans';
+import { isRecheckHistory } from '@/lib/studyRecheck';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type PracticeProfile, type StudyPlanDetails, type StudyPlanView } from '@/services/studyPlans';
 import {
-  formatStudyPercent as formatPercent,
-  type NewStudyTask, type StudyChecklistItem, type StudyProgress as PlanProgress, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate,
+  hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, studyTrackForTask,
+  type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate, type StudyTrack,
 } from './studyPlan';
 import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
 import { PracticeMindMap } from './PracticeMindMap';
 import type { MindMapPositions } from './useMindMapPosition';
 import { PracticeTaskInspector } from './PracticeTaskInspector';
 import { StudyPlanSettings } from './StudyPlanSettings';
-import { Dialog } from '@/components/ui/dialog';
+import { StudyPlanOverview } from './StudyPlanOverview';
 import { StudyKanban } from './StudyKanban';
 import { StudyGapCard, type StudyGap, type StudyGapActions } from './StudyGapCard';
 import { StudyGapTaskDialog } from './StudyGapTaskDialog';
+import { StudyRecheckQueue, StudyTaskHistory } from './StudyRecheckQueue';
 import { buildStudyGaps } from './studyGaps';
 import styles from './practice.module.css';
 
-const panelStyle = 'flex min-w-0 flex-col rounded-2xl border border-slate-100 dark:border-border bg-card p-4 shadow-xs sm:p-5';
-const workspacePanelStyle = cn(panelStyle, 'min-h-0 gap-4');
 const mutedText = 'text-sm leading-6 text-(--practice-muted)';
-type StudyProgress = PlanProgress & { targetCompletionPercent: number };
+const toolbarButton = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg px-2.5 text-sm font-medium whitespace-nowrap text-(--practice-muted) hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--practice-primary)';
+const toolbarSummary = cn(toolbarButton, 'list-none [&::-webkit-details-marker]:hidden');
+const toolbarPopup = 'absolute inset-x-0 top-full z-40 mt-2 rounded-xl border bg-card shadow-lg sm:right-0 sm:left-auto';
+
 type PlanView = 'kanban' | 'mind-map';
 type TaskFilterState = { query: string; skillId: string; improvementOnly: boolean; checklistOpenOnly: boolean };
 
+const emptyTaskFilters: TaskFilterState = { query: '', skillId: '', improvementOnly: false, checklistOpenOnly: false };
 const noTaskSkill = '__unassigned__';
 
 function normalizeTaskSearch(value: string) {
@@ -45,128 +50,33 @@ function normalizeTaskSearch(value: string) {
 }
 
 const planViews = [
-  { value: 'kanban', label: 'Kanban', Icon: LayoutGrid },
+  { value: 'kanban', label: 'Bảng', Icon: LayoutGrid },
   { value: 'mind-map', label: 'Mind Map', Icon: Network },
 ] as const;
 
-function PanelHeading({ icon: Icon, title, subtitle }: { icon: LucideIcon; title: string; subtitle: string }) {
-  return (
-    <div className="flex min-w-0 shrink-0 items-start gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--practice-orange) text-(--practice-primary)">
-        <Icon size={18} aria-hidden="true" />
-      </span>
-      <div>
-        <h2 className="font-bold leading-snug">{title}</h2>
-        <p className="mt-0.5 text-xs leading-5 text-(--practice-muted)">{subtitle}</p>
-      </div>
-    </div>
-  );
-}
-
-type ProgressLevel = 'red' | 'yellow' | 'green';
-
-function getProgressLevel(percent: number | null): ProgressLevel {
-  const value = percent ?? 0;
-  if (value <= 30) return 'red';
-  if (value <= 70) return 'yellow';
-  return 'green';
-}
-
-function ProgressTrack({ percent, className }: { percent: number | null; className?: string }) {
-  const value = percent ?? 0;
-  const clamped = Math.min(100, Math.max(0, value));
-  const level = getProgressLevel(percent);
-  const prevValueRef = useRef(value);
-  const [surging, setSurging] = useState(false);
-
-  useEffect(() => {
-    if (value > prevValueRef.current) {
-      setSurging(true);
-      const timer = window.setTimeout(() => setSurging(false), 500);
-      prevValueRef.current = value;
-      return () => window.clearTimeout(timer);
-    }
-    prevValueRef.current = value;
-  }, [value]);
-
-  const fillClassByLevel: Record<ProgressLevel, string> = {
-    red: styles.progressGradientFillRed,
-    yellow: styles.progressGradientFillYellow,
-    green: styles.progressGradientFillGreen,
-  };
-
-  return (
-    <div
-      role={percent === null ? undefined : 'progressbar'}
-      aria-hidden={percent === null || undefined}
-      aria-label={percent === null ? undefined : 'Tiến độ ôn tập hiện tại'}
-      aria-valuenow={percent ?? undefined}
-      data-nitro-surge={surging ? 'true' : undefined}
-      className={cn(styles.progressGradientTrack, 'relative h-2.5 w-full overflow-hidden rounded-full p-[1px]', className)}
-    >
-      {percent !== null && (
-        <div
-          className={cn(styles.progressGradientFill, fillClassByLevel[level])}
-          style={{ width: `${clamped}%` }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ProgressSummary({ progress }: { progress: StudyProgress }) {
-  const { done, total, percent } = progress;
-  const level = getProgressLevel(percent);
-  const displayPercent = percent === null ? '0%' : formatPercent(percent);
-
-  const textColorByLevel: Record<ProgressLevel, string> = {
-    red: 'text-red-600 dark:text-destructive',
-    yellow: 'text-amber-500 dark:text-amber-300',
-    green: 'text-emerald-600 dark:text-brand-green',
-  };
-
-  return (
-    <div className="flex shrink-0 flex-col justify-center gap-1.5 rounded-2xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary px-3.5 py-2 shadow-2xs w-[min(48vw,16.5rem)] sm:w-[17rem]">
-      {/* Tầng 1: Phần trăm và số lượng nằm cùng một hàng */}
-      <div className="flex items-baseline justify-between gap-2">
-        <span className={cn('text-base sm:text-lg font-black leading-none tabular-nums tracking-tight', textColorByLevel[level])}>
-          {displayPercent}
-        </span>
-        <span className="text-[11px] font-medium text-slate-500 dark:text-muted-foreground tabular-nums">
-          {done}/{total} đầu việc hoàn thành
-        </span>
-      </div>
-
-      {/* Tầng 2: Thanh tiến trình nằm phía dưới, chiếm toàn bộ chiều rộng */}
-      <ProgressTrack percent={percent} className="h-2 w-full" />
-    </div>
-  );
-}
+const kanbanTracks = [
+  { value: 'interview', label: 'Theo kết quả phỏng vấn' },
+  { value: 'self-study', label: 'Tự ôn' },
+] as const;
 
 function KnowledgeGaps({ profile, request, items, actions }: {
-  profile: ApplicationProfile;
+  profile: PracticeProfile;
   request: ReturnType<typeof usePracticeKnowledgeGaps>;
   items: readonly StudyGap[];
   actions: StudyGapActions;
 }) {
-  const hasResult = profile.attempts.some((attempt) => finishedAttempt(attempt) && attempt.answeredCount > 0);
   const attempt = activeAttempt(profile.attempts);
   const applicationUrl = `/applications/${profile.id}`;
-  const href = hasResult ? `${applicationUrl}#competency` : attempt ? `/interview/session/${attempt.id}` : applicationUrl;
-  const action = hasResult ? 'Xem kết quả đánh giá'
-    : attempt?.status === 'In progress' ? 'Tiếp tục phỏng vấn'
-    : attempt ? 'Phỏng vấn thử ngay' : 'Mở hồ sơ để phỏng vấn';
+  const href = attempt ? `/interview/session/${attempt.id}` : applicationUrl;
+  const action = attempt?.status === 'In progress' ? 'Tiếp tục phỏng vấn'
+    : attempt ? 'Mở lượt phỏng vấn' : 'Mở hồ sơ để phỏng vấn';
   const { state, retry } = request;
   const data = state.status === 'ready' ? state.data : null;
   const sorted = [...items].sort((left, right) => Number(right.remaining > 0) - Number(left.remaining > 0));
 
   return (
-    <section aria-label="Lỗ hổng kiến thức">
-      <h2 className="flex items-center gap-2 border-b px-3 py-2.5 text-sm font-bold">
-        <Radar size={16} aria-hidden="true" className="shrink-0 text-(--practice-primary)" />
-        Lỗ hổng kiến thức
-      </h2>
-      <div className="max-h-[min(58dvh,28rem)] overflow-y-auto overscroll-contain">
+    <section aria-label="Tiêu chí cần ôn">
+      <div>
         {state.status === 'loading' ? <p role="status" className={cn(mutedText, 'p-3')}>Đang tải lỗ hổng kiến thức…</p> :
           state.status === 'error' ? (
             <div role="alert" className="space-y-2 p-3">
@@ -174,13 +84,12 @@ function KnowledgeGaps({ profile, request, items, actions }: {
               <Button type="button" variant="outline" size="sm" onClick={retry}>Thử lại</Button>
             </div>
           ) : data && data.completedAttempts > 0 ? (
-            sorted.length ? <ul className="divide-y">
+            sorted.length ? <ul className={cn('grid items-start gap-3', sorted.length > 1 && 'sm:grid-cols-2')}>
               {sorted.map(gap => <li key={gap.objective.objectiveId}><StudyGapCard gap={gap} actions={actions} /></li>)}
             </ul> : <p className={cn(mutedText, 'p-3')}>Chưa ghi nhận lỗ hổng cần ôn thêm.</p>
           ) : (
             <div className="space-y-2.5 p-3">
-              <p className={mutedText}>{hasResult ? 'Chưa có lỗ hổng cho phiên đánh giá đã chọn.'
-                : 'Hoàn thành một lượt phỏng vấn để nhận đánh giá theo kỹ năng.'}</p>
+              <p className={mutedText}>Hoàn thành một lượt phỏng vấn ở chế độ đánh giá để nhận gợi ý ôn theo tiêu chí.</p>
               <Link href={href} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                 {action} <ArrowRight size={14} aria-hidden="true" />
               </Link>
@@ -191,34 +100,16 @@ function KnowledgeGaps({ profile, request, items, actions }: {
   );
 }
 
-interface TaskBoardProps {
-  tasks: readonly StudyTask[];
-  skillIds: readonly string[];
-  selectedTaskId: number | null;
-  onSelect: (id: number) => void;
-  onCreate: (task: NewStudyTask) => Promise<boolean>;
-  onMove: (task: StudyTask, status: StudyTaskStatus, beforeTaskId?: number | null) => Promise<boolean>;
-  onChangeParent: (task: StudyTask, parentTaskId: number | null, status?: StudyTaskStatus) => Promise<boolean>;
-  onToggleChecklist: (taskId: number, item: StudyChecklistItem) => Promise<boolean>;
-  completedTaskId: number | null;
-  attentionTaskIds?: ReadonlySet<number>;
-  disabled: boolean;
-  hasActiveFilters: boolean;
-  gapSource: StudyGapActions['source'];
-  onGapDrop: (gap: StudyGap, status: StudyTaskStatus) => Promise<boolean>;
-}
-
-function TaskBoard({ tasks, skillIds, selectedTaskId, onSelect, onCreate, onMove, onChangeParent, onToggleChecklist, disabled, hasActiveFilters, completedTaskId, attentionTaskIds, gapSource, onGapDrop }: TaskBoardProps) {
-  return (
-    <section className={workspacePanelStyle}>
-      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
-        <PanelHeading icon={ClipboardList} title="Đầu việc ôn tập" subtitle="Kéo thẻ vào thẻ khác để lồng; kéo ra tiêu đề cột để tách." />
-        <StudyTaskCreateDialog skillIds={skillIds} onCreate={onCreate} disabled={disabled} />
-      </div>
-      <StudyKanban tasks={tasks} selectedTaskId={selectedTaskId} onSelect={onSelect} onCreate={onCreate} onMove={onMove} onChangeParent={onChangeParent} onToggleChecklist={onToggleChecklist} disabled={disabled}
-        hasActiveFilters={hasActiveFilters} completedTaskId={completedTaskId} attentionTaskIds={attentionTaskIds} gapSource={gapSource} onGapDrop={onGapDrop} />
-    </section>
-  );
+function describeInterviewTrack(request: ReturnType<typeof usePracticeKnowledgeGaps>,
+  criterionCounts: { recommended: number; remaining: number }) {
+  if (request.state.status === 'loading') return 'Đang tải kết quả đánh giá…';
+  if (request.state.status === 'error') return 'Chưa tải được kết quả đánh giá.';
+  const attempts = request.state.data.completedAttempts;
+  if (!attempts) return 'Hoàn thành một lượt đánh giá để nhận gợi ý ôn theo tiêu chí.';
+  const basis = `Dựa trên ${attempts} lượt đánh giá.`;
+  if (!criterionCounts.recommended) return `${basis} Chưa ghi nhận tiêu chí cần ôn thêm.`;
+  if (!criterionCounts.remaining) return `${basis} Các tiêu chí cần ôn đã có thẻ.`;
+  return `${basis} ${criterionCounts.remaining} tiêu chí cần tạo thẻ ôn.`;
 }
 
 function findIncompleteDescendants(tasks: readonly StudyTask[], parentId: number): StudyTask[] {
@@ -237,31 +128,36 @@ function findIncompleteDescendants(tasks: readonly StudyTask[], parentId: number
 }
 
 export function PracticePlanBoard({ profile, initialPlan }: {
-  profile: ApplicationProfile;
+  profile: PracticeProfile;
   initialPlan: StudyPlanView;
 }) {
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(() =>
     typeof window === 'undefined' ? null : Number(new URLSearchParams(window.location.search).get('task')) || null);
-  const [gapDraft, setGapDraft] = useState<{ objective: ObjectiveSuggestion; coveredIds: ReadonlySet<string>; status: StudyTaskStatus } | null>(null);
-  const gapSource = useRef<StudyGap | null>(null);
-  const gapsDetailsRef = useRef<HTMLDetailsElement>(null);
+  const [preferredTrack, setPreferredTrack] = useState<StudyTrack | null>(() =>
+    studyTrackForTask(initialPlan.tasks.find(task => task.id === selectedTaskId)));
+  const [gapDraft, setGapDraft] = useState<{ objective: ObjectiveSuggestion; coveredIds: ReadonlySet<string> } | null>(null);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const filtersDetailsRef = useRef<HTMLDetailsElement>(null);
   const [view, setView] = useState<PlanView>('kanban');
   const [completedTaskId, setCompletedTaskId] = useState<number | null>(null);
   const [attentionTaskIds, setAttentionTaskIds] = useState<ReadonlySet<number>>(() => new Set());
   const [focusRequest, setFocusRequest] = useState<{ taskId: number; seq: number } | null>(null);
   const attentionTimerRef = useRef<number | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [mindMapPositions, setMindMapPositions] = useState<MindMapPositions>({});
-  const [taskFilters, setTaskFilters] = useState<TaskFilterState>({ query: '', skillId: '', improvementOnly: false, checklistOpenOnly: false });
+  const [taskFilters, setTaskFilters] = useState(emptyTaskFilters);
   const { data, pending, error, needsRefresh, save, reload } = useStudyPlan(profile.id, initialPlan);
   const gaps = usePracticeKnowledgeGaps(profile.id);
   const { plan } = data;
   const storedTasks = data.tasks;
-  const progress = { ...data.progress, targetCompletionPercent: plan.targetCompletionPercent };
+  const queue = useStudyRecheckQueue(profile.id, storedTasks, profile.attempts);
   const disabled = pending || needsRefresh;
-  const skillIds = [...new Set(profile.skills.map((skill) => skill.jd_skill_id))];
+  const skillIds = [...new Set(profile.skills.map(({ id }) => id))];
   const isMindMap = view === 'mind-map';
   const knowledgeGapData = gaps.state.status === 'ready' ? gaps.state.data : null;
+  const hasAssessment = !profile.jdOnly && Boolean(knowledgeGapData?.completedAttempts);
+  const track = profile.jdOnly ? 'self-study' : preferredTrack ?? (hasAssessment ? 'interview' : 'self-study');
+  const studyScopeAction = hasAssessment ? 'Ôn theo kết quả phỏng vấn' : profile.jdOnly
+    ? 'Xem kỹ năng trong JD' : gaps.state.status === 'error' ? 'Xem trạng thái đánh giá' : 'Xem cách bắt đầu phỏng vấn';
   const recommendedObjectives = knowledgeGapData?.objectiveSuggestions.filter(objective => objective.criteria.some(isCriterionRecommended)) ?? [];
   const improvementSkillIds = new Set([
     ...(knowledgeGapData?.weak.map(({ skillId }) => skillId) ?? []),
@@ -272,11 +168,20 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     ? profile.attempts.find((attempt) => attempt.id === plan.sourceSessionId && attempt.status === 'Completed')?.number ?? 0
     : profile.attempts.filter((attempt) => attempt.status === 'Completed').reduce((latest, attempt) => Math.max(latest, attempt.number), 0);
   const notAssessedSkillIds = new Set(knowledgeGapData?.notAssessedSkillIds ?? []);
-  const studyGaps = buildStudyGaps(recommendedObjectives, storedTasks);
-  const gapCount = studyGaps.filter(gap => gap.remaining > 0).length;
+  const allStudyGaps = buildStudyGaps(knowledgeGapData?.objectiveSuggestions ?? [], storedTasks);
+  const studyGaps = allStudyGaps.filter(gap => gap.recommended.length > 0);
+  const otherObjectives = allStudyGaps.map(({ objective, coveredIds }) => ({
+    ...objective, criteria: objective.criteria.filter(item => !isCriterionRecommended(item) && !coveredIds.has(item.criterionId)),
+  })).filter(objective => objective.criteria.length > 0);
+  const criterionCounts = studyGaps.reduce((counts, gap) => ({
+    recommended: counts.recommended + gap.recommended.length,
+    remaining: counts.remaining + gap.remaining,
+  }), { recommended: 0, remaining: 0 });
+  const history = storedTasks.filter(isRecheckHistory);
+  const legacyHistory = storedTasks.filter(task => !isSelfStudyTask(task) && task.status === 'DONE' && !isRecheckHistory(task));
   const tasks = storedTasks.map((task) => ({
     ...task,
-    gapNeedsConfirmation: task.gapSourceObjectiveId ? Boolean(
+    gapNeedsConfirmation: !task.checklist.some(item => item.recheckState) && (task.gapSourceObjectiveId ? Boolean(
       task.status !== 'DONE' && task.checklist.some(item => item.sourceCriterionId)
       && task.checklist.filter(item => item.sourceCriterionId).every(item => {
         const criterion = knowledgeGapData?.objectiveSuggestions?.find(o => o.objectiveId === task.gapSourceObjectiveId)
@@ -289,11 +194,13 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       && latestAssessmentAttemptNumber > (task.gapSourceAttemptNumber ?? 0)
       && !improvementSkillIds.has(task.gapSourceSkillId)
       && !notAssessedSkillIds.has(task.gapSourceSkillId)
-    ),
+    )),
   }));
-  const selectedTask = tasks.find((task) => task.id === selectedTaskId);
+  const selectedTask = tasks.find(task => task.id === selectedTaskId);
+  const viewTasks = isMindMap ? tasks.filter(task => !isRecheckHistory(task)) : tasks.filter(task =>
+    studyTrackForTask(task) === track && (track === 'self-study' || task.status !== 'DONE' || isRecheckHistory(task)));
   const query = normalizeTaskSearch(taskFilters.query);
-  const skillOptions = [...new Set(tasks.flatMap((task) => task.skillId ? [task.skillId] : []))]
+  const skillOptions = [...new Set(viewTasks.flatMap((task) => task.skillId ? [task.skillId] : []))]
     .sort((a, b) => skillLabel(a).localeCompare(skillLabel(b), 'vi'));
   const selectedSkillIds = taskFilters.skillId && taskFilters.skillId !== noTaskSkill ? new Set([taskFilters.skillId]) : null;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
@@ -305,12 +212,12 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     }
     return false;
   }
-  const matchingTasks = tasks.filter((task) => {
+  const matchingTasks = viewTasks.filter((task) => {
     if (query && !normalizeTaskSearch(task.title).includes(query)) return false;
     if (taskFilters.skillId === noTaskSkill && task.skillId) return false;
     if (selectedSkillIds && !hasSkillInTaskLineage(task, selectedSkillIds)) return false;
     if (taskFilters.improvementOnly && !hasSkillInTaskLineage(task, improvementSkillIds)) return false;
-    if (taskFilters.checklistOpenOnly && !task.checklist.some((item) => !item.isCompleted)) return false;
+    if (taskFilters.checklistOpenOnly && !task.checklist.some(item => !isStudyCriterion(item) && !item.isCompleted)) return false;
     return true;
   });
   const matchingTaskIds = new Set(matchingTasks.map(({ id }) => id));
@@ -322,17 +229,18 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       parentId = taskById.get(parentId)?.parentTaskId;
     }
   }
-  const visibleTasks = tasks.filter((task) => visibleTaskIds.has(task.id));
-  const hasActiveTaskFilters = Boolean(query || taskFilters.skillId || taskFilters.improvementOnly || taskFilters.checklistOpenOnly);
+  const visibleTasks = viewTasks.filter((task) => visibleTaskIds.has(task.id));
+  const advancedFilterCount = [taskFilters.skillId, taskFilters.improvementOnly, taskFilters.checklistOpenOnly].filter(Boolean).length;
+  const hasActiveTaskFilters = Boolean(query || advancedFilterCount);
 
-  const gapRetry = useRef(gaps.retry);
-  gapRetry.current = gaps.retry;
+  const gapRefresh = useRef(gaps.refresh);
+  gapRefresh.current = gaps.refresh;
   useEffect(() => {
     let lastRefresh = 0;
     const refreshGaps = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 1500) return;
       lastRefresh = Date.now();
-      gapRetry.current();
+      gapRefresh.current();
     };
     window.addEventListener('focus', refreshGaps);
     document.addEventListener('visibilitychange', refreshGaps);
@@ -358,7 +266,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       const card = document.querySelector<HTMLElement>(`[data-task-card-id="${focusRequest.taskId}"]`);
       if (!card) return;
       card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      const button = card.querySelector<HTMLButtonElement>('button[aria-label]');
+      const button = card.querySelector<HTMLButtonElement>(':scope > button[draggable]');
       button?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -369,10 +277,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       const target = event.target;
       if (!(target instanceof Element)) return;
 
-      const details = gapsDetailsRef.current;
-      if (details?.open && !details.contains(target)) {
-        details.open = false;
-      }
+      const filters = filtersDetailsRef.current;
+      if (filters?.open && !filters.contains(target)) filters.open = false;
 
       if (
         selectedTaskId !== null &&
@@ -383,13 +289,14 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      if (gapsDetailsRef.current?.open) {
-        gapsDetailsRef.current.open = false;
+      if (event.key !== 'Escape' || document.querySelector('[role="dialog"]')) return;
+      const filters = filtersDetailsRef.current;
+      if (filters?.open) {
+        filters.open = false;
+        filters.querySelector('summary')?.focus();
+        return;
       }
-      if (selectedTaskId !== null && !document.querySelector('[role="dialog"]')) {
-        setSelectedTaskId(null);
-      }
+      if (selectedTaskId !== null) setSelectedTaskId(null);
     }
 
     document.addEventListener('pointerdown', handlePointerDown);
@@ -400,38 +307,53 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     };
   }, [selectedTaskId]);
 
+  function selectTrack(next: StudyTrack) {
+    setPreferredTrack(next);
+    if (next !== track) setTaskFilters(emptyTaskFilters);
+  }
+
   async function createTask(task: NewStudyTask) {
     const result = await save(() => studyPlans.createTask(profile.id, task));
-    if (result) setSelectedTaskId(null);
+    if (result) {
+      selectTrack(task.gapOrigin || task.checklistOrigins?.some(item => item.sourceCriterionId) ? 'interview' : 'self-study');
+      setSelectedTaskId(null);
+    }
     return Boolean(result);
   }
 
-  function createTaskFromGap(gap: StudyGap, status: StudyTaskStatus) {
-    if (disabled || gap.remaining === 0) return Promise.resolve(false);
-    if (status === 'DONE') {
-      toast.error('Hãy thêm đầu việc vào Cần ôn hoặc Đang ôn để hoàn thành các tiêu chí trước.');
-      return Promise.resolve(false);
-    }
-    if (gapsDetailsRef.current) gapsDetailsRef.current.open = false;
-    setGapDraft({ objective: gap.objective, coveredIds: gap.coveredIds, status });
-    return Promise.resolve(true);
+  function openGapDraft(gap: StudyGap) {
+    if (disabled || gap.remaining === 0) return;
+    setGapDraft({ objective: gap.objective, coveredIds: gap.coveredIds });
   }
 
-  function openGapTask(taskId: number) {
-    if (gapsDetailsRef.current) gapsDetailsRef.current.open = false;
+  async function createSuggestedTask(task: NewStudyTask) {
+    const saved = await createTask(task);
+    if (saved) {
+      setGapDraft(null);
+      setScopeOpen(false);
+    }
+    return saved;
+  }
+
+  function openTask(taskId: number | null) {
+    const targetTrack = studyTrackForTask(storedTasks.find(task => task.id === taskId));
+    if (targetTrack) selectTrack(targetTrack);
     setSelectedTaskId(taskId);
   }
 
   function guardParentDone(task: StudyTask, nextStatus?: StudyTaskStatus): boolean {
     if (nextStatus !== 'DONE') return true;
-    if (task.status !== 'DONE' && hasOpenVerificationCriteria(task)) {
-      toast.error('Hoàn thành các tiêu chí trong checklist trước khi chuyển đầu việc sang Đã xong.');
+    if (task.status !== 'DONE' && !isSelfStudyTask(task) && !hasVerifiedStudyCriteria(task)) {
+      toast.error('Thẻ chuyển sang Đã kiểm chứng đạt khi kết quả kiểm chứng xác nhận đạt tiêu chí.');
       return false;
     }
     const incomplete = findIncompleteDescendants(storedTasks, task.id);
     if (incomplete.length === 0) return true;
     toast.error('Hoàn thành các đầu việc con trước khi đánh dấu đầu việc cha là đã xong.');
     setSelectedTaskId(null);
+    const childTrack = studyTrackForTask(incomplete[0]);
+    if (childTrack) selectTrack(childTrack);
+    setTaskFilters(emptyTaskFilters);
     setAttentionTaskIds(new Set(incomplete.map((item) => item.id)));
     if (attentionTimerRef.current !== null) window.clearTimeout(attentionTimerRef.current);
     attentionTimerRef.current = window.setTimeout(() => setAttentionTaskIds(new Set()), 3200);
@@ -476,25 +398,31 @@ export function PracticePlanBoard({ profile, initialPlan }: {
 
   async function updatePlan(input: StudyPlanDetails) {
     const result = await save(() => studyPlans.updatePlan(profile.id, input));
-    if (result && input.sourceSessionId !== plan.sourceSessionId) gaps.retry();
+    if (result && input.sourceSessionId !== plan.sourceSessionId) gaps.refresh();
     return Boolean(result);
   }
 
   const inspector = selectedTask && <PracticeTaskInspector key={selectedTask.id} task={selectedTask} profileId={profile.id}
-    disabled={disabled} skillIds={skillIds} onUpdate={(update) => updateTask(selectedTask, update)}
+    disabled={disabled || queue.starting} skillIds={skillIds} onUpdate={(update) => updateTask(selectedTask, update)}
     onDelete={() => deleteTask(selectedTask)}
+    hasOpenSubtasks={findIncompleteDescendants(storedTasks, selectedTask.id).length > 0}
+    nextRecheck={!isSelfStudyTask(selectedTask) && queue.waiting.length > 0 && !queue.active ? () => void queue.start() : undefined}
     checklist={{
       add: async (content, sortOrder) => Boolean(await save(() => studyPlans.addChecklist(profile.id, selectedTask.id, content, sortOrder))),
       update: async (item) => Boolean(await save(() => studyPlans.updateChecklist(profile.id, selectedTask.id, item))),
+      remove: (item) => save(() => studyPlans.deleteChecklist(profile.id, selectedTask.id, item.id)),
+    }}
+    criterionActions={{
+      ready: async (item, ready) => Boolean(await save(() => studyPlans.updateChecklist(profile.id, selectedTask.id, item, ready))),
+      start: (item) => queue.start({ taskId: selectedTask.id, checklistItemId: item.id }),
       confirm: async (itemId, sessionId) => {
         const confirmed = await save(async () => {
           await studyPlans.confirmRecheck(profile.id, selectedTask.id, itemId, sessionId);
           return true;
         });
-        if (confirmed) gaps.retry();
+        if (confirmed) gaps.refresh();
         return Boolean(confirmed);
       },
-      remove: (item) => save(() => studyPlans.deleteChecklist(profile.id, selectedTask.id, item.id)),
     }}
     resources={{
       add: async (title, url) => Boolean(await save(() => studyPlans.addResource(profile.id, selectedTask.id, title, url))),
@@ -505,6 +433,71 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     }}
     onClose={() => setSelectedTaskId(null)} />;
 
+  const referenceAttempt = profile.attempts.find(attempt => attempt.id === plan.sourceSessionId);
+  const scopeDialog = (
+    <Dialog open={scopeOpen} onOpenChange={open => {
+      if (open && hasAssessment && !isMindMap) selectTrack('interview');
+      setScopeOpen(open);
+    }}>
+      <DialogTrigger render={<Button type="button" size="lg" variant={hasAssessment ? 'default' : 'outline'}
+        className={cn('h-auto min-h-9 max-w-full py-1.5 whitespace-normal text-left',
+          hasAssessment && 'bg-(--practice-primary) font-semibold hover:bg-(--practice-primary-hover)')} />}>
+        <Radar size={16} aria-hidden="true" /> {studyScopeAction}
+      </DialogTrigger>
+      <DialogContent showCloseButton={false} className={cn(styles.taskDialog,
+        'flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0', hasAssessment && 'sm:max-w-3xl')}>
+        <DialogHeader className="shrink-0 border-b px-4 py-4 pr-12">
+          <DialogTitle>{profile.jdOnly ? 'Kỹ năng trong JD' : hasAssessment ? 'Tiêu chí cần ôn' : studyScopeAction}</DialogTitle>
+        </DialogHeader>
+        <DialogClose aria-label="Đóng" render={<Button type="button" variant="ghost" size="icon-sm" className="absolute top-2 right-2" />}>
+          <X aria-hidden="true" />
+        </DialogClose>
+        <div className="min-h-0 overflow-y-auto p-4">
+          {profile.jdOnly ? (
+            <ul className="flex flex-wrap gap-2">
+              {profile.skills.map(({ id, name }) => (
+                <li key={id} className="rounded-md bg-muted px-2.5 py-1.5 text-sm">{skillLabel(id, name)}</li>
+              ))}
+            </ul>
+          ) : (
+            <>
+              {hasAssessment && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-sm">
+                  {referenceAttempt && <span className="text-(--practice-muted)">Lượt làm mốc · Lượt {referenceAttempt.number}</span>}
+                  <Link href={`/applications/${profile.id}#competency`} className="font-medium text-(--practice-primary) hover:underline">
+                    Xem đánh giá năng lực
+                  </Link>
+                </div>
+              )}
+              <KnowledgeGaps profile={profile} request={gaps} items={studyGaps}
+                actions={{ disabled, add: openGapDraft, openTask: taskId => { setScopeOpen(false); openTask(taskId); } }} />
+              {hasAssessment && otherObjectives.length > 0 && (
+                <div className="mt-3 border-t pt-3">
+                  <StudyTaskCreateDialog skillIds={skillIds} objectives={otherObjectives} onCreate={createSuggestedTask}
+                    disabled={disabled} triggerVariant="outline" />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {gapDraft && <StudyGapTaskDialog key={gapDraft.objective.objectiveId} objective={gapDraft.objective}
+          coveredIds={gapDraft.coveredIds} disabled={disabled} onCreate={createSuggestedTask} onClose={() => setGapDraft(null)} />}
+      </DialogContent>
+    </Dialog>
+  );
+
+  const kanban = (
+    <div className="space-y-3">
+      <StudyKanban key={track} track={track} queue={queue} tasks={visibleTasks} selectedTaskId={selectedTaskId}
+        onCreate={createTask} onSelect={openTask} onMove={moveTask} onChangeParent={changeTaskParent}
+        onToggleChecklist={toggleChecklistItem} completedTaskId={completedTaskId} attentionTaskIds={attentionTaskIds}
+        disabled={disabled} hasActiveFilters={hasActiveTaskFilters} />
+      {track === 'interview' && (
+        <StudyTaskHistory title="Thẻ cũ đã đóng" tasks={legacyHistory} profileId={profile.id} onOpen={openTask} />
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-3">
       {(error || needsRefresh) && (
@@ -513,214 +506,154 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           {needsRefresh && <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void reload()}>Tải lại kế hoạch</Button>}
         </div>
       )}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 dark:border-border/80 bg-card/95 p-2 shadow-xs backdrop-blur-md sm:flex-nowrap sm:px-3">
-        <div className="mr-auto min-w-0 flex-1 sm:flex-none">
-          <h1 className="truncate text-base font-extrabold leading-tight tracking-tight sm:text-lg text-slate-900 dark:text-foreground">{plan.title}</h1>
-          <Link href={`/applications/${profile.id}`} className="text-[11px] font-medium text-(--practice-muted) hover:text-(--practice-primary) hover:underline">
-            {profile.roleTitle || 'Kế hoạch ôn tập'} · Xem hồ sơ
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-2">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-1.5 md:basis-auto">
+          <Link href="/practice" aria-label="Kế hoạch ôn tập" title="Kế hoạch ôn tập"
+            className={cn(toolbarButton, 'size-9 px-0')}>
+            <ArrowLeft size={17} aria-hidden="true" />
           </Link>
+          <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-xl">{plan.title}</h1>
         </div>
-        <ProgressSummary progress={progress} />
-        <details ref={gapsDetailsRef} className="order-3 sm:relative sm:order-none">
-          <summary
-            aria-label="Lỗ hổng kiến thức"
-            title={`Lỗ hổng kiến thức (${gapCount} mục cần thêm đầu việc)`}
-            className="flex flex-col items-center justify-center size-10 cursor-pointer list-none rounded-xl border border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary hover:bg-slate-100/90 dark:hover:bg-muted/90 transition-all text-slate-700 dark:text-foreground hover:border-slate-300 dark:hover:border-border focus-visible:outline-2 focus-visible:outline-(--practice-primary) [&::-webkit-details-marker]:hidden"
-          >
-            <Radar size={15} className={cn(gapCount > 0 && "text-(--practice-primary)")} aria-hidden="true" />
-            <span
-              className={cn(
-                "text-[10px] font-bold leading-none mt-0.5 tabular-nums",
-                gapCount > 0 ? "text-(--practice-primary)" : "text-slate-400 dark:text-muted-foreground"
-              )}
-            >
-              {gaps.state.status === 'loading' ? '·' : gapCount}
-            </span>
-          </summary>
-          <div className="absolute inset-x-1 top-full z-50 mt-2 overflow-hidden rounded-xl border bg-card shadow-xl sm:right-0 sm:left-auto sm:w-[min(90vw,24rem)]">
-            <KnowledgeGaps
-              profile={profile}
-              request={gaps}
-              items={studyGaps}
-              actions={{ source: gapSource, disabled, canDrag: !isMindMap, add: (gap) => createTaskFromGap(gap, 'TODO'), openTask: openGapTask }}
-            />
-          </div>
-        </details>
-        <div
-          role="group"
-          aria-label="Chế độ xem kế hoạch"
-          className="relative order-2 inline-flex items-center rounded-xl bg-slate-100 dark:bg-muted p-0.5 border border-slate-200/60 dark:border-border/60 shadow-inner sm:order-none"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "absolute top-0.5 bottom-0.5 w-[calc(50%-2px)] rounded-lg bg-card shadow-xs transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.25,1)] pointer-events-none",
-              view === 'kanban' ? "left-0.5" : "left-[calc(50%+1px)]"
-            )}
-          />
-          {planViews.map(({ value, label, Icon }) => (
-            <button
-              key={value}
-              type="button"
-              aria-label={label}
-              title={label}
-              aria-pressed={view === value}
-              onClick={() => setView(value)}
-              className={cn(
-                "relative z-10 flex h-8 items-center gap-1.5 rounded-lg px-2.5 sm:px-3 text-xs font-semibold transition-colors duration-200 cursor-pointer",
-                view === value
-                  ? "text-(--practice-primary)"
-                  : "text-slate-500 dark:text-muted-foreground hover:text-slate-800 dark:hover:text-foreground"
-              )}
-            >
-              <Icon size={15} aria-hidden="true" />
-              <span className="hidden sm:inline">{label}</span>
-            </button>
-          ))}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {scopeDialog}
+          <StudyTaskCreateDialog skillIds={skillIds} onCreate={createTask} disabled={disabled}
+            triggerVariant={hasAssessment ? 'outline' : 'default'} />
+          <StudyPlanOverview tasks={storedTasks} description={plan.description}
+            interviewContext={profile.jdOnly ? undefined : describeInterviewTrack(gaps, criterionCounts)}
+            application={profile.jdOnly ? undefined : { href: `/applications/${profile.id}`, label: profile.roleTitle || 'Xem hồ sơ ứng tuyển' }} />
+          <StudyPlanSettings plan={plan} attempts={profile.attempts} showAssessmentSource={!profile.jdOnly}
+            disabled={disabled} pending={pending} error={error} onSave={updatePlan} />
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Cài đặt kế hoạch"
-          title="Cài đặt"
-          className="order-1 size-10 rounded-xl border-slate-200/80 dark:border-border/80 bg-slate-50/70 dark:bg-secondary hover:bg-slate-100 dark:hover:bg-muted text-slate-700 dark:text-foreground sm:order-none transition-colors"
-          disabled={disabled}
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings2 size={16} aria-hidden="true" />
-        </Button>
       </header>
-      <section aria-label="Bộ lọc đầu việc" className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/70 dark:border-border/70 bg-card/90 px-3.5 py-2 shadow-xs backdrop-blur-sm">
-        <div className="relative min-w-[11rem] flex-1 sm:max-w-xs">
-          <label htmlFor="practice-task-search" className="sr-only">Tìm theo tên đầu việc</label>
-          <Search size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400 dark:text-muted-foreground" />
-          <Input
-            id="practice-task-search"
-            type="search"
-            value={taskFilters.query}
-            onChange={(event) => setTaskFilters((current) => ({ ...current, query: event.target.value }))}
-            placeholder="Tìm theo tên đầu việc…"
-            className="h-8.5 rounded-xl border-0 bg-slate-100/70 dark:bg-muted/70 pl-8 pr-3 text-xs placeholder:text-slate-400 dark:placeholder:text-muted-foreground focus-visible:bg-card dark:focus-visible:bg-card focus-visible:ring-1 focus-visible:ring-(--practice-primary)"
-          />
-        </div>
-        <div className="relative">
-          <label htmlFor="practice-skill-filter" className="sr-only">Lọc theo kỹ năng</label>
-          <select
-            id="practice-skill-filter"
-            value={taskFilters.skillId}
-            onChange={(event) => setTaskFilters((current) => ({ ...current, skillId: event.target.value }))}
-            className="h-8.5 rounded-xl border-0 bg-slate-100/70 dark:bg-muted/70 px-2.5 pr-7 text-xs font-medium text-slate-700 dark:text-foreground outline-none cursor-pointer hover:bg-slate-100 dark:hover:bg-muted focus-visible:ring-1 focus-visible:ring-(--practice-primary) transition-colors"
-          >
-            <option value="">Tất cả kỹ năng</option>
-            <option value={noTaskSkill}>Chưa gắn kỹ năng</option>
-            {skillOptions.map((skillId) => <option key={skillId} value={skillId}>{skillLabel(skillId)}</option>)}
-          </select>
-        </div>
-        <button
-          type="button"
-          aria-pressed={taskFilters.improvementOnly}
-          disabled={gaps.state.status !== 'ready'}
-          title={gaps.state.status === 'ready' ? 'Chỉ hiện task thuộc kỹ năng yếu hoặc cần kiểm chứng' : 'Đang tải dữ liệu kỹ năng cần cải thiện'}
-          onClick={() => setTaskFilters((current) => ({ ...current, improvementOnly: !current.improvementOnly }))}
-          className={cn(
-            "flex h-8.5 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-all duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
-            taskFilters.improvementOnly
-              ? "bg-(--practice-orange) text-(--practice-primary) ring-1 ring-(--practice-primary)/30 font-semibold"
-              : "bg-slate-100/70 dark:bg-muted/70 text-slate-600 dark:text-muted-foreground hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-900 dark:hover:text-foreground"
+
+      {isMindMap && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
+
+      <Tabs value={track} onValueChange={value => {
+        if (value === 'self-study' || value === 'interview') selectTrack(value);
+      }} className="gap-3">
+        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <h2 className="text-lg font-semibold tracking-tight">Đầu việc</h2>
+            <div role="group" aria-label="Chế độ xem kế hoạch" className="flex w-fit items-center gap-0.5 rounded-lg border bg-card p-0.5">
+              {planViews.map(({ value, label, Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={view === value}
+                  onClick={() => setView(value)}
+                  className={cn(toolbarButton, 'h-8 px-2.5', view === value && 'bg-muted text-foreground hover:bg-muted')}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!isMindMap && !profile.jdOnly && (
+            <TabsList aria-label="Luồng ôn luyện" className="group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start sm:w-fit">
+              {kanbanTracks.map(({ value, label }) => (
+                <TabsTrigger key={value} value={value} className="min-h-8 px-3 whitespace-normal sm:flex-none sm:whitespace-nowrap">{label}</TabsTrigger>
+              ))}
+            </TabsList>
           )}
-        >
-          <Radar size={13} aria-hidden="true" />
-          <span>Kỹ năng cần cải thiện</span>
-        </button>
-        <button
-          type="button"
-          aria-pressed={taskFilters.checklistOpenOnly}
-          onClick={() => setTaskFilters((current) => ({ ...current, checklistOpenOnly: !current.checklistOpenOnly }))}
-          className={cn(
-            "flex h-8.5 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-all duration-150 cursor-pointer",
-            taskFilters.checklistOpenOnly
-              ? "bg-blue-100 text-blue-800 ring-1 ring-blue-300 font-semibold dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-400/50"
-              : "bg-slate-100/70 dark:bg-muted/70 text-slate-600 dark:text-muted-foreground hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-900 dark:hover:text-foreground"
-          )}
-        >
-          <ListChecks size={13} aria-hidden="true" />
-          <span>Checklist còn việc</span>
-        </button>
-        <div className="ml-auto flex items-center gap-2">
-          <span role="status" className="text-xs font-medium tabular-nums text-slate-400 dark:text-muted-foreground">
-            Hiện {matchingTasks.length}/{tasks.length}
-          </span>
-          {hasActiveTaskFilters && (
-            <button
-              type="button"
-              onClick={() => setTaskFilters({ query: '', skillId: '', improvementOnly: false, checklistOpenOnly: false })}
-              className="flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-500 dark:text-muted-foreground hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-900 dark:hover:text-foreground transition-colors cursor-pointer"
-            >
-              <X size={13} aria-hidden="true" />
-              <span>Xóa lọc</span>
-            </button>
-          )}
+          <div role="search" aria-label="Tìm và lọc đầu việc" className="ml-auto flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+              <div className="relative min-w-0 flex-1 sm:w-56">
+                <label htmlFor="practice-task-search" className="sr-only">Tìm theo tên đầu việc</label>
+                <Search size={15} aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2.5 my-auto text-(--practice-muted)" />
+                <Input
+                  id="practice-task-search"
+                  type="search"
+                  value={taskFilters.query}
+                  onChange={(event) => setTaskFilters((current) => ({ ...current, query: event.target.value }))}
+                  placeholder="Tìm thẻ"
+                  className="h-9 rounded-lg border bg-background pl-8 text-sm shadow-none"
+                />
+              </div>
+              <details name="practice-board-tools" ref={filtersDetailsRef} className="group/filter sm:relative">
+                <summary className={cn(toolbarSummary, 'px-2 group-open/filter:bg-muted', advancedFilterCount > 0 && 'bg-(--practice-pale) text-foreground')}>
+                  <SlidersHorizontal size={15} aria-hidden="true" />
+                  Lọc{advancedFilterCount > 0 && <span className="rounded bg-muted px-1.5 text-xs tabular-nums">{advancedFilterCount}</span>}
+                </summary>
+                <div className={cn(toolbarPopup, 'space-y-3 p-3 text-sm sm:w-64')}>
+                  <div className="grid gap-1.5">
+                    <label htmlFor="practice-skill-filter" className="font-medium">Kỹ năng</label>
+                    <select
+                      id="practice-skill-filter"
+                      value={taskFilters.skillId}
+                      onChange={(event) => setTaskFilters((current) => ({ ...current, skillId: event.target.value }))}
+                      className="h-9 w-full rounded-lg border bg-card px-2 focus-visible:outline-2 focus-visible:outline-(--practice-primary)"
+                    >
+                      <option value="">Tất cả kỹ năng</option>
+                      <option value={noTaskSkill}>Chưa gắn kỹ năng</option>
+                      {skillOptions.map((skillId) => <option key={skillId} value={skillId}>{skillLabel(skillId)}</option>)}
+                    </select>
+                  </div>
+                  <div className="grid gap-2">
+                    {!profile.jdOnly && (isMindMap || track === 'interview') && (
+                      <label className="flex min-h-7 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed has-disabled:opacity-60">
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-(--practice-primary)"
+                          checked={taskFilters.improvementOnly}
+                          disabled={gaps.state.status !== 'ready'}
+                          onChange={(event) => setTaskFilters((current) => ({ ...current, improvementOnly: event.target.checked }))}
+                        />
+                        Kỹ năng cần cải thiện
+                      </label>
+                    )}
+                    <label className="flex min-h-7 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-(--practice-primary)"
+                        checked={taskFilters.checklistOpenOnly}
+                        onChange={(event) => setTaskFilters((current) => ({ ...current, checklistOpenOnly: event.target.checked }))}
+                      />
+                      Checklist còn việc
+                    </label>
+                  </div>
+                </div>
+              </details>
+          </div>
         </div>
-      </section>
-      {isMindMap ? (
-        <section
-          aria-label="Mind Map"
-          className={cn(styles.mindMapWorkspace, selectedTask && 'opacity-70 transition-opacity duration-200')}
-        >
-          <PracticeMindMap
-            title={plan.title}
-            subtitle={profile.roleTitle}
-            tasks={tasks}
-            skillIds={skillIds}
-            onCreate={createTask}
-            positions={mindMapPositions}
-            onPosition={(id, point) => setMindMapPositions((current) => ({ ...current, [id]: point }))}
-            onResetPositions={() => setMindMapPositions({})}
-            gaps={gaps.state.status === 'ready' ? gaps.state.data : undefined}
-            selectedTaskId={selectedTaskId}
-            onSelect={setSelectedTaskId}
-            disabled={disabled}
-            filterTaskIds={visibleTaskIds}
-            matchingTaskIds={matchingTaskIds}
-            hasTaskFilters={hasActiveTaskFilters}
-            onMove={moveTask}
-            onChangeParent={(task, parentTaskId) => changeTaskParent(task, parentTaskId)}
-            completedTaskId={completedTaskId}
-            attentionTaskIds={attentionTaskIds}
-            focusTaskRequest={focusRequest}
-          />
-        </section>
-      ) : (
-        <div
-          data-selected-task-id={selectedTaskId ?? undefined}
-          className={cn(styles.kanbanWithInspector, selectedTask && 'opacity-70 transition-opacity duration-200')}
-        >
-          <TaskBoard
-            tasks={visibleTasks}
-            skillIds={skillIds}
-            selectedTaskId={selectedTaskId}
-            onCreate={createTask}
-            onSelect={setSelectedTaskId}
-            onMove={moveTask}
-            onChangeParent={changeTaskParent}
-            onToggleChecklist={toggleChecklistItem}
-            completedTaskId={completedTaskId}
-            attentionTaskIds={attentionTaskIds}
-            disabled={disabled}
-            hasActiveFilters={hasActiveTaskFilters}
-            gapSource={gapSource}
-            onGapDrop={createTaskFromGap}
-          />
-        </div>
-      )}
+        {hasActiveTaskFilters && (
+          <div className="flex items-center justify-between gap-2 px-1 text-xs text-(--practice-muted)">
+            <span role="status" className="tabular-nums">{matchingTasks.length}/{viewTasks.length} đầu việc phù hợp</span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setTaskFilters(emptyTaskFilters)}>
+              <X aria-hidden="true" /> Xóa lọc
+            </Button>
+          </div>
+        )}
+        {isMindMap ? (
+          <section aria-label="Mind Map" className={styles.mindMapWorkspace}>
+            <PracticeMindMap
+              title={plan.title}
+              subtitle={profile.jdOnly ? '' : profile.roleTitle}
+              tasks={viewTasks}
+              skillIds={skillIds}
+              onCreate={createTask}
+              positions={mindMapPositions}
+              onPosition={(id, point) => setMindMapPositions((current) => ({ ...current, [id]: point }))}
+              onResetPositions={() => setMindMapPositions({})}
+              gaps={gaps.state.status === 'ready' ? gaps.state.data : undefined}
+              selectedTaskId={selectedTaskId}
+              onSelect={openTask}
+              disabled={disabled}
+              filterTaskIds={visibleTaskIds}
+              matchingTaskIds={matchingTaskIds}
+              hasTaskFilters={hasActiveTaskFilters}
+              onMove={moveTask}
+              onChangeParent={(task, parentTaskId) => changeTaskParent(task, parentTaskId)}
+              completedTaskId={completedTaskId}
+              attentionTaskIds={attentionTaskIds}
+              focusTaskRequest={focusRequest}
+            />
+          </section>
+        ) : profile.jdOnly ? kanban : kanbanTracks.map(({ value }) => (
+          <TabsContent key={value} value={value}>{track === value && kanban}</TabsContent>
+        ))}
+      </Tabs>
+      {isMindMap && <StudyTaskHistory title="Lịch sử kiểm chứng đạt" tasks={history} profileId={profile.id} onOpen={openTask} />}
       {inspector}
-      {gapDraft && <StudyGapTaskDialog key={gapDraft.objective.objectiveId} objective={gapDraft.objective}
-        coveredIds={gapDraft.coveredIds} status={gapDraft.status} disabled={disabled}
-        onCreate={createTask} onClose={() => setGapDraft(null)} />}
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-          <StudyPlanSettings plan={plan} attempts={profile.attempts} disabled={disabled} onSave={updatePlan} onClose={() => setSettingsOpen(false)} />
-      </Dialog>
     </div>
   );
 }

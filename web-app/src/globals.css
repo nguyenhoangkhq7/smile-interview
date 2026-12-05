@@ -9,6 +9,20 @@
 @custom-variant data-horizontal (&[data-orientation="horizontal"], &[data-horizontal]);
 @custom-variant data-vertical (&[data-orientation="vertical"], &[data-vertical]);
 
+:root {
+  --site-navbar-min-height: 4.25rem;
+}
+
+@media (max-width: 520px) {
+  :root {
+    --site-navbar-min-height: 3.9rem;
+  }
+}
+
+@utility min-h-page {
+  min-height: calc(100dvh - var(--site-navbar-min-height));
+}
+
 /* ── shadcn/ui Design Tokens — mapped to brand palette ── */
 @theme inline {
   --font-sans: var(--font-atlassian-sans), 'Atlassian Sans', Inter, system-ui, sans-serif;

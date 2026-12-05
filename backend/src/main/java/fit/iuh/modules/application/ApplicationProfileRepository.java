@@ -11,6 +11,7 @@ import java.util.*;
 public interface ApplicationProfileRepository extends JpaRepository<ApplicationProfile, UUID> {
     List<ApplicationProfile> findByUserIdOrderByCreatedAtDesc(UUID userId);
     List<ApplicationProfile> findByUserIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId, String status);
+    List<ApplicationProfile> findByUserIdAndStatusInAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId, Collection<String> statuses);
     List<ApplicationProfile> findByUserIdAndStatusAndDeletedAtIsNotNullOrderByDeletedAtDesc(UUID userId, String status);
     boolean existsByResumeId(UUID resumeId);
     boolean existsByJobDescriptionId(UUID jobDescriptionId);

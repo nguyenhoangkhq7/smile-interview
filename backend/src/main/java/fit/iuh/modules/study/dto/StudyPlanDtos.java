@@ -70,7 +70,7 @@ public final class StudyPlanDtos {
     public record ChecklistInput(@NotBlank @Size(max = 500) String content, Boolean isCompleted,
                                  @PositiveOrZero Integer sortOrder,
                                  @Size(max = 128) String sourceCriterionId,
-                                 UUID sourceSessionId, @Positive Integer sourceAttemptNumber) {}
+                                 UUID sourceSessionId, @Positive Integer sourceAttemptNumber, Boolean recheckReady) {}
 
     public record RecheckConfirmation(@NotNull UUID sessionId) {}
 

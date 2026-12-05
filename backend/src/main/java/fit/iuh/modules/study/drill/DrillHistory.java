@@ -23,7 +23,7 @@ class DrillHistory {
     private static final String HR_SCOPE = """
         EXISTS(SELECT 1 FROM study_tasks t JOIN study_plans p ON p.id=t.plan_id
         JOIN application_profiles a ON a.id=p.application_profile_id
-        WHERE t.id=d.task_id AND a.hr_withdrawn_at IS NULL AND a.deleted_at IS NULL)
+        WHERE t.id=d.task_id AND a.status <> 'PRACTICE' AND a.hr_withdrawn_at IS NULL AND a.deleted_at IS NULL)
         """;
     record Entry(UUID id,String skill,String objective,String source,Exercise exercise,Answer answer,Integer score,
                  String created,String submitted,String review,String note,String reviewed,Long template,Integer revision) {
@@ -43,8 +43,10 @@ class DrillHistory {
         return db.query(ATTEMPT + " WHERE task_id=? ORDER BY created_at DESC LIMIT 50",this::read,task);
     }
     Optional<Entry> open(Task task) {
-        return db.query(ATTEMPT + " WHERE task_id=? AND skill=? AND submitted_at IS NULL AND review<>'REJECTED'",
-            this::read,task.id(),task.skill()).stream().findFirst();
+        return db.query(ATTEMPT + """
+            WHERE task_id=? AND skill=? AND criterion_item_id IS NOT DISTINCT FROM CAST(? AS bigint)
+              AND submitted_at IS NULL AND review<>'REJECTED'
+            """, this::read, task.id(), task.skill(), criterionItemId(task)).stream().findFirst();
     }
     Optional<Entry> find(long task, UUID id) {
         return db.query(ATTEMPT + " WHERE task_id=? AND id=?",this::read,task,id).stream().findFirst();
@@ -53,17 +55,25 @@ class DrillHistory {
         db.query("""
             WITH attempt AS (
                 INSERT INTO study_drill_attempts(id,task_id,template_id,template_revision,skill,objective,source_excerpt,
-                    exercise_kind,exercise_model,exercise_material)
-                SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM study_tasks WHERE id=? AND skill_code=?)
+                    exercise_kind,exercise_model,exercise_material,criterion_item_id)
+                SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM study_tasks WHERE id=? AND skill_code=?)
+                  AND (CAST(? AS bigint) IS NULL OR EXISTS (
+                    SELECT 1 FROM study_task_checklist_items WHERE id=? AND task_id=? AND source_profile_criterion_id IS NOT NULL
+                  ))
                   AND (cast(? as bigint) IS NULL OR EXISTS (SELECT 1 FROM study_drill_templates WHERE id=? AND revision=? AND published))
                 ON CONFLICT DO NOTHING RETURNING id
             )
             SELECT store_study_drill_exercise(id, CAST(? AS jsonb)) FROM attempt
             """,rs -> {},id,task.id(),template==null?null:template.id(),template==null?null:template.revision(),
-            task.skill(),task.objective(),task.source(),exercise.kind().name(),exercise.model(),exercise.material(),
-            task.id(),task.skill(),
+            task.skill(),task.criterion()==null?task.objective():task.criterion().description(),
+            Objects.requireNonNullElse(task.source(),""),exercise.kind().name(),exercise.model(),exercise.material(),criterionItemId(task),
+            task.id(),task.skill(),criterionItemId(task),criterionItemId(task),task.id(),
             template==null?null:template.id(),template==null?null:template.id(),template==null?null:template.revision(),
             json.valueToTree(exercise).toString());
+    }
+
+    private static Long criterionItemId(Task task) {
+        return task.criterion() == null ? null : task.criterion().itemId();
     }
     void submit(Entry entry,Answer answer,Integer score) {
         db.query("""

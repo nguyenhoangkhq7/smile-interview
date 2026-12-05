@@ -16,16 +16,19 @@ class DrillService {
     private final DrillGenerator generator;
 
     Workspace workspace(Task task) {
-        var templates = task.skill()==null ? List.<Template>of() : catalog.available(task.skill());
-        return new Workspace(templates,history.recent(task.id()).stream().map(e->e.view(false)).toList());
+        var templates = task.skill() == null || task.criterion() != null ? List.<Template>of() : catalog.available(task.skill());
+        var current = history.open(task).map(entry -> entry.view(false)).orElse(null);
+        return new Workspace(templates, history.recent(task.id()).stream().map(entry -> entry.view(false)).toList(),
+                current, task.criterion() == null ? null : task.criterion().description());
     }
     Attempt start(Task task, Start request) {
-        if(task.source()==null && task.skill()!=null) throw conflict("Chưa có trích dẫn JD cho mục tiêu này để tạo bài luyện.");
         if(task.skill()==null) throw conflict("Hãy chọn một kỹ năng của JD trong đầu việc.");
+        if(task.source()==null && task.criterion()==null) throw conflict("Chưa có trích dẫn JD cho mục tiêu này để tạo bài luyện.");
         var existing=history.find(task.id(),request.requestId()).or(()->history.open(task));
         if(existing.isPresent()) return existing.get().view(false);
         var template=resolve(task,request.templateId());
-        var target=new Task(task.id(),task.profileId(),task.skill(),template==null?task.objective():template.objective(),task.source());
+        var target = template == null ? task
+                : new Task(task.id(), task.profileId(), task.skill(), template.objective(), task.source(), null);
         var exercise=generate(target,template);
         history.store(target,request.requestId(),template,exercise);
         return history.find(task.id(),request.requestId()).or(()->history.open(task))
@@ -33,6 +36,7 @@ class DrillService {
     }
     private Template resolve(Task task, Long id) {
         if(id==null) return null;
+        if(task.criterion()!=null) throw conflict("Hãy tạo bài luyện theo tiêu chí của đầu việc.");
         return catalog.available(task.skill()).stream().filter(t->t.id()==id).findFirst()
             .orElseThrow(()->conflict("Mẫu luyện đã thay đổi hoặc không áp dụng cho kỹ năng này."));
     }
@@ -45,6 +49,7 @@ class DrillService {
         }
     }
     private String focus(Task task) {
+        if (task.criterion() != null) return "";
         return history.recent(task.id()).stream().filter(e->e.answer()!=null && !"REJECTED".equals(e.review())
             && e.skill().equals(task.skill()) && e.objective().equals(task.objective())).findFirst()
             .map(e->e.view(false).questions().stream().filter(q->!Objects.equals(q.correct(),q.selected()))

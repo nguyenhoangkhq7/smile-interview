@@ -76,4 +76,12 @@ function Profiles() {
   </div>;
 }
 
-export default function ApplicationsPage() { return <ProtectedRoute><Profiles /></ProtectedRoute>; }
+export default function ApplicationsPage() {
+  return (
+    <div className="min-h-page">
+      <ProtectedRoute>
+        <Profiles />
+      </ProtectedRoute>
+    </div>
+  );
+}
