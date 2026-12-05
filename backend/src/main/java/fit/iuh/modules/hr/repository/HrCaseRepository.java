@@ -33,7 +33,7 @@ public class HrCaseRepository {
             ORDER BY created_at DESC, id DESC LIMIT 1
         ) job ON true
         """;
-    private static final String ENROLLED = " WHERE p.deleted_at IS NULL AND p.hr_withdrawn_at IS NULL AND p.status = 'ACTIVE'";
+    private static final String ENROLLED = " WHERE p.deleted_at IS NULL AND p.hr_withdrawn_at IS NULL AND p.status <> 'PRACTICE' AND p.resume_id IS NOT NULL";
     private static final String ITEM_FIELDS = """
         SELECT p.id, p.role_title, p.company, p.analysis_matching_score AS matching_score,
                p.hr_shared_at AS shared_at, p.hr_assignee_id AS assignee_id,

@@ -42,7 +42,7 @@ public class HrInterviewRepository {
                   AND status NOT IN ('NOT_STARTED', 'CANCELLED')
                 ORDER BY attempt_number DESC LIMIT 1
             ) s ON true
-            WHERE p.id = ? AND p.deleted_at IS NULL AND p.hr_withdrawn_at IS NULL AND p.status = 'ACTIVE'
+            WHERE p.id = ? AND p.deleted_at IS NULL AND p.hr_withdrawn_at IS NULL AND p.status <> 'PRACTICE' AND p.resume_id IS NOT NULL
             """, (rs, index) -> {
             UUID id = rs.getObject("id", UUID.class);
             var session = id == null ? null : new SessionHead(id, rs.getInt("attempt_number"),

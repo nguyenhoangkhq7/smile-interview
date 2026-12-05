@@ -89,6 +89,7 @@ public class AdminUsersService {
         String trimmedReason = lock && request.reason() != null ? request.reason().strip() : null;
         target.setLockReason(trimmedReason != null && !trimmedReason.isEmpty() ? trimmedReason : null);
         revokeCredentials(target);
+        users.saveAndFlush(target);
         String reason = target.getLockReason();
         audit.record(actor, lock ? LOCK_USER : UNLOCK_USER, id, lock ? "Khóa tài khoản." : "Mở khóa tài khoản.",
                 List.of(new Change("status", lock ? "ACTIVE" : "LOCKED", lock ? "LOCKED" : "ACTIVE")),
@@ -102,6 +103,7 @@ public class AdminUsersService {
         if (oldRole == request.role()) return;
         target.setRole(request.role());
         revokeCredentials(target);
+        users.saveAndFlush(target);
         audit.record(actor, CHANGE_USER_ROLE, id, "Thay đổi vai trò tài khoản.",
                 List.of(new Change("role", oldRole.name(), request.role().name())), Map.of());
     }
