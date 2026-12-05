@@ -47,7 +47,7 @@ export default function InterviewAiQuality({ review, running, failed, run }: Ret
         </p>
       </div>
       <button type="button" onClick={() => void run()} disabled={running}
-        className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+        className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-60">
         <ScanSearch aria-hidden="true" className="size-4" />
         {running ? 'Đang kiểm tra…' : review ? 'Kiểm tra lại' : 'Chạy kiểm tra'}
       </button>

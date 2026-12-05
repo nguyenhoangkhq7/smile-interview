@@ -3,6 +3,7 @@
 import type { DragEvent, ChangeEvent, RefObject } from 'react';
 import { Briefcase, FileText, FolderOpen, AlertTriangle, Eye, X as XIcon } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import Link from 'next/link';
 import type { CvSource, JdSource } from '@/hooks/useNewInterview';
@@ -56,7 +57,7 @@ function Combobox({ options, selectedId, onSelect, placeholder, searchPlaceholde
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-sm transition-all ${open ? 'border-brand-orange shadow-[0_0_0_3px_rgba(234,88,12,0.12)]' : 'border-border'} bg-card`}
+        className={`flex w-full items-center justify-between rounded-lg border bg-card px-3 py-2.5 text-sm transition-colors ${open ? 'border-ring' : 'border-input'}`}
       >
         <span className="flex min-w-0 items-center gap-2">
           {icon}
@@ -92,7 +93,7 @@ function Combobox({ options, selectedId, onSelect, placeholder, searchPlaceholde
               return (
                 <button key={opt.id} type="button"
                   onClick={() => { onSelect(opt.id); setOpen(false); setQ(''); }}
-                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors ${isSelected ? 'bg-accent text-brand-orange font-semibold' : 'text-foreground hover:bg-muted'}`}
+                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors ${isSelected ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground hover:bg-muted'}`}
                 >
                   <span className="truncate max-w-[75%]" title={opt.label}>{opt.label}</span>
                   <span className="text-muted-foreground">{opt.date}</span>
@@ -145,7 +146,7 @@ function DropZone({ zone, file, dragActive, error, checking, accept, hint, icon,
 
   return (
     <div
-      className={`relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${error ? 'border-destructive bg-destructive/5' : dragActive ? 'border-brand-orange bg-brand-orange/8' : 'border-border hover:border-brand-orange/50 hover:bg-accent/50'}`}
+      className={`relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${error ? 'border-destructive bg-destructive/5' : dragActive ? 'border-tertiary bg-tertiary-container' : 'border-input bg-background hover:border-tertiary hover:bg-tertiary-container/45'}`}
       onDragOver={(e) => onDragOver(e, zone)}
       onDragLeave={() => onDragLeave(zone)}
       onDrop={(e) => onDrop(e, zone)}
@@ -153,11 +154,11 @@ function DropZone({ zone, file, dragActive, error, checking, accept, hint, icon,
       <button type="button" aria-label={`Chọn tệp ${zone.toUpperCase()}`}
         aria-describedby={error ? `${zone}-document-error` : undefined} onClick={onTrigger}
         className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring" />
-      <span className="text-muted-foreground/50">{icon}</span>
+      <span className="text-tertiary">{icon}</span>
       {checking ? <p role="status" className="text-sm text-muted-foreground">Đang kiểm tra nội dung {zone.toUpperCase()}…</p> : (
         <p className="text-sm text-muted-foreground">Kéo thả hoặc <span className="font-semibold text-brand-orange">chọn tệp</span></p>
       )}
-      <p className="text-xs text-muted-foreground/70">{hint}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
       <input ref={inputRef} type="file" className="hidden" accept={accept} onChange={(e) => onFileChange(e, zone)} />
     </div>
   );
@@ -216,7 +217,7 @@ export function UploadStep({
             {(['upload', 'saved', ...(defaultResumeId ? ['default'] : [])] as CvSource[]).map((src) => (
               <button key={src} type="button"
                 onClick={() => { setCvSource(src); if (src === 'default') setSelectedResumeId(defaultResumeId); }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${cvSource === src ? 'bg-brand-orange text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${cvSource === src ? 'bg-accent text-accent-foreground' : 'bg-muted text-muted-foreground hover:bg-secondary'}`}
               >
                 {src === 'upload' ? 'Tải CV mới' : src === 'saved' ? 'CV đã lưu' : 'CV mặc định'}
               </button>
@@ -270,7 +271,7 @@ export function UploadStep({
             {(['upload', 'text', 'saved'] as JdSource[]).map((src) => (
               <button key={src} type="button"
                 onClick={() => setJdSource(src)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${jdSource === src ? 'bg-brand-orange text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${jdSource === src ? 'bg-accent text-accent-foreground' : 'bg-muted text-muted-foreground hover:bg-secondary'}`}
               >
                 {src === 'upload' ? 'Tải tệp JD' : src === 'text' ? 'Dán văn bản' : 'JD đã lưu'}
               </button>
@@ -291,13 +292,13 @@ export function UploadStep({
                   <label htmlFor="jd-upload-title-input" className="block text-xs font-medium text-foreground mb-1">
                     Tiêu đề JD / Vị trí ứng tuyển <span className="text-muted-foreground font-normal">(Tùy chọn)</span>
                   </label>
-                  <input
+                  <Input
                     id="jd-upload-title-input"
                     type="text"
                     value={jdTitle}
                     onChange={(e) => setJdTitle(e.target.value)}
                     placeholder={jdFile.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')}
-                    className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-all focus:border-brand-orange focus:outline-none focus:ring-1 focus:ring-brand-orange"
+                    className="h-10 px-3"
                   />
                 </div>
               )}
@@ -310,13 +311,13 @@ export function UploadStep({
                 <label htmlFor="jd-title-input" className="block text-xs font-medium text-foreground mb-1">
                   Tiêu đề JD / Vị trí ứng tuyển <span className="text-muted-foreground font-normal">(Tùy chọn)</span>
                 </label>
-                <input
+                <Input
                   id="jd-title-input"
                   type="text"
                   value={jdTitle}
                   onChange={(e) => setJdTitle(e.target.value)}
                   placeholder="Ví dụ: Backend Java, Frontend React, Kỹ sư phần mềm..."
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-all focus:border-brand-orange focus:outline-none focus:ring-1 focus:ring-brand-orange"
+                  className="h-10 px-3"
                 />
               </div>
               <div>
@@ -354,7 +355,7 @@ export function UploadStep({
         <Link href="/" className={cn(buttonVariants({ variant: 'outline' }))}>
           Hủy bỏ
         </Link>
-        <Button onClick={onSubmit} disabled={disabled} className="bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover">
+        <Button variant="tertiary" onClick={onSubmit} disabled={disabled}>
           Tải lên CV &amp; JD
         </Button>
       </div>

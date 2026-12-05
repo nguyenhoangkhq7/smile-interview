@@ -14,7 +14,7 @@ import { ApplicationDocumentsPanel } from '@/components/features/applications/Ap
 import { CurrentCompetencyPanel } from '@/components/features/applications/CurrentCompetencyPanel';
 import { activeAttempt, AttemptBadge, finishedAttempt, formatProfileDate } from '@/components/features/applications/applicationUi';
 
-const tabClass = 'gap-1.5 px-1 text-xs sm:gap-2 sm:px-0 sm:text-sm group-data-horizontal/tabs:after:bottom-0 after:bg-brand-orange data-active:text-brand-orange dark:data-active:text-brand-orange';
+const tabClass = 'gap-1.5 px-1 text-xs sm:gap-2 sm:px-0 sm:text-sm group-data-horizontal/tabs:after:bottom-0';
 
 function InterviewHistory({ profile }: { profile: ApplicationProfile }) {
   const [limit, setLimit] = useState(8);

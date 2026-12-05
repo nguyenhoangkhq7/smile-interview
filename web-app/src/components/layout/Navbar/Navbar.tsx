@@ -5,9 +5,11 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { BookOpen, BriefcaseBusiness, ChevronDown, History, LogOut, UserRound } from 'lucide-react';
+import { AvatarImage } from '@/components/ui/avatar';
+import { resolveAvatarUrl } from '@/services/profileService';
+import { useAuthStore } from '@/store/authStore';
 import styles from './navbar.module.css';
 import ThemePicker from '../ThemePicker/ThemePicker';
-import { useAuthStore } from '@/store/authStore';
 
 const navLinks = [
   { 
@@ -63,6 +65,7 @@ export default function Navbar() {
 
   // ── Auth state from Zustand store ──────────────────────────────
   const { user, isAuthenticated, logout } = useAuthStore();
+  const avatarSrc = resolveAvatarUrl(user?.avatarUrl);
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
   const isHr = isAuthenticated && user?.role === 'HR';
   const inHrWorkspace = isHr && (pathname === '/hr' || pathname.startsWith('/hr/'));
@@ -129,7 +132,12 @@ export default function Navbar() {
                   onClick={() => setDropdownOpen(open => !open)}
                   className={styles.dropdownTrigger}
                 >
-                  <UserRound size={15} className={styles.dropdownIconUser} aria-hidden="true" />
+                  <AvatarImage
+                    key={avatarSrc}
+                    src={avatarSrc}
+                    className={styles.accountAvatar}
+                    fallback={<UserRound size={15} aria-hidden="true" />}
+                  />
                   <span className={styles.username}>{user.username}</span>
                   <ChevronDown size={13} className={styles.dropdownIconChevron} aria-hidden="true" />
                 </button>

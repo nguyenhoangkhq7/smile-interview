@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { usePracticePlanFilters } from '@/hooks/usePracticePlanFilters';
 import { PracticePlanCard } from './PracticePlanCard';
 import { practiceStatuses, type PracticePlan } from './practicePlans';
+import styles from './practice.module.css';
 
 const filters = [{ value: 'all', label: 'Tất cả' }, ...practiceStatuses] as const;
 
@@ -43,7 +44,7 @@ export function PracticePlanList({ plans }: PracticePlanListProps) {
   return (
     <section aria-label="Danh sách kế hoạch ôn tập" className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div role="group" aria-label="Lọc theo kết quả phỏng vấn" className="flex w-fit flex-wrap gap-1 rounded-2xl bg-(--practice-blue-strong) p-1 sm:rounded-full">
+        <div role="group" aria-label="Lọc theo kết quả phỏng vấn" className={cn(styles.segmentedControl, 'flex w-fit flex-wrap gap-1 rounded-2xl border p-1 sm:rounded-full')}>
           {filters.map(({ value, label }) => (
             <Button
               key={value}
@@ -52,10 +53,7 @@ export function PracticePlanList({ plans }: PracticePlanListProps) {
               size="sm"
               aria-pressed={status === value}
               onClick={() => setStatus(value)}
-              className={cn('h-8 rounded-full px-3 text-xs font-semibold sm:px-4',
-                status === value
-                  ? 'bg-card text-(--practice-primary) shadow-xs hover:bg-card hover:text-(--practice-primary) dark:hover:bg-card'
-                  : 'text-(--practice-muted) hover:bg-white/60 dark:hover:bg-card/60')}
+              className={cn(styles.segmentedOption, 'h-8 rounded-full px-3 text-xs text-(--practice-muted) sm:px-4')}
             >
               {label} ({counts[value]})
             </Button>
@@ -72,7 +70,7 @@ export function PracticePlanList({ plans }: PracticePlanListProps) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Tìm theo vị trí hoặc công ty..."
-            className="h-10 rounded-full border-slate-200/60 bg-card pr-4 pl-9 shadow-xs dark:border-input dark:bg-card dark:focus-visible:border-ring"
+            className="h-10 rounded-full pr-4 pl-9"
           />
         </div>
       </div>

@@ -7,8 +7,9 @@ import { DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { StudyTask, StudyTaskUpdate } from './studyPlan';
 
-export function TaskModalHeader({ task, disabled, onUpdate }: {
+export function TaskModalHeader({ task, skill, disabled, onUpdate }: {
   task: StudyTask;
+  skill?: string;
   disabled: boolean;
   onUpdate: (update: StudyTaskUpdate) => Promise<boolean>;
 }) {
@@ -78,6 +79,7 @@ export function TaskModalHeader({ task, disabled, onUpdate }: {
           {failed && <p role="alert" className="mt-1 text-xs text-destructive">Không lưu được tên đầu việc.</p>}
         </form>
       )}
+      {skill && <p className="px-1.5 text-xs wrap-anywhere text-muted-foreground">{skill}</p>}
     </div>
   );
 }

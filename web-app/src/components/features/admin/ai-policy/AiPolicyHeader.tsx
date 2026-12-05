@@ -38,7 +38,7 @@ export default function AiPolicyHeader({
           {isRefreshing ? 'Đang kiểm tra…' : 'Kiểm tra dịch vụ'}
         </button>
         <button type="button" onClick={onMeasure} disabled={disabled}
-          className={`${buttonClass} bg-primary text-primary-foreground hover:bg-primary/90`}>
+          className={`${buttonClass} bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed`}>
           <Gauge aria-hidden="true" className="size-3.5" />
           {isMeasuring ? 'Đang đo phản hồi…' : 'Đo phản hồi'}
         </button>

@@ -19,7 +19,7 @@ export default function SessionsFilterBar({ status, setStatus, search, setSearch
           const count = tab === 'all' ? total : counts?.[tab] ?? (counts ? 0 : undefined);
           return <button key={tab} type="button" aria-pressed={status === tab} onClick={() => setStatus(tab)}
             className={status === tab
-              ? 'inline-flex items-center gap-2 rounded-lg bg-[#ad2c00] px-3 py-2 text-xs font-semibold text-white'
+              ? 'inline-flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground'
               : 'inline-flex items-center gap-2 rounded-lg bg-[#f1f3ff] dark:bg-muted px-3 py-2 text-xs text-[#293041] dark:text-foreground hover:bg-[#e0e8ff] dark:hover:bg-secondary'}>
             {tab === 'all' ? 'Tất cả phiên' : statusLabels[tab]}
             <span className="font-mono tabular-nums">{count?.toLocaleString('vi-VN') ?? '—'}</span>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { BookOpen, Check, ChevronDown, Circle, CircleCheck, ListChecks, Plus, Target, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Circle, CircleCheck, Clock3, ListChecks, Plus, X } from 'lucide-react';
 import { formatProfileDate, skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import { useStudyTaskDrag } from './useStudyTaskDrag';
 import { StudyRecheckQueue, StudyRecheckSelection, type StudyQueue } from './StudyRecheckQueue';
 
 type BoardStage = StudyTaskStatus | 'READY';
+const stageIcons = { TODO: Circle, IN_PROGRESS: Circle, READY: Clock3, DONE: CircleCheck };
 const boardColumns: Record<StudyTrack, readonly { stage: BoardStage; label: string; movable: boolean }[]> = {
   'self-study': [
     { stage: 'TODO', label: 'Cần làm', movable: true },
@@ -75,14 +76,15 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
   const activities = task.checklist.filter(item => !isStudyCriterion(item));
   const completed = activities.filter(item => item.isCompleted).length;
   const criterion = task.checklist.find(isStudyCriterion);
-  const sourceAttempt = criterion?.sourceAttemptNumber ?? task.gapSourceAttemptNumber;
   const state = task.checklist.find(item => item.recheckState)?.recheckState;
+  const stateLabel = state && state !== 'STUDYING' ? recheckStateLabels[state] : null;
   const verifiedAt = state === 'VERIFIED' ? criterion?.completedAt : null;
   const selfStudy = isSelfStudyTask(task);
   const checklistLabel = `${completed}/${activities.length} mục checklist hoàn thành`;
 
   return (
     <div data-task-card-id={task.id}
+      data-selected={selectedTaskId === task.id || undefined}
       data-attention={attentionTaskIds?.has(task.id) ? 'true' : undefined}
       onDragOver={(event) => {
         if (!draggable || draggingId == null) return;
@@ -93,7 +95,7 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
       }}
       onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onDropOnTask(event, task, 'leave'); }}
       onDrop={draggable ? event => onDropOnTask(event, task) : undefined}
-      className={cn(styles.kanbanTaskCard, 'group/card relative rounded-lg border bg-card shadow-2xs', nestTargetId === task.id && styles.kanbanNestingTarget, nestingTaskId === task.id && styles.kanbanNestedArrival, selectedTaskId === task.id ? 'border-(--practice-primary)' : 'border-(--practice-blue-strong)')}>
+      className={cn(styles.kanbanTaskCard, 'group/card relative rounded-lg border shadow-2xs', nestTargetId === task.id && styles.kanbanNestingTarget, nestingTaskId === task.id && styles.kanbanNestedArrival)}>
       {task.status === 'DONE' ? (
         <CircleCheck size={16} className="pointer-events-none absolute top-3 right-3 text-(--practice-green)" aria-hidden="true" />
       ) : selfStudy ? (
@@ -143,21 +145,17 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
         }}
         className={cn(styles.kanbanCard, 'block w-full min-w-0 rounded-lg py-3 pr-10 pl-3 text-left select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--practice-primary)', draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', draggingId === task.id && 'opacity-45')}>
         <span title={task.title} className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{task.title}</span>
-        {(criterion || selfStudy) && <span className={cn('mt-1.5 inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium',
-          criterion ? 'bg-(--practice-orange) text-(--practice-primary)' : 'bg-muted text-muted-foreground')}>
-          {criterion ? <Target size={12} aria-hidden="true" /> : <BookOpen size={12} aria-hidden="true" />}
-          {criterion ? 'Ôn theo tiêu chí' : 'Tự học'}
+        {selfStudy && <span className="mt-1.5 inline-flex w-fit items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+          <BookOpen size={12} aria-hidden="true" /> Tự học
         </span>}
         {!criterion && !selfStudy && <span className="mt-1.5 block text-xs text-(--practice-muted)">Thẻ cũ chưa gắn tiêu chí</span>}
-        {(task.skillId || task.gapNeedsConfirmation || state || sourceAttempt) && (
+        {(task.skillId || task.gapNeedsConfirmation || stateLabel) && (
           <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
             {task.skillId && <span className="wrap-anywhere text-(--practice-muted)">{skillLabel(task.skillId)}</span>}
-            {sourceAttempt && <span className="rounded border px-1.5 py-0.5 text-(--practice-muted)">Nguồn · Lượt {sourceAttempt}</span>}
             {verifiedAt && <span className="text-(--practice-green)">Đạt ngày {formatProfileDate(verifiedAt)}</span>}
             {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded bg-(--practice-green-bg) px-1.5 py-0.5 text-[11px] font-medium text-(--practice-green)">Đã cải thiện</span>}
-            {state && <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-medium',
-              state === 'VERIFIED' ? 'bg-(--practice-green-bg) text-(--practice-green)' : 'bg-muted text-muted-foreground')}>
-              {recheckStateLabels[state]}
+            {stateLabel && <span className={cn(styles.recheckBadge, 'rounded px-1.5 py-0.5 text-xs font-medium')} data-recheck-state={state}>
+              {stateLabel}
             </span>}
           </span>
         )}
@@ -315,6 +313,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
       <p role="status" className="sr-only">{announcement}</p>
       {boardColumns[track].map(({ stage, label, movable }) => {
         const status = stage === 'READY' ? null : stage;
+        const StageIcon = stageIcons[stage];
         const columnTasks = tasks.filter(task => stageForTask(task, track) === stage && !nestedIds.has(task.id));
         const countNested = (task: StudyTask): number => 1 + (childrenById.get(task.id) ?? []).reduce((count, child) => count + countNested(child), 0);
         const visibleCardCount = columnTasks.reduce((count, task) => count + countNested(task), 0);
@@ -370,9 +369,9 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
                 finishDrag();
                 void onChangeParent(draggedTask, null, status);
               }}>
-              <h2 className="flex items-center gap-2 text-sm font-bold">
-                <span className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: status ? studyTaskTones[status].screenColor : 'var(--practice-primary)' }} aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-sm font-bold"
+                style={{ color: status ? studyTaskTones[status].screenColor : 'var(--tertiary)' }}>
+                <StageIcon size={15} className="shrink-0" aria-hidden="true" />
                 {label}
               </h2>
               <span className="text-xs font-medium tabular-nums text-(--practice-muted)">{visibleCardCount} thẻ</span>
@@ -419,7 +418,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
                   data-insert-before={isTarget && insertion?.status === status && insertion.beforeId === null || undefined} />
               </ul>
             ) : (
-              <p className="rounded-lg border border-dashed border-(--practice-blue-strong) px-2 py-4 text-center text-xs text-(--practice-muted)">
+              <p className="rounded-lg border border-dashed border-(--practice-lane-border) px-2 py-4 text-center text-xs text-(--practice-muted)">
                 {isSaving ? 'Đang chuyển…' : isTarget ? 'Thả vào đây' : hasActiveFilters ? 'Không có đầu việc phù hợp'
                   : stage === 'READY' ? 'Đánh dấu sẵn sàng trong thẻ sau khi ôn xong.'
                     : track === 'interview' && stage === 'DONE' ? 'Thẻ đạt sẽ xuất hiện ở đây.' : 'Chưa có đầu việc'}

@@ -183,7 +183,7 @@ export default function AuditLogsTable({
               {index > 0 && value - pages[index - 1] > 1 && <span aria-hidden="true" className="px-1">…</span>}
               <button type="button" aria-current={value === page ? 'page' : undefined}
                 aria-label={'Trang ' + value} onClick={() => onPage(value)}
-                className={value === page ? 'rounded bg-[#ad2c00] px-2.5 py-1 text-white' : 'rounded bg-[#e9edff] dark:bg-secondary px-2.5 py-1'}>
+                className={value === page ? 'rounded bg-accent px-2.5 py-1 font-semibold text-accent-foreground' : 'rounded bg-[#e9edff] dark:bg-secondary px-2.5 py-1'}>
                 {value}
               </button>
             </React.Fragment>

@@ -1,24 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { useProfileAvatar } from '@/hooks/useProfileAvatar';
 import { resolveAvatarUrl, userInitials } from '@/services/profileService';
 import type { User } from '@/store/authStore';
-
-function AvatarImage({ src, name }: { src: string | null; name: string }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full border border-brand-green/15 bg-brand-green-light text-lg font-semibold text-brand-green">
-      {src && !broken ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="Ảnh đại diện hiện tại" className="size-full object-cover"
-          referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-      ) : <span aria-hidden="true">{userInitials(name)}</span>}
-    </div>
-  );
-}
 
 interface ProfileAvatarProps {
   user: User;
@@ -34,7 +22,13 @@ export function ProfileAvatar({ user, onUserUpdated }: ProfileAvatarProps) {
     <div className="border-y bg-muted/30 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3.5">
-          <AvatarImage key={src ?? 'initials'} src={src} name={user.username} />
+          <AvatarImage
+            key={src}
+            src={src}
+            alt="Ảnh đại diện hiện tại"
+            className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full border border-brand-green/15 bg-brand-green-light text-lg font-semibold text-brand-green"
+            fallback={<span aria-hidden="true">{userInitials(user.username)}</span>}
+          />
           <div>
             <p className="text-sm font-medium">Ảnh đại diện</p>
             <p className="mt-1 text-xs text-muted-foreground">JPG, PNG, WebP hoặc GIF · Tối đa 2 MB</p>

@@ -170,7 +170,7 @@ export function ResultStudy({ data, studyHref, profileId, busy, error, onRetry }
         </div>
       )}
       <div className="flex flex-wrap gap-2 print:hidden">
-        <Link href={studyHref} className={cn(buttonVariants(), 'h-10 px-3', styles.primaryAction)}>
+        <Link href={studyHref} className={cn(buttonVariants(), 'h-10 px-3')}>
           <BookOpen aria-hidden="true" /> Mở kế hoạch ôn tập
         </Link>
         {profileId ? (

@@ -44,6 +44,7 @@ export function PracticeTaskInspector({
   const activities = task.checklist.filter(item => !isStudyCriterion(item));
   const managedCriterion = criteria.find(item => item.recheckState);
   const selfStudy = isSelfStudyTask(task);
+  const criterionSkill = task.gapSourceSkillId ?? task.skillId;
   const canCompleteSelfStudy = selfStudy && task.status !== 'DONE';
   const blockedReason = activities.some(item => !item.isCompleted) ? 'Hoàn thành các mục checklist trước.'
     : hasOpenSubtasks ? 'Hoàn thành các đầu việc con trước.' : undefined;
@@ -75,7 +76,8 @@ export function PracticeTaskInspector({
                 <DialogTitle className="truncate border-l pl-2 text-sm text-muted-foreground">{task.title}</DialogTitle>
               </div>
             ) : (
-              <TaskModalHeader task={task} disabled={disabled} onUpdate={onUpdate} />
+              <TaskModalHeader task={task} skill={!selfStudy && criterionSkill ? skillLabel(criterionSkill) : undefined}
+                disabled={disabled} onUpdate={onUpdate} />
             )}
             <DialogClose render={<Button ref={closeRef} type="button" variant="ghost" size="icon-lg" aria-label="Đóng chi tiết đầu việc"
               title="Đóng" className="text-muted-foreground" />}>
@@ -91,24 +93,18 @@ export function PracticeTaskInspector({
 
           <div hidden={practicing} className={practicing ? 'hidden' : 'flex min-h-0 flex-col overflow-clip'}>
             <div className="min-h-0 divide-y overflow-y-auto overscroll-contain px-4 sm:px-5">
-              <div className="space-y-2 py-2.5">
-                <label className="flex items-center gap-3">
-                  <span className="shrink-0 text-sm font-medium">Kỹ năng</span>
-                  <select value={task.skillId ?? ''} disabled={disabled || Boolean(managedCriterion)}
-                    onChange={(event) => void onUpdate({ skillId: event.target.value || null })}
-                    className="h-9 w-full min-w-0 max-w-56 rounded-lg border border-input bg-card px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60 md:text-sm">
-                    <option value="">Chưa gắn kỹ năng</option>
-                    {task.skillId && !skillIds.includes(task.skillId) && <option value={task.skillId}>{skillLabel(task.skillId)}</option>}
-                    {skillIds.map((id) => <option key={id} value={id}>{skillLabel(id)}</option>)}
-                  </select>
-                </label>
-                {task.gapNeedsConfirmation && (
-                  <p role="status" className="text-xs text-muted-foreground">Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện.</p>
-                )}
-              </div>
               {criteria.length > 0 && <div className="py-3.5">
                 <StudyTaskCriteria items={criteria} profileId={profileId} taskId={task.id} actions={criterionActions} disabled={disabled} />
               </div>}
+              {task.gapNeedsConfirmation && (
+                <p role="status" className="py-2.5 text-xs text-muted-foreground">Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện.</p>
+              )}
+              <section aria-label="Bài luyện" className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <h3 className="text-sm font-semibold">Bài luyện</h3>
+                <Button ref={launchRef} type="button" variant="outline" size="sm" onClick={() => showDrill(true)}>
+                  <BookOpen aria-hidden="true" /> Mở bài luyện
+                </Button>
+              </section>
               <div className="py-3.5">
                 <TaskNotesSection task={task} disabled={disabled} onUpdate={onUpdate} />
               </div>
@@ -118,12 +114,18 @@ export function PracticeTaskInspector({
               <div className="py-3.5">
                 <StudyTaskResources items={task.resources} actions={resources} disabled={disabled} />
               </div>
-              <section aria-label="Bài luyện" className="flex flex-wrap items-center justify-between gap-2 py-3.5">
-                <h3 className="text-sm font-semibold">Bài luyện</h3>
-                <Button ref={launchRef} type="button" variant="outline" size="sm" onClick={() => showDrill(true)}>
-                  <BookOpen aria-hidden="true" /> Mở bài luyện
-                </Button>
-              </section>
+              {selfStudy && (
+                <label className="flex items-center gap-3 py-3.5">
+                  <span className="shrink-0 text-sm font-medium">Kỹ năng</span>
+                  <select value={task.skillId ?? ''} disabled={disabled}
+                    onChange={(event) => void onUpdate({ skillId: event.target.value || null })}
+                    className="h-9 w-full min-w-0 max-w-56 rounded-lg border border-input bg-card px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60 md:text-sm">
+                    <option value="">Chưa gắn kỹ năng</option>
+                    {task.skillId && !skillIds.includes(task.skillId) && <option value={task.skillId}>{skillLabel(task.skillId)}</option>}
+                    {skillIds.map((id) => <option key={id} value={id}>{skillLabel(id)}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
             <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 sm:px-5">
               <DeleteStudyTaskDialog title={task.title} disabled={disabled} onConfirm={onDelete}

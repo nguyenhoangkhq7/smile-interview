@@ -534,14 +534,14 @@ export function PracticePlanBoard({ profile, initialPlan }: {
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight">Đầu việc</h2>
-            <div role="group" aria-label="Chế độ xem kế hoạch" className="flex w-fit items-center gap-0.5 rounded-lg border bg-card p-0.5">
+            <div role="group" aria-label="Chế độ xem kế hoạch" className={cn(styles.segmentedControl, 'flex w-fit items-center gap-0.5 rounded-lg border p-0.5')}>
               {planViews.map(({ value, label, Icon }) => (
                 <button
                   key={value}
                   type="button"
                   aria-pressed={view === value}
                   onClick={() => setView(value)}
-                  className={cn(toolbarButton, 'h-8 px-2.5', view === value && 'bg-muted text-foreground hover:bg-muted')}
+                  className={cn(toolbarButton, styles.segmentedOption, 'h-8 rounded-md px-2.5')}
                 >
                   <Icon size={15} aria-hidden="true" />
                   {label}
@@ -550,9 +550,9 @@ export function PracticePlanBoard({ profile, initialPlan }: {
             </div>
           </div>
           {!isMindMap && !profile.jdOnly && (
-            <TabsList aria-label="Luồng ôn luyện" className="group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start sm:w-fit">
+            <TabsList aria-label="Luồng ôn luyện" className={cn(styles.segmentedControl, 'group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start border sm:w-fit')}>
               {kanbanTracks.map(({ value, label }) => (
-                <TabsTrigger key={value} value={value} className="min-h-8 px-3 whitespace-normal sm:flex-none sm:whitespace-nowrap">{label}</TabsTrigger>
+                <TabsTrigger key={value} value={value} className={cn(styles.segmentedOption, 'min-h-8 px-3 whitespace-normal sm:flex-none sm:whitespace-nowrap')}>{label}</TabsTrigger>
               ))}
             </TabsList>
           )}

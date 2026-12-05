@@ -3,8 +3,13 @@
 import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowRight, FolderKanban } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 
+const actionSize = 'h-auto min-h-11 px-5 py-3 text-center whitespace-normal';
+const primaryAction = cn(buttonVariants(), actionSize, 'group px-6');
+const secondaryAction = cn(buttonVariants({ variant: 'secondary' }), actionSize);
 const subscribe = () => () => undefined;
 const browserSnapshot = () => true;
 const serverSnapshot = () => false;
@@ -28,14 +33,14 @@ export function HeroCtaButtons() {
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <Link
           href="/admin"
-          className="group inline-flex items-center justify-center gap-2 rounded-md bg-[#294b3c] px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#113426] hover:shadow-lg"
+          className={primaryAction}
         >
           Mở bảng điều khiển quản trị
           <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
         </Link>
         <a
           href="#quy-trinh"
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-[#f3ede2] dark:bg-secondary px-5 py-3.5 text-sm font-medium text-[#233b30] dark:text-foreground transition-colors hover:bg-[#e9e2d5] dark:hover:bg-muted"
+          className={secondaryAction}
         >
           Xem quy trình hệ thống <ArrowDown size={15} />
         </a>
@@ -47,7 +52,7 @@ export function HeroCtaButtons() {
     <div className="mt-8 flex flex-col gap-3 sm:flex-row">
       <Link
         href="/interview/new"
-        className="group inline-flex items-center justify-center gap-2 rounded-md bg-[#294b3c] px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#113426] hover:shadow-lg"
+        className={primaryAction}
       >
         {isAuthenticated ? 'Tạo hồ sơ ứng tuyển mới' : 'Bắt đầu phân tích CV & JD'}
         <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
@@ -55,7 +60,7 @@ export function HeroCtaButtons() {
       {isAuthenticated ? (
         <Link
           href="/applications"
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-[#f3ede2] dark:bg-secondary px-5 py-3.5 text-sm font-medium text-[#233b30] dark:text-foreground transition-colors hover:bg-[#e9e2d5] dark:hover:bg-muted"
+          className={secondaryAction}
         >
           <FolderKanban size={15} />
           Hồ sơ ứng tuyển của bạn
@@ -63,7 +68,7 @@ export function HeroCtaButtons() {
       ) : (
         <a
           href="#quy-trinh"
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-[#f3ede2] dark:bg-secondary px-5 py-3.5 text-sm font-medium text-[#233b30] dark:text-foreground transition-colors hover:bg-[#e9e2d5] dark:hover:bg-muted"
+          className={secondaryAction}
         >
           Khám phá quy trình 4 bước <ArrowDown size={15} />
         </a>
@@ -89,7 +94,7 @@ export function BottomCtaButtons() {
     <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
       <Link
         href={primaryHref}
-        className="group inline-flex items-center gap-2 rounded-md bg-[#fef9ee] px-6 py-3.5 text-sm font-semibold text-[#244533] transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-lg dark:bg-brand-green dark:text-background dark:hover:bg-brand-green/85"
+        className={primaryAction}
       >
         {primaryLabel}
         <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
@@ -97,7 +102,7 @@ export function BottomCtaButtons() {
       {!isAdmin && (
         <Link
           href={secondaryHref}
-          className="inline-flex items-center gap-2 rounded-md border border-white/25 px-5 py-3.5 text-sm font-medium text-white/90 transition-colors hover:bg-white/10 dark:border-foreground/20 dark:text-foreground dark:hover:bg-foreground/10"
+          className={cn(buttonVariants({ variant: 'outline' }), actionSize)}
         >
           {secondaryLabel}
         </Link>

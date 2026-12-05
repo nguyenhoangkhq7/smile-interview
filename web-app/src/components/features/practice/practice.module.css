@@ -3,9 +3,9 @@
 .taskDialog {
   --practice-ink: light-dark(#141c24, var(--foreground));
   --practice-muted: light-dark(#526071, var(--muted-foreground));
-  --practice-primary: light-dark(#b02700, var(--primary));
-  --practice-primary-hover: light-dark(#8a1d00, var(--brand-orange-hover));
-  --practice-orange: light-dark(#ffdad2, var(--accent));
+  --practice-primary: var(--primary);
+  --practice-primary-hover: var(--primary-hover);
+  --practice-orange: var(--tertiary-container);
   --practice-pale: light-dark(#edf4ff, var(--secondary));
   --practice-blue: light-dark(#e5edf9, var(--muted));
   --practice-blue-strong: light-dark(#dbe3ef, var(--border));
@@ -16,12 +16,49 @@
 }
 
 .surface {
+  --practice-lane: light-dark(#e6eeea, #18211d);
+  --practice-lane-border: light-dark(#bbcfc4, #42544b);
+  --practice-card: light-dark(#ffffff, #34453c);
+  --practice-card-border: light-dark(#71867a, #81998b);
   --practice-map-grid: light-dark(#d8c9c6, var(--border));
   --practice-map-weak-line: light-dark(#d53e15, var(--brand-orange));
   --practice-map-verify: light-dark(#92400e, #f9cc86);
   --practice-map-verify-line: light-dark(#e68b0a, #f9cc86);
-  background: light-dark(#f4f7fd, var(--background));
+  background: light-dark(#f2f5f3, #111715);
   color: var(--practice-ink);
+}
+
+.planCard,
+.kanbanTaskCard {
+  background: var(--practice-card);
+  border-color: var(--practice-card-border);
+}
+
+.segmentedControl {
+  background: var(--practice-lane);
+  border-color: var(--practice-lane-border);
+}
+
+.segmentedOption:is([aria-pressed='true'], [aria-selected='true']) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px var(--practice-primary);
+}
+
+.recheckBadge {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.recheckBadge[data-recheck-state='READY'] {
+  background: var(--tertiary-container);
+  color: var(--tertiary-container-foreground);
+}
+
+.recheckBadge[data-recheck-state='VERIFIED'] {
+  background: var(--practice-green-bg);
+  color: var(--practice-green);
 }
 
 .planDetail {
@@ -140,9 +177,13 @@
 }
 
 .kanbanColumn {
-  border-color: var(--practice-blue-strong);
-  background: light-dark(#edf1f7, var(--secondary));
+  border-color: var(--practice-lane-border);
+  background: var(--practice-lane);
   transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.kanbanTaskCard[data-selected] {
+  border-color: var(--practice-primary);
 }
 
 .kanbanColumn[data-drop-active] {

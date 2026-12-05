@@ -105,7 +105,7 @@ export default function AdminInterviewDetail({ detail, onRefresh }: { detail: In
         {stages.map(([id, label]) => (
           <button type="button" key={id} aria-pressed={stage === id} onClick={() => setStage(id)}
             className={stage === id
-              ? 'rounded-xl bg-[#ad2c00] px-4 py-3 text-left text-sm font-semibold text-white'
+              ? 'rounded-xl bg-accent px-4 py-3 text-left text-sm font-semibold text-accent-foreground'
               : 'rounded-xl bg-white px-4 py-3 text-left text-sm font-semibold text-[#186392] shadow-xs hover:bg-[#edf0ff]'}>
             {label}
           </button>

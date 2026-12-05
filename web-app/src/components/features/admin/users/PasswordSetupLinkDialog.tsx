@@ -28,7 +28,7 @@ export default function PasswordSetupLinkDialog({ link, onClose }: { link: Passw
           readOnly value={url.href} onFocus={event => event.currentTarget.select()} />
         <div className="mt-4 flex justify-end gap-3 text-sm">
           <button type="button" onClick={onClose}>Đóng</button>
-          <button type="button" onClick={() => void copy()} className="rounded-lg bg-[#ad2c00] px-4 py-2 text-white">
+          <button type="button" onClick={() => void copy()} className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed">
             Sao chép liên kết
           </button>
         </div>

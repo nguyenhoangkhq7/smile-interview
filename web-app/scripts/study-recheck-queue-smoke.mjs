@@ -179,12 +179,20 @@ try {
   await page.goto(`${base}/practice/${profileId}?task=1`);
   const inspector = '[data-task-inspector]';
   const criterion = `${inspector} section[aria-label="Tiêu chí cần đạt"]`;
+  const practiceLaunch = `${inspector} section[aria-label="Bài luyện"]`;
   const checklist = `${inspector} section[aria-label="Checklist"]`;
   const markReady = `${inspector} footer button::-p-text(Đã ôn, sẵn sàng kiểm chứng)`;
   await page.waitForSelector(criterion);
   assert.equal(await page.$eval(interviewTab, tab => tab.getAttribute('aria-selected')), 'true');
-  assert.ok(await page.$(boardCard('Cần ôn', 1)));
+  const interviewCard = await page.$eval(boardCard('Cần ôn', 1), card => card.textContent);
+  assert.match(interviewCard, /Đọc kế hoạch.*SQL/s);
+  assert.doesNotMatch(interviewCard, /Ôn theo tiêu chí|Cần ôn|Nguồn · Lượt/);
   assert.match(await page.$eval(criterion, section => section.textContent), /Tiêu chí Đọc kế hoạch.*Nguồn · Lượt 8/s);
+  assert.match(await page.$eval(`${inspector} header`, header => header.textContent), /Đọc kế hoạch.*SQL/s);
+  assert.equal(await page.$(`${inspector} select`), null);
+  const sectionOrder = await page.$eval(inspector, element => Array.from(element.querySelectorAll('section[aria-label]'),
+    section => section.getAttribute('aria-label')));
+  assert.deepEqual(sectionOrder.slice(0, 3), ['Tiêu chí cần đạt', 'Bài luyện', 'Checklist']);
   assert.equal(await page.$eval(`${checklist} [role="progressbar"]`, bar => bar.getAttribute('aria-valuetext')), '0/1 mục hoàn thành');
   assert.equal(await page.$$eval(`${checklist} input[type="checkbox"]`, inputs => inputs.length), 1);
   assert.equal(await page.$eval(markReady, button => button.disabled), true);
@@ -193,9 +201,9 @@ try {
     const bounds = button.getBoundingClientRect();
     return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
   }), true);
-  await page.locator(`${inspector} section[aria-label="Bài luyện"] button::-p-text(Mở bài luyện)`).click();
-  await page.waitForSelector(`${inspector} section[aria-label="Bài luyện"] button::-p-text(Bắt đầu bài luyện)`, { visible: true });
-  assert.match(await page.$eval(`${inspector} section[aria-label="Bài luyện"]`, el => el.innerText), /Đọc kế hoạch thực thi/);
+  await page.locator(`${practiceLaunch} button::-p-text(Mở bài luyện)`).click();
+  await page.waitForSelector(`${practiceLaunch} button::-p-text(Bắt đầu bài luyện)`, { visible: true });
+  assert.match(await page.$eval(practiceLaunch, el => el.innerText), /Đọc kế hoạch thực thi/);
   await clickText('Về đầu việc');
   assert.equal(attempts.length, 0);
   await page.locator(`${inspector} footer button::-p-text(Bắt đầu ôn)`).click();
@@ -205,7 +213,7 @@ try {
   await page.waitForSelector(`${inspector} footer button::-p-text(Phỏng vấn kiểm chứng)`, { visible: true });
   await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
   await page.setViewport({ width: 1365, height: 900 });
-  assert.match(await page.$eval(boardCard('Chờ kiểm chứng', 1), card => card.textContent), /Ôn theo tiêu chí.*Chờ kiểm chứng/s);
+  assert.match(await page.$eval(boardCard('Chờ kiểm chứng', 1), card => card.textContent), /Chờ kiểm chứng/);
   assert.equal(await page.$eval(`${boardCard('Chờ kiểm chứng', 1)} button[aria-label="Đọc kế hoạch"]`, card => card.draggable), false);
   assert.equal(await page.$(boardCard('Đã kiểm chứng đạt', 1)), null);
   assert.equal(await page.$(`${board} [data-task-card-id="3"]`), null);
@@ -231,6 +239,7 @@ try {
   assert.match(await page.$eval(boardCard('Cần làm', 3), card => card.textContent), /Tự học/);
   assert.equal(await page.$('section[aria-label="Hàng đợi kiểm chứng"]'), null);
   await page.locator('[aria-label="Tóm tắt tài liệu"]').click();
+  assert.equal(await page.$eval(`${inspector} select`, select => select.disabled), false);
   await page.locator(`${inspector} footer button::-p-text(Đánh dấu hoàn thành)`).click();
   await page.waitForSelector(boardCard('Đã hoàn thành', 3));
   assert.equal(await page.$(criterion), null);

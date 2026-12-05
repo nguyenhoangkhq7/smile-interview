@@ -11,6 +11,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { PracticePlan } from './practicePlans';
 import { formatStudyPercent } from './studyPlan';
+import styles from './practice.module.css';
 
 interface PlanHeadingProps {
   plan: PracticePlan;
@@ -19,12 +20,12 @@ interface PlanHeadingProps {
 function PlanHeading({ plan }: PlanHeadingProps) {
   return (
     <div className="flex min-w-0 items-start gap-3">
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-(--practice-orange) text-(--practice-primary)">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground">
         <BriefcaseBusiness size={21} aria-hidden="true" />
       </span>
       <div className="min-w-0">
         <h2 className="text-base font-bold leading-snug [overflow-wrap:anywhere]">{plan.title}</h2>
-        <p className={cn('mt-1 flex items-center gap-1 text-xs text-(--practice-muted)', !plan.company && 'italic')}>
+        <p className={cn('mt-1 flex items-center gap-1 text-sm wrap-anywhere', plan.company ? 'font-semibold text-foreground' : 'text-(--practice-muted) italic')}>
           <Building2 size={13} className="shrink-0" aria-hidden="true" />
           {plan.company ?? 'Chưa thêm công ty'}
         </p>
@@ -52,14 +53,14 @@ export interface PracticePlanCardProps {
 
 export function PracticePlanCard({ plan }: PracticePlanCardProps) {
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-100 dark:border-border bg-card p-5 shadow-xs sm:p-6">
+    <article className={cn(styles.planCard, 'flex min-w-0 flex-col gap-4 rounded-2xl border p-5 shadow-xs sm:p-6')}>
       <PlanHeading plan={plan} />
       <PlanSkills plan={plan} />
       <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-(--practice-muted)">
         <span>Tiến độ ôn tập</span>
-        <span>{plan.progress?.percent != null
-          ? `${formatStudyPercent(plan.progress.percent)} · ${plan.progress.done}/${plan.progress.total} đầu việc`
-          : { loading: 'Đang tải…', ready: 'Chưa theo dõi', error: 'Chưa tải được' }[plan.progressStatus]}</span>
+        {plan.progress?.percent != null
+          ? <span className="font-semibold text-foreground tabular-nums">{formatStudyPercent(plan.progress.percent)} · {plan.progress.done}/{plan.progress.total} đầu việc</span>
+          : <span>{{ loading: 'Đang tải…', ready: 'Chưa theo dõi', error: 'Chưa tải được' }[plan.progressStatus]}</span>}
       </p>
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-2">
         <span className="flex items-center gap-1.5 text-xs text-(--practice-muted)">
@@ -68,8 +69,8 @@ export function PracticePlanCard({ plan }: PracticePlanCardProps) {
         </span>
         <Link
           href={`/practice/${plan.id}`}
-          aria-label={`Mở kế hoạch ôn tập: ${plan.title}`}
-          className={cn(buttonVariants(), 'h-9 rounded-full bg-(--practice-primary) px-4 font-semibold hover:bg-(--practice-primary-hover)')}
+          aria-label={`Mở kế hoạch ôn tập: ${plan.title}${plan.company ? ` · ${plan.company}` : ''}`}
+          className={cn(buttonVariants({ variant: 'outline' }), 'h-9 rounded-full border-primary bg-transparent px-4 font-semibold text-primary hover:bg-accent hover:text-accent-foreground')}
         >
           Mở kế hoạch ôn tập <ArrowRight size={16} aria-hidden="true" />
         </Link>

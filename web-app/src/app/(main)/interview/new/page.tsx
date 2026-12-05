@@ -254,10 +254,7 @@ export default function NewInterviewPage() {
                 <Button variant="outline" onClick={handleReset}>
                   Tải lại tài liệu khác
                 </Button>
-                <Button
-                  onClick={() => handleRunAssessment(false)}
-                  className="bg-brand-orange text-primary-foreground hover:bg-brand-orange-hover"
-                >
+                <Button variant="tertiary" onClick={() => handleRunAssessment(false)}>
                   Phân tích kỹ năng
                 </Button>
               </div>
