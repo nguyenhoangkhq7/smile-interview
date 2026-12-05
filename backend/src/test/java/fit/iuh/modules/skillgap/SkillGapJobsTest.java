@@ -104,7 +104,6 @@ class SkillGapJobsTest {
 
     @Test void hrHistoryKeepsSeparateRunsAndScopesResultsToTheirProfile() throws Exception {
         prepare();
-        db.update("UPDATE application_profiles SET status = 'ACTIVE' WHERE id = ?", profile);
         var firstId = jobs.submit(profile, owner, false).job().job_id();
         var first = jobs.claim(60);
         var extraction = json.readTree("""
@@ -138,7 +137,6 @@ class SkillGapJobsTest {
 
     @Test void hrQuestionHistoryKeepsEarlierSessionsAndReturnsOnlyTheirQuestions() {
         prepare();
-        db.update("UPDATE application_profiles SET status = 'ACTIVE' WHERE id = ?", profile);
         UUID earlier = UUID.randomUUID();
         UUID later = UUID.randomUUID();
         db.update("""
