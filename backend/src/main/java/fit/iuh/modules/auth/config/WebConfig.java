@@ -18,8 +18,8 @@ public class WebConfig implements WebMvcConfigurer {
         Path uploadDir = Paths.get("uploads");
         String uploadPath = uploadDir.toFile().getAbsolutePath();
 
-        registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:" + uploadPath + "/");
+        registry.addResourceHandler("/uploads/avatars/**")
+                .addResourceLocations("file:" + uploadPath + "/avatars/");
 
         registry.addResourceHandler("/api/auth/avatars/**")
                 .addResourceLocations("file:" + uploadPath + "/avatars/");

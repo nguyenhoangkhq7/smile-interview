@@ -1,9 +1,9 @@
-export type AdminUserRole = 'USER' | 'ADMIN' | 'CANDIDATE';
+export type AdminUserRole = 'USER' | 'ADMIN' | 'CANDIDATE' | 'HR';
 export type AdminUserStatus = 'ACTIVE' | 'LOCKED';
 
 export interface UserCatalogFilter {
   search: string;
-  role: Exclude<AdminUserRole, 'ADMIN'> | '';
+  role: AdminUserRole | '';
   status: AdminUserStatus | '';
 }
 

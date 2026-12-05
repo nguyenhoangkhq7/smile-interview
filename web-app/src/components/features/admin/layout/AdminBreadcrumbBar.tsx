@@ -1,25 +1,29 @@
 'use client';
 
-import React from 'react';
 import { ChevronRight, Menu } from 'lucide-react';
 import { AdminSectionKey } from '../types';
 
 interface AdminBreadcrumbBarProps {
   activeSection: AdminSectionKey;
+  onNavigateHome?: () => void;
   onOpenMobileSidebar: () => void;
 }
 
 const SECTION_BREADCRUMB_TITLES: Record<AdminSectionKey, string> = {
   'tong-quan': 'Tổng quan hệ thống',
+  'bao-cao-thong-ke': 'Báo cáo & Thống kê',
   'nguoi-dung': 'Quản lý người dùng',
   'phien-phong-van': 'Giám sát phiên phỏng vấn',
   'hang-doi-va-luu-tru': 'Hàng đợi & Lưu trữ',
   'ai-va-chinh-sach': 'AI & Chính sách',
+  'ket-qua-hr': 'Kết quả hiệu chỉnh từ HR',
   'nhat-ky-quan-tri': 'Nhật ký quản trị',
+  'quan-ly-luyen-ngay': 'Quản lý Luyện ngay',
 };
 
 export default function AdminBreadcrumbBar({
   activeSection,
+  onNavigateHome,
   onOpenMobileSidebar,
 }: AdminBreadcrumbBarProps) {
   const currentBreadcrumbTitle =
@@ -41,7 +45,17 @@ export default function AdminBreadcrumbBar({
           aria-label="Breadcrumb"
           className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-[#5c4039] dark:text-muted-foreground"
         >
-          <span>Bảng điều phối Admin</span>
+          {onNavigateHome && activeSection !== 'tong-quan' ? (
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="transition-colors hover:text-[#141b2c] dark:hover:text-foreground cursor-pointer"
+            >
+              Bảng điều phối Admin
+            </button>
+          ) : (
+            <span>Bảng điều phối Admin</span>
+          )}
           <ChevronRight className="size-3.5 text-[#907067] dark:text-muted-foreground" />
           <span className="font-semibold text-[#141b2c] dark:text-foreground">{currentBreadcrumbTitle}</span>
         </nav>

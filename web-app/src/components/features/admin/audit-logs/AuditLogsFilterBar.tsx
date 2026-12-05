@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
 import { Calendar, ChevronDown, FilterX, Search } from 'lucide-react';
 import { getTodayAuditDate } from '@/services/adminAudit';
+import { auditActionLabel } from './auditDisplay';
 import {
   auditActions,
   type AuditActionType,
@@ -174,7 +174,7 @@ export default function AuditLogsFilterBar({
             <option value="">Tất cả hành động</option>
             {auditActions.map((action) => (
               <option key={action} value={action}>
-                {action}
+                {auditActionLabel(action)}
               </option>
             ))}
           </select>

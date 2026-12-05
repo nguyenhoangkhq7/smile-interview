@@ -28,6 +28,7 @@ public class ProfileRubricSyncService {
     private final ProfileEligibilityConditionRepository eligibilityConditions;
     private final ProfileSkillRepository skills;
     private final ProfileSkillTaskRepository skillTasks;
+    private final ProfileSkillTaskCvFindingRepository taskCvFindings;
     private final ProfileEvidenceTextRepository evidenceTexts;
 
     @Transactional
@@ -234,12 +235,24 @@ public class ProfileRubricSyncService {
 
         Map<UUID, List<String>> taskSpansByTask = new HashMap<>();
         Map<UUID, List<String>> taskOutcomesByTask = new HashMap<>();
+        Map<UUID, List<String>> taskVerificationsByTask = new HashMap<>();
+        Map<UUID, List<ProfileSkillTaskCvFinding>> taskFindingsByTask = new HashMap<>();
         if (!taskIds.isEmpty()) {
             for (ProfileEvidenceText item :
                     evidenceTexts.findBySkillTaskIdInOrderBySkillTaskIdAscKindAscSortOrderAscIdAsc(taskIds)) {
-                var byTask = item.getKind() == ProfileEvidenceText.Kind.TASK_EVIDENCE
-                        ? taskSpansByTask : taskOutcomesByTask;
-                byTask.computeIfAbsent(item.getSkillTaskId(), ignored -> new ArrayList<>()).add(item.getContent());
+                var byTask = switch (item.getKind()) {
+                    case TASK_EVIDENCE -> taskSpansByTask;
+                    case TASK_OUTCOME -> taskOutcomesByTask;
+                    case TASK_VERIFY -> taskVerificationsByTask;
+                    default -> null;
+                };
+                if (byTask != null) {
+                    byTask.computeIfAbsent(item.getSkillTaskId(), ignored -> new ArrayList<>()).add(item.getContent());
+                }
+            }
+            for (ProfileSkillTaskCvFinding finding :
+                    taskCvFindings.findBySkillTaskIdInOrderBySkillTaskIdAscSortOrderAscIdAsc(taskIds)) {
+                taskFindingsByTask.computeIfAbsent(finding.getSkillTaskId(), ignored -> new ArrayList<>()).add(finding);
             }
         }
 
@@ -314,8 +327,25 @@ public class ProfileRubricSyncService {
                 if (task.getSourceStart() != null) {
                     taskNode.put("source_start", task.getSourceStart());
                 }
-                if (task.getCvReview() != null) {
-                    taskNode.set("cv_review", task.getCvReview());
+                if (task.getCvReviewStatus() != null) {
+                    ObjectNode reviewNode = JsonNodeFactory.instance.objectNode();
+                    reviewNode.put("status", task.getCvReviewStatus().name());
+                    ArrayNode findingsArray = JsonNodeFactory.instance.arrayNode();
+                    for (ProfileSkillTaskCvFinding finding :
+                            taskFindingsByTask.getOrDefault(task.getId(), List.of())) {
+                        ObjectNode findingNode = JsonNodeFactory.instance.objectNode();
+                        findingNode.put("kind", finding.getFindingKind().name());
+                        findingNode.put("statement", finding.getStatement());
+                        findingNode.put("cv_quote", finding.getCvQuote());
+                        findingsArray.add(findingNode);
+                    }
+                    reviewNode.set("evidence", findingsArray);
+                    ArrayNode verifyArray = JsonNodeFactory.instance.arrayNode();
+                    for (String verifyItem : taskVerificationsByTask.getOrDefault(task.getId(), List.of())) {
+                        verifyArray.add(verifyItem);
+                    }
+                    reviewNode.set("needs_verification", verifyArray);
+                    taskNode.set("cv_review", reviewNode);
                 }
                 tasksArray.add(taskNode);
             }
@@ -467,6 +497,7 @@ public class ProfileRubricSyncService {
         List<ProfileEvidenceText> stubCvSkillEvidences = new ArrayList<>();
         List<ProfileEvidenceText> evidenceEntities = new ArrayList<>();
         List<ProfileSkillTask> taskEntities = new ArrayList<>();
+        List<ProfileSkillTaskCvFinding> taskFindingEntities = new ArrayList<>();
         List<ProfileEvidenceText> taskTextEntities = new ArrayList<>();
         int nextCvSortOrder = cvSkillsByCode.size();
 
@@ -557,6 +588,11 @@ public class ProfileRubricSyncService {
                         ? taskNode.path("source_start").asInt()
                         : null;
 
+                JsonNode reviewNode = taskNode.path("cv_review");
+                TaskCvReviewStatus reviewStatus = reviewNode.isObject()
+                        ? TaskCvReviewStatus.parseOrDefault(reviewNode.path("status").asText(null))
+                        : null;
+
                 taskEntities.add(ProfileSkillTask.builder()
                         .id(taskId)
                         .profileSkillId(entity.getId())
@@ -565,9 +601,39 @@ public class ProfileRubricSyncService {
                         .requirementKind(reqKind)
                         .levelBasis(levelBasis)
                         .sourceStart(sourceStart)
-                        .cvReview(taskNode.path("cv_review").isObject() ? taskNode.get("cv_review") : null)
+                        .cvReviewStatus(reviewStatus)
                         .sortOrder(taskIdx++)
                         .build());
+
+                if (reviewNode.isObject()) {
+                    int findingIdx = 0;
+                    for (JsonNode finding : reviewNode.path("evidence")) {
+                        if (!finding.isObject()) continue;
+                        String statement = finding.path("statement").asText("").strip();
+                        String cvQuote = finding.path("cv_quote").asText("").strip();
+                        if (statement.isEmpty() || cvQuote.isEmpty()) continue;
+                        taskFindingEntities.add(ProfileSkillTaskCvFinding.builder()
+                                .id(UUID.randomUUID())
+                                .skillTaskId(taskId)
+                                .findingKind(TaskCvFindingKind.parseOrDefault(finding.path("kind").asText(null)))
+                                .statement(statement)
+                                .cvQuote(cvQuote)
+                                .sortOrder(findingIdx++)
+                                .build());
+                    }
+                    int verifyIdx = 0;
+                    for (JsonNode verify : reviewNode.path("needs_verification")) {
+                        if (verify.isTextual() && !verify.asText().isBlank()) {
+                            taskTextEntities.add(ProfileEvidenceText.builder()
+                                    .id(UUID.randomUUID())
+                                    .skillTaskId(taskId)
+                                    .kind(ProfileEvidenceText.Kind.TASK_VERIFY)
+                                    .content(verify.asText().strip())
+                                    .sortOrder(verifyIdx++)
+                                    .build());
+                        }
+                    }
+                }
 
                 int spanIdx = 0;
                 for (JsonNode span : taskNode.path("evidence_spans")) {
@@ -610,6 +676,9 @@ public class ProfileRubricSyncService {
         }
         if (!taskEntities.isEmpty()) {
             skillTasks.saveAllAndFlush(taskEntities);
+        }
+        if (!taskFindingEntities.isEmpty()) {
+            taskCvFindings.saveAllAndFlush(taskFindingEntities);
         }
         if (!taskTextEntities.isEmpty()) {
             evidenceTexts.saveAllAndFlush(taskTextEntities);

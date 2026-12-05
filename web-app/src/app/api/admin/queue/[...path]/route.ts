@@ -10,7 +10,8 @@ async function forward(request: NextRequest, { params }: Context) {
   const method = request.method;
   if (collection === 'jobs' && (
     (method === 'GET' && (path.length === 1 || (path.length === 2 && uuid.test(id))))
-    || (method === 'POST' && path.length === 3 && uuid.test(id) && ['prioritize', 'release'].includes(action))
+    || (method === 'POST' && path.length === 2 && id === 'retry-failed')
+    || (method === 'POST' && path.length === 3 && uuid.test(id) && ['prioritize', 'release', 'retry'].includes(action))
   )) {
     return proxyBackend(request, '/api/v1/admin/queue/' + path.join('/'));
   }

@@ -152,7 +152,7 @@ export default function Navbar() {
                     </div>
 
                     {/* User-only Menu Options */}
-                    {!isAdmin && (
+                    {!isAdmin && !isHr && (
                       <>
                         <div>
                           {accountLinks.map(({ href, label, icon: Icon }) => (

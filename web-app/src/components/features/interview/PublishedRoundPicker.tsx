@@ -38,6 +38,9 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
     return () => request.abort();
   }, [attempt]);
 
+  const builtinIds = new Set(INTERVIEW_PRESETS.map(p => p.id));
+  const customRows = (rows ?? []).filter(row => row.custom || !builtinIds.has(row.preset));
+
   return <div className="space-y-2">
     <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
       <SlidersHorizontal size={13} aria-hidden="true" />Chọn nhanh mẫu vòng phỏng vấn
@@ -56,6 +59,25 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
           className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50',
             active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
           <span className="block font-semibold">{preset.label}</span>
+          <span className="block text-xs text-muted-foreground">
+            {target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · {target.duration_seconds / 60} phút · {target.max_questions} câu
+          </span>
+          {issue && <span className="block text-destructive">{issue}</span>}
+        </button>;
+      })}
+      {customRows.map(published => {
+        const target = published.config;
+        const issue = limits ? roundError(target, limits) : '';
+        const active = matches(config, target, true);
+        return <button key={published.preset} type="button" aria-pressed={active}
+          disabled={busy || !!issue || !limits}
+          onClick={() => apply(target)}
+          className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50',
+            active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
+          <span className="flex items-center gap-1.5 font-semibold">
+            <span>{published.label || published.preset}</span>
+            <span className="rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">HR</span>
+          </span>
           <span className="block text-xs text-muted-foreground">
             {target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · {target.duration_seconds / 60} phút · {target.max_questions} câu
           </span>

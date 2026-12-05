@@ -1,4 +1,16 @@
-import type { AiConfiguration, AiCredentials, AiModels } from '@/services/adminAiPolicy';
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Check, Copy, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import type {
+  AiConfiguration,
+  AiCredentials,
+  AiModels,
+  ApiKeyField,
+  RevealKeyResponse,
+} from '@/services/adminAiPolicy';
+import themeStyles from '../layout/admin-theme.module.css';
+import ApiKeyPasskeyModal from './ApiKeyPasskeyModal';
 
 const HEYGEN_VOICES = new Set([
   'nadine', 'tabitha', 'bram', 'gareth', 'noelle',
@@ -78,11 +90,72 @@ interface Props {
   onCredentials: (value: AiCredentials) => void;
 }
 
+interface RevealedEntry {
+  source: RevealKeyResponse['source'];
+  value: string | null;
+  expiresAt: number;
+}
+
+const REVEAL_TTL_MS = 60_000;
+
 export default function AiModelsForm({ settings, models, credentials, onModels, onCredentials }: Props) {
   const providerKeys = [
     ['OpenRouter', 'openRouterKey', 'resetOpenRouterKey', settings.openRouterConfigured, settings.openRouterOverridden],
     ['Simli', 'simliKey', 'resetSimliKey', settings.simliConfigured, settings.simliOverridden],
   ] as const;
+
+  const [modalTarget, setModalTarget] = useState<{ field: ApiKeyField; provider: string } | null>(null);
+  const [revealed, setRevealed] = useState<Partial<Record<ApiKeyField, RevealedEntry>>>({});
+  const [now, setNow] = useState<number>(() => Date.now());
+  const [copiedField, setCopiedField] = useState<ApiKeyField | null>(null);
+
+  const hasRevealed = Boolean(revealed.openRouterKey || revealed.simliKey);
+
+  useEffect(() => {
+    setRevealed({});
+    setCopiedField(null);
+  }, [settings.revision]);
+
+  useEffect(() => {
+    if (!hasRevealed) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      setRevealed((prev) => {
+        let changed = false;
+        const next: Partial<Record<ApiKeyField, RevealedEntry>> = { ...prev };
+        for (const field of ['openRouterKey', 'simliKey'] as const) {
+          if (next[field] && next[field]!.expiresAt <= current) {
+            delete next[field];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasRevealed]);
+
+  function hideKey(field: ApiKeyField) {
+    setRevealed((prev) => {
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    if (copiedField === field) setCopiedField(null);
+  }
+
+  async function copyValue(field: ApiKeyField, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      window.setTimeout(() => {
+        setCopiedField((cur) => (cur === field ? null : cur));
+      }, 2000);
+    } catch {
+      // Clipboard blocked in non-secure context; user can still select text manually.
+    }
+  }
 
   const normalizedTts = normalizeModelId(models.ttsModel);
   const isGoogleTts = normalizedTts.startsWith('google/');
@@ -177,22 +250,138 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
         </label>
       </div>
       <div className="grid gap-3 border-t border-[#eef0ff] pt-4 md:grid-cols-2">
-        {providerKeys.map(([provider, field, reset, configured, overridden]) => (
-          <div key={field} className="space-y-2 border border-[#eef0ff] p-3">
-            <label className="block space-y-1 text-sm font-medium">
-              <span>API key {provider} · {overridden ? 'Đã lưu từ admin' : configured ? 'Đã cấu hình khi triển khai' : 'Chưa cấu hình'}</span>
-              <input type="password" autoComplete="new-password" className={input} maxLength={512}
-                placeholder="Để trống để giữ key hiện tại" value={credentials[field]} disabled={credentials[reset]}
-                onChange={(event) => onCredentials({ ...credentials, [field]: event.target.value })} />
-            </label>
-            {overridden && <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={credentials[reset]}
-                onChange={(event) => onCredentials({ ...credentials, [reset]: event.target.checked, [field]: '' })} />
-              Dùng lại API key từ môi trường
-            </label>}
-          </div>
-        ))}
+        {providerKeys.map(([provider, field, reset, configured, overridden]) => {
+          const entry = revealed[field];
+          const isRevealed = Boolean(entry);
+          const secondsLeft = entry ? Math.max(0, Math.ceil((entry.expiresAt - now) / 1000)) : 0;
+          const draftValue = credentials[field];
+          return (
+            <div key={field} className="space-y-2.5 rounded-xl border border-[#eef0ff] p-3.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={`api-key-${field}`} className="text-sm font-medium">
+                    API key {provider} · {overridden ? 'Đã lưu từ admin' : configured ? 'Đã cấu hình khi triển khai' : 'Chưa cấu hình'}
+                  </label>
+                  {isRevealed && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#daf8e0] dark:bg-emerald-950 px-2 py-0.5 text-[11px] font-semibold text-[#006b2f] dark:text-emerald-300 tabular-nums">
+                      <ShieldCheck className="size-3" aria-hidden="true" />
+                      Tự ẩn sau {secondsLeft}s
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <input
+                    id={`api-key-${field}`}
+                    type={isRevealed ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    className={`${input} ${themeStyles.noNativeReveal} pr-10`}
+                    maxLength={512}
+                    placeholder="Để trống để giữ key hiện tại"
+                    value={draftValue}
+                    disabled={credentials[reset]}
+                    onChange={(event) => onCredentials({ ...credentials, [field]: event.target.value })}
+                  />
+                  <button
+                    type="button"
+                    disabled={credentials[reset]}
+                    aria-label={isRevealed ? `Ẩn API key ${provider}` : `Xem API key ${provider} (yêu cầu passkey)`}
+                    title={isRevealed ? 'Ẩn key' : 'Xem key (yêu cầu passkey)'}
+                    onClick={() => {
+                      if (isRevealed) {
+                        hideKey(field);
+                      } else {
+                        setModalTarget({ field, provider });
+                      }
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#5c4039] transition-colors hover:bg-[#e9edff] hover:text-[#141b2c] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    {isRevealed ? (
+                      <EyeOff className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="size-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {isRevealed && !draftValue && entry && (
+                <div className="rounded-lg border border-[#dbe2f9] bg-[#f8f9ff] p-2.5 text-xs">
+                  {entry.source === 'ADMIN' && entry.value ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#5c4039]">Key đang lưu (từ Admin):</span>
+                        <button
+                          type="button"
+                          onClick={() => void copyValue(field, entry.value!)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#dbe2f9] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#141b2c] hover:bg-[#eef0ff] cursor-pointer"
+                        >
+                          {copiedField === field ? (
+                            <>
+                              <Check className="size-3 text-[#006b2f]" aria-hidden="true" />
+                              Đã sao chép
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="size-3" aria-hidden="true" />
+                              Sao chép
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <code className="block break-all rounded bg-white px-2 py-1.5 font-mono text-xs text-[#141b2c]">
+                        {entry.value}
+                      </code>
+                    </div>
+                  ) : entry.source === 'ENVIRONMENT' ? (
+                    <p className="leading-5 text-[#5c4039]">
+                      Key hiện đang dùng từ biến môi trường khi triển khai và không xuất ra trình duyệt. Bạn có thể nhập key mới vào ô phía trên để ghi đè và xem lại trong phiên xác thực này.
+                    </p>
+                  ) : (
+                    <p className="text-[#5c4039]">Chưa có API key nào được lưu cho {provider}.</p>
+                  )}
+                </div>
+              )}
+
+              {overridden && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={credentials[reset]}
+                    onChange={(event) => {
+                      if (event.target.checked) hideKey(field);
+                      onCredentials({ ...credentials, [reset]: event.target.checked, [field]: '' });
+                    }}
+                  />
+                  Dùng lại API key từ môi trường
+                </label>
+              )}
+            </div>
+          );
+        })}
       </div>
+
+      {modalTarget && (
+        <ApiKeyPasskeyModal
+          field={modalTarget.field}
+          providerLabel={modalTarget.provider}
+          onClose={() => setModalTarget(null)}
+          onVerified={(result) => {
+            const current = Date.now();
+            setNow(current);
+            setRevealed((prev) => ({
+              ...prev,
+              [result.field]: {
+                source: result.source,
+                value: result.value,
+                expiresAt: current + REVEAL_TTL_MS,
+              },
+            }));
+            setModalTarget(null);
+          }}
+        />
+      )}
     </section>
   );
 }

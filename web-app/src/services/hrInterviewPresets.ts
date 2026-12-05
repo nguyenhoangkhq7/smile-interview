@@ -7,6 +7,8 @@ export interface RoundConfig extends InterviewStartConfig {
 }
 export interface PublishedRound {
   preset: string;
+  label?: string | null;
+  custom?: boolean;
   revision: number;
   config: RoundConfig;
 }
@@ -16,8 +18,14 @@ export const hrInterviewPresets = {
   async list(signal?: AbortSignal) {
     return (await axiosClient.get<PublishedRound[]>(endpoint, { signal })).data;
   },
-  async publish(preset: string, revision: number, config: RoundConfig) {
-    return (await axiosClient.put<PublishedRound>(endpoint + '/' + preset, { revision, config })).data;
+  async publish(preset: string, revision: number, config: RoundConfig, label?: string) {
+    return (await axiosClient.put<PublishedRound>(endpoint + '/' + encodeURIComponent(preset), { revision, label, config })).data;
+  },
+  async createCustom(label: string, config: RoundConfig, key?: string) {
+    return (await axiosClient.post<PublishedRound>(endpoint, { label, key, config })).data;
+  },
+  async removeCustom(preset: string) {
+    await axiosClient.delete(endpoint + '/' + encodeURIComponent(preset));
   },
 };
 
@@ -27,7 +35,8 @@ export function defaultRound(preset: InterviewPreset = INTERVIEW_PRESETS[0], lim
     max_questions: max,
     duration_seconds: Math.min(preset.minutes, Math.floor((limits?.durationSeconds ?? 7200) / 60)) * 60,
     max_questions_per_objective: Math.min(8, max, limits?.maxQuestionsPerObjective ?? 40),
-    interaction_mode: 'TEXT', session_purpose: 'ASSESSMENT',
+    interaction_mode: 'TEXT',
+    session_purpose: 'ASSESSMENT',
     focused_question_mode: preset.focused_question_mode,
     include_behavioral_in_mixed: max >= 4 && preset.include_behavioral_in_mixed,
   };

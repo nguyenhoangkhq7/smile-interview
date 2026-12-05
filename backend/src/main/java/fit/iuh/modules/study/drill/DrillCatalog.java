@@ -13,8 +13,10 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import static fit.iuh.modules.study.drill.DrillTypes.*;
 
@@ -24,8 +26,16 @@ class DrillCatalog {
     private final EvidenceJson json;
 
     List<Template> available(String skill) {
-        return db.query("SELECT *,false AS editable FROM study_drill_templates WHERE published AND lower(skill)=lower(?) ORDER BY objective,id",
-            this::template,skill);
+        return db.query("SELECT *,false AS editable FROM study_drill_templates WHERE published AND lower(skill)=lower(?) ORDER BY id DESC",
+            (rs, n) -> {
+                var t = template(rs, n);
+                return new Template(t.id(), t.skill(), t.objective(), t.kind(), t.published(),
+                    t.revision(), t.rejectedGenerations(), false, List.of(), null, null);
+            }, skill);
+    }
+    java.util.Optional<Template> findPublished(String skill, long id) {
+        return db.query("SELECT *,false AS editable FROM study_drill_templates WHERE id=? AND published AND lower(skill)=lower(?)",
+            this::template, id, skill).stream().findFirst();
     }
     List<Template> manage(User user) {
         return db.query("""
@@ -34,17 +44,61 @@ class DrillCatalog {
             """,this::template,admin(user),user.getId(),admin(user),user.getId());
     }
     long create(User user, TemplateInput input) {
+        var quiz = normalizeQuiz(input);
         return db.queryForObject("""
-            INSERT INTO study_drill_templates(owner_id,skill,objective,kind,published)
-            VALUES (?,?,?,?,?) RETURNING id
-            """,Long.class,user.getId(),input.skill().strip(),input.objective().strip(),input.kind().name(),input.published());
+            INSERT INTO study_drill_templates(owner_id,skill,objective,kind,published,choice_a,choice_b,choice_c,choice_d,correct_index,explanation)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,user.getId(),input.skill().strip(),input.objective().strip(),input.kind().name(),
+            input.published(),quiz.choiceA(),quiz.choiceB(),quiz.choiceC(),quiz.choiceD(),quiz.correctIndex(),quiz.explanation());
     }
     void update(long id, User user, TemplateInput input) {
+        var quiz = normalizeQuiz(input);
         int n = db.update("""
-            UPDATE study_drill_templates SET skill=?,objective=?,kind=?,published=?,revision=revision+1
+            UPDATE study_drill_templates
+            SET skill=?,objective=?,kind=?,published=?,choice_a=?,choice_b=?,choice_c=?,choice_d=?,correct_index=?,explanation=?,revision=revision+1
             WHERE id=? AND revision=? AND (? OR owner_id=?)
-            """,input.skill().strip(),input.objective().strip(),input.kind().name(),input.published(),id,input.revision(),admin(user),user.getId());
-        if(n==0) throw new ResponseStatusException(HttpStatus.CONFLICT,"Mẫu đã thay đổi hoặc bạn không có quyền sửa.");
+            """,input.skill().strip(),input.objective().strip(),input.kind().name(),input.published(),
+            quiz.choiceA(),quiz.choiceB(),quiz.choiceC(),quiz.choiceD(),quiz.correctIndex(),quiz.explanation(),
+            id,input.revision(),admin(user),user.getId());
+        if(n==0) throw new ResponseStatusException(HttpStatus.CONFLICT,"Câu hỏi đã thay đổi hoặc bạn không có quyền sửa.");
+    }
+    void delete(long id, User user) {
+        int n = db.update("DELETE FROM study_drill_templates WHERE id=? AND (? OR owner_id=?)",
+            id, admin(user), user.getId());
+        if(n==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy câu hỏi hoặc bạn không có quyền xóa.");
+    }
+    private record NormalizedQuiz(String choiceA, String choiceB, String choiceC, String choiceD, Integer correctIndex, String explanation) {}
+    private NormalizedQuiz normalizeQuiz(TemplateInput input) {
+        if (input.kind() != Kind.QUIZ) {
+            return new NormalizedQuiz(null, null, null, null, null, null);
+        }
+        var rawChoices = input.choices();
+        if (rawChoices == null || rawChoices.size() < 2 || rawChoices.size() > 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu hỏi trắc nghiệm cần từ 2 đến 4 đáp án.");
+        }
+        var cleaned = new ArrayList<String>(rawChoices.size());
+        var seen = new LinkedHashSet<String>();
+        for (var c : rawChoices) {
+            String trimmed = c == null ? "" : c.strip();
+            if (trimmed.isEmpty() || !seen.add(trimmed.toLowerCase(Locale.ROOT))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Các đáp án không được để trống hoặc trùng nhau.");
+            }
+            cleaned.add(trimmed);
+        }
+        Integer idx = input.correctIndex();
+        if (idx == null || idx < 0 || idx >= cleaned.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hãy chọn một đáp án đúng hợp lệ.");
+        }
+        String explanation = input.explanation() == null || input.explanation().isBlank()
+            ? null : input.explanation().strip();
+        return new NormalizedQuiz(
+            cleaned.get(0),
+            cleaned.get(1),
+            cleaned.size() > 2 ? cleaned.get(2) : null,
+            cleaned.size() > 3 ? cleaned.get(3) : null,
+            idx,
+            explanation
+        );
     }
     Task task(UUID profile,long id,User user) {
         return db.query("""
@@ -146,8 +200,14 @@ class DrillCatalog {
         if(id!=null) db.update("UPDATE study_drill_templates SET rejected_generations=rejected_generations+1 WHERE id=?",id);
     }
     private Template template(ResultSet rs,int n) throws SQLException {
+        var choices = new ArrayList<String>(4);
+        for (String col : new String[]{"choice_a", "choice_b", "choice_c", "choice_d"}) {
+            String val = rs.getString(col);
+            if (val != null && !val.isBlank()) choices.add(val);
+        }
         return new Template(rs.getLong("id"),rs.getString("skill"),rs.getString("objective"),Kind.valueOf(rs.getString("kind")),
-            rs.getBoolean("published"),rs.getInt("revision"),rs.getInt("rejected_generations"),rs.getBoolean("editable"));
+            rs.getBoolean("published"),rs.getInt("revision"),rs.getInt("rejected_generations"),rs.getBoolean("editable"),
+            List.copyOf(choices),rs.getObject("correct_index", Integer.class),rs.getString("explanation"));
     }
     static boolean admin(User user) { return user.getRole()==Role.ADMIN; }
     static ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy bài luyện."); }

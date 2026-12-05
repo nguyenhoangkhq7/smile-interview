@@ -12,3 +12,8 @@
   :global(.dark) .surface [class~="text-[#186392]"] { color: #7dd3fc; }
   :global(.dark) .surface :is([class~="text-[#722600]"], [class~="text-[#ad2c00]"]) { color: #fdba74; }
 }
+
+.noNativeReveal::-ms-reveal,
+.noNativeReveal::-ms-clear {
+  display: none;
+}

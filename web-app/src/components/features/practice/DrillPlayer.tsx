@@ -1,10 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DrillMaterial } from './DrillMaterial';
 import { cn } from '@/lib/utils';
 import { type DrillAttempt, kindNames } from '@/services/studyDrills';
+
+const LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 interface Props {
   attempt: DrillAttempt;
@@ -17,8 +20,97 @@ export function DrillPlayer({ attempt, busy, submit }: Props) {
   const done = Boolean(attempt.submittedAt);
   const withdrawn = attempt.review === 'REJECTED';
   const guided = attempt.kind === 'GUIDED';
+  const quiz = attempt.kind === 'QUIZ';
   const [answerView, setAnswerView] = useState(Boolean(attempt.submittedAt));
   const answerLabel = done ? 'Kết quả' : 'Bài làm';
+
+  if (quiz) {
+    const q = attempt.questions[0];
+    const isCorrect = done && q && q.selected === q.correct;
+    return (
+      <article className="space-y-4">
+        <header className="space-y-1.5 border-b pb-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-foreground">{attempt.skill}</span>
+            <span>{kindNames[attempt.kind]} · Chấm tự động</span>
+          </div>
+          <h2 className="text-lg font-semibold leading-snug tracking-tight sm:text-xl">
+            {q?.prompt ?? attempt.objective}
+          </h2>
+        </header>
+
+        {q && (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit(choices, null);
+            }}
+          >
+            <fieldset disabled={busy || done || withdrawn} className="space-y-2">
+              <legend className="sr-only">{q.prompt}</legend>
+              {q.choices.map((value, j) => {
+                const picked = choices[0] === j;
+                const rightOption = done && !withdrawn && q.correct === j;
+                const wrongPicked = done && !withdrawn && picked && q.correct !== j;
+                return (
+                  <label
+                    key={j}
+                    className={cn(
+                      'flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm transition-colors',
+                      rightOption && 'border-emerald-500/50 bg-emerald-50/70 dark:bg-emerald-950/35',
+                      wrongPicked && 'border-destructive/50 bg-destructive/10',
+                      !done && picked && 'border-primary bg-primary/5',
+                      !done && !picked && 'hover:bg-muted/40',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      className="mt-1 shrink-0"
+                      required
+                      name={`${attempt.id}-0`}
+                      checked={picked}
+                      onChange={() => setChoices([j])}
+                    />
+                    <span className="font-semibold text-muted-foreground">{LETTERS[j] ?? j + 1}.</span>
+                    <span className="min-w-0 flex-1 leading-relaxed">{value}</span>
+                    {rightOption && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />}
+                    {wrongPicked && <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
+                  </label>
+                );
+              })}
+            </fieldset>
+
+            {withdrawn ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Câu hỏi đã được thu hồi.
+              </p>
+            ) : done ? (
+              <div
+                role="status"
+                className={cn(
+                  'space-y-1.5 rounded-xl border p-4 text-sm',
+                  isCorrect
+                    ? 'border-emerald-500/30 bg-emerald-50/60 text-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200'
+                    : 'border-amber-500/30 bg-amber-50/60 text-amber-950 dark:bg-amber-950/35 dark:text-amber-200',
+                )}
+              >
+                <p className="font-semibold">
+                  {isCorrect ? 'Chính xác! (1/1)' : 'Chưa chính xác (0/1)'}
+                </p>
+                {q.explanation && <p className="leading-relaxed opacity-90">{q.explanation}</p>}
+              </div>
+            ) : (
+              <Button type="submit" disabled={busy || choices[0] < 0}>
+                {busy ? 'Đang kiểm tra…' : 'Nộp đáp án'}
+              </Button>
+            )}
+          </form>
+        )}
+      </article>
+    );
+  }
+
   return <article className="space-y-5">
     <header className="space-y-1.5 border-b pb-4">
       <p className="text-xs font-medium text-muted-foreground">{kindNames[attempt.kind]} · {guided ? 'Tự đối chiếu' : 'Chấm tự động'}</p>

@@ -1,17 +1,41 @@
 import axios from 'axios';
 import api from '@/lib/axiosClient';
 
-export type DrillKind = 'LOG' | 'METRIC' | 'GUIDED';
+export type DrillKind = 'LOG' | 'METRIC' | 'GUIDED' | 'QUIZ';
 export type Scope = 'admin' | 'hr';
 export type Verdict = 'PENDING' | 'APPROVED' | 'REJECTED';
-export const kindNames: Record<DrillKind,string> = {
-  LOG: 'Chẩn đoán từ log', METRIC: 'So sánh số liệu', GUIDED: 'Tự luyện có hướng dẫn',
+export const kindNames: Record<DrillKind, string> = {
+  QUIZ: 'Câu hỏi ôn tập',
+  LOG: 'Chẩn đoán từ log',
+  METRIC: 'So sánh số liệu',
+  GUIDED: 'Tự luyện có hướng dẫn',
 };
-export const reviewNames: Record<Verdict,string> = {
-  PENDING: 'Chờ đánh giá', APPROVED: 'Đã duyệt', REJECTED: 'Đã thu hồi',
+export const reviewNames: Record<Verdict, string> = {
+  PENDING: 'Chờ đánh giá',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Đã thu hồi',
 };
-export interface TemplateInput { skill: string; objective: string; kind: DrillKind; published: boolean; revision: number }
-export interface DrillTemplate extends TemplateInput { id: number; editable: boolean; rejectedGenerations: number }
+export interface TemplateInput {
+  skill: string;
+  objective: string;
+  kind: DrillKind;
+  published: boolean;
+  revision: number;
+  choices?: string[];
+  correctIndex?: number | null;
+  explanation?: string | null;
+}
+export interface DrillTemplate extends TemplateInput {
+  id: number;
+  editable: boolean;
+  rejectedGenerations: number;
+}
+export interface QuizSuggestion {
+  question: string;
+  choices: string[];
+  correctIndex: number;
+  explanation: string;
+}
 export interface DrillQuestion { prompt: string; choices: string[]; selected: number | null; correct: number | null; explanation: string | null }
 export interface DrillAttempt {
   id: string; skill: string; objective: string; material: string; source: string; kind: DrillKind; review: Verdict;
@@ -49,8 +73,14 @@ export const drills = {
   async templates(scope: Scope, signal: AbortSignal) { return (await api.get<DrillTemplate[]>(`${base}/${scope}/templates`, { ...config, signal })).data; },
   async save(scope: Scope, data: TemplateInput, id?: number) {
     const path = `${base}/${scope}/templates`;
-    if (id) await api.put(path+'/'+id, data, config);
+    if (id) await api.put(path + '/' + id, data, config);
     else await api.post(path, data, config);
+  },
+  async remove(scope: Scope, id: number) {
+    await api.delete(`${base}/${scope}/templates/${id}`, config);
+  },
+  async suggest(scope: Scope, skill: string, topic = '') {
+    return (await api.post<QuizSuggestion>(`${base}/${scope}/suggest`, { skill, topic }, config)).data;
   },
   async preview(scope: Scope, id: number, source: string) {
     return (await api.post<DrillPreview>(base+'/'+scope+'/templates/'+id+'/preview', {source}, config)).data;

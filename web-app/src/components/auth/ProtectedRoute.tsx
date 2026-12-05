@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { LoaderCircle } from 'lucide-react';
@@ -40,10 +41,17 @@ export default function ProtectedRoute({ children, requiredRole }: ProtectedRout
 
   if (!isAuthenticated) return null;
   if (requiredRole && role !== requiredRole) {
+    const message =
+      requiredRole === 'HR'
+        ? 'Bạn không có quyền truy cập không gian hiệu chỉnh HR.'
+        : 'Bạn không có quyền truy cập trang quản trị.';
     return (
-      <p role="alert" className="mx-auto max-w-7xl px-4 py-10 text-sm text-muted-foreground">
-        Bạn không có quyền truy cập trang quản trị.
-      </p>
+      <div role="alert" className="mx-auto max-w-7xl space-y-3 px-4 py-10 text-sm text-muted-foreground">
+        <p>{message}</p>
+        <Link href="/" className="inline-block font-medium text-primary underline">
+          Quay về trang chủ
+        </Link>
+      </div>
     );
   }
 

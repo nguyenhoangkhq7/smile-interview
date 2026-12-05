@@ -13,6 +13,10 @@ public final class AdminAuditDtos {
     private AdminAuditDtos() {}
 
     public record Filter(String search, UUID actorId, AuditAction action, LocalDate from, LocalDate to) {
+        public Filter {
+            search = search == null ? "" : search;
+        }
+
         public Filter(String search, UUID actorId, AuditAction action) {
             this(search, actorId, action, null, null);
         }

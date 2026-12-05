@@ -117,10 +117,11 @@ export default function AuditLogsTable({
                     {/* Action Badge */}
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${badgeStyle.wrapper}`}
+                        title={log.action}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${badgeStyle.wrapper}`}
                       >
                         <span className={`size-1.5 rounded-full ${badgeStyle.dot}`} />
-                        {log.action}
+                        {display.actionLabel}
                       </span>
                     </td>
 

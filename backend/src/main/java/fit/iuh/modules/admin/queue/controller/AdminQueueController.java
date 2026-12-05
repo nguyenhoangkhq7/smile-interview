@@ -50,6 +50,17 @@ public class AdminQueueController {
         service.prioritize(actor.getId(), id);
     }
 
+    @PostMapping("/jobs/{id}/retry")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void retry(@AuthenticationPrincipal User actor, @PathVariable UUID id) {
+        service.retry(actor.getId(), id);
+    }
+
+    @PostMapping("/jobs/retry-failed")
+    public RetryResult retryFailed(@AuthenticationPrincipal User actor) {
+        return service.retryFailed(actor.getId());
+    }
+
     @ExceptionHandler({HandlerMethodValidationException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<Map<String, String>> invalidParameters() {
         return ResponseEntity.badRequest().body(Map.of("message", "Tham số hàng đợi không hợp lệ."));

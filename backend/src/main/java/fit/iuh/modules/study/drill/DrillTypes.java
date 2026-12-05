@@ -6,12 +6,18 @@ import java.util.UUID;
 
 public final class DrillTypes {
     private DrillTypes() {}
-    public enum Kind { LOG, METRIC, GUIDED }
+    public enum Kind { LOG, METRIC, GUIDED, QUIZ }
     public enum Verdict { APPROVED, REJECTED }
-    public record TemplateInput(@NotBlank @Size(max=128) String skill, @NotBlank @Size(max=500) String objective,
-                                @NotNull Kind kind, boolean published, @Min(0) int revision) {}
+    public record TemplateInput(@NotBlank @Size(max=128) String skill, @NotBlank @Size(max=1000) String objective,
+                                @NotNull Kind kind, boolean published, @Min(0) int revision,
+                                @Size(max=4) List<@NotBlank @Size(max=300) String> choices,
+                                @Min(0) @Max(3) Integer correctIndex,
+                                @Size(max=1000) String explanation) {}
     public record Template(long id, String skill, String objective, Kind kind, boolean published,
-                           int revision, int rejectedGenerations, boolean editable) {}
+                           int revision, int rejectedGenerations, boolean editable,
+                           List<String> choices, Integer correctIndex, String explanation) {}
+    public record SuggestRequest(@NotBlank @Size(max=128) String skill, @Size(max=500) String topic) {}
+    public record QuizSuggestion(String question, List<String> choices, int correctIndex, String explanation) {}
     public record Start(@NotNull UUID requestId, Long templateId) {}
     public record Answer(@NotNull @Size(max=10) List<@NotNull Integer> choices, @Size(max=4000) String reflection) {}
     public record Preview(@NotBlank @Size(max=1600) String source) {}

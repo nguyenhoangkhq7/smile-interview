@@ -12,16 +12,23 @@ async function forward(request: NextRequest, ctx: { params: Promise<{ path: stri
     if (path.length === 3 && ['GET', 'POST'].includes(request.method)) return proxyBackend(request, base, true, request.method === 'POST' ? 120_000 : 30_000);
     if (path.length === 4 && uuid.test(attempt) && request.method === 'PUT') return proxyBackend(request, base + '/' + attempt);
   }
+  if (['hr', 'admin'].includes(scope) && group === 'suggest' && path.length === 2 && request.method === 'POST') {
+    return proxyBackend(request, `/api/v1/${scope}/study-drills/suggest`, true, 120_000);
+  }
   if (['hr', 'admin'].includes(scope) && ['templates', 'reviews', 'quality'].includes(group)) {
     const base = `/api/v1/${scope}/study-drills/${group}`;
     if (group === 'templates' && path.length === 4 && integer.test(id) && attempt === 'preview' && request.method === 'POST') {
       return proxyBackend(request, base + '/' + id + '/preview', true, 120_000);
     }
     if (path.length === 2 && (request.method === 'GET' || (group === 'templates' && request.method === 'POST'))) return proxyBackend(request, base, true, request.method === 'POST' ? 120_000 : 30_000);
-    if (path.length === 3 && group !== 'quality' && (group === 'reviews' ? uuid : integer).test(id) && request.method === 'PUT') return proxyBackend(request, base + '/' + id);
+    if (path.length === 3 && group !== 'quality' && (group === 'reviews' ? uuid : integer).test(id) && ['PUT', 'DELETE'].includes(request.method)) {
+      if (request.method === 'DELETE' && group !== 'templates') return Response.json({ message: 'Không tìm thấy đường dẫn.' }, { status: 404 });
+      return proxyBackend(request, base + '/' + id);
+    }
   }
   return Response.json({ message: 'Không tìm thấy đường dẫn.' }, { status: 404 });
 }
 export const GET = forward;
 export const POST = forward;
 export const PUT = forward;
+export const DELETE = forward;

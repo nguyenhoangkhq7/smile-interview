@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdminJobDetail, useAdminQueue, useAdminStorage } from '@/hooks/useAdminQueueStorage';
 import { useQueueStorageActions } from '@/hooks/useQueueStorageActions';
 import type { StorageOverviewData } from './types';
@@ -24,14 +24,30 @@ function StatusPanel({ error, pending, onRetry }: { error?: string; pending: str
 function ConfirmCleanup({ snapshot, onCancel, onConfirm }: {
   snapshot: NonNullable<StorageOverviewData['orphans']>; onCancel: () => void; onConfirm: () => void;
 }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="queue-cleanup-title">
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="queue-cleanup-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-card p-6 shadow-lg">
         <h2 id="queue-cleanup-title" className="text-lg font-semibold">Dọn dẹp CV mồ côi</h2>
         <p className="mt-3 text-sm">Xác nhận xóa {snapshot.ids.length.toLocaleString('vi-VN')} CV ({storageBytes(snapshot.bytes)}) khỏi S3.</p>
         <div className="mt-5 flex justify-end gap-3 text-sm">
-          <button type="button" onClick={onCancel}>Hủy</button>
-          <button type="button" className="rounded-lg bg-[#ba1a1a] px-4 py-2 font-semibold text-white" onClick={onConfirm}>Xóa CV mồ côi</button>
+          <button type="button" onClick={onCancel} className="cursor-pointer">Hủy</button>
+          <button type="button" className="rounded-lg bg-[#ba1a1a] px-4 py-2 font-semibold text-white cursor-pointer" onClick={onConfirm}>Xóa CV mồ côi</button>
         </div>
       </div>
     </div>
@@ -55,6 +71,10 @@ export default function QueueStorageView() {
       <QueueFilterActionBar
         jobSearch={queue.query.search} onJobSearchChange={search => queue.setQuery({ ...queue.query, search, page: 1 })}
         statusFilter={queue.query.status} onStatusFilterChange={status => queue.setQuery({ ...queue.query, status, page: 1 })}
+        failedCount={page?.stats.failedCount ?? 0}
+        busy={actions.queueBusy}
+        onRetryFailed={actions.retryFailed}
+        onResetFilters={() => queue.setQuery({ search: '', status: '', page: 1 })}
       />
       {page ? (
         <SkillGapQueueTable data={page} busy={actions.queueBusy} onInspect={setSelected} onAction={actions.act}

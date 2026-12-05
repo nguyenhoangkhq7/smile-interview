@@ -13,6 +13,7 @@ interface RefreshActions {
 const success = {
   release: 'Đã giải phóng lease và đưa job về hàng chờ.',
   prioritize: 'Đã ưu tiên job.',
+  retry: 'Đã đưa job lỗi trở lại hàng chờ.',
 };
 
 export function useQueueStorageActions({ refreshQueue, refreshStorage, refreshDetail }: RefreshActions) {
@@ -44,6 +45,17 @@ export function useQueueStorageActions({ refreshQueue, refreshStorage, refreshDe
     });
   }
 
+  function retryFailed() {
+    void queueAction(async () => {
+      const { retriedCount } = await adminQueueStorage.retryFailed();
+      if (retriedCount > 0) {
+        toast.success(`Đã đưa ${retriedCount} job lỗi trở lại hàng chờ.`);
+      } else {
+        toast.info('Không có job lỗi nào đủ điều kiện thử lại.');
+      }
+    });
+  }
+
   async function cleanup(storage: StorageOverviewData) {
     if (cleanupLock.current || !storage.orphans?.ids.length) return;
     cleanupLock.current = true;
@@ -69,5 +81,5 @@ export function useQueueStorageActions({ refreshQueue, refreshStorage, refreshDe
     }
   }
 
-  return { queueBusy, cleaning, act, clean: (storage: StorageOverviewData) => void cleanup(storage) };
+  return { queueBusy, cleaning, act, retryFailed, clean: (storage: StorageOverviewData) => void cleanup(storage) };
 }

@@ -26,8 +26,30 @@ export default function InterviewEvaluation({ report }: { report: InterviewDetai
             {assessmentLabel(objective.assessment)}
           </p>}
           {objective.claim && <p className="break-words">{objective.claim}</p>}
-          {[...objective.strengths, ...objective.weaknesses].map((entry, item) =>
-            <p key={item} className="break-words text-xs text-[#5c4039]">{entry}</p>)}
+          {objective.strengths.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#006b2f] dark:text-emerald-300">
+                Điểm mạnh
+              </p>
+              {objective.strengths.map((entry, item) => (
+                <p key={item} className="break-words text-xs text-[#141b2c] dark:text-foreground">
+                  • {entry}
+                </p>
+              ))}
+            </div>
+          )}
+          {objective.weaknesses.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#ad2c00] dark:text-amber-300">
+                Cần cải thiện
+              </p>
+              {objective.weaknesses.map((entry, item) => (
+                <p key={item} className="break-words text-xs text-[#5c4039] dark:text-muted-foreground">
+                  • {entry}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       ))}
       {!objectives.length && report?.overallScore == null && !report?.feedback

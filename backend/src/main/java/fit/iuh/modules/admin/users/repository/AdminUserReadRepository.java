@@ -21,14 +21,12 @@ import java.util.UUID;
 @Repository
 @RequiredArgsConstructor
 public class AdminUserReadRepository {
-    private static final String USER_ACCOUNTS = "u.role IN ('USER', 'CANDIDATE')";
     private static final String FILTER = """
-            WHERE %s
-              AND (CAST(:role AS text) IS NULL OR u.role = :role)
+            WHERE (CAST(:role AS text) IS NULL OR u.role = :role)
               AND (CAST(:locked AS boolean) IS NULL OR (u.locked_at IS NOT NULL) = :locked)
               AND (strpos(lower(u.username), :search) > 0 OR strpos(lower(u.email), :search) > 0
                    OR strpos(coalesce(u.phone_number, ''), :search) > 0)
-            """.formatted(USER_ACCOUNTS);
+            """;
     private static final String INTERVIEW_EXISTS = """
             AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
             """;
@@ -36,7 +34,7 @@ public class AdminUserReadRepository {
             SELECT u.id, u.username, u.email, u.phone_number, u.role, u.locked_at IS NOT NULL AS locked,
                    u.created_at, u.lock_reason, u.id = :actor AS self,
                    (SELECT count(*) FROM application_profiles p
-                    WHERE resume_owner(p.resume_id) = u.id AND p.deleted_at IS NULL AND p.status = 'ACTIVE') AS profiles,
+                    WHERE application_profile_owner(p.id) = u.id AND p.deleted_at IS NULL AND p.status = 'ACTIVE') AS profiles,
                    (SELECT count(*) FROM interview_sessions s
                     WHERE coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) = u.id
             """ + INTERVIEW_EXISTS + ") AS interviews FROM users u ";
@@ -54,8 +52,8 @@ public class AdminUserReadRepository {
                 SELECT count(*) AS total, count(*) FILTER (WHERE locked_at IS NULL) AS active,
                        count(*) FILTER (WHERE locked_at IS NOT NULL) AS locked,
                        count(*) FILTER (WHERE created_at >= CURRENT_DATE - 29) AS registered_recently
-                FROM users u WHERE %s
-                """.formatted(USER_ACCOUNTS), (rs, row) -> new Stats(rs.getLong("total"), rs.getLong("active"),
+                FROM users u
+                """, (rs, row) -> new Stats(rs.getLong("total"), rs.getLong("active"),
                 rs.getLong("locked"), rs.getLong("registered_recently")));
     }
 
@@ -96,7 +94,7 @@ public class AdminUserReadRepository {
     public List<Profile> recentProfiles(UUID user) {
         return jdbc.query("""
                 SELECT id, title, role_title, created_at FROM application_profiles
-                WHERE resume_owner(resume_id) = :user AND deleted_at IS NULL AND status = 'ACTIVE'
+                WHERE application_profile_owner(id) = :user AND deleted_at IS NULL AND status = 'ACTIVE'
                 ORDER BY created_at DESC, id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) -> new Profile(rs.getObject("id", UUID.class),
                 rs.getString("title"), rs.getString("role_title"), instant(rs, "created_at")));
@@ -107,7 +105,7 @@ public class AdminUserReadRepository {
                 SELECT p.id, p.title, count(t.id) AS total, count(t.id) FILTER (WHERE t.status = 'DONE') AS completed
                 FROM study_plans p JOIN application_profiles a ON a.id = p.application_profile_id
                 LEFT JOIN study_tasks t ON t.plan_id = p.id
-                WHERE resume_owner(a.resume_id) = :user AND a.deleted_at IS NULL AND a.status = 'ACTIVE' AND p.status = 'ACTIVE'
+                WHERE application_profile_owner(a.id) = :user AND a.deleted_at IS NULL AND a.status = 'ACTIVE' AND p.status = 'ACTIVE'
                 GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC LIMIT 10
                 """, new MapSqlParameterSource("user", user), (rs, row) ->
                 new Plan(rs.getLong("id"), rs.getString("title"), rs.getLong("total"), rs.getLong("completed")));

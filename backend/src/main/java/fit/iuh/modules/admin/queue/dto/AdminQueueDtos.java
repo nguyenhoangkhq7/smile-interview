@@ -18,4 +18,5 @@ public final class AdminQueueDtos {
     public record Page(List<Job> jobs, Stats stats, long total, int page, int size, int maxAttempts) {}
     public record Detail(Job job, Integer skillCount, Double matchingScore, Boolean degraded) {}
     public record Release(@NotNull UUID claimToken) {}
+    public record RetryResult(int retriedCount) {}
 }

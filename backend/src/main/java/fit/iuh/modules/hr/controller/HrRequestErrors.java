@@ -1,5 +1,6 @@
 package fit.iuh.modules.hr.controller;
 
+import fit.iuh.modules.evidence.HrInterviewPresets;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -11,7 +12,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.util.Map;
 
-@RestControllerAdvice(assignableTypes = {HrCaseController.class, HrSubmissionController.class})
+@RestControllerAdvice(assignableTypes = {
+        HrCaseController.class,
+        HrInterviewController.class,
+        HrSubmissionController.class,
+        HrInterviewPresets.class
+})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class HrRequestErrors {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,

@@ -68,6 +68,9 @@ app:
   security:
     require-hardened-admin: ${APP_SECURITY_REQUIRE_HARDENED_ADMIN:false}
     admin-bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    api-key-passkey: ${ADMIN_API_KEY_PASSKEY:}
+    api-key-passkey-max-attempts: ${ADMIN_API_KEY_PASSKEY_MAX_ATTEMPTS:5}
+    api-key-passkey-lock-minutes: ${ADMIN_API_KEY_PASSKEY_LOCK_MINUTES:15}
 
   ai:
     fastapi:

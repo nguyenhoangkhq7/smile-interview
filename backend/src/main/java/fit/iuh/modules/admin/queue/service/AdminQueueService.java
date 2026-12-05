@@ -52,6 +52,25 @@ public class AdminQueueService {
         audit.record(actor, PRIORITIZE_JOB, id, "Yêu cầu ưu tiên job đang chờ.");
     }
 
+    @Transactional
+    public void retry(UUID actor, UUID id) {
+        requireChange(id, queue.retry(id), "Chỉ có thể thử lại job thất bại chưa có lượt chạy đang hoạt động.");
+        audit.record(actor, RETRY_JOB, id, "Thử lại job phân tích bị lỗi.",
+                List.of(new Change("status", "FAILED", "PENDING")), Map.of());
+    }
+
+    @Transactional
+    public RetryResult retryFailed(UUID actor) {
+        int count = queue.retryFailed();
+        if (count > 0) {
+            audit.record(actor, RETRY_FAILED_JOBS, "BATCH",
+                    "Thử lại hàng loạt " + count + " job phân tích bị lỗi.",
+                    List.of(new Change("status", "FAILED", "PENDING")),
+                    Map.of("retriedCount", count));
+        }
+        return new RetryResult(count);
+    }
+
     private void requireChange(UUID id, int changed, String message) {
         if (changed != 0) return;
         if (!queue.exists(id)) throw missing();

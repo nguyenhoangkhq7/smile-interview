@@ -19,13 +19,13 @@ export function StudyDrillPanel({profileId,taskId,skill}:{profileId:string;taskI
     {state.workspace && (!active || active.submittedAt || active.review==='REJECTED') && (skill ?
       <div className="flex flex-wrap items-end gap-2">
         {state.workspace.criterion ? <p className="min-w-0 flex-1 text-sm">{state.workspace.criterion}</p> :
-        <label className="grid min-w-0 flex-1 gap-1 text-sm">Mục tiêu luyện tập
+        <label className="grid min-w-0 flex-1 gap-1 text-sm">Câu hỏi ôn tập
           <select className="w-full rounded-md border bg-background p-2" value={selected} disabled={state.busy} onChange={e=>setTemplate(e.target.value)}>
             {state.workspace.templates.map(t=><option key={t.id} value={t.id}>{t.objective}</option>)}
             <option value="">Tự luyện theo đầu việc · chưa chấm tự động</option>
           </select></label>}
         <Button type="button" disabled={state.busy} onClick={()=>state.start(selected && !state.workspace?.criterion ? Number(selected) : null)}>
-          {state.busy?'Đang tạo và kiểm tra đề…':active?'Luyện tiếp':'Bắt đầu bài luyện'}</Button>
+          {state.busy?'Đang mở câu hỏi…':active?'Luyện tiếp':'Luyện ngay'}</Button>
       </div> : <p className="text-sm text-muted-foreground">Chọn kỹ năng liên quan trong đầu việc để tạo bài theo JD.</p>)}
     {!!state.workspace?.attempts.length && <details><summary className="cursor-pointer text-sm font-medium">Lịch sử luyện tập ({state.workspace.attempts.length})</summary>
       <ul className="mt-2 space-y-1">{state.workspace.attempts.map(a=><li key={a.id}><button type="button" disabled={state.busy}

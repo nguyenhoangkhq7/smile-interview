@@ -1,6 +1,5 @@
 package fit.iuh.modules.study.drill;
 
-import fit.iuh.modules.auth.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,13 +22,28 @@ class DrillService {
     }
     Attempt start(Task task, Start request) {
         if(task.skill()==null) throw conflict("Hãy chọn một kỹ năng của JD trong đầu việc.");
-        if(task.source()==null && task.criterion()==null) throw conflict("Chưa có trích dẫn JD cho mục tiêu này để tạo bài luyện.");
         var existing=history.find(task.id(),request.requestId()).or(()->history.open(task));
         if(existing.isPresent()) return existing.get().view(false);
         var template=resolve(task,request.templateId());
         var target = template == null ? task
                 : new Task(task.id(), task.profileId(), task.skill(), template.objective(), task.source(), null);
-        var exercise=generate(target,template);
+        Exercise exercise;
+        if (template != null && template.kind() == Kind.QUIZ) {
+            if (template.choices() == null || template.choices().size() < 2 || template.correctIndex() == null) {
+                throw conflict("Câu hỏi trong ngân hàng chưa đầy đủ đáp án.");
+            }
+            exercise = new Exercise(
+                Kind.QUIZ,
+                "question-bank",
+                template.objective(),
+                List.of(new Question(template.objective(), template.choices(), template.correctIndex(),
+                    Objects.requireNonNullElse(template.explanation(), ""))),
+                List.of()
+            );
+        } else {
+            if(task.source()==null && task.criterion()==null) throw conflict("Chưa có trích dẫn JD cho mục tiêu này để tạo bài luyện.");
+            exercise=generate(target,template);
+        }
         history.store(target,request.requestId(),template,exercise);
         return history.find(task.id(),request.requestId()).or(()->history.open(task))
             .orElseThrow(()->conflict("Đầu việc hoặc cấu hình đã thay đổi. Hãy tải lại.")).view(false);
@@ -37,8 +51,8 @@ class DrillService {
     private Template resolve(Task task, Long id) {
         if(id==null) return null;
         if(task.criterion()!=null) throw conflict("Hãy tạo bài luyện theo tiêu chí của đầu việc.");
-        return catalog.available(task.skill()).stream().filter(t->t.id()==id).findFirst()
-            .orElseThrow(()->conflict("Mẫu luyện đã thay đổi hoặc không áp dụng cho kỹ năng này."));
+        return catalog.findPublished(task.skill(), id)
+            .orElseThrow(()->conflict("Câu hỏi đã thay đổi hoặc không áp dụng cho kỹ năng này."));
     }
     private Exercise generate(Task task,Template template) {
         try {

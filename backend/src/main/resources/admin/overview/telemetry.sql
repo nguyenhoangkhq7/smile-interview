@@ -9,6 +9,7 @@ WITH daily_events AS (
            count(*), 0
     FROM application_profiles p
     WHERE p.analysis_analyzed_at >= :start AND p.analysis_analyzed_at < :end
+      AND p.deleted_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM skill_gap_jobs j
           WHERE j.application_profile_id = p.id AND j.status = 'SUCCEEDED'

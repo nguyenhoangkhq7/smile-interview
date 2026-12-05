@@ -33,7 +33,14 @@ public final class AdminUserDtos {
     public record Detail(Summary user, List<Interview> interviews, List<Profile> profiles, List<Plan> plans) {}
 
     public record Create(@NotBlank @Size(max = 255) String fullName,
-                         @NotBlank @Email @Size(max = 255) String email) {}
+                         @NotBlank @Email @Size(max = 255) String email,
+                         Role role) {
+        public Create(String fullName, String email) {
+            this(fullName, email, Role.ADMIN);
+        }
+    }
 
     public record ChangeStatus(@NotNull Status status, @Size(max = 500) String reason) {}
+
+    public record ChangeRole(@NotNull Role role) {}
 }

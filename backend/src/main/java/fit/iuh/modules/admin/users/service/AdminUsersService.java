@@ -60,18 +60,23 @@ public class AdminUsersService {
     @Transactional
     public Link create(UUID actor, Create request) {
         authorizeMutation(actor);
+        Role targetRole = request.role() == null ? Role.ADMIN : request.role();
+        if (targetRole != Role.ADMIN && targetRole != Role.HR) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ tạo nhanh tài khoản ADMIN hoặc HR.");
+        }
         String email = request.email().strip().toLowerCase(Locale.ROOT);
         if (users.existsByEmailIgnoreCase(email)) throw duplicate();
         User created = User.builder().username(request.fullName().strip()).email(email)
-                .password(encoder.encode(UUID.randomUUID().toString())).role(Role.ADMIN).build();
+                .password(encoder.encode(UUID.randomUUID().toString())).role(targetRole).build();
         try {
             users.saveAndFlush(created);
         } catch (DataIntegrityViolationException ex) {
             throw duplicate();
         }
         var link = passwordSetup.issue(created.getId());
-        audit.record(actor, CREATE_ADMIN, created.getId(), "Tạo tài khoản quản trị viên.",
-                List.of(new Change("role", "—", Role.ADMIN.name())), Map.of());
+        String summary = targetRole == Role.HR ? "Tạo tài khoản HR." : "Tạo tài khoản quản trị viên.";
+        audit.record(actor, CREATE_ADMIN, created.getId(), summary,
+                List.of(new Change("role", "—", targetRole.name())), Map.of());
         return link;
     }
 
@@ -81,17 +86,33 @@ public class AdminUsersService {
         boolean lock = request.status() == Status.LOCKED;
         if (lock == !target.isAccountNonLocked()) return;
         target.setLockedAt(lock ? Instant.now() : null);
-        target.setLockReason(lock && request.reason() != null ? request.reason().strip() : null);
+        String trimmedReason = lock && request.reason() != null ? request.reason().strip() : null;
+        target.setLockReason(trimmedReason != null && !trimmedReason.isEmpty() ? trimmedReason : null);
         revokeCredentials(target);
         String reason = target.getLockReason();
         audit.record(actor, lock ? LOCK_USER : UNLOCK_USER, id, lock ? "Khóa tài khoản." : "Mở khóa tài khoản.",
                 List.of(new Change("status", lock ? "ACTIVE" : "LOCKED", lock ? "LOCKED" : "ACTIVE")),
-                reason == null || reason.isBlank() ? Map.of() : Map.of("reason", reason));
+                reason == null ? Map.of() : Map.of("reason", reason));
+    }
+
+    @Transactional
+    public void changeRole(UUID actor, UUID id, ChangeRole request) {
+        User target = target(actor, id);
+        Role oldRole = target.getRole();
+        if (oldRole == request.role()) return;
+        target.setRole(request.role());
+        revokeCredentials(target);
+        audit.record(actor, CHANGE_USER_ROLE, id, "Thay đổi vai trò tài khoản.",
+                List.of(new Change("role", oldRole.name(), request.role().name())), Map.of());
     }
 
     @Transactional
     public Link resetPassword(UUID actor, UUID id) {
-        var link = passwordSetup.issue(target(actor, id).getId());
+        User target = target(actor, id);
+        if (!target.isAccountNonLocked()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể đặt lại mật khẩu cho tài khoản đang bị khóa.");
+        }
+        var link = passwordSetup.issue(target.getId());
         audit.record(actor, RESET_PASSWORD, id, "Tạo liên kết đặt lại mật khẩu.");
         return link;
     }
@@ -99,7 +120,7 @@ public class AdminUsersService {
     private User target(UUID actor, UUID id) {
         authorizeMutation(actor);
         if (actor.equals(id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể tự khóa hoặc đặt lại mật khẩu tại đây.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể tự thay đổi quyền, khóa hoặc đặt lại mật khẩu tại đây.");
         }
         return users.findForUpdate(id).orElseThrow(AdminUsersService::missing);
     }

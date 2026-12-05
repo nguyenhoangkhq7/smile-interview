@@ -12,6 +12,9 @@ export async function GET(request: NextRequest, { params }: Context) {
   const { path = [] } = await params;
   if (!path.length) return proxyBackend(request, base);
   if (path.length === 1 && path[0] === 'health') return proxyBackend(request, base + '/health');
+  if (path.length === 2 && path[0] === 'reveal-key' && path[1] === 'status') {
+    return proxyBackend(request, base + '/reveal-key/status');
+  }
   return notFound();
 }
 
@@ -24,5 +27,6 @@ export async function POST(request: NextRequest, { params }: Context) {
   const { path = [] } = await params;
   if (path.length === 1 && path[0] === 'reset') return proxyBackend(request, base + '/reset');
   if (path.length === 1 && path[0] === 'health') return proxyBackend(request, base + '/health');
+  if (path.length === 1 && path[0] === 'reveal-key') return proxyBackend(request, base + '/reveal-key');
   return notFound();
 }
