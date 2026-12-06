@@ -54,8 +54,13 @@ class ImplicitSkillPostprocessor:
 
     @staticmethod
     def slugify_skill(label: str) -> str:
-        """Compute deterministic slug from skill_label."""
-        slug = re.sub(r"[^\w\-\.]+|_+", "-", unicodedata.normalize("NFKC", label).lower()).strip("-.")
+        """Compute deterministic slug preserving distinct C++/C#/F# tokens within schema-safe charset."""
+        raw = unicodedata.normalize("NFKC", label).strip().lower()
+        raw = re.sub(r"(?<!\w)c\+\+(?![a-z+])", "cpp", raw)
+        raw = re.sub(r"(?<!\w)c#(?![a-z#])", "c-sharp", raw)
+        raw = re.sub(r"(?<!\w)f#(?![a-z#])", "f-sharp", raw)
+        raw = re.sub(r"(?<!\w)g\+\+(?![a-z+])", "gpp", raw)
+        slug = re.sub(r"[^\w\-\.]+|_+", "-", raw).strip("-.")
         if not slug or not slug[0].isalnum():
             return f"unmapped:{slug if slug else 'unknown'}"
         return slug

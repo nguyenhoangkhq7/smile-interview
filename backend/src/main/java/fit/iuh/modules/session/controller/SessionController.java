@@ -1,10 +1,10 @@
 package fit.iuh.modules.session.controller;
 
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.evidence.InterviewTurn;
 import fit.iuh.modules.session.dto.CreateSessionRequest;
 import fit.iuh.modules.session.dto.SessionResponse;
 import fit.iuh.modules.session.dto.UpdateSessionRequest;
-import fit.iuh.modules.session.entity.SessionTurn;
 import fit.iuh.modules.session.service.SessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +37,7 @@ public class SessionController {
 
     @GetMapping("/{sessionId}")
     public ResponseEntity<SessionResponse> getSession(
-            @PathVariable String sessionId,
+            @PathVariable UUID sessionId,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(sessionService.getSession(currentUser, sessionId));
     }
@@ -50,46 +50,38 @@ public class SessionController {
 
     @PutMapping("/{sessionId}")
     public ResponseEntity<SessionResponse> updateSession(
-            @PathVariable String sessionId,
+            @PathVariable UUID sessionId,
             @AuthenticationPrincipal User currentUser,
             @jakarta.validation.Valid @RequestBody UpdateSessionRequest request) {
         return ResponseEntity.ok(sessionService.updateSession(currentUser, sessionId, request));
     }
 
     @DeleteMapping("/{sessionId}")
-    public ResponseEntity<Map<String, String>> deleteSession(
-            @PathVariable String sessionId,
+    public ResponseEntity<Map<String, Object>> deleteSession(
+            @PathVariable UUID sessionId,
             @AuthenticationPrincipal User currentUser) {
         sessionService.deleteSession(currentUser, sessionId);
         return ResponseEntity.ok(Map.of(
-                "sessionId", sessionId,
+                "sessionId", sessionId.toString(),
                 "message", "Session deleted successfully."
         ));
     }
 
-    @PostMapping("/{sessionId}/turns")
-    public ResponseEntity<SessionTurn> addTurn(
-            @PathVariable String sessionId,
-            @AuthenticationPrincipal User currentUser,
-            @RequestBody SessionTurn turn) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(sessionService.addTurn(currentUser, sessionId, turn));
-    }
-
     @GetMapping("/{sessionId}/turns")
-    public ResponseEntity<List<SessionTurn>> getSessionTurns(
-            @PathVariable String sessionId,
+    public ResponseEntity<List<InterviewTurn>> getSessionTurns(
+            @PathVariable UUID sessionId,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(sessionService.getSessionTurns(currentUser, sessionId));
     }
 
     @PostMapping("/{sessionId}/clone")
     public ResponseEntity<Map<String, Object>> cloneSession(
-            @PathVariable String sessionId,
+            @PathVariable UUID sessionId,
             @AuthenticationPrincipal User currentUser) {
-        String newSessionId = sessionService.cloneSession(currentUser, sessionId);
+        UUID newSessionId = sessionService.cloneSession(currentUser, sessionId);
         return ResponseEntity.ok(Map.of(
                 "success", true,
-                "newSessionId", newSessionId
+                "newSessionId", newSessionId.toString()
         ));
     }
 

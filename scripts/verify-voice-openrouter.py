@@ -25,10 +25,10 @@ from voice.routes import Speech, Transcription, settings, speech, transcribe
 
 async def main(tts_only: bool = False, audio_file: str | None = None, save_audio: str | None = None):
     cfg = settings()
-    if cfg["format"] != "pcm":
-        raise RuntimeError("The live round-trip check needs OPENROUTER_TTS_FORMAT=pcm")
     if audio_file:
         return await recognize_recording(Path(audio_file).read_bytes(), cfg)
+    if cfg["format"] != "pcm":
+        raise RuntimeError("The live round-trip check needs OPENROUTER_TTS_FORMAT=pcm")
     response = await speech(Speech(text="Trong Spring Boot, em dùng transaction với PostgreSQL. Khi có lỗi thì rollback."))
     audio = bytearray()
     async for chunk in response.body_iterator:
@@ -59,11 +59,11 @@ async def recognize_recording(audio: bytes, cfg: dict):
         terms=["Spring Boot", "PostgreSQL", "transaction", "rollback"], topic="Phỏng vấn Java Backend"))
     if not result["text"]:
         raise RuntimeError("Provider returned an empty transcript")
-    print(f"STT: {cfg['stt_model']}; single model, no verification call")
+    print(f"Configured STT model: {cfg['stt_model']}")
     print("Transcript:", result["text"])
     if result['review_required'] or 'alternative_text' in result:
         raise RuntimeError("Unexpected comparison response in single-model mode")
-    print("PASS: the selected STT model accepted the audio and provider options.")
+    print("PASS: the voice service returned a transcript.")
 
 
 if __name__ == "__main__":

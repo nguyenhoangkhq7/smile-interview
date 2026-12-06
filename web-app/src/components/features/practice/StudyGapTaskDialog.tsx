@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
 import { isCriterionRecommended, type ObjectiveSuggestion, type CriterionSuggestion } from '@/services/studyPlans';
 import type { NewStudyTask, StudyTaskStatus } from './studyPlan';
+import { criterionTaskFields } from './criterionTask';
 import styles from './practice.module.css';
 
 const labels: Record<CriterionSuggestion['kind'], string> = {
@@ -35,48 +36,49 @@ function studyGoals(goal: string) {
     .replace(/\berror state\b/gi, 'trạng thái lỗi')).filter(Boolean);
 }
 
-export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, onCreate, onClose }: {
+export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, onClose }: {
   objective: ObjectiveSuggestion;
   coveredIds: ReadonlySet<string>;
-  status: StudyTaskStatus;
   disabled: boolean;
   onCreate: (task: NewStudyTask) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [title, setTitle] = useState(`Ôn luyện: ${objective.claim}`.slice(0, 255));
+  const [customTitle, setTitle] = useState<string>();
   const [items, setItems] = useState(() => objective.criteria.filter(criterion => !coveredIds.has(criterion.criterionId)).map(criterion => ({
-    ...criterion, selected: isCriterionRecommended(criterion), content: criterion.description.slice(0, 500),
+    ...criterion, content: criterion.description.slice(0, 500),
   })));
   const [notes, setNotes] = useState('');
+  const [status, setStatus] = useState<Extract<StudyTaskStatus, 'TODO' | 'IN_PROGRESS'>>('TODO');
   const [failed, setFailed] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const selected = items.filter(item => item.selected);
+  const [criterionId, setCriterionId] = useState(() => (items.find(isCriterionRecommended) ?? items[0])?.criterionId);
+  const selected = items.filter(item => item.criterionId === criterionId);
+  const criterion = selected[0];
+  const title = customTitle ?? (criterion ? `Ôn luyện: ${criterion.description}`.slice(0, 255) : '');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !title.trim() || !selected.length || selected.some(item => !item.content.trim())) return;
+    if (disabled || !title.trim() || !criterion?.content.trim()) return;
     setFailed(false);
-    const referenceUrl = objective.source
-      ? new URL(`/interview/session/${encodeURIComponent(objective.source.sessionId)}/result`, window.location.origin).href : undefined;
+    const source = criterion.source ?? objective.source;
+    const referenceUrl = source
+      ? new URL(`/interview/session/${encodeURIComponent(source.sessionId)}/result`, window.location.origin).href : undefined;
     const saved = await onCreate({
-      title: title.trim(), skillId: objective.skillId, status,
+      title: title.trim(), status,
       notes: [notes.trim(), ...selected.map(item => [`Nội dung ôn: ${item.content.trim()}`,
         `Vì sao nên ôn: ${studyReason(item)}`,
         item.goal ? `Sau khi ôn, bạn cần làm được:\n${studyGoals(item.goal).map(goal => `- ${goal}`).join('\n')}` : '',
       ].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n').slice(0, 10000),
-      checklist: selected.map(item => item.content.trim()),
-      checklistOrigins: selected.map(item => ({ sourceCriterionId: item.criterionId,
-        sourceSessionId: item.source?.sessionId, sourceAttemptNumber: item.source?.attemptNumber })),
+      checklist: [criterion.content.trim()],
       referenceUrl,
-      gapOrigin: { skillId: objective.skillId, objectiveId: objective.objectiveId,
-        sessionId: objective.source?.sessionId, attemptNumber: objective.source?.attemptNumber },
+      ...criterionTaskFields(objective, criterion),
     });
     if (saved) onClose();
     else setFailed(true);
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !disabled) onClose(); }}>
-    <DialogContent className={cn(styles.taskDialog, 'flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl')}>
+    <DialogContent overlayClassName="z-60" className={cn(styles.taskDialog, 'z-60 flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl')}>
       <div className="space-y-1 border-b px-5 py-4 pr-12">
         <DialogTitle>Tạo đầu việc ôn tập</DialogTitle>
         <DialogDescription>{skillLabel(objective.skillId)}</DialogDescription>
@@ -87,25 +89,32 @@ export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, on
             <label className="block space-y-1.5 text-sm font-medium">Tên đầu việc
               <Input required maxLength={255} value={title} onChange={event => setTitle(event.target.value)} />
             </label>
+            <label className="block space-y-1.5 text-sm font-medium">Cột trên bảng
+              <select value={status} onChange={event => setStatus(event.target.value === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'TODO')}
+                className="block h-9 w-full rounded-lg border border-border-strong bg-input-bg px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-ring">
+                <option value="TODO">Cần ôn</option>
+                <option value="IN_PROGRESS">Đang ôn</option>
+              </select>
+            </label>
             <div className="space-y-2">
-            <p className="text-sm font-semibold">Nội dung ôn tập ({selected.length}/{items.length})</p>
+            <p className="text-sm font-semibold">Chọn một tiêu chí cho thẻ</p>
             <div className="divide-y rounded-xl border">
               {items.map((item, index) => <div key={item.criterionId} className="space-y-2 px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-sm">
-                    <input type="checkbox" checked={item.selected} aria-label={`Ôn ${item.description}`}
+                    <input type="radio" name="criterion" checked={item.criterionId === criterionId} aria-label={`Ôn ${item.description}`}
                       className="mt-0.5 size-4 shrink-0 accent-(--practice-primary)"
-                      onChange={event => setItems(current => current.map((value, i) => i === index ? { ...value, selected: event.target.checked } : value))} />
+                      onChange={() => { setCriterionId(item.criterionId); setEditingId(null); }} />
                     <span className="min-w-0 flex-1 wrap-anywhere">{item.content || item.description}</span>
                   </label>
                   <span className="shrink-0 text-[11px] text-muted-foreground">{labels[item.kind]}</span>
-                  {item.selected && <Button type="button" variant="ghost" size="icon-xs"
+                  {item.criterionId === criterionId && <Button type="button" variant="ghost" size="icon-xs"
                     aria-label={`Sửa nội dung ${item.description}`} aria-expanded={editingId === item.criterionId}
                     onClick={() => setEditingId(current => current === item.criterionId ? null : item.criterionId)}>
                     {editingId === item.criterionId ? <Check size={13} /> : <Pencil size={13} />}
                   </Button>}
                 </div>
-                {item.selected && editingId === item.criterionId && <Input autoFocus required maxLength={500}
+                {item.criterionId === criterionId && editingId === item.criterionId && <Input autoFocus required maxLength={500}
                   aria-label={`Nội dung checklist ${item.description}`} value={item.content}
                   onChange={event => setItems(current => current.map((value, i) => i === index ? { ...value, content: event.target.value } : value))} />}
               </div>)}
@@ -127,7 +136,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, on
                     </ul>
                   </div>}
                   {item.source && <Link href={`/interview/session/${encodeURIComponent(item.source.sessionId)}/result`} target="_blank"
-                    className="inline-block font-medium text-(--practice-primary) hover:underline">Xem lại kết quả phỏng vấn · Lượt {item.source.attemptNumber}</Link>}
+                    className="inline-block font-medium text-(--practice-accent-text) hover:underline">Xem lại kết quả phỏng vấn · Lượt {item.source.attemptNumber}</Link>}
                 </div>)}
                 <label className="block space-y-1.5 font-medium">Ghi chú thêm
                   <Textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} />
@@ -138,9 +147,9 @@ export function StudyGapTaskDialog({ objective, coveredIds, status, disabled, on
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-card px-5 py-3">
           {failed && <p role="alert" className="mr-auto text-xs text-destructive">Không tạo được đầu việc. Hãy thử lại.</p>}
-          {!selected.length && <p role="status" className="mr-auto text-xs text-muted-foreground">Chọn ít nhất một tiêu chí để tạo checklist.</p>}
+          {!criterion && <p role="status" className="mr-auto text-xs text-muted-foreground">Chọn một tiêu chí để tạo thẻ.</p>}
           <DialogClose render={<Button variant="outline" type="button" disabled={disabled} />}>Hủy</DialogClose>
-          <Button type="submit" disabled={disabled || !selected.length || !title.trim() || selected.some(item => !item.content.trim())}>{disabled ? 'Đang lưu…' : `Tạo đầu việc · ${selected.length} mục`}</Button>
+          <Button type="submit" disabled={disabled || !title.trim() || !criterion?.content.trim()}>{disabled ? 'Đang lưu…' : 'Tạo đầu việc'}</Button>
         </div>
       </form>
     </DialogContent>

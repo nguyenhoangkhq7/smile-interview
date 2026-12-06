@@ -3,26 +3,22 @@ package fit.iuh.modules.evidence;
 import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.CompetencyProjection;
+import fit.iuh.modules.application.ProfileSkillRepository;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.repository.SessionRepository;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
+import java.time.Instant;
+import java.util.*;
 
-@Service @RequiredArgsConstructor @Slf4j
+@Service
+@RequiredArgsConstructor
+@Slf4j
 public class EvidenceService {
     private static final int MAX_COMPANY_LENGTH = 200;
     private static final int MAX_ROLE_TITLE_LENGTH = 200;
@@ -38,8 +34,7 @@ public class EvidenceService {
     public record VoiceContext(JsonNode state, List<String> terms) {}
 
     private final SessionRepository sessions;
-    private final SessionTurnRepository turns;
-    private final InterviewRunRepository runs;
+    private final ProfileSkillRepository profileSkills;
     private final EvidenceStore store;
     private final EvidenceAiClient ai;
     private final EvidenceInputs inputs;
@@ -47,23 +42,22 @@ public class EvidenceService {
     private final EvidenceAdmission admission;
     private final fit.iuh.modules.study.service.StudyPlanService study;
 
-    public JsonNode read(String sessionId, User user) {
-        owned(sessionId, user);
-        return json.read(run(sessionId).getPublicJson());
+    public JsonNode read(UUID sessionId, User user) {
+        Session session = owned(sessionId, user);
+        return json.read(startedSession(session).getPublicJson());
     }
 
-    public VoiceContext voiceContext(String sessionId, User user) {
-        owned(sessionId, user);
-        InterviewRun current = run(sessionId);
+    public VoiceContext voiceContext(UUID sessionId, User user) {
+        Session session = startedSession(owned(sessionId, user));
         return new VoiceContext(
-                json.read(current.getPublicJson()),
-                extractVoiceTerms(json.read(current.getSnapshotJson()))
+                json.read(session.getPublicJson()),
+                extractVoiceTerms(json.read(session.getSnapshotJson()))
         );
     }
 
-    public List<String> voiceTerms(String sessionId, User user) {
-        owned(sessionId, user);
-        return extractVoiceTerms(json.read(run(sessionId).getSnapshotJson()));
+    public List<String> voiceTerms(UUID sessionId, User user) {
+        Session session = startedSession(owned(sessionId, user));
+        return extractVoiceTerms(json.read(session.getSnapshotJson()));
     }
 
     private List<String> extractVoiceTerms(JsonNode snapshot) {
@@ -83,25 +77,30 @@ public class EvidenceService {
         return terms.stream().limit(60).toList();
     }
 
-    public JsonNode start(String sessionId, User user, EvidenceDtos.Config config) {
+    public JsonNode start(UUID sessionId, User user, EvidenceDtos.Config config) {
+        try {
+            return prepareStart(sessionId, user, config);
+        } catch (EvidenceStore.BlueprintChanged ex) {
+            // A concurrently prewarmed rubric won publication. Read it before retrying.
+            return prepareStart(sessionId, user, config);
+        }
+    }
+
+    private JsonNode prepareStart(UUID sessionId, User user, EvidenceDtos.Config config) {
         Session session = owned(sessionId, user);
         log.info("Interview start requested session_id={} interaction_mode={}", sessionId, config.interactionMode());
         JsonNode configNode = json.tree(config);
-        var existing = runs.findById(sessionId);
-        if (existing.isPresent()) {
-            log.info("Interview start reused session_id={} state_version={}", sessionId, existing.get().getStateVersion());
-            return store.sameStart(existing.get(), configNode);
-        }
-        if (session.getAiInterviewSessionId() != null || !turns.findBySessionIdOrderByIdAsc(sessionId).isEmpty()) {
-            throw EvidenceStore.conflict("Legacy session must continue with its original engine; clone to use V2");
+        if (session.hasStartedInterview()) {
+            log.info("Interview start reused session_id={} state_version={}", sessionId, session.getStateVersion());
+            return store.sameStart(session, configNode);
         }
         admission.check(config);
         admission.checkQuota(user.getId(), false);
-        var start = new java.util.HashMap<String, Object>();
-        start.put("session_id", sessionId);
+        var start = new HashMap<String, Object>();
+        start.put("session_id", sessionId.toString());
         start.put("config", config);
         JsonNode baseSkills = inputs.skills(session);
-        JsonNode enrichedSkills = new EvidenceInputs(null, json).enrichPersonalization(baseSkills, session);
+        JsonNode enrichedSkills = inputs.enrichPersonalization(baseSkills, session);
         start.put("skills", enrichedSkills);
         start.put("verification_sources", EvidenceInputs.verificationSources(session, enrichedSkills));
         var profile = session.getApplicationProfile();
@@ -114,6 +113,9 @@ public class EvidenceService {
         }
         if (profile != null && profile.getBlueprintJson() != null) {
             start.put("blueprint", EvidenceInputs.leanBlueprint(json.read(profile.getBlueprintJson())));
+            if (profile.getBlueprintRevision() > 0 || config.recheck() != null || "PRACTICE".equals(config.sessionPurpose())) {
+                start.put("blueprint_revision", profile.getBlueprintRevision());
+            }
         }
         var priorAttempts = priorAttemptContext(session, profile);
         if (priorAttempts != null) {
@@ -130,38 +132,53 @@ public class EvidenceService {
         return committed;
     }
 
-    public JsonNode respond(String sessionId, User user, EvidenceDtos.Answer answer) {
+    public JsonNode respond(UUID sessionId, User user, EvidenceDtos.Answer answer) {
         var receivedAt = java.time.Instant.now();
         owned(sessionId, user);
         return store.acceptAnswer(sessionId, answer, receivedAt);
     }
 
-    public JsonNode nextQuestion(String sessionId, User user, EvidenceDtos.NextQuestion command) {
-        owned(sessionId, user);
+    public JsonNode candidateIntent(UUID sessionId, User user, EvidenceDtos.CandidateIntent command) {
+        Session session = current(owned(sessionId, user), command.expectedVersion(), false);
+        var visible = json.read(session.getPublicJson());
+        var pending = visible.path("pending_turn");
+        if (visible.path("is_finished").asBoolean() || !command.turnId().equals(pending.path("turn_id").asText())
+                || !"INTERVIEW".equals(visible.path("conversation").path("phase").asText("INTERVIEW"))
+                || !Instant.parse(visible.path("deadline_at").asText()).isAfter(Instant.now())) {
+            throw EvidenceStore.conflict("Câu hỏi này không còn mở.");
+        }
+        var clarifications = pending.path("clarifications");
+        return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
+                "clarifications", clarifications.isArray() ? clarifications : List.of(),
+                "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
+    }
+
+    public JsonNode nextQuestion(UUID sessionId, User user, EvidenceDtos.NextQuestion command) {
+        Session session = owned(sessionId, user);
         String hash = json.hash(Map.of("next-question", command));
         JsonNode cached = store.replay(sessionId, command.requestId(), hash);
         if (cached != null) return cached;
-        InterviewRun run = current(sessionId, command.expectedVersion());
-        if (!json.read(run.getPublicJson()).path("awaiting_question").asBoolean()) {
+        Session current = current(session, command.expectedVersion(), false);
+        if (!json.read(current.getPublicJson()).path("awaiting_question").asBoolean()) {
             throw EvidenceStore.conflict("Interview is not waiting for a question");
         }
-        var payload = new java.util.HashMap<String, Object>();
-        payload.put("snapshot", json.read(run.getSnapshotJson()));
+        var payload = new HashMap<String, Object>();
+        payload.put("snapshot", json.read(current.getSnapshotJson()));
         payload.put("expected_state_version", command.expectedVersion());
         if (command.codingLanguage() != null) payload.put("coding_language", command.codingLanguage());
         JsonNode result = ai.compute("next-question", payload);
-        return store.commit(new EvidenceStore.Commit(sessionId, run.getStateVersion(), command.requestId(),
-                hash, json.read(run.getConfigJson()), result));
+        return store.commit(new EvidenceStore.Commit(sessionId, current.getStateVersion(), command.requestId(),
+                hash, json.read(current.getConfigJson()), result));
     }
 
-    public JsonNode clarify(String sessionId, User user, EvidenceDtos.Clarify command) {
-        owned(sessionId, user);
+    public JsonNode clarify(UUID sessionId, User user, EvidenceDtos.Clarify command) {
+        Session session = owned(sessionId, user);
         String hash = json.hash(command);
         JsonNode cached = store.replay(sessionId, command.requestId(), hash);
         if (cached != null) return cached;
-        InterviewRun run = current(sessionId, command.expectedVersion());
+        Session current = current(session, command.expectedVersion(), false);
         var payload = Map.of(
-                "snapshot", json.read(run.getSnapshotJson()),
+                "snapshot", json.read(current.getSnapshotJson()),
                 "turn_id", command.turnId(),
                 "expected_state_version", command.expectedVersion(),
                 "kind", command.kind(),
@@ -169,29 +186,28 @@ public class EvidenceService {
         );
         JsonNode result = ai.compute("clarify", payload);
         return store.commit(new EvidenceStore.Commit(
-                sessionId, run.getStateVersion(), command.requestId(), hash, json.read(run.getConfigJson()), result));
+                sessionId, current.getStateVersion(), command.requestId(), hash, json.read(current.getConfigJson()), result));
     }
 
-    public JsonNode runCode(String sessionId, User user, EvidenceDtos.RunCode request) {
+    public JsonNode runCode(UUID sessionId, User user, EvidenceDtos.RunCode request) {
         return ai.runCode(runCodePayload(sessionId, user, request));
     }
 
-    public JsonNode enqueueCodePreview(String sessionId, User user, EvidenceDtos.RunCodePreview request) {
+    public JsonNode enqueueCodePreview(UUID sessionId, User user, EvidenceDtos.RunCodePreview request) {
         var payload = runCodePayload(sessionId, user, request.execution());
         payload.put("request_id", request.requestId().toString());
         return ai.codePreview("run-code/jobs", payload);
     }
 
-    public JsonNode codePreviewStatus(String sessionId, User user, java.util.UUID jobId, String turnId) {
+    public JsonNode codePreviewStatus(UUID sessionId, User user, UUID jobId, String turnId) {
         owned(sessionId, user);
-        return ai.codePreview("run-code/jobs/status", Map.of("session_id", sessionId,
+        return ai.codePreview("run-code/jobs/status", Map.of("session_id", sessionId.toString(),
                 "turn_id", turnId, "job_id", jobId.toString()));
     }
 
-    private Map<String, Object> runCodePayload(String sessionId, User user, EvidenceDtos.RunCode request) {
-        owned(sessionId, user);
-        InterviewRun run = run(sessionId);
-        JsonNode visible = json.read(run.getPublicJson());
+    private Map<String, Object> runCodePayload(UUID sessionId, User user, EvidenceDtos.RunCode request) {
+        Session session = startedSession(owned(sessionId, user));
+        JsonNode visible = json.read(session.getPublicJson());
         if (visible.path("is_finished").asBoolean() || !visible.path("pending_turn").isObject()) {
             throw EvidenceStore.conflict("Phiên phỏng vấn không có câu hỏi đang chờ");
         }
@@ -199,8 +215,8 @@ public class EvidenceService {
         if (!pendingTurnId.equals(request.turnId())) {
             throw EvidenceStore.conflict("Mã lượt không khớp với câu hỏi hiện tại");
         }
-        var payload = new java.util.HashMap<String, Object>();
-        payload.put("snapshot", json.read(run.getSnapshotJson()));
+        var payload = new HashMap<String, Object>();
+        payload.put("snapshot", json.read(session.getSnapshotJson()));
         payload.put("turn_id", request.turnId());
         payload.put("code", request.code());
         if (request.language() != null && !request.language().isBlank()) {
@@ -209,31 +225,31 @@ public class EvidenceService {
         return payload;
     }
 
-    public JsonNode stop(String sessionId, User user, EvidenceDtos.Stop stop) {
-        owned(sessionId, user);
+    public JsonNode stop(UUID sessionId, User user, EvidenceDtos.Stop stop) {
+        Session session = owned(sessionId, user);
         String hash = json.hash(stop);
         JsonNode cached = store.replay(sessionId, stop.requestId(), hash);
         if (cached != null) return cached;
-        InterviewRun run = current(sessionId, stop.expectedVersion(), true);
-        JsonNode visible = json.read(run.getPublicJson());
+        Session current = current(session, stop.expectedVersion(), true);
+        JsonNode visible = json.read(current.getPublicJson());
         if (visible.path("is_finished").asBoolean()) return visible;
-        JsonNode result = ai.compute("stop", json.read(run.getSnapshotJson()));
-        return store.commit(new EvidenceStore.Commit(sessionId, run.getStateVersion(), stop.requestId(),
-                hash, json.read(run.getConfigJson()), result));
+        JsonNode result = ai.compute("stop", json.read(current.getSnapshotJson()));
+        return store.commit(new EvidenceStore.Commit(sessionId, current.getStateVersion(), stop.requestId(),
+                hash, json.read(current.getConfigJson()), result));
     }
 
-    public JsonNode converse(String sessionId, User user, EvidenceDtos.Conversation command) {
-        owned(sessionId, user);
+    public JsonNode converse(UUID sessionId, User user, EvidenceDtos.Conversation command) {
+        Session session = owned(sessionId, user);
         String hash = json.hash(command);
         JsonNode cached = store.replay(sessionId, command.requestId(), hash);
         if (cached != null) return cached;
-        InterviewRun run = current(sessionId, command.expectedVersion());
-        var payload = Map.of("snapshot", json.read(run.getSnapshotJson()), "message_id", command.messageId(),
+        Session current = current(session, command.expectedVersion(), false);
+        var payload = Map.of("snapshot", json.read(current.getSnapshotJson()), "message_id", command.messageId(),
                 "expected_state_version", command.expectedVersion(), "action", command.action(),
                 "introduction", Objects.requireNonNullElse(command.introduction(), ""), "defer_question", true);
         JsonNode result = ai.compute("conversation", payload);
-        return store.commit(new EvidenceStore.Commit(sessionId, run.getStateVersion(), command.requestId(),
-                hash, json.read(run.getConfigJson()), result));
+        return store.commit(new EvidenceStore.Commit(sessionId, current.getStateVersion(), command.requestId(),
+                hash, json.read(current.getConfigJson()), result));
     }
 
     private Map<String, Object> priorAttemptContext(Session currentSession, ApplicationProfile profile) {
@@ -246,19 +262,16 @@ public class EvidenceService {
             return null;
         }
         List<Session> priorAttempts = allAttempts.stream()
-                .filter(s -> !Objects.equals(s.getId(), currentSession.getId()))
+                .filter(s -> !Objects.equals(s.getId(), currentSession.getId()) && s.hasStartedInterview())
                 .toList();
         if (priorAttempts.isEmpty()) {
-            return null;
-        }
-        List<InterviewRun> savedRuns = runs.findAllById(priorAttempts.stream().map(Session::getId).toList());
-        if (savedRuns == null || savedRuns.isEmpty()) {
             return null;
         }
         Map<String, String> objectiveAssessments = new LinkedHashMap<>();
         var masteredSkillIds = new LinkedHashSet<String>();
         try {
-            var projection = new CompetencyProjection(json).project(profile, priorAttempts, savedRuns);
+            var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId());
+            var projection = new CompetencyProjection(json).project(profile, skills, priorAttempts);
             for (var skill : projection.skills()) {
                 if (MASTERED_ASSESSMENTS.contains(skill.assessment())) masteredSkillIds.add(skill.skillId());
                 for (var objective : skill.objectives()) {
@@ -272,19 +285,15 @@ public class EvidenceService {
             log.warn("Failed to project prior competency for profile_id={} ({})", profile.getId(), ex.getClass().getSimpleName());
         }
 
-        var runBySession = new java.util.HashMap<String, InterviewRun>();
-        for (InterviewRun r : savedRuns) {
-            runBySession.put(r.getSessionId(), r);
-        }
         var priorQuestionStems = new LinkedHashSet<String>();
         for (Session attempt : priorAttempts.stream()
                 .sorted(Comparator.comparingInt((Session s) -> s.getAttemptNumber() == null ? 0 : s.getAttemptNumber()).reversed())
                 .toList()) {
-            InterviewRun r = runBySession.get(attempt.getId());
-            if (r == null || r.getSnapshotJson() == null) continue;
-            JsonNode snapshot = json.read(r.getSnapshotJson());
+            if (attempt.getSnapshotJson() == null) continue;
+            JsonNode snapshot = json.read(attempt.getSnapshotJson());
             boolean isPractice = "PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"));
-            if (!isPractice) {
+            if (!isPractice && (profile.getBlueprintRevision() == 0
+                    || Objects.equals(attempt.getBlueprintRevision(), profile.getBlueprintRevision()))) {
                 snapshot.path("objectives").fields().forEachRemaining(entry -> {
                     String objId = entry.getKey();
                     String status = entry.getValue().path("assessment").asText("");
@@ -313,19 +322,17 @@ public class EvidenceService {
 
     private Map<String, Object> openingContext(Session session, User user) {
         var profile = session.getApplicationProfile();
-        var jd = session.getJobDescription();
-        var resume = session.getResume();
-        var opening = new java.util.HashMap<String, Object>();
+        var jd = session.getEffectiveJobDescription();
+        var resume = session.getEffectiveResume();
+        var opening = new HashMap<String, Object>();
         opening.put("company", clip(profile == null ? "" : profile.getCompany(), MAX_COMPANY_LENGTH));
         opening.put("role_title", clip(firstNonBlank(session.getRoleTitle(),
                 profile == null ? null : profile.getRoleTitle(),
                 jd == null ? null : jd.getTitle(),
                 DEFAULT_ROLE_TITLE), MAX_ROLE_TITLE_LENGTH));
         opening.put("candidate_name", clip(user == null ? "" : user.getDisplayUsername(), MAX_CANDIDATE_NAME_LENGTH));
-        opening.put("jd_summary", clip(firstNonBlank(profile == null ? null : profile.getJdText(),
-                jd == null ? null : jd.getRawText()), MAX_JD_SUMMARY_LENGTH));
-        opening.put("cv_summary", clip(firstNonBlank(profile == null ? null : profile.getCvText(),
-                resume == null ? null : resume.getRawText()), MAX_CV_SUMMARY_LENGTH));
+        opening.put("jd_summary", clip(jd == null ? null : jd.getRawText(), MAX_JD_SUMMARY_LENGTH));
+        opening.put("cv_summary", clip(resume == null ? null : resume.getRawText(), MAX_CV_SUMMARY_LENGTH));
         if (session.getAttemptNumber() != null && session.getAttemptNumber() >= 1) {
             opening.put("attempt_number", session.getAttemptNumber());
         }
@@ -345,7 +352,7 @@ public class EvidenceService {
         return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);
     }
 
-    private Session owned(String id, User user) {
+    private Session owned(UUID id, User user) {
         Session session = sessions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (user == null || !Objects.equals(user.getId(), session.getUserId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This interview belongs to another user");
@@ -353,19 +360,18 @@ public class EvidenceService {
         return session;
     }
 
-    private InterviewRun run(String id) {
-        return runs.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "V2 interview not started"));
+    private Session startedSession(Session session) {
+        if (!session.hasStartedInterview()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "V2 interview not started");
+        }
+        return session;
     }
 
-    private InterviewRun current(String id, long version) {
-        return current(id, version, false);
-    }
-
-    private InterviewRun current(String id, long version, boolean allowFailedSubmission) {
-        InterviewRun run = run(id);
-        if (run.getStateVersion() != version) throw EvidenceStore.conflict("State changed; refresh the interview");
-        if (run.getGradingDueAt() != null || (!allowFailedSubmission && run.getGradingAttempt() > 0))
+    private Session current(Session session, long version, boolean allowFailedSubmission) {
+        Session started = startedSession(session);
+        if (started.getStateVersion() != version) throw EvidenceStore.conflict("State changed; refresh the interview");
+        if (started.getGradingDueAt() != null || (!allowFailedSubmission && started.getGradingAttempt() > 0))
             throw EvidenceStore.conflict("Bài đã nộp đang chờ kết quả chấm.");
-        return run;
+        return started;
     }
 }

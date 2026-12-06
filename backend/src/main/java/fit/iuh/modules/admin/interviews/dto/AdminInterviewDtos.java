@@ -10,7 +10,7 @@ public final class AdminInterviewDtos {
     private AdminInterviewDtos() {}
 
     public record Summary(String id, String candidateName, String roleTitle, InterviewStatus status,
-                          String mode, Instant createdAt, Instant startedAt, Instant endedAt, Integer userRating) {}
+                          String mode, Instant createdAt, Instant startedAt, Instant endedAt) {}
     public record Page(List<Summary> sessions, long total, int page, int size, Map<InterviewStatus, Long> counts) {}
     public record Inputs(String cvName, String jdTitle, String company) {}
     public record Matching(Double score, boolean available) {}
@@ -20,7 +20,7 @@ public final class AdminInterviewDtos {
     public record MatchingSkill(String id, String name, String alignment, String cvSkill, Double requiredLevel,
                                 Double priority, Double importance, String context, List<String> cvEvidence,
                                 List<String> jdEvidence, List<MatchingTask> tasks) {}
-    public record MatchingTask(String description, String requirement, Double requiredLevel, List<String> evidence) {}
+    public record MatchingTask(String requirement, Double requiredLevel, List<String> evidence) {}
     public record Blueprint(Integer maxQuestions, Integer durationSeconds, Integer maxQuestionsPerObjective,
                             String questionMode, Integer objectiveCount, Policy policy) {}
     public record Policy(Double coreImportance, Double reserveFollowupFraction, Integer fallbackDepth,
@@ -43,4 +43,5 @@ public final class AdminInterviewDtos {
     public record QualityFinding(String status, String code, String detail, String skill, Integer turn, String excerpt) {}
     public record QualitySection(int total, List<QualityFinding> findings) {}
     public record QualityReview(QualitySection matching, QualitySection questions) {}
+    public record ForceStopRequest(@jakarta.validation.constraints.Size(max = 500) String reason) {}
 }

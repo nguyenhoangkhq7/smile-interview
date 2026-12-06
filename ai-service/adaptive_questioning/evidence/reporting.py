@@ -5,11 +5,12 @@ from typing import Literal
 from .code_runner import SupportedLanguage
 from .coding_language_policy import turn_coding_language
 from .models import (
-    Assessment, Criterion, CriterionProgress, CriterionReport, Mode, ObjectiveReport,
+    AnswerPoint, Assessment, Criterion, CriterionProgress, CriterionReport, Mode, ObjectiveReport,
     ObjectiveState, PendingTurn, PublicEvidence, PublicSession, PublicTurn,
     RecordedEvidence, Report, SessionCoaching, Snapshot, Turn, TurnReview,
 )
 from .assessment import criterion_resolved
+from .blueprint_scope import cache_load_wording
 from .policy_config import InterviewPolicy
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, brief_feedback, display_skill_name
 
@@ -76,10 +77,14 @@ def criterion_report(state: ObjectiveState, criterion: Criterion, policy: Interv
     assessment = Assessment.INSUFFICIENT if progress.turns_spent else Assessment.NOT_ASSESSED
     if criterion_resolved(state, key, active_policy):
         assessment = _positive_assessment(state, key) if result and result.performance in {"AT_TARGET", "ABOVE"} else Assessment.BELOW
+    follow_up_status = None
+    if assessment == Assessment.INSUFFICIENT and progress.turns_spent == 1 and not progress.stop_reason:
+        follow_up_status = "NO_OPPORTUNITY" if state.lifecycle == "CLOSED" else "AWAITING_ANSWER"
     return CriterionReport(
         criterion_id=key, essential=criterion.essential,
-        description=criterion.description,
+        description=cache_load_wording(criterion.description, state.objective.jd_evidence_spans),
         assessment=assessment,
+        follow_up_status=follow_up_status,
         hinted=key in state.hinted_criteria,
         transfer_verified=progress.transfer_verified,
     )
@@ -133,7 +138,7 @@ def objective_report(
     ]))
     criteria_reports = [criterion_report(state, c, active_policy) for c in obj.criteria]
     return ObjectiveReport(
-        objective_id=obj.objective_id, skill_id=obj.skill_id, claim=obj.claim,
+        objective_id=obj.objective_id, skill_id=obj.skill_id, claim=cache_load_wording(obj.claim, obj.jd_evidence_spans),
         jd_evidence_spans=obj.jd_evidence_spans,
         target_depth=obj.target_depth,
         importance_weight=weight,
@@ -331,6 +336,15 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "company": opening.company.strip() if opening else "",
         "termination_reason": snapshot.termination_reason,
         "turns_answered": len(snapshot.turns),
+        "objectives_in_blueprint": len(snapshot.objectives),
+        "objectives_sampled": len(reports),
+        "report_scope": "Assess only what each question elicited. State untested parts as unverified, never as "
+                        "weaknesses. Candidate assertions are not technical facts. SELECT * alone does not "
+                        "determine an access plan.",
+        "assessed_questions": [{"objective_id": t.objective_id, "question": t.question.text,
+                                "checks": [r.check for r in t.evidence_requirements],
+                                "answer_points": _answer_points(t),
+                                "answer": (t.answer or "")[:800]} for t in snapshot.turns],
         "candidate_introduction": intro,
         "turns_needing_reference": turns_needing_reference[:12],
         "turns_for_level_up": turns_for_level_up[:8],
@@ -338,7 +352,7 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "objectives": [
             {
                 "skill": display_skill_name(item.skill_id, snapshot.skills),
-                "claim": item.claim,
+                "asked_scope": [t.question.text for t in snapshot.turns if t.objective_id == item.objective_id],
                 "assessment": item.assessment.value,
                 "strengths": item.strengths[:3],
                 "weaknesses": item.weaknesses[:3],
@@ -358,12 +372,20 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
     }
 
 
+def _answer_points(turn: Turn) -> list[AnswerPoint]:
+    if not turn.judgment:
+        return []
+    requirements = {item.requirement_id: item.check for item in turn.evidence_requirements}
+    return [AnswerPoint(check=requirements[item.requirement_id], status=item.status, excerpt=item.response_excerpt)
+            for item in turn.judgment.requirement_checks or [] if item.requirement_id in requirements]
+
+
 def _turn_reviews(snapshot: Snapshot) -> list[TurnReview]:
     reviews = []
     ref_map = snapshot.coaching.turn_reference_answers if snapshot.coaching else {}
     level_up_map = snapshot.coaching.turn_level_up_tips if snapshot.coaching else {}
     delivery_map = snapshot.coaching.turn_delivery_notes if snapshot.coaching else {}
-    for turn in snapshot.turns:
+    for index, turn in enumerate(snapshot.turns):
         if not turn.judgment or not turn.answer:
             continue
         state = snapshot.objectives[turn.objective_id]
@@ -396,6 +418,13 @@ def _turn_reviews(snapshot: Snapshot) -> list[TurnReview]:
                 turn_id=turn.turn_id,
                 excerpt=excerpt if excerpt and excerpt in turn.answer else "",
                 reason=reason,
+                answer_points=_answer_points(turn),
+                follow_up_status=(
+                    ("ANSWERED" if any(later.objective_id == turn.objective_id and
+                                       obs.criterion_id in later.question.criterion_ids for later in snapshot.turns[index+1:])
+                     else "NOT_ASKED")
+                    if turn.action.value == "INITIAL" and obs.performance not in {"AT_TARGET", "ABOVE"} else None
+                ),
                 gaps=gaps,
                 next_step=step,
                 reference_answer=reference,

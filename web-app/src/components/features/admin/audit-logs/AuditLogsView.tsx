@@ -76,16 +76,16 @@ export default function AuditLogsView() {
         canExport={Boolean(data?.total)} onExportCsv={() => void exportCsv()} />
       <AuditLogsFilterBar filter={filter} actors={actors}
         onChange={change} onResetFilters={() => change(empty)} />
-      {notice && <p className="text-sm text-red-700" role="alert">{notice}</p>}
+      {notice && <p className="text-sm text-destructive" role="alert">{notice}</p>}
       {list?.failed ? (
-        <p className="rounded-xl bg-white dark:bg-card p-5 text-sm text-red-700" role="alert">
-          Không thể tải nhật ký quản trị.
+        <p className="rounded-xl bg-surface p-5 text-sm text-destructive" role="alert">
+          {list.error ?? 'Không thể tải nhật ký quản trị.'}
           <button type="button" className="ml-3 underline" onClick={reload}>Thử lại</button>
         </p>
       ) : data ? <AuditLogsTable logs={data.rows} totalCount={data.total} page={data.page} size={data.size}
         onPage={setPage} selectedLogId={selected} onSelectLog={setSelected}
         onCopyCode={(code) => void copy(code, 'Đã sao chép mã đối tượng.')} />
-        : <p className="rounded-xl bg-white dark:bg-card p-5 text-sm" role="status">Đang tải nhật ký…</p>}
+        : <p className="rounded-xl bg-surface p-5 text-sm" role="status">Đang tải nhật ký…</p>}
       <AuditLogDetailDrawer key={selected} open={selected !== null} detail={detail?.data} failed={detail?.failed}
         onRetry={reload} onClose={() => setSelected(null)}
         onCopyJson={(json) => copy(json, 'Đã sao chép JSON nhật ký.')} />

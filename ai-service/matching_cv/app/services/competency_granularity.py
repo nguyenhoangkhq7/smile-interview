@@ -239,7 +239,7 @@ def evaluate_competency_retention(
         )
 
     # Default: Retain standard technical competencies
-    has_slash = "/" in clean_label and clean_label.upper() not in ("CI/CD", "I/O", "TCP/IP")
+    has_slash = "/" in clean_label and clean_label.upper() not in ("CI/CD", "I/O", "TCP/IP", "UI/UX", "UX/UI")
     has_conjunction = bool(re.search(r"(?:^|\s)(?:&|and)(?:\s|$)", clean_label, re.IGNORECASE))
     has_role_head = bool(ROLE_HEAD_NOUNS_PATTERN.search(clean_label))
     gran = "compound_competency" if (has_slash or (len(clean_label.split()) >= 2 and (has_conjunction or has_role_head))) else "atomic_skill"
@@ -280,9 +280,14 @@ def classify_competency_granularity(
 def normalize_inflectional_slug(label: str) -> str:
     """
     Normalize minor grammatical inflectional variations (e.g. frontends -> frontend)
-    to prevent spurious duplicate skill nodes while preserving surface forms.
+    to prevent spurious duplicate skill nodes while preserving distinct C++/C#/F# slugs.
     """
-    slug = re.sub(r"[^\w\-\.]+|_+", "-", unicodedata.normalize("NFKC", label).lower()).strip("-.")
+    raw = unicodedata.normalize("NFKC", label).strip().lower()
+    raw = re.sub(r"(?<!\w)c\+\+(?![a-z+])", "cpp", raw)
+    raw = re.sub(r"(?<!\w)c#(?![a-z#])", "c-sharp", raw)
+    raw = re.sub(r"(?<!\w)f#(?![a-z#])", "f-sharp", raw)
+    raw = re.sub(r"(?<!\w)g\+\+(?![a-z+])", "gpp", raw)
+    slug = re.sub(r"[^\w\-\.]+|_+", "-", raw).strip("-.")
     # Lemmatize common plural suffixes on role head nouns
     slug = re.sub(r"-backends$", "-backend", slug)
     slug = re.sub(r"-frontends$", "-frontend", slug)

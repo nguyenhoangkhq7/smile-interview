@@ -8,6 +8,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple, Union
 from openai import AsyncOpenAI
+from app.provider_routing import ProviderUnavailable, background_chat, background_key
 
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.semantic_reasoning import (
@@ -57,11 +58,14 @@ class SkillReasoningService:
         }
 
     def _get_client(self) -> AsyncOpenAI:
-        current_key = settings.OPENROUTER_API_KEY or self.api_key
-        return AsyncOpenAI(
+        from matching_cv.app.services.llm_service import get_shared_async_openai_client
+
+        current_key = background_key(settings.OPENROUTER_API_KEY or self.api_key)
+        return get_shared_async_openai_client(
             api_key=current_key or "not_configured",
             base_url=settings.OPENROUTER_BASE_URL or self.base_url,
             default_headers=self.default_headers,
+            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
         )
 
     @staticmethod
@@ -411,7 +415,7 @@ class SkillReasoningService:
 
         try:
             completion = await asyncio.wait_for(
-                client.chat.completions.create(
+                background_chat(client,
                     model=model,
                     messages=messages,
                     temperature=0.0,
@@ -524,17 +528,21 @@ class SkillReasoningService:
         active_client = client or self._get_client()
 
         try:
+            from matching_cv.app.services.llm_service import is_reasoning_param_unsupported
+
             async def _call_llm():
                 try:
-                    return await active_client.chat.completions.create(
+                    return await background_chat(active_client,
                         model=active_model,
                         messages=messages,
                         temperature=0.0,
                         response_format={"type": "json_object"},
                         extra_body={"reasoning": {"effort": "none"}},
                     )
-                except Exception:
-                    return await active_client.chat.completions.create(
+                except Exception as exc:
+                    if not is_reasoning_param_unsupported(exc):
+                        raise
+                    return await background_chat(active_client,
                         model=active_model,
                         messages=messages,
                         temperature=0.0,
@@ -711,14 +719,193 @@ class SkillReasoningService:
                 contradiction_detected=False,
             )
 
+    async def _reason_chunk(
+        self,
+        pairs: List[SkillPairReasoningInput],
+        *,
+        client: AsyncOpenAI,
+        model: str,
+        timeout: float,
+        include_cosine: bool,
+        prompt_version: str,
+        enable_critic: bool,
+    ) -> List[SkillPairReasoningResult]:
+        """Evaluate up to STAGE4_REASONING_BATCH_SIZE pairs in a single LLM JSON call, with per-pair fallback."""
+        from matching_cv.app.services.llm_service import is_reasoning_param_unsupported
+
+        t0 = time.perf_counter()
+        results: List[Optional[SkillPairReasoningResult]] = [None] * len(pairs)
+        llm_indices: List[int] = []
+
+        # Resolve exact string matches deterministically without LLM
+        for idx, pair in enumerate(pairs):
+            if normalize_skill_string(pair.skill_a_name) == normalize_skill_string(pair.skill_b_name):
+                results[idx] = await self.reason_pair(
+                    pair,
+                    client=client,
+                    model=model,
+                    timeout=timeout,
+                    include_cosine=include_cosine,
+                    prompt_version=prompt_version,
+                    enable_critic=enable_critic,
+                )
+            else:
+                llm_indices.append(idx)
+
+        if not llm_indices:
+            return [r for r in results if r is not None]
+
+        payload_items = []
+        for idx in llm_indices:
+            p = pairs[idx]
+            item: Dict[str, Any] = {
+                "index": idx,
+                "skill_a": p.skill_a_name,
+                "context_a": p.skill_a_context or "",
+                "skill_b": p.skill_b_name,
+                "context_b": p.skill_b_context or "",
+            }
+            if include_cosine and p.retrieval_cosine is not None:
+                item["cosine"] = round(float(p.retrieval_cosine), 4)
+            payload_items.append(item)
+
+        batch_system_prompt = (
+            f"{SKILL_REASONING_SYSTEM_PROMPT_V2}\n\n"
+            "BATCH OUTPUT FORMAT: Evaluate every pair in the input JSON array independently using the exact rules above. "
+            "Return ONLY a JSON object: {\"results\": [{\"index\": <int>, \"identity\": ..., \"relationship\": ..., "
+            "\"direction\": ..., \"reasoning_summary\": ..., \"evidence_basis\": ...}, ...]} preserving each pair's index."
+        )
+        messages = [
+            {"role": "system", "content": batch_system_prompt},
+            {"role": "user", "content": json.dumps(payload_items, ensure_ascii=False)},
+        ]
+
+        parsed_by_idx: Dict[int, Dict[str, Any]] = {}
+        try:
+            async def _call_batch():
+                try:
+                    return await background_chat(
+                        client,
+                        model=model,
+                        messages=messages,
+                        temperature=0.0,
+                        response_format={"type": "json_object"},
+                        extra_body={"reasoning": {"effort": "none"}},
+                    )
+                except Exception as exc:
+                    if not is_reasoning_param_unsupported(exc):
+                        raise
+                    return await background_chat(
+                        client,
+                        model=model,
+                        messages=messages,
+                        temperature=0.0,
+                        response_format={"type": "json_object"},
+                    )
+
+            completion = await asyncio.wait_for(_call_batch(), timeout=timeout)
+            raw_content = ""
+            if completion.choices:
+                raw_content = str(getattr(completion.choices[0].message, "content", "") or "").strip()
+            if raw_content.startswith("```json"):
+                raw_content = raw_content[7:]
+            elif raw_content.startswith("```"):
+                raw_content = raw_content[3:]
+            if raw_content.endswith("```"):
+                raw_content = raw_content[:-3]
+            parsed_obj = json.loads(raw_content.strip())
+            for entry in parsed_obj.get("results", []):
+                if isinstance(entry, dict) and isinstance(entry.get("index"), int):
+                    parsed_by_idx[entry["index"]] = entry
+        except Exception as exc:
+            logger.warning("Stage 4 batched chunk failed (%s); falling back to per-pair reasoning.", type(exc).__name__)
+
+        elapsed_per_pair = ((time.perf_counter() - t0) * 1000.0) / max(1, len(llm_indices))
+        valid_identities = {"equivalent", "distinct", "uncertain"}
+        valid_relationships = {"related", "prerequisite", "specialization", "alternative", "unrelated", "uncertain", None}
+        valid_directions = {"a_to_b", "b_to_a", "bidirectional", "none"}
+        valid_evidence_bases = {"context_grounded", "model_knowledge", "exact_string_match", "insufficient_evidence"}
+
+        for idx in llm_indices:
+            pair = pairs[idx]
+            entry = parsed_by_idx.get(idx)
+            if entry is not None:
+                identity = entry.get("identity")
+                relationship = entry.get("relationship")
+                direction = entry.get("direction") or "none"
+                summary = str(entry.get("reasoning_summary") or "").strip()
+                raw_ev_basis = str(entry.get("evidence_basis") or "model_knowledge").strip()
+                ev_basis = raw_ev_basis if raw_ev_basis in valid_evidence_bases else "model_knowledge"
+                if identity == "equivalent":
+                    relationship = None
+                    direction = "none"
+                if (
+                    identity in valid_identities
+                    and relationship in valid_relationships
+                    and direction in valid_directions
+                    and summary
+                ):
+                    has_contra, _ = self._detect_contradictions(identity, relationship, direction, summary)
+                    if not has_contra or not enable_critic:
+                        graph_status: GraphRelationStatus = (
+                            "eligible"
+                            if (identity == "equivalent" or relationship in {"related", "prerequisite", "specialization", "alternative"})
+                            else "rejected"
+                        )
+                        ver_status = (
+                            "uncertain"
+                            if (identity == "uncertain" or relationship == "uncertain")
+                            else ("context_verified" if ev_basis == "context_grounded" else "model_inferred")
+                        )
+                        results[idx] = SkillPairReasoningResult(
+                            pair_id=pair.pair_id or f"{pair.skill_a_id}__{pair.skill_b_id}",
+                            skill_a=SkillRef(skill_id=pair.skill_a_id, name=pair.skill_a_name, context=pair.skill_a_context, source=pair.skill_a_source),
+                            skill_b=SkillRef(skill_id=pair.skill_b_id, name=pair.skill_b_name, context=pair.skill_b_context, source=pair.skill_b_source),
+                            identity=identity,  # type: ignore[arg-type]
+                            relationship=relationship,  # type: ignore[arg-type]
+                            direction=direction,  # type: ignore[arg-type]
+                            reasoning_summary=summary,
+                            evidence_basis=ev_basis,  # type: ignore[arg-type]
+                            verification_status=ver_status,  # type: ignore[arg-type]
+                            requires_external_verification=(identity == "uncertain" or relationship == "uncertain"),
+                            model_id=model,
+                            prompt_version=prompt_version,
+                            retrieval_cosine=pair.retrieval_cosine,
+                            source_occurrence_ids=pair.source_occurrence_ids,
+                            latency_ms=round(elapsed_per_pair, 2),
+                            cached_from_symmetric=False,
+                            error_status=None,
+                            graph_relation_status=graph_status,
+                            resolution_method="llm_direct",
+                            initial_decision=None,
+                            critic_assessment=None,
+                            contradiction_detected=has_contra,
+                        )
+                        continue
+
+            # Safe per-pair fallback for missing, malformed, or critic-flagged items
+            results[idx] = await self.reason_pair(
+                pair,
+                client=client,
+                model=model,
+                timeout=timeout,
+                include_cosine=include_cosine,
+                prompt_version=prompt_version,
+                enable_critic=enable_critic,
+            )
+
+        return [r for r in results if r is not None]
+
     async def reason_batch(
         self,
         request: BatchSkillPairReasoningRequest,
         client: Optional[AsyncOpenAI] = None,
         model: Optional[str] = None,
+        use_multi_pair_batching: Optional[bool] = None,
     ) -> BatchSkillPairReasoningResponse:
         """
         Batch evaluate multiple skill pairs with concurrency control, deduplication, and symmetry caching.
+        Uses multi-pair LLM chunking automatically on live calls to cut latency and token overhead.
         """
         start_batch_time = time.perf_counter()
         run_id = f"reason_run_{uuid.uuid4().hex[:8]}"
@@ -743,22 +930,50 @@ class SkillReasoningService:
                 unique_pairs_to_evaluate[k_dir] = p
                 key_to_indices[k_dir] = [(idx, False, p)]
 
-        async def _eval_with_sem(pair: SkillPairReasoningInput):
-            async with semaphore:
-                return await self.reason_pair(
-                    pair,
-                    client=active_client,
-                    model=active_model,
-                    timeout=request.timeout_seconds,
-                    include_cosine=request.include_cosine_in_prompt,
-                    prompt_version=request.prompt_version,
-                    enable_critic=request.enable_critic,
-                )
-
         unique_keys = list(unique_pairs_to_evaluate.keys())
-        tasks = [_eval_with_sem(unique_pairs_to_evaluate[k]) for k in unique_keys]
+        should_chunk = (
+            use_multi_pair_batching
+            if use_multi_pair_batching is not None
+            else (client is None and len(unique_keys) > 1 and settings.STAGE4_REASONING_BATCH_SIZE > 1)
+        )
 
-        evaluated_results = await asyncio.gather(*tasks) if tasks else []
+        if should_chunk and unique_keys:
+            chunk_size = max(2, int(settings.STAGE4_REASONING_BATCH_SIZE))
+            chunks = [
+                [unique_pairs_to_evaluate[k] for k in unique_keys[i : i + chunk_size]]
+                for i in range(0, len(unique_keys), chunk_size)
+            ]
+
+            async def _eval_chunk(chunk_pairs: List[SkillPairReasoningInput]):
+                async with semaphore:
+                    return await self._reason_chunk(
+                        chunk_pairs,
+                        client=active_client,
+                        model=active_model,
+                        timeout=request.timeout_seconds,
+                        include_cosine=request.include_cosine_in_prompt,
+                        prompt_version=request.prompt_version,
+                        enable_critic=request.enable_critic,
+                    )
+
+            chunk_results = await asyncio.gather(*(_eval_chunk(ch) for ch in chunks))
+            evaluated_results = [item for sub in chunk_results for item in sub]
+        else:
+            async def _eval_with_sem(pair: SkillPairReasoningInput):
+                async with semaphore:
+                    return await self.reason_pair(
+                        pair,
+                        client=active_client,
+                        model=active_model,
+                        timeout=request.timeout_seconds,
+                        include_cosine=request.include_cosine_in_prompt,
+                        prompt_version=request.prompt_version,
+                        enable_critic=request.enable_critic,
+                    )
+
+            tasks = [_eval_with_sem(unique_pairs_to_evaluate[k]) for k in unique_keys]
+            evaluated_results = await asyncio.gather(*tasks) if tasks else []
+
         evaluated_map: Dict[Tuple[str, str], SkillPairReasoningResult] = dict(zip(unique_keys, evaluated_results))
 
         results_by_idx: List[Tuple[int, SkillPairReasoningResult]] = []

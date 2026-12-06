@@ -2,13 +2,13 @@
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.errors import ProviderUnavailableError
+from adaptive_questioning.evidence.errors import BlueprintUnavailableError, ProviderUnavailableError
 from adaptive_questioning.evidence.model_runtime import ModelRuntime, RATE_LIMIT_MESSAGE
 from adaptive_questioning.evidence.planning import BlueprintBuilder
 from adaptive_questioning.evidence.preparation_cache import PreparationCache, CACHE_TTL_SECONDS
@@ -179,6 +179,63 @@ def test_cache_returns_independent_results_and_expires():
     clock.now += CACHE_TTL_SECONDS + 1
     cache.get_or_compute(context, compute)
     assert len(calls) == 2
+
+
+def test_exhausted_single_criterion_resumes_without_regenerating_approved_siblings():
+    class Provider(ScriptedProvider):
+        failing = True
+        batches = []
+
+        def blueprint(self, context):
+            self.batches.append(tuple(json.loads(context)["requirements"]))
+            return super().blueprint(context)
+
+        def review_blueprint(self, context, keys):
+            return {"slow:inferred": "Narrow the scope"} if self.failing and "slow:inferred" in keys else {}
+
+    provider = Provider()
+    builder = BlueprintBuilder(provider, cache=PreparationCache())
+    skills = [skill("ready"), skill("slow")]
+    with pytest.raises(BlueprintUnavailableError):
+        builder.build(skills)
+    assert provider.batches == [("ready:inferred", "slow:inferred"), ("slow:inferred",), ("slow:inferred",)]
+    provider.failing = False
+    assert len(builder.build(skills).objectives) == 2
+    assert provider.batches[3:] == [("slow:inferred",)]
+
+
+@pytest.mark.parametrize("slow_recovery", [False, True])
+def test_large_blueprint_resumes_only_missing_work_within_its_grace_period(monkeypatch, slow_recovery):
+    release = Event()
+    drafts = []
+
+    class Recovering(ScriptedProvider):
+        def blueprint(self, context):
+            drafts.append(tuple(json.loads(context)["requirements"]))
+            return super().blueprint(context)
+
+        def review_blueprint(self, context, keys):
+            if "slow:inferred" in keys:
+                count = sum("slow:inferred" in batch for batch in drafts)
+                if count <= 3:
+                    return {"slow:inferred": "Keep the action within the JD scope"}
+                if slow_recovery:
+                    release.wait(timeout=5)
+            return {}
+
+    builder = BlueprintBuilder(Recovering(), cache=PreparationCache())
+    skills = [skill(name) for name in ("first", "slow", "second", "third")]
+    if slow_recovery:
+        monkeypatch.setattr("adaptive_questioning.evidence.planning.BLUEPRINT_RECOVERY_SECONDS", 0.1)
+        try:
+            with pytest.raises(BlueprintUnavailableError, match="thêm thời gian"):
+                builder.build(skills)
+        finally:
+            release.set()
+    else:
+        assert len(builder.build(skills).objectives) == 4
+    assert sum("first:inferred" in group for group in drafts) == 1
+    assert sum("slow:inferred" in group for group in drafts) == 4
 
 
 def test_exhausted_rate_limit_returns_visible_503_with_correlated_logs(caplog):

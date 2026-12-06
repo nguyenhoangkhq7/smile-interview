@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -75,13 +75,7 @@ public class ResumeController {
         String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "cv.pdf";
         String fileUrl;
 
-        try {
-            String s3Key = "resumes/" + userId + "/" + System.currentTimeMillis() + "_" + fileName;
-            fileUrl = s3StorageService.uploadFile(s3Key, file.getBytes(), file.getContentType());
-        } catch (Exception e) {
-            log.warn("[ResumeController] S3 upload skipped or failed: {}", e.getMessage());
-            fileUrl = "/uploads/resumes/" + fileName;
-        }
+        fileUrl = s3StorageService.storeDocument(userId, true, file);
 
         Resume resume = Resume.builder()
                 .id(UUID.randomUUID())
@@ -89,7 +83,7 @@ public class ResumeController {
                 .fileName(fileName)
                 .fileUrl(fileUrl)
                 .rawText(parsedContent)
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build();
 
         Resume saved = resumeRepository.save(resume);
@@ -113,7 +107,7 @@ public class ResumeController {
                 .fileName(fileName)
                 .fileUrl(null)
                 .rawText(validator.validateText(rawText, Kind.CV))
-                .createdAt(LocalDateTime.now())
+                .createdAt(Instant.now())
                 .build();
 
         Resume saved = resumeRepository.save(resume);

@@ -6,8 +6,10 @@ import { useAuthStore } from '@/store/authStore';
 export type DocumentField = 'cv' | 'jd';
 
 export function documentUploadError(error: unknown) {
-  if (!isAxiosError<{ field?: DocumentField; message?: string }>(error) || error.response?.status !== 422) return null;
-  const { field, message } = error.response.data ?? {};
+  if (!isAxiosError<{ field?: DocumentField; message?: string; errorCode?: string }>(error) || !error.response) return null;
+  const { status, data } = error.response;
+  const { field, message, errorCode } = data ?? {};
+  if (status !== 422 && !(status === 503 && errorCode === 'DOCUMENT_CLASSIFICATION_UNAVAILABLE')) return null;
   return (field === 'cv' || field === 'jd') && message ? { field, message } : null;
 }
 
@@ -15,11 +17,15 @@ export type SemanticAlignment = 'MATCH' | 'PARTIAL' | 'MISSING';
 
 export interface JobTask {
   task_id: string;
-  description: string;
   evidence_spans: string[];
   required_level: number;
   requirement_kind: 'REQUIRED' | 'OPTIONAL' | 'UNSPECIFIED';
   level_basis: 'EXPLICIT' | 'INFERRED' | 'FALLBACK';
+  cv_review?: {
+    status: 'SUPPORTED' | 'PARTIAL' | 'NEEDS_VERIFICATION' | 'UNAVAILABLE';
+    evidence: { kind: 'DEMONSTRATED' | 'LIMITATION'; statement: string; cv_quote: string }[];
+    needs_verification: string[];
+  };
 }
 
 export interface SkillGapResult {
@@ -45,9 +51,12 @@ export interface ExtractedCvSkill {
 }
 
 export interface SkillGapReport {
+  source_checks?: { topic: string; jd_quote: string; cv_quote?: string | null;
+    status: 'CV_EVIDENCE' | 'TRANSFERABLE' | 'NEEDS_VERIFICATION' }[];
   eligibility?: EligibilityReport | null;
   cv_skills?: ExtractedCvSkill[] | null;
   matching_score?: number | null;
+  scoring?: { method?: 'GNN' | 'WEIGHTED_COVERAGE' | null } | null;
   degraded: boolean;
 }
 
@@ -107,16 +116,12 @@ export interface HITLReportResponse {
 }
 
 export interface IngestResponse {
-  sessionId: string;
+  profileId: string;
   success: boolean;
   cvFilename?: string;
   jdFilename?: string;
   cvTextLength?: number;
   jdTextLength?: number;
-  cvMarkdown?: string;
-  jdMarkdown?: string;
-  rawCvText?: string | null;
-  rawJdText?: string | null;
 }
 
 function getAuthHeaders(includeJsonContentType = false): Record<string, string> {
@@ -131,10 +136,30 @@ function getAuthHeaders(includeJsonContentType = false): Record<string, string> 
   return headers;
 }
 
+export type AnalysisPhase = 'submitting' | 'restoring' | 'queued' | 'running' | 'matching' | 'skill-gaps';
+export type AnalysisProgress = { phase: AnalysisPhase; step?: string | null };
+
 interface AnalysisJob {
   job_id: string;
   status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  phase?: 'MATCHING' | 'SKILL_GAPS' | null;
+  step?: string | null;
   result: AnalyzeWithReportResponse | null;
+}
+
+interface AnalysisOptions {
+  forceRefresh: boolean;
+  signal: AbortSignal;
+  previousJob?: string;
+  onAccepted: (id: string) => void;
+  onProgress: (progress: AnalysisProgress) => void;
+}
+
+function jobProgress(job: AnalysisJob): AnalysisProgress {
+  if (job.status === 'PENDING') return { phase: 'queued' };
+  if (job.phase === 'MATCHING') return { phase: 'matching', step: job.step };
+  if (job.phase === 'SKILL_GAPS') return { phase: 'skill-gaps', step: job.step };
+  return { phase: 'running' };
 }
 
 export const cvJdMatchingService = {
@@ -146,7 +171,6 @@ export const cvJdMatchingService = {
   },
 
   async ingestCvJd(
-    sessionId: string,
     cvFile: File | null,
     jdFile: File | null,
     jdText: string | null,
@@ -163,7 +187,7 @@ export const cvJdMatchingService = {
     if (roleTitle) formData.append('roleTitle', roleTitle);
 
     const { data } = await axiosClient.post<IngestResponse>(
-      `/api/v1/sessions/${encodeURIComponent(sessionId)}/documents`,
+      '/api/v1/application-profiles/drafts',
       formData,
       {
         headers: {
@@ -175,9 +199,10 @@ export const cvJdMatchingService = {
     return data;
   },
 
-  async analyzeSkillGap(sessionId: string, forceRefresh: boolean, signal: AbortSignal,
-                        onAccepted: (id: string) => void, previousJob?: string): Promise<AnalyzeWithReportResponse> {
-    const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}/analyze-gap`;
+  async analyzeSkillGap(profileId: string, {
+    forceRefresh, signal, onAccepted, onProgress, previousJob,
+  }: AnalysisOptions): Promise<AnalyzeWithReportResponse> {
+    const path = `/api/v1/application-profiles/${encodeURIComponent(profileId)}/analysis`;
     const options = { headers: getAuthHeaders(), signal };
     let jobId = previousJob;
     if (!jobId) {
@@ -186,12 +211,14 @@ export const cvJdMatchingService = {
       if ('skills' in data) return data;
       jobId = data.job_id;
       onAccepted(jobId);
+      onProgress(jobProgress(data));
     }
     while (!signal.aborted) {
       const { data } = await axiosClient.get<AnalysisJob>(`${path}/${encodeURIComponent(jobId)}`, options);
       if (data.status === 'SUCCEEDED' && data.result) return data.result;
       if (data.status !== 'PENDING' && data.status !== 'RUNNING')
         throw new Error('Phân tích chưa hoàn tất. Vui lòng thử lại.');
+      onProgress(jobProgress(data));
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
     throw new DOMException('Cancelled', 'AbortError');

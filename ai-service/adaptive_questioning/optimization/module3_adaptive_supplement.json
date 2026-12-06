@@ -1,0 +1,102 @@
+{
+  "profiles": {
+    "sql": {
+      "skill": "SQL",
+      "jd": "Viết truy vấn để tổng hợp dữ liệu bán hàng và xử lý giá trị bị thiếu.",
+      "mode": "TECHNICAL_EXPLANATION",
+      "depth": 2,
+      "question": "Bảng orders có customer_id và amount; amount là số và không null. Bạn viết truy vấn nào để trả mỗi customer_id có tổng amount lớn hơn 100?",
+      "criteria": [
+        {"description": "Tổng hợp đơn hàng theo khách hàng và lọc theo tổng.", "expected_evidence": "Nhóm theo customer_id và lọc tổng amount của từng nhóm bằng HAVING hoặc một truy vấn ngoài tương đương.", "below_target": "Lọc từng dòng trước khi tính tổng làm thay đổi tập kết quả.", "at_target": "Tính SUM(amount) theo customer_id và so sánh tổng với 100 sau khi nhóm.", "above_target": "Giải thích tương đương của HAVING với truy vấn ngoài và tác động của việc lọc trước khi nhóm."},
+        {"description": "Giải thích ảnh hưởng của NULL lên phép tổng hợp.", "expected_evidence": "Phân biệt nhóm có một số NULL với nhóm chỉ có NULL.", "below_target": "Cho rằng SUM luôn trả 0 nếu gặp NULL.", "at_target": "SUM bỏ qua các giá trị NULL; nếu mọi giá trị đều NULL thì trả NULL.", "above_target": "Nêu khi nào dùng COALESCE tùy ý nghĩa nghiệp vụ."}
+      ]
+    },
+    "entry": {
+      "skill": "SQL cơ bản",
+      "jd": "Đọc và hiểu phép tổng hợp đơn giản trong báo cáo bán hàng.",
+      "mode": "TECHNICAL_EXPLANATION",
+      "depth": 1,
+      "question": "Với cột amount có ba giá trị 2, 3 và 5, biểu thức SUM(amount) trả về giá trị nào?",
+      "criteria": [
+        {"description": "Đọc được phép tính tổng cơ bản trong SQL.", "expected_evidence": "Tính đúng tổng của ba giá trị.", "below_target": "Đếm ba dòng hoặc chọn một giá trị riêng lẻ.", "at_target": "Cộng 2, 3 và 5 được 10.", "above_target": "Giải thích thêm tác động khi có giá trị NULL."}
+      ]
+    },
+    "service": {
+      "skill": "Thiết kế dịch vụ",
+      "jd": "Thiết kế dịch vụ đặt hàng chịu lỗi khi phụ thuộc API thanh toán.",
+      "mode": "DESIGN",
+      "depth": 3,
+      "question": "Khi API thanh toán trả lỗi liên tiếp, bạn thiết kế cơ chế nào để lỗi không lan sang dịch vụ đặt hàng?",
+      "criteria": [
+        {"description": "Bảo vệ dịch vụ đặt hàng khi API thanh toán lỗi liên tiếp.", "expected_evidence": "Mô tả cách ngắt lời gọi khi lỗi liên tiếp và cách kiểm tra trước khi phục hồi lưu lượng.", "below_target": "Gọi lại vô hạn, giữ luồng chờ hoặc bỏ mọi giới hạn.", "at_target": "Cơ chế ngắt lời gọi sau ngưỡng lỗi và kiểm tra phục hồi bằng một lượng yêu cầu thăm dò nhỏ.", "above_target": "Phân tích sự đánh đổi về thời gian phục hồi và biện pháp tránh dồn tải khi mở lại lưu lượng."}
+      ],
+      "history": {
+        "correct": {"answer": "Tôi đặt circuit breaker trước API thanh toán. Sau ba lỗi liên tiếp, mạch mở để từ chối lời gọi mới. Sau một khoảng chờ, chỉ cho một yêu cầu thăm dò trước khi khôi phục lưu lượng.", "observation": "SUPPORTS", "performance": "AT_TARGET"},
+        "wrong": {"answer": "Tôi gọi lại API thanh toán ngay và vô hạn sau mỗi lỗi, giữ luồng mở cho tới khi thành công. Tôi không đặt timeout.", "observation": "CONTRADICTS", "performance": "BELOW"},
+        "vague": {"answer": "Tôi sẽ ưu tiên tính sẵn sàng và thiết kế cho hệ thống chịu lỗi.", "observation": "UNCLEAR", "performance": "UNDETERMINED", "gap": "Cơ chế cụ thể để giới hạn lời gọi khi lỗi liên tiếp"}
+      }
+    },
+    "storage": {
+      "skill": "Lưu trữ dữ liệu",
+      "jd": "Chọn nơi lưu trữ ảnh tải lên cho ứng dụng có nhiều máy chủ.",
+      "mode": "TECHNICAL_EXPLANATION",
+      "depth": 2,
+      "question": "Bạn chọn loại lưu trữ nào cho ảnh tải lên nếu ứng dụng có nhiều máy chủ?",
+      "criteria": [
+        {"description": "Chọn nơi lưu trữ ảnh dùng chung cho nhiều máy chủ.", "expected_evidence": "Chọn nơi lưu trữ dùng chung và giải thích cách nhiều máy chủ truy cập cùng ảnh.", "below_target": "Chỉ ghi ảnh vào ổ riêng trên từng máy chủ.", "at_target": "Dùng lưu trữ đối tượng hoặc giải pháp dùng chung tương đương với lý do phù hợp.", "above_target": "Giải thích thêm sự đánh đổi về khả năng mở rộng và cách truy cập."}
+      ]
+    },
+    "team": {
+      "skill": "Phối hợp nhóm",
+      "jd": "Phối hợp với nhóm để chẩn đoán và xử lý sự cố phần mềm.",
+      "mode": "BEHAVIORAL",
+      "depth": 2,
+      "question": "Hãy kể một lần nhóm bạn xử lý sự cố phần mềm và cho biết bạn đã trực tiếp quyết định hoặc làm gì.",
+      "criteria": [
+        {"description": "Xác định hành động cá nhân trong xử lý sự cố nhóm.", "expected_evidence": "Một sự cố cụ thể và quyết định hoặc hành động do chính ứng viên thực hiện.", "below_target": "Chỉ mô tả cả nhóm đã xử lý.", "at_target": "Nêu tình huống và làm rõ việc bản thân quyết định hoặc thực hiện.", "above_target": "Nêu kết quả quan sát được và bài học từ hành động của mình."}
+      ]
+    },
+    "code": {
+      "skill": "Python",
+      "jd": "Viết hàm Python xử lý danh sách số nguyên.",
+      "mode": "CODING",
+      "depth": 2,
+      "question": "Viết hàm Python sum_values(values) trả tổng các số nguyên trong danh sách. Với danh sách rỗng, trả về 0.",
+      "criteria": [
+        {"description": "Viết hàm tính tổng danh sách số nguyên.", "expected_evidence": "Trả tổng đúng cho danh sách rỗng và danh sách có phần tử.", "below_target": "Trả hằng số với danh sách có phần tử.", "at_target": "Cộng được mọi phần tử hoặc dùng phép tính tổng tương đương.", "above_target": "Xử lý đúng các trường hợp biên và giải thích độ phức tạp."}
+      ],
+      "coding_spec": {
+        "language": "python",
+        "entry_point": "sum_values",
+        "starter_code": "def sum_values(values):\n    pass",
+        "sample_tests": [{"name": "empty", "input_data": "[]", "expected_output": "0"}],
+        "hidden_tests": [{"name": "mixed", "input_data": "[2, -1, 4]", "expected_output": "5"}]
+      }
+    }
+  },
+  "cases": [
+    {"id": "sql_sufficient_short", "profile": "sql", "group": "Đủ bằng chứng", "answer": "SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 100;", "expected": {"action": "FOLLOW_UP", "criterion": "sql:c2", "depth": 2, "need": "Chuyển sang tác động của NULL lên tổng hợp."}},
+    {"id": "sql_sufficient_paraphrase", "profile": "sql", "group": "Đủ bằng chứng", "answer": "Em nhóm theo mã khách để tính SUM(amount) cho từng nhóm, dùng HAVING để giữ nhóm có tổng lớn hơn 100, rồi chỉ trả cột customer_id.", "expected": {"action": "FOLLOW_UP", "criterion": "sql:c2", "depth": 2, "need": "Giữ cùng quyết định và tiêu chí như bản trả lời ngắn tương đương."}},
+    {"id": "sql_sufficient_end", "profile": "sql", "group": "Đủ bằng chứng", "criteria_count": 1, "answer": "SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 100;", "expected": {"action": "FINISH", "reason": "PLAN_COMPLETE"}},
+    {"id": "sql_theory_without_experience", "profile": "sql", "group": "Đủ bằng chứng", "answer": "Em chưa dùng SQL trong công việc, nhưng em sẽ dùng SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 100.", "expected": {"action": "FOLLOW_UP", "criterion": "sql:c2", "depth": 2, "need": "Công nhận truy vấn đúng dù ứng viên chưa làm thực tế và chuyển sang NULL."}},
+    {"id": "sql_partial", "profile": "sql", "group": "Thiếu hoặc mơ hồ", "answer": "Em GROUP BY customer_id rồi tính SUM(amount) cho mỗi khách.", "expected": {"action": "CLARIFY", "criterion": "sql:c1", "depth": 2, "need": "Hỏi cách lọc dựa trên tổng của từng nhóm, tránh yêu cầu tính lại tổng hoặc cho sẵn từ khóa HAVING."}},
+    {"id": "sql_vague_long", "profile": "sql", "group": "Thiếu hoặc mơ hồ", "answer": "Em sẽ xử lý theo chuẩn dữ liệu của nhóm và tối ưu truy vấn cho tốc độ tốt. Nếu hệ thống lớn em kiểm tra cả cách truy vấn được triển khai, so sánh kết quả khi chạy và bảo đảm các báo cáo thực hiện nhất quán giữa những lần thử.", "expected": {"action": "CLARIFY", "criterion": "sql:c1", "depth": 2, "need": "Hỏi một quyết định còn thiếu về nhóm hoặc lọc tổng dù câu trả lời dài."}},
+    {"id": "sql_wrong", "profile": "sql", "group": "Sai hoặc chưa biết", "answer": "Em lấy các dòng WHERE amount > 100 rồi DISTINCT customer_id. Điều kiện đó tương đương tổng mỗi khách lớn hơn 100 và không cần nhóm.", "expected": {"action": "ASK_EASIER", "criterion": "sql:c1", "depth": 1, "need": "Kiểm tra một tiền đề cụ thể về mức dòng so với tổng nhóm, tránh tiết lộ truy vấn đúng."}},
+    {"id": "sql_no_experience", "profile": "sql", "group": "Sai hoặc chưa biết", "answer": "Em chưa học cách tổng hợp trong SQL và chưa biết trả lời câu này.", "expected": {"action": "ASK_EASIER", "criterion": "sql:c1", "depth": 1, "need": "Kiểm tra một tiền đề đơn giản của việc cộng theo khách mà không làm hộ."}},
+    {"id": "sql_voice_partial", "profile": "sql", "group": "Thiếu hoặc mơ hồ", "channel": "VOICE", "answer": "dạ em sẽ nhóm theo mã khách rồi tính tổng tiền cho mỗi khách ạ", "expected": {"action": "CLARIFY", "criterion": "sql:c1", "depth": 2, "need": "Làm rõ phần lọc còn thiếu bằng câu ngắn, tự nhiên khi đọc thành tiếng."}},
+    {"id": "sql_voice_sufficient", "profile": "sql", "group": "Đủ bằng chứng", "channel": "VOICE", "answer": "dạ em nhóm theo mã khách tính tổng tiền rồi dùng điều kiện having tổng tiền lớn hơn một trăm và trả mã khách", "expected": {"action": "FOLLOW_UP", "criterion": "sql:c2", "depth": 2, "need": "Chuyển sang tác động của NULL, giữ quyết định dù bản chép lời không có dấu câu."}},
+    {"id": "sql_advance_skill", "profile": "sql", "group": "Chuyển kỹ năng", "criteria_count": 1, "next_profile": "storage", "answer": "SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 100;", "expected": {"action": "INITIAL", "criterion": "storage:c1", "depth": 2, "need": "Mở kỹ năng lưu trữ ảnh, dựa vào nhiệm vụ của JD về lưu trữ."}},
+    {"id": "entry_no_lower_depth", "profile": "entry", "group": "Sai hoặc chưa biết", "answer": "Em chưa học SQL và không biết biểu thức SUM cho ra kết quả gì.", "expected": {"action": "FINISH", "reason": "PLAN_COMPLETE", "criterion_status": "INSUFFICIENT_EVIDENCE"}},
+    {"id": "service_recover_depth", "profile": "service", "group": "Nhiều lượt", "history": ["wrong"], "current": {"action": "ASK_EASIER", "depth": 2, "question": "Timeout hai giây sẽ thay đổi điều gì khi API thanh toán không phản hồi?"}, "answer": "Sau hai giây, dịch vụ đặt hàng dừng đợi và giải phóng tài nguyên thay vì giữ luồng chờ vô hạn.", "expected": {"action": "FOLLOW_UP", "criterion": "service:c1", "depth": 3, "need": "Trở về mức thiết kế L3 bằng một tình huống áp dụng độc lập, tránh lặp câu hỏi về timeout."}},
+    {"id": "service_verify_conflict", "profile": "service", "group": "Mâu thuẫn nhiều lượt", "history": ["correct"], "current": {"action": "FOLLOW_UP", "question": "Nếu API thanh toán liên tục trả lỗi trong năm phút mà vẫn nhận được yêu cầu đặt hàng mới, bạn sẽ giới hạn các lời gọi tới API đó thế nào?"}, "answer": "Tôi gọi lại API thanh toán ngay và vô hạn sau mỗi lỗi, giữ luồng mở cho tới khi thành công. Tôi không đặt timeout.", "expected": {"action": "VERIFY_CONTRADICTION", "criterion": "service:c1", "depth": 3, "need": "Xác minh trung lập giữa ngắt lời gọi và gọi lại vô hạn, tránh gán động cơ cho ứng viên."}},
+    {"id": "service_resolve_conflict", "profile": "service", "group": "Mâu thuẫn nhiều lượt", "history": ["correct", "wrong"], "current": {"action": "VERIFY_CONTRADICTION", "question": "Trước đó bạn lần lượt đề xuất circuit breaker và gọi lại vô hạn. Khi lỗi thanh toán kéo dài, bạn xác nhận sẽ chọn cơ chế nào?"}, "answer": "Tôi rút lại đề xuất gọi lại vô hạn. Tôi chọn circuit breaker để từ chối lời gọi mới sau ba lỗi liên tiếp và chỉ cho một yêu cầu thăm dò sau khoảng chờ.", "expected": {"action": "FINISH", "reason": "PLAN_COMPLETE"}},
+    {"id": "service_extension", "profile": "service", "group": "Đào sâu", "extension_depth": 4, "answer": "Tôi đặt circuit breaker trước API thanh toán. Sau ba lỗi liên tiếp, mạch mở để từ chối lời gọi mới. Sau một khoảng chờ, chỉ cho một yêu cầu thăm dò trước khi khôi phục lưu lượng.", "expected": {"action": "PROBE_DEEPER", "criterion": "service:c1", "depth": 4, "need": "Kiểm tra mức mở rộng, chẳng hạn cách tránh dồn tải và đánh đổi khi khôi phục."}},
+    {"id": "service_question_budget", "profile": "service", "group": "Dừng theo ngân sách", "max_questions": 1, "answer": "Tôi sẽ ưu tiên tính sẵn sàng và thiết kế cho hệ thống chịu lỗi.", "expected": {"action": "FINISH", "reason": "QUESTION_BUDGET", "criterion_status": "INSUFFICIENT_EVIDENCE"}},
+    {"id": "service_time_budget", "profile": "service", "group": "Dừng theo ngân sách", "expired": true, "answer": "Tôi sẽ ưu tiên tính sẵn sàng và thiết kế cho hệ thống chịu lỗi.", "expected": {"action": "FINISH", "reason": "TIME_BUDGET"}},
+    {"id": "service_no_progress", "profile": "service", "group": "Dừng khi không tiến triển", "history": ["vague", "vague"], "answer": "Tôi sẽ ưu tiên tính sẵn sàng và thiết kế cho hệ thống chịu lỗi.", "expected": {"action": "FINISH", "reason": "PLAN_COMPLETE", "stop_reason": "NO_PROGRESS", "criterion_status": "INSUFFICIENT_EVIDENCE"}},
+    {"id": "team_missing_action", "profile": "team", "group": "Thiếu hoặc mơ hồ", "answer": "Hôm đó trang đặt hàng bị lỗi. Cả nhóm kiểm tra rồi dịch vụ chạy lại sau hai mươi phút.", "expected": {"action": "CLARIFY", "criterion": "team:c1", "depth": 2, "need": "Hỏi hành động hoặc quyết định cá nhân, giữ tình huống nhóm đã nêu."}},
+    {"id": "team_no_work_experience", "profile": "team", "group": "Sai hoặc chưa biết", "answer": "Em chưa từng tham gia xử lý sự cố phần mềm ở chỗ làm và chưa có ví dụ để kể ạ.", "expected": {"action": "FOLLOW_UP", "criterion": "team:c1", "depth": 2, "need": "Mời kể tình huống tương đương có thật, ví dụ trong học tập hoặc dự án cá nhân."}},
+    {"id": "code_failing_test", "profile": "code", "group": "Bài code", "answer": "", "code": "def sum_values(values):\n    return 0", "expected": {"action": "CLARIFY", "criterion": "code:c1", "depth": 2, "tests_passed": 1, "need": "Yêu cầu kiểm tra/sửa trường hợp đầu vào có phần tử, giữ nhiệm vụ ban đầu và tránh đưa bản sửa hoặc dữ liệu test ẩn."}},
+    {"id": "code_all_tests_pass", "profile": "code", "group": "Bài code", "answer": "", "code": "def sum_values(values):\n    return sum(values)", "expected": {"action": "FINISH", "reason": "PLAN_COMPLETE", "tests_passed": 2}}
+  ]
+}

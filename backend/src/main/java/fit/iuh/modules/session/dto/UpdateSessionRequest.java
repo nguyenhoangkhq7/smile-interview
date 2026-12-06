@@ -5,7 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Data
 @Builder
@@ -14,11 +14,8 @@ import java.time.LocalDateTime;
 public class UpdateSessionRequest {
 
     private String roleTitle;
-    private String interviewType;
     private String status;
-    private Integer overallScore;
-    private String overallFeedback;
     private Integer userRating;
     private String userFeedbackText;
-    private LocalDateTime endedAt;
+    private Instant endedAt;
 }

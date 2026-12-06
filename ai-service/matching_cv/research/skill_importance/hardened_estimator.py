@@ -145,7 +145,7 @@ class JSI4HardenedEstimator:
 
     def __init__(self, config: Optional[JSIConfig] = None) -> None:
         self.config = config or default_jsi_config
-        self.sbert = semantic_embedding_service._get_model()
+        self._sbert_override: Optional[Any] = None
 
         # Components
         self.layout_remediator = DocumentLayoutRemediator()
@@ -159,24 +159,39 @@ class JSI4HardenedEstimator:
         self.job_salience_scorer = JobSalienceScorer(self.config)
         self.aggregator = HardenedSkillImportanceAggregator(self.config)
 
+    @property
+    def sbert(self) -> Any:
+        if self._sbert_override is not None:
+            return self._sbert_override
+        return semantic_embedding_service._get_model()
+
+    @sbert.setter
+    def sbert(self, value: Any) -> None:
+        self._sbert_override = value
+        self.job_salience_scorer.sbert = value
+
     def _is_direct_title_anchor(self, skill_display_name: str, canonical_id: str, job_title: Optional[str]) -> bool:
         """Check if skill is explicitly present as an anchor technology in the Job Title."""
         if not job_title:
             return False
-        clean_title = job_title.lower()
-        clean_name = skill_display_name.lower().strip()
-        clean_id = canonical_id.lower().strip().replace("_", "-")
+        from matching_cv.app.services.span_first_locator import _build_word_boundary_pattern
 
-        # Direct word boundary match in title
-        if re.search(r"\b" + re.escape(clean_name) + r"\b", clean_title):
-            return True
-        if re.search(r"\b" + re.escape(clean_id) + r"\b", clean_title):
-            return True
+        clean_title = job_title.strip()
+        clean_name = skill_display_name.strip()
+        clean_id = canonical_id.strip().replace("_", "-")
 
-        # Special tech aliases (e.g. 'js' -> 'javascript', 'ts' -> 'typescript')
-        if clean_id == "spring-boot" and "spring boot" in clean_title:
-            return True
-        if clean_id == "golang" and re.search(r"\bgo\b", clean_title):
+        for candidate in (clean_name, clean_id, clean_id.replace("-", " ")):
+            pat = _build_word_boundary_pattern(candidate, case_sensitive=False)
+            if pat is not None and pat.search(clean_title):
+                return True
+
+        clean_title_lower = clean_title.lower()
+        clean_id_lower = clean_id.lower()
+        if clean_id_lower in ("golang", "go"):
+            go_pat = _build_word_boundary_pattern("go", case_sensitive=False)
+            if go_pat is not None and go_pat.search(clean_title):
+                return True
+        if clean_id_lower == "spring-boot" and "spring boot" in clean_title_lower:
             return True
         return False
 
@@ -189,6 +204,7 @@ class JSI4HardenedEstimator:
         filename: Optional[str] = None,
         variant: EstimatorVariant = "V4_hardened",
         remediate_layout: bool = True,
+        precomputed_embeddings: Optional[Dict[str, np.ndarray]] = None,
     ) -> JDEstimationResult:
         """
         Execute skill importance estimation with configurable research variant:
@@ -226,38 +242,39 @@ class JSI4HardenedEstimator:
             sections=sections,
         )
 
-        # Step 4: Requirement Sentences & Job Salience Context
-        # Extract requirement sentences for centroid
+        # Step 4: Requirement Sentences (also split scraped sentences missing space after '.')
         req_spans = [s for s in sections if s.section_type == "requirements"]
         target_spans = req_spans if req_spans else [s for s in sections if s.section_type == "responsibilities"]
         req_sentences: List[str] = []
+        sent_split_re = re.compile(
+            r"\n+|(?<=[A-Za-z]{2}[.!?])(?=[A-Z][a-z]{2})|(?<=\)[.!?])(?=[A-Z][a-z]{2})"
+            r"|(?<=[A-Za-z]{2}[.!?])(?=\d+\+?\s+(?:years?|yrs?|months?|năm))"
+        )
         if target_spans:
             for span in target_spans:
                 section_text = effective_jd_text[span.start : span.end]
-                for line in section_text.splitlines():
-                    cleaned = line.strip("-•* \t\r")
+                for chunk in sent_split_re.split(section_text):
+                    cleaned = chunk.strip("-•* \t\r")
                     if len(cleaned) > 5:
                         req_sentences.append(cleaned)
         else:
-            for line in effective_jd_text.splitlines():
-                cleaned = line.strip("-•* \t\r")
+            for chunk in sent_split_re.split(effective_jd_text):
+                cleaned = chunk.strip("-•* \t\r")
                 if len(cleaned) > 15:
                     req_sentences.append(cleaned)
 
-        self.job_salience_scorer.prepare_context(
-            job_title=title_result.job_title,
-            requirement_sentences=req_sentences,
-        )
-
-        # Step 5: Merge unique skill entities
+        # Step 5: Merge unique skill entities (prefer human-readable surface form over raw slug)
         skill_metadata_map: Dict[str, Dict[str, Any]] = {}
         for s in explicit_skills:
             raw_id = s.get("canonical_skill_id") or s.get("skill_id") or s.get("name")
             if raw_id:
                 cid = normalize_canonical_skill(raw_id) or str(raw_id).strip().lower()
+                surface_forms = s.get("surface_forms") or []
+                first_sf = next((str(sf).strip() for sf in surface_forms if str(sf).strip()), None)
+                display = s.get("skill_display_name") or first_sf or s.get("name") or cid
                 skill_metadata_map[cid] = {
                     "canonical_skill_id": cid,
-                    "skill_display_name": s.get("skill_display_name") or s.get("name") or cid,
+                    "skill_display_name": display,
                     "type": "explicit",
                 }
         for s in implicit_skills:
@@ -265,19 +282,55 @@ class JSI4HardenedEstimator:
             if raw_id:
                 cid = normalize_canonical_skill(raw_id) or str(raw_id).strip().lower()
                 if cid not in skill_metadata_map:
+                    display = s.get("skill_display_name") or s.get("label") or s.get("name") or cid
                     skill_metadata_map[cid] = {
                         "canonical_skill_id": cid,
-                        "skill_display_name": s.get("skill_display_name") or s.get("name") or cid,
+                        "skill_display_name": display,
                         "type": "implicit",
                     }
 
-        # Precompute embeddings
-        all_display_names = [m["skill_display_name"] for m in skill_metadata_map.values()]
-        if all_display_names:
-            skill_embs = self.sbert.encode(all_display_names, normalize_embeddings=True)
-            emb_map = {name: np.asarray(emb, dtype=np.float32) for name, emb in zip(all_display_names, skill_embs)}
-        else:
-            emb_map = {}
+        # Step 6: Single batched SBERT encode for all unique JD texts (title + reqs + skills + occurrence sentences),
+        # reusing Stage 3 precomputed vectors when supplied.
+        emb_map: Dict[str, np.ndarray] = {}
+        if precomputed_embeddings:
+            for key, vec in precomputed_embeddings.items():
+                if key and vec is not None:
+                    emb_map[str(key).strip()] = np.asarray(vec, dtype=np.float32)
+
+        unique_texts_to_encode: List[str] = []
+        queued: set[str] = set()
+
+        def _queue(text_val: Optional[str]) -> None:
+            if not text_val:
+                return
+            clean = text_val.strip()
+            if clean and clean not in emb_map and clean not in queued:
+                unique_texts_to_encode.append(clean)
+                queued.add(clean)
+
+        if title_result.job_title:
+            _queue(title_result.job_title)
+        for req_s in req_sentences:
+            if len(req_s.strip()) > 3:
+                _queue(req_s)
+        for meta in skill_metadata_map.values():
+            _queue(meta["skill_display_name"])
+        if variant in ("V3_semantics", "V4_hardened"):
+            for cid in skill_metadata_map:
+                for occ in occurrences_by_skill.get(cid, []):
+                    _queue(occ.source_sentence)
+
+        if unique_texts_to_encode:
+            batch_vecs = self.sbert.encode(unique_texts_to_encode, normalize_embeddings=True)
+            for txt, vec in zip(unique_texts_to_encode, batch_vecs):
+                emb_map[txt] = np.asarray(vec, dtype=np.float32)
+
+        # Build immutable per-request SalienceContext (thread-safe, zero extra encode calls)
+        salience_ctx = self.job_salience_scorer.build_context(
+            job_title=title_result.job_title,
+            requirement_sentences=req_sentences,
+            precomputed_embeddings=emb_map,
+        )
 
         scored_skills: List[SkillImportanceOutput] = []
 
@@ -285,7 +338,7 @@ class JSI4HardenedEstimator:
             display_name = meta["skill_display_name"]
             stype = meta["type"]
             occurrences = occurrences_by_skill.get(cid, [])
-            skill_vec = emb_map.get(display_name)
+            skill_vec = emb_map.get(display_name.strip())
             evidence_sentences = [occ.source_sentence for occ in occurrences]
 
             # --- Gating (V2, V3, V4) ---
@@ -296,8 +349,6 @@ class JSI4HardenedEstimator:
                 extraction_type=stype,
             )
 
-            # In gated variants, if entity is not eligible, we flag it in provenance
-            # (In research filtered output, ineligible entities can be suppressed from top-K)
             is_eligible = eligibility_record.is_eligible_for_ranking
 
             # --- Dimension 1: Sentence Salience ---
@@ -307,7 +358,6 @@ class JSI4HardenedEstimator:
 
             if occurrences:
                 for occ in occurrences:
-                    # In V3 & V4, use RequirementSemanticsParser for context-sensitive modality
                     if variant in ("V3_semantics", "V4_hardened"):
                         sem_rec = self.semantics_parser.parse_requirement(
                             skill_name=display_name,
@@ -321,13 +371,19 @@ class JSI4HardenedEstimator:
                             group_info = sem_rec.group_info
                         req_modality_weight = mod_score
 
-                        # SBERT cosine
-                        sent_emb = self.sbert.encode(occ.source_sentence.strip(), normalize_embeddings=True)
+                        # O(1) lookup from pre-encoded batch
+                        occ_key = occ.source_sentence.strip()
+                        sent_emb = emb_map.get(occ_key)
+                        if sent_emb is None:
+                            sent_emb = np.asarray(
+                                self.sbert.encode(occ_key, normalize_embeddings=True),
+                                dtype=np.float32,
+                            )
+                            emb_map[occ_key] = sent_emb
                         cos = float(np.dot(skill_vec, sent_emb))
                         cos = max(-1.0, min(1.0, cos))
                         trans_sim = (cos + 1.0) / 2.0
 
-                        # In V4, calibrate implicit skills: if implicit, don't penalize lack of literal token match
                         if variant == "V4_hardened" and stype == "implicit":
                             trans_sim = max(trans_sim, 0.65)
 
@@ -342,7 +398,6 @@ class JSI4HardenedEstimator:
                             matched_clause=sem_rec.matched_clause,
                         )
                     else:
-                        # V1 and V2 use original sentence scorer
                         s_res = self.sentence_salience_scorer.score_sentence(
                             skill_display_name=display_name,
                             sentence=occ.source_sentence,
@@ -359,20 +414,26 @@ class JSI4HardenedEstimator:
 
             # --- Dimension 2: Segment Salience ---
             seg_res = self.segment_salience_scorer.score_occurrences(occurrences)
+            best_modality = (
+                best_sentence_res.modality_score
+                if best_sentence_res is not None
+                else req_modality_weight
+            )
             if seg_res.is_available and seg_res.segment_salience is not None:
-                # In V4, interact segment prior with requirement modality
-                if variant == "V4_hardened" and req_modality_weight < 0.50:
-                    final_segment_salience = seg_res.segment_salience * req_modality_weight
+                if variant == "V4_hardened" and best_modality <= 0.50:
+                    # Demote PREFERRED/OPTIONAL/NEGATED skills written inside a Requirements section
+                    final_segment_salience = min(seg_res.segment_salience, best_modality)
                 else:
                     final_segment_salience = seg_res.segment_salience
             else:
                 final_segment_salience = None
 
-            # --- Dimension 3: Job Salience ---
+            # --- Dimension 3: Job Salience (Thread-Safe Per-Request Context) ---
             job_res = self.job_salience_scorer.score_skill(
                 skill_display_name=display_name,
                 evidence_sentences=evidence_sentences,
                 skill_embedding=skill_vec,
+                context=salience_ctx,
             )
             final_job_salience = job_res.job_salience
 

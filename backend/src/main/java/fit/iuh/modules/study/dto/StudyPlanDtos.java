@@ -19,7 +19,7 @@ public final class StudyPlanDtos {
     public record PlanInput(@NotBlank @Size(max = 255) String title, @Size(max = 10000) String description,
                             @NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2)
                             BigDecimal targetCompletionPercent, LocalDate targetDate,
-                            @Size(max = 128) String sourceSessionId) {}
+                            UUID sourceSessionId) {}
 
     public record Progress(long done, int total, BigDecimal percent, Boolean meetsTarget) {}
 
@@ -47,7 +47,7 @@ public final class StudyPlanDtos {
                             String status, @PositiveOrZero Integer sortOrder) {}
 
     public record GapOriginInput(@NotBlank @Size(max = 128) String skillId,
-                                 @Size(max = 128) String sessionId,
+                                 UUID sessionId,
                                  @Positive Integer attemptNumber, @Size(max = 128) String objectiveId) {}
 
     public record TaskPositionInput(@NotNull @Pattern(regexp = "TODO|IN_PROGRESS|DONE") String status,
@@ -70,9 +70,9 @@ public final class StudyPlanDtos {
     public record ChecklistInput(@NotBlank @Size(max = 500) String content, Boolean isCompleted,
                                  @PositiveOrZero Integer sortOrder,
                                  @Size(max = 128) String sourceCriterionId,
-                                 @Size(max = 128) String sourceSessionId, @Positive Integer sourceAttemptNumber) {}
+                                 UUID sourceSessionId, @Positive Integer sourceAttemptNumber, Boolean recheckReady) {}
 
-    public record RecheckConfirmation(@NotBlank @Size(max = 128) String sessionId) {}
+    public record RecheckConfirmation(@NotNull UUID sessionId) {}
 
     public record ResourceInput(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 2048) String url) {}
 

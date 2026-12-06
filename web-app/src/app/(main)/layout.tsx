@@ -5,8 +5,15 @@ import Footer from '@/components/layout/Footer/Footer';
 export const metadata: Metadata = {
   title: 'Smile Interview — Phỏng Vấn Giả Lập Bằng AI',
   description:
-    'Nền tảng luyện tập phỏng vấn AI thông minh. Tải CV, chọn JD và bắt đầu phỏng vấn thực tế với trợ lý AI giọng nói tự nhiên.',
-  keywords: ['AI phỏng vấn', 'luyện tập phỏng vấn', 'CV', 'mock interview', 'AI interview'],
+    'Nền tảng luyện phỏng vấn thích nghi theo bằng chứng: đối chiếu CV–JD bằng SBERT & GNN, phỏng vấn Văn bản kèm Code Sandbox 6 ngôn ngữ hoặc Giọng nói với Avatar Simli, và ôn tập Kanban/Mind Map có kiểm chứng lại.',
+  keywords: [
+    'AI phỏng vấn',
+    'phỏng vấn theo bằng chứng',
+    'đối chiếu CV JD',
+    'code sandbox',
+    'mock interview',
+    'lộ trình ôn tập',
+  ],
 };
 
 /**

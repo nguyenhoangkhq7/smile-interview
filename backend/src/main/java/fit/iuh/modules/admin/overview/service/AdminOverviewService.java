@@ -30,11 +30,13 @@ public class AdminOverviewService {
             "DEMONSTRATED_ABOVE_TARGET", "DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET",
             "NOT_DEMONSTRATED", "INSUFFICIENT_EVIDENCE", "NOT_ASSESSED");
 
+    private static final ZoneId OVERVIEW_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
     private final AdminOverviewRepository repository;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminOverviewResponse load(OverviewRange range) {
-        ZoneId zone = ZoneId.systemDefault();
+        ZoneId zone = OVERVIEW_ZONE;
         var window = range.window(LocalDate.now(zone));
         var breakdown = repository.interviewBreakdown(window, zone);
         return new AdminOverviewResponse(

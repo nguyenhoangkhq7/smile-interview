@@ -1,61 +1,80 @@
-import { Check, ChevronDown, CircleAlert, CircleCheck, CircleHelp } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { passedRecheck } from '@/lib/studyRecheck';
 import type { RecheckResult } from '@/services/studyPlans';
 import { RecheckAttemptEvidence } from '@/components/features/interview/RecheckAttemptEvidence';
 import { assessmentLabels } from '@/components/features/interview/result/resultData';
 
-export function ChecklistRecheckResult({ result, expanded, completed, disabled, onConfirm }: {
+export function ChecklistRecheckResult({ result, latest = false, completed, disabled, onConfirm }: {
   result: RecheckResult;
-  expanded?: boolean;
+  latest?: boolean;
   completed?: boolean;
   disabled?: boolean;
   onConfirm?: () => void;
 }) {
+  const title = latest ? 'Kết quả kiểm chứng gần nhất' : 'Kết quả kiểm chứng';
   const status = result.after.assessment;
   const passed = passedRecheck(status) && result.after.turns.length > 0;
   const inconclusive = status === 'NOT_ASSESSED' || status === 'INSUFFICIENT_EVIDENCE';
   const StatusIcon = passed ? CircleCheck : inconclusive ? CircleHelp : CircleAlert;
-  const statusTone = passed ? 'bg-emerald-100 text-emerald-800 dark:bg-brand-green-light dark:text-brand-green'
-    : inconclusive ? 'bg-muted text-muted-foreground'
-      : 'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200';
+  const statusTone = passed ? 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text'
+    : inconclusive ? 'border border-border-subtle bg-recessed text-text-secondary'
+      : 'border border-orange-soft-border bg-orange-soft text-orange-soft-text';
   return (
-    <section aria-label="Kết quả kiểm chứng" className="@container min-w-0 overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-muted/30 px-3 py-2.5">
+    <section aria-label={title} data-recheck-result={result.after.sessionId} tabIndex={-1}
+      className="@container min-w-0 overflow-hidden rounded-xl border border-border-subtle bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-recessed px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', statusTone)}>
+          <span className={cn('hidden size-8 shrink-0 place-items-center rounded-lg @xs:grid', statusTone)}>
             <StatusIcon size={16} aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">Kết quả kiểm chứng</p>
-            <p className="text-sm leading-snug font-semibold wrap-anywhere">{assessmentLabels[status]}</p>
+          <div className="min-w-0 space-y-1 text-xs leading-snug">
+            {latest && <h4 className="font-semibold">{title}</h4>}
+            <div className="flex items-center gap-2">
+              <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="text-text-secondary">Trước khi ôn</span>
+                <strong className="font-semibold">{result.before ? assessmentLabels[result.before.assessment] : 'Chưa có kết quả'}</strong>
+              </p>
+              <ArrowRight size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="text-text-secondary">Sau khi ôn</span>
+                <strong className="font-semibold">{assessmentLabels[status]}</strong>
+              </p>
+            </div>
           </div>
         </div>
-        {passed && completed && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">
+        {passed && completed && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-soft-border bg-emerald-soft px-2 py-0.5 text-xs font-medium text-emerald-soft-text">
           <Check size={12} aria-hidden="true" /> Đã hoàn thành tiêu chí
         </span>}
         {passed && !completed && onConfirm && (
           <Button type="button" size="sm" disabled={disabled} onClick={onConfirm}
-            className="h-auto min-h-8 max-w-full bg-emerald-700 py-1.5 whitespace-normal text-white hover:bg-emerald-800 dark:bg-brand-green dark:text-background dark:hover:bg-brand-green/85">
+            className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal">
             <Check aria-hidden="true" /> Xác nhận hoàn thành tiêu chí
           </Button>
         )}
       </div>
-      {!passed && <p className="px-3 pt-2.5 text-xs leading-relaxed text-muted-foreground">
-        {inconclusive
-          ? 'Cần thêm câu trả lời có thể đánh giá. Bạn có thể kiểm chứng lại tiêu chí này.'
-          : 'Xem câu trả lời sau khi ôn và báo cáo để biết phần cần luyện lại.'}
+      {inconclusive && <p className="px-3 pt-2.5 text-xs leading-relaxed text-muted-foreground">
+        Cần thêm câu trả lời có thể đánh giá.
       </p>}
-      <details open={expanded} className="group/comparison">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-          So sánh trước và sau khi ôn
+      <details className="group/comparison border-t">
+        <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          Xem chi tiết kiểm chứng
           <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/comparison:rotate-180" />
         </summary>
-        <div className="grid gap-2.5 border-t bg-muted/20 p-2.5 @md:grid-cols-2">
-          <RecheckAttemptEvidence attempt={result.before} label="Trước khi ôn" empty="Chưa có câu trả lời cho tiêu chí này." />
-          <RecheckAttemptEvidence attempt={result.after} label="Sau khi ôn" empty="Chưa có câu trả lời được chấm." />
-        </div>
+        <Tabs defaultValue="after" className="border-t bg-muted/20 px-3 py-2.5">
+          <TabsList variant="line" aria-label="Lượt kiểm chứng" className="h-9 max-w-full border-b">
+            <TabsTrigger value="after" className="text-xs">Sau khi ôn</TabsTrigger>
+            <TabsTrigger value="before" className="text-xs">Trước khi ôn</TabsTrigger>
+          </TabsList>
+          <TabsContent value="after" className="min-w-0">
+            <RecheckAttemptEvidence attempt={result.after} collapsibleTurns empty="Chưa có câu trả lời được chấm." />
+          </TabsContent>
+          <TabsContent value="before" className="min-w-0">
+            <RecheckAttemptEvidence attempt={result.before} collapsibleTurns empty="Chưa có câu trả lời cho tiêu chí này." />
+          </TabsContent>
+        </Tabs>
       </details>
     </section>
   );

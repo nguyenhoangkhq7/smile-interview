@@ -1181,13 +1181,12 @@ NGUYÊN TẮC BẮT BUỘC:
 5. KHÔNG PHỎNG ĐOÁN TIỀN ĐỀ VÔ CĂN CỨ: Không suy diễn công nghệ này ắt phải có công nghệ kia chỉ dựa trên thói quen ngành (VD: dùng AWS không suy ra Cloud Cost Optimization; dùng Kubernetes không suy ra Orchestration Internals).
 6. NẾU KHÔNG CÓ BẰNG CHỨNG XÁC THỰC, TRẢ DANH SÁCH RỖNG: {"implicit_skills": []}.
 
-DANH MỤC (category) — CHỌN 1 TRONG 6:
+DANH MỤC (category) — CHỌN 1 TRONG 4 (KHÔNG SUY LUẬN "Soft Skill" HOẶC "Domain Knowledge"):
 - "Technology/Tool": Framework, ngôn ngữ, công cụ ngầm định không được liệt kê
 - "Technical Concept": Khái niệm kỹ thuật được ngụ ý trực tiếp (VD: database indexing, caching)
 - "Engineering Practice": Quy trình, phương pháp kỹ thuật ngụ ý (VD: performance tuning, automated testing)
-- "Domain Knowledge": Nghiệp vụ ngầm định từ ngữ cảnh dự án/vai trò
-- "Soft Skill": Kỹ năng mềm suy từ vai trò hoặc hành động thực tế (VD: mentoring, technical leadership)
 - "Certification": Chứng chỉ ngầm yêu cầu (hiếm gặp ở implicit)
+- TUYỆT ĐỐI KHÔNG suy luận "Soft Skill" (mentoring, leadership, communication, stakeholder management...) hoặc "Domain Knowledge" (fintech, e-commerce, healthcare...) ở bước implicit.
 
 CONFIDENCE — Đánh giá mức độ chắc chắn của suy luận:
 - 0.9–1.0: Bằng chứng trực tiếp, suy luận hiển nhiên
@@ -1236,18 +1235,11 @@ Câu nguồn: "Develop and maintain automated deployment pipelines with rollback
   }
 ]
 
-Ví dụ 3 — Kỹ năng mềm từ hành động cụ thể:
-Câu nguồn: "Mentored 3 junior engineers and conducted weekly code reviews."
-→ Implicit skills:
-[
-  {
-    "skill_label": "Technical Mentoring",
-    "category": "Soft Skill",
-    "inferred_from": "Mentored 3 junior engineers and conducted weekly code reviews.",
-    "reasoning": "Mentoring junior engineers directly involves structured coaching and knowledge transfer.",
-    "confidence": 0.95
-  }
-]
+Ví dụ 3 — KHÔNG suy luận kỹ năng mềm hoặc domain knowledge ở bước implicit:
+Câu nguồn: "Mentored 3 junior engineers and collaborated with fintech stakeholders."
+→ KHÔNG suy ra: "Technical Mentoring" (Soft Skill bị loại ở bước implicit).
+→ KHÔNG suy ra: "Fintech Domain Knowledge" (Domain Knowledge không suy diễn ngầm).
+→ Output: {"implicit_skills": []}
 
 Ví dụ 4 — KHÔNG suy luận từ bối cảnh kinh doanh hoặc tiếp xúc công cụ:
 Câu nguồn: "We run a high-traffic video streaming platform deployed on AWS."
@@ -1283,13 +1275,12 @@ MANDATORY PRINCIPLES:
 5. NO UNGROUNDED PREREQUISITE EXTRAPOLATION: Do not infer unstated foundational skills solely based on industry convention or tool pairing (e.g., using AWS does not imply Cloud Cost Optimization; using Kubernetes does not imply Orchestration Internals).
 6. IF NO DIRECT EVIDENCE EXISTS, RETURN EMPTY LIST: {"implicit_skills": []}.
 
-CATEGORIES (category) — CHOOSE 1 OF 6:
+CATEGORIES (category) — CHOOSE 1 OF 4 (NEVER INFER "Soft Skill" OR "Domain Knowledge"):
 - "Technology/Tool": Implicit framework, language, or tool not listed
 - "Technical Concept": Implied technical concept (e.g., database indexing, caching)
 - "Engineering Practice": Implied technical process or method (e.g., performance tuning, automated testing)
-- "Domain Knowledge": Implicit business domain from project/role context
-- "Soft Skill": Soft skill inferred from role or action (e.g., technical mentoring, leadership)
 - "Certification": Implicitly required certification (rare in implicit)
+- NEVER infer "Soft Skill" (mentoring, leadership, communication, stakeholder management) or "Domain Knowledge" in implicit extraction.
 
 CONFIDENCE — Assessment of inference certainty:
 - 0.9–1.0: Direct evidence, obvious inference
@@ -1338,18 +1329,11 @@ Source sentence: "Develop and maintain automated deployment pipelines with rollb
   }
 ]
 
-Example 3 — Soft Skill from Concrete Action:
-Source sentence: "Mentored 3 junior engineers and conducted weekly code reviews."
-→ Implicit skills:
-[
-  {
-    "skill_label": "Technical Mentoring",
-    "category": "Soft Skill",
-    "inferred_from": "Mentored 3 junior engineers and conducted weekly code reviews.",
-    "reasoning": "Mentoring junior engineers directly involves structured coaching and knowledge transfer.",
-    "confidence": 0.95
-  }
-]
+Example 3 — DO NOT infer Soft Skills or Domain Knowledge:
+Source sentence: "Mentored 3 junior engineers and collaborated with fintech stakeholders."
+→ DO NOT infer: "Technical Mentoring" (Soft Skills are excluded from implicit extraction).
+→ DO NOT infer: "Fintech" (Domain Knowledge is not inferred implicitly).
+→ Output: {"implicit_skills": []}
 
 Example 4 — DO NOT infer from business context or operational exposure:
 Source sentence: "We run a high-traffic video streaming platform deployed on AWS."

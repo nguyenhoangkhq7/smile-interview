@@ -24,14 +24,14 @@ export default function AdminOverviewPanel({ range, onSelectRange }: AdminOvervi
     <div className="flex w-full flex-col gap-6 pb-8">
       <DashboardHeader selectedRange={range} onSelectRange={onSelectRange} />
       {!result && (
-        <p role="status" className="rounded-xl bg-white dark:bg-card p-6 text-sm text-[#5c4039] dark:text-muted-foreground">
+        <p role="status" className="rounded-xl bg-surface p-6 text-sm text-text-secondary">
           Đang tải số liệu tổng quan…
         </p>
       )}
       {result?.error && (
-        <div role="alert" className="flex items-center gap-4 rounded-xl bg-white dark:bg-card p-6 text-sm">
+        <div role="alert" className="flex items-center gap-4 rounded-xl bg-surface p-6 text-sm">
           <span>{result.error}</span>
-          <button type="button" onClick={retry} className="font-semibold text-[#ad2c00] dark:text-orange-300 underline">
+          <button type="button" onClick={retry} className="font-semibold text-orange-soft-text underline">
             Thử lại
           </button>
         </div>

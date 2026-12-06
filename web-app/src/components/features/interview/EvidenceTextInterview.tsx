@@ -213,7 +213,7 @@ export function EvidenceTextInterview({ interview, onHistory, onStop }: {
                 title={!canSubmit && showCodeEditor && Boolean(starterCode) ? 'Hãy chỉnh sửa mã nguồn hoặc nhập giải thích trước khi gửi' : undefined}
                 onClick={() => void interview.submit(interview.answer, showCodeEditor && activeCode.trim() ? activeCode : undefined)}
               >{isSubmitting
-                ? <><LoaderCircle size={15} className="animate-spin" />{conversation.introducing ? 'Đang gửi giới thiệu…' : 'Đang nộp bài…'}</>
+                ? <><LoaderCircle size={15} className="animate-spin" />{conversation.introducing ? 'Đang gửi giới thiệu…' : interview.classifying ? 'Đang xem nội dung…' : interview.clarifying ? 'Đang làm rõ…' : 'Đang nộp bài…'}</>
                 : <><Send size={15} />Gửi câu trả lời</>}</Button>}
               {!awaiting && !conversation.introducing && session.pending_turn && (
                 <Button
@@ -221,7 +221,7 @@ export function EvidenceTextInterview({ interview, onHistory, onStop }: {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => void interview.submit('Em chưa làm được.')}
+                  onClick={() => void interview.submitInability()}
                 >
                   Chưa làm được
                 </Button>

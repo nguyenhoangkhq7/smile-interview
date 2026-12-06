@@ -2,40 +2,44 @@ package fit.iuh.modules.session.controller;
 
 import fit.iuh.common.service.S3StorageService;
 import fit.iuh.exception.ResourceNotFoundException;
+import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
-import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
-import fit.iuh.modules.session.repository.SessionRepository;
 import fit.iuh.modules.session.service.DocumentContentValidator;
 import fit.iuh.modules.session.service.DocumentContentValidator.Kind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Lightweight document upload controller.
- * Ingests CV and JD documents (PDF or plain text), extracts text in-memory via PDFBox (~20ms),
- * and persists to PostgreSQL for the NCKH AI Service pipeline.
+ * Stores the CV/JD of a new preparation and opens a DRAFT application profile for them.
+ * No interview session exists until the profile is activated.
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/sessions/{sessionId}/documents")
+@RequestMapping("/api/v1/application-profiles/drafts")
 @RequiredArgsConstructor
 public class DocumentUploadController {
 
-    private final SessionRepository sessionRepository;
+    private static final int MAX_TITLE_LENGTH = 200;
+
+    private final ApplicationProfileRepository profileRepository;
     private final ResumeRepository resumeRepository;
     private final JobDescriptionRepository jobDescriptionRepository;
     private final S3StorageService s3StorageService;
@@ -43,8 +47,7 @@ public class DocumentUploadController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Transactional
-    public ResponseEntity<Map<String, Object>> uploadDocuments(
-            @PathVariable String sessionId,
+    public ResponseEntity<Map<String, Object>> createDraft(
             @RequestPart(value = "cvFile", required = false) MultipartFile cvFile,
             @RequestPart(value = "jdFile", required = false) MultipartFile jdFile,
             @RequestPart(value = "cvText", required = false) String cvText,
@@ -52,61 +55,31 @@ public class DocumentUploadController {
             @RequestParam(value = "resumeId", required = false) UUID resumeId,
             @RequestParam(value = "jdId", required = false) UUID jdId,
             @RequestParam(value = "roleTitle", required = false) String roleTitle,
-            @RequestParam(value = "interviewType", required = false) String interviewType,
             @AuthenticationPrincipal User currentUser) {
 
-        log.info("[DocumentUpload] Uploading documents for sessionId={}", sessionId);
         if (currentUser == null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         UUID userId = currentUser.getId();
+        log.info("[DocumentUpload] Creating draft application profile for userId={}", userId);
 
-        Session session = sessionRepository.lockById(sessionId)
-                .orElseGet(() -> Session.builder()
-                            .id(sessionId)
-                            .userId(userId)
-                            .status("In progress")
-                            .roleTitle(roleTitle != null ? roleTitle : "Software Engineer")
-                            .interviewType(interviewType != null ? interviewType : "Technical")
-                            .startedAt(LocalDateTime.now())
-                            .build());
-
-        if (!java.util.Objects.equals(userId, session.getUserId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "This session belongs to another user");
-        }
-        if (session.getApplicationProfile() != null) {
-            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
-                    "Application profile documents are fixed; prepare a new profile to change CV/JD");
-        }
-        if (roleTitle != null && !roleTitle.isBlank()) {
-            session.setRoleTitle(roleTitle);
-        }
-        if (interviewType != null && !interviewType.isBlank()) {
-            session.setInterviewType(interviewType);
-        }
-        if (resumeId != null && session.getResume() == null) {
-            Resume requestedResume = resumeRepository.findById(resumeId)
+        Resume resume = null;
+        if (resumeId != null) {
+            resume = resumeRepository.findById(resumeId)
                     .orElseThrow(() -> new ResourceNotFoundException("Resume not found"));
-            if (!java.util.Objects.equals(userId, requestedResume.getUserId())) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.FORBIDDEN, "This resume belongs to another user");
+            if (!Objects.equals(userId, resume.getUserId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This resume belongs to another user");
             }
-            session.setResume(requestedResume);
         }
-        if (jdId != null && session.getJobDescription() == null) {
-            JobDescription requestedJd = jobDescriptionRepository.findById(jdId)
+        JobDescription jd = null;
+        if (jdId != null) {
+            jd = jobDescriptionRepository.findById(jdId)
                     .orElseThrow(() -> new ResourceNotFoundException("Job description not found"));
-            if (!java.util.Objects.equals(userId, requestedJd.getUserId())) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.FORBIDDEN, "This job description belongs to another user");
+            if (!Objects.equals(userId, jd.getUserId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This job description belongs to another user");
             }
-            session.setJobDescription(requestedJd);
         }
 
-        Resume resume = session.getResume();
-        JobDescription jd = session.getJobDescription();
         boolean hasNewCv = cvFile != null || (cvText != null && !cvText.isBlank());
         boolean hasNewJd = jdFile != null || (jdText != null && !jdText.isBlank());
         String resolvedCvText = resolveText(cvFile,
@@ -114,85 +87,61 @@ public class DocumentUploadController {
         String resolvedJdText = resolveText(jdFile,
                 hasNewJd ? jdText : jd == null ? null : jd.getRawText(), Kind.JD);
 
-        // Process CV once both documents have been validated.
-        String cvFileName = session.getResume() != null ? session.getResume().getFileName() : "cv_text.txt";
+        String cvFileName = resume != null && !hasNewCv ? resume.getFileName() : "cv_text.txt";
         String cvFileUrl = null;
         if (cvFile != null) {
             cvFileName = cvFile.getOriginalFilename() != null ? cvFile.getOriginalFilename() : "uploaded_cv.pdf";
-            try {
-                String s3Key = "resumes/" + (userId != null ? userId : "guest") + "/" + System.currentTimeMillis() + "_" + cvFileName;
-                cvFileUrl = s3StorageService.uploadFile(s3Key, cvFile.getBytes(), cvFile.getContentType());
-            } catch (Exception e) {
-                log.warn("[DocumentUpload] S3 upload for CV skipped or failed: {}", e.getMessage());
-                cvFileUrl = "/uploads/resumes/" + cvFileName;
-            }
+            cvFileUrl = s3StorageService.storeDocument(userId, true, cvFile);
         }
 
-        if (resume == null) {
-            resume = Resume.builder()
+        // Resumes are immutable so ApplicationProfiles referencing an earlier resume are never mutated.
+        if (resume == null || hasNewCv) {
+            resume = resumeRepository.save(Resume.builder()
                     .id(UUID.randomUUID())
                     .userId(userId)
                     .fileName(cvFileName)
                     .fileUrl(cvFileUrl)
                     .rawText(resolvedCvText)
-                    .createdAt(LocalDateTime.now())
-                    .build();
-        } else if (hasNewCv) {
-            resume.setFileName(cvFileName);
-            if (cvFileUrl != null) {
-                resume.setFileUrl(cvFileUrl);
-            }
-            resume.setRawText(resolvedCvText);
+                    .createdAt(Instant.now())
+                    .build());
         }
-        resume = resumeRepository.save(resume);
-        session.setResume(resume);
 
-        // Process JD
-        String jdFileName = session.getJobDescription() != null ? session.getJobDescription().getTitle() : "jd_text.txt";
+        String jdFileName = jd != null && !hasNewJd ? jd.getTitle() : "jd_text.txt";
         String jdFileUrl = null;
         if (jdFile != null) {
             jdFileName = jdFile.getOriginalFilename() != null ? jdFile.getOriginalFilename() : "uploaded_jd.pdf";
-            try {
-                String s3Key = "jds/" + (userId != null ? userId : "guest") + "/" + System.currentTimeMillis() + "_" + jdFileName;
-                jdFileUrl = s3StorageService.uploadFile(s3Key, jdFile.getBytes(), jdFile.getContentType());
-            } catch (Exception e) {
-                log.warn("[DocumentUpload] S3 upload for JD skipped or failed: {}", e.getMessage());
-                jdFileUrl = "/uploads/jds/" + jdFileName;
-            }
+            jdFileUrl = s3StorageService.storeDocument(userId, false, jdFile);
         }
 
-        if (jd == null) {
-            jd = JobDescription.builder()
+        String role = roleTitle != null && !roleTitle.isBlank() ? roleTitle.strip() : null;
+        if (jd == null || hasNewJd) {
+            jd = jobDescriptionRepository.save(JobDescription.builder()
                     .id(UUID.randomUUID())
                     .userId(userId)
-                    .title(roleTitle != null && !roleTitle.isBlank() ? roleTitle : jdFileName)
+                    .title(role != null ? role : jdFileName)
                     .fileUrl(jdFileUrl)
                     .rawText(resolvedJdText)
-                    .createdAt(LocalDateTime.now())
-                    .build();
-        } else if (hasNewJd) {
-            if (roleTitle != null && !roleTitle.isBlank()) {
-                jd.setTitle(roleTitle);
-            }
-            if (jdFileUrl != null) {
-                jd.setFileUrl(jdFileUrl);
-            }
-            jd.setRawText(resolvedJdText);
-        }
-        jd = jobDescriptionRepository.save(jd);
-        session.setJobDescription(jd);
-        if (hasNewCv || hasNewJd) {
-            session.setSkillGapJson(null);
-            session.setGapReportJson(null);
+                    .createdAt(Instant.now())
+                    .build());
         }
 
-        sessionRepository.save(session);
+        String title = clip(role != null ? role : jd.getTitle(), MAX_TITLE_LENGTH);
+        ApplicationProfile draft = new ApplicationProfile();
+        draft.setId(UUID.randomUUID());
+        draft.setUserId(userId);
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle(title);
+        draft.setRoleTitle(role != null ? role : "Software Engineer");
+        draft.setResume(resume);
+        draft.setJobDescription(jd);
+        draft.setCreatedAt(Instant.now());
+        draft = profileRepository.save(draft);
 
-        log.info("[DocumentUpload] Success for sessionId={}: CV len={}, JD len={}",
-                sessionId, resolvedCvText.length(), resolvedJdText.length());
+        log.info("[DocumentUpload] Draft profileId={}: CV len={}, JD len={}",
+                draft.getId(), resolvedCvText.length(), resolvedJdText.length());
 
         return ResponseEntity.ok(Map.of(
-                "sessionId", sessionId,
+                "profileId", draft.getId().toString(),
                 "success", true,
                 "cvFilename", cvFileName,
                 "jdFilename", jdFileName,
@@ -203,5 +152,9 @@ public class DocumentUploadController {
 
     private String resolveText(MultipartFile file, String text, Kind kind) {
         return file != null ? validator.extractAndValidate(file, kind) : validator.validateText(text, kind);
+    }
+
+    private static String clip(String value, int max) {
+        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 }

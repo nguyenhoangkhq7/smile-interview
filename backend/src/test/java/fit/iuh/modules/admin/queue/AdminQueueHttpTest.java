@@ -30,15 +30,20 @@ class AdminQueueHttpTest {
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         UUID owner = account("USER");
         String admin = authorization(account("ADMIN"));
-        String session = UUID.randomUUID().toString();
+        UUID profile = UUID.randomUUID(), resume = UUID.randomUUID(), jd = UUID.randomUUID();
         UUID old = UUID.randomUUID();
         UUID latest = UUID.randomUUID();
         UUID claim = UUID.randomUUID();
-        db.update("INSERT INTO sessions(id,user_id,role_title) VALUES (?,?,'Platform Engineer')", session, owner);
+        db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
+        db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
         db.update("""
-                INSERT INTO skill_gap_jobs(id,session_id,owner_id,input_key,status,claim_token,created_at)
-                VALUES (?,?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,?,'same','RUNNING',?,now())
-                """, old, session, owner, latest, session, owner, claim);
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,'DRAFT',?,?,'Platform Profile','Platform Engineer')
+                """, profile, resume, jd);
+        db.update("""
+                INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status,claim_token,created_at)
+                VALUES (?,?,'same','FAILED',NULL,now()-interval '1 day'), (?,?,'same','RUNNING',?,now())
+                """, old, profile, latest, profile, claim);
 
         String path = "/api/v1/admin/queue/jobs";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
@@ -64,6 +69,20 @@ class AdminQueueHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
                 .andExpect(jsonPath("$.rows[0].action").value("PRIORITIZE_JOB"))
                 .andExpect(jsonPath("$.rows[1].action").value("RELEASE_JOB_LEASE"));
+
+        // Zombie retry guard: FAILED jobs on ACTIVE profiles or profiles with an existing SUCCEEDED job must not be retried
+        UUID activeProfile = UUID.randomUUID();
+        UUID zombieJob = UUID.randomUUID();
+        db.update("""
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,'ACTIVE',?,?,'Active Profile','Backend Engineer')
+                """, activeProfile, resume, jd);
+        db.update("""
+                INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status,created_at)
+                VALUES (?,?,'k1','FAILED',now())
+                """, zombieJob, activeProfile);
+        mvc.perform(post(path + "/" + zombieJob + "/retry").header("Authorization", admin))
+                .andExpect(status().isConflict());
     }
 
     private UUID account(String role) {

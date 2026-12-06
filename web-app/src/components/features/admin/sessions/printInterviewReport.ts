@@ -1,4 +1,5 @@
 import { percent } from '@/components/features/interview/result/resultData';
+import { applyPrintTheme } from '@/lib/printTheme';
 import { assessmentLabel, dateLabel, durationLabel, modeLabel, statusLabels, terminationLabel } from './sessionDisplay';
 import type { InterviewDetail } from './types';
 
@@ -8,11 +9,12 @@ export function printInterviewReport(detail: InterviewDetail) {
   if (!popup) return false;
   popup.opener = null;
   const doc = popup.document;
+  applyPrintTheme(doc);
   doc.documentElement.lang = 'vi';
   doc.title = 'Báo cáo phiên phỏng vấn ' + detail.session.id;
   const style = doc.createElement('style');
-  style.textContent = '@page{size:A4;margin:18mm}body{font:11pt/1.45 Arial,sans-serif;color:#182032}' +
-    'h1{font-size:22pt}h2{font-size:15pt;border-bottom:1px solid #dbe2f5;padding-bottom:5pt}' +
+  style.textContent = '@page{size:A4;margin:18mm}body{font:11pt/1.45 Arial,sans-serif;color:var(--print-ink)}' +
+    'h1{font-size:22pt}h2{font-size:15pt;border-bottom:1px solid var(--print-border);padding-bottom:5pt}' +
     'h2,h3{break-after:avoid}p{white-space:pre-wrap;overflow-wrap:anywhere;orphans:2;widows:2}';
   doc.head.append(style);
 

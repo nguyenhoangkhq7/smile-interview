@@ -25,7 +25,7 @@ public class AdminAuditRepository {
     private static final ZoneId AUDIT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String ORDER = " ORDER BY occurred_at DESC, id DESC";
     private static final String ROW = """
-            SELECT id, occurred_at, actor_id, actor_name, action, target_type, target_code, summary
+            SELECT id, occurred_at, actor_id, actor_name, action, legacy_target_type, target_code, summary
             FROM admin_audit_log""";
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -33,16 +33,25 @@ public class AdminAuditRepository {
                        String changes, String details) {
         var params = new MapSqlParameterSource().addValue("actor", actorId)
                 .addValue("peer", peer).addValue("action", action.name())
-                .addValue("type", action.target().name()).addValue("code", action.target().code(id))
+                .addValue("code", action.target().code(id))
                 .addValue("summary", summary).addValue("changes", changes).addValue("details", details);
-        int inserted = jdbc.update("""
-                INSERT INTO admin_audit_log(actor_id, actor_name, peer_address, action, target_type,
-                                            target_code, summary, changes, details)
-                SELECT id, username, :peer, :action, :type, :code, :summary,
-                       CAST(:changes AS jsonb), CAST(:details AS jsonb)
-                FROM users WHERE id = :actor
-                """, params);
-        if (inserted != 1) throw new IllegalStateException("Cannot identify audit actor");
+        var inserted = jdbc.query("""
+                WITH event AS (
+                    INSERT INTO admin_audit_log(actor_id, actor_name, peer_address, action,
+                                                target_code, summary)
+                    SELECT id, username, :peer, :action, :code, :summary
+                    FROM users WHERE id = :actor
+                    RETURNING id
+                ), inserted_changes AS (
+                    INSERT INTO admin_audit_changes(audit_id, position, field_name, old_value, new_value)
+                    SELECT event.id, pos, change->>'field', change->>'oldValue', change->>'newValue'
+                    FROM event
+                    CROSS JOIN LATERAL jsonb_array_elements(CAST(:changes AS jsonb))
+                        WITH ORDINALITY AS items(change, pos)
+                )
+                SELECT id, store_audit_detail_payload(id, CAST(:details AS jsonb)) FROM event
+                """, params, (row, index) -> row.getLong("id"));
+        if (inserted.size() != 1) throw new IllegalStateException("Cannot identify audit actor");
     }
 
     public long count(Filter filter) {
@@ -57,7 +66,15 @@ public class AdminAuditRepository {
     }
 
     public Optional<StoredDetail> detail(long id) {
-        return jdbc.query("SELECT * FROM admin_audit_log WHERE id = :id",
+        return jdbc.query("""
+                SELECT id, occurred_at, actor_id, actor_name, action, legacy_target_type, target_code, summary,
+                    peer_address, read_audit_detail_payload(id) AS details, COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object('field', field_name, 'oldValue', old_value,
+                        'newValue', new_value) ORDER BY position)
+                    FROM admin_audit_changes WHERE audit_id = event.id
+                ), '[]'::jsonb)::text AS changes
+                FROM admin_audit_log event WHERE id = :id
+                """,
                 new MapSqlParameterSource("id", id),
                 (rs, index) -> new StoredDetail(row(rs), rs.getString("peer_address"),
                         rs.getString("changes"), rs.getString("details"))).stream().findFirst();
@@ -77,7 +94,7 @@ public class AdminAuditRepository {
         return jdbc.query("""
                 SELECT actor_id, actor_name FROM (
                     SELECT DISTINCT ON (actor_id) actor_id, actor_name
-                    FROM admin_audit_log ORDER BY actor_id, occurred_at DESC, id DESC
+                    FROM admin_audit_log WHERE actor_id IS NOT NULL ORDER BY actor_id, occurred_at DESC, id DESC
                 ) recent ORDER BY lower(actor_name), actor_id
                 """, new MapSqlParameterSource(), (rs, index) -> new Actor(rs.getObject(1, UUID.class), rs.getString(2)));
     }
@@ -95,10 +112,30 @@ public class AdminAuditRepository {
     }
 
     private static Row row(ResultSet rs) throws SQLException {
+        var action = parseAction(rs.getString("action"));
+        var target = parseTarget(rs.getString("legacy_target_type"), action.target());
         return new Row(rs.getString("id"), rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("actor_id", UUID.class), rs.getString("actor_name"),
-                AuditAction.valueOf(rs.getString("action")), Target.valueOf(rs.getString("target_type")),
+                action, target,
                 rs.getString("target_code"), rs.getString("summary"));
+    }
+
+    private static AuditAction parseAction(String raw) {
+        if (raw == null || raw.isBlank()) return AuditAction.UPDATE_POLICY;
+        try {
+            return AuditAction.valueOf(raw);
+        } catch (IllegalArgumentException ex) {
+            return AuditAction.UPDATE_POLICY;
+        }
+    }
+
+    private static Target parseTarget(String legacy, Target fallback) {
+        if (legacy == null || legacy.isBlank()) return fallback;
+        try {
+            return Target.valueOf(legacy);
+        } catch (IllegalArgumentException ex) {
+            return fallback;
+        }
     }
 
     private static Query query(Filter filter) {
@@ -126,7 +163,7 @@ public class AdminAuditRepository {
                      OR strpos(lower(summary), lower(:search)) > 0
                      OR strpos(lower(actor_name), lower(:search)) > 0
                      OR strpos(lower(action), lower(:search)) > 0
-                     OR strpos(lower(details ->> 'reason'), lower(:search)) > 0)
+                     OR strpos(lower(read_audit_detail_member_text(id, ARRAY['reason'])), lower(:search)) > 0)
                     """);
             params.addValue("search", filter.search().strip());
         }

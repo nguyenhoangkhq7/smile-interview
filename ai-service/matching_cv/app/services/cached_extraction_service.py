@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional, Tuple
 from fastapi import HTTPException, status
 
 from app.ai_runtime import active
+from app.stage_checkpoint import refresh_job_id
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 from matching_cv.app.services.document_parser import DocumentParserService
@@ -22,6 +23,7 @@ PAIR_CACHE_DIR = _PACKAGE_ROOT / "data/cache/stage6b3_live"
 CANONICAL_MAPPING_PATH = _PACKAGE_ROOT / "docs/verification/stage6d2r/canonical_pair_label_mapping.json"
 COHORT_MANIFEST_PATH = _PACKAGE_ROOT / "docs/verification/stage6c3a/cohort100_manifest.json"
 DSPY_EXTRACTOR_VERSION = "explicit_dspy_v1"
+SUPPORTED_DSPY_EXTRACTOR_VERSIONS = frozenset({DSPY_EXTRACTOR_VERSION, "dspy_explicit_v1"})
 
 
 class CachedExtractionService:
@@ -97,7 +99,7 @@ class CachedExtractionService:
         jd_filename: str,
     ) -> Tuple[Optional[UnifiedExtractFileResponse], Optional[str], Optional[str]]:
         """Return cached extraction, matching pair ID, and cache provenance when available."""
-        if active.get().settings is not None:
+        if active.get().settings is not None or refresh_job_id.get() is not None:
             return None, None, None
         mapping, hash_to_id = self._load_mapping()
         cv_hash = hashlib.sha256(cv_text.encode("utf-8")).hexdigest()
@@ -171,13 +173,13 @@ class CachedExtractionService:
         """Avoid serving pre-DSPy extraction records after the new extractor is enabled."""
         if not settings.MATCHING_CV_DSPY_EXPLICIT_ENABLED:
             return True
-        if payload.get("extractor_version") == DSPY_EXTRACTOR_VERSION:
+        if payload.get("extractor_version") in SUPPORTED_DSPY_EXTRACTOR_VERSIONS:
             return True
         documents = [payload.get("cv"), payload.get("jd")]
         return bool(documents) and all(
             isinstance(document, dict)
             and document.get("explicit", {}).get("extraction_meta", {}).get("schema_version")
-            == DSPY_EXTRACTOR_VERSION
+            in SUPPORTED_DSPY_EXTRACTOR_VERSIONS
             for document in documents
         )
 

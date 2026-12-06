@@ -3,15 +3,48 @@ import json
 
 import pytest
 
-from adaptive_questioning.evidence.models import Action, RecordedEvidence
-from adaptive_questioning.evidence.dspy_modules import build_question_inputs
-from adaptive_questioning.evidence.provider import encode_context
+from adaptive_questioning.evidence.blueprint_review import review_prompt
+from adaptive_questioning.evidence.models import Action, Criterion, RecordedEvidence
+from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs, build_question_inputs
+from adaptive_questioning.evidence.provider import compact_alignment_context, encode_context
 from test_evidence_depth_policy import audit, task_skill
 from test_evidence_workflow import answer, start
 
 
 def question_context(provider):
     return next(values for kind, values in reversed(provider.contexts) if kind == "question")
+
+
+@pytest.mark.parametrize("expected, keep_expected", [
+    ("Returns the correct total.", False),
+    ("Shows how the total was calculated.", True),
+    ("Returns the correct total. ", True),
+])
+def test_prompts_omit_duplicate_target_evidence_without_changing_the_rubric(expected, keep_expected):
+    criterion = Criterion(
+        criterion_id="totals:c1", description="Calculate totals",
+        expected_evidence=expected, at_target="Returns the correct total.",
+        below_target="Misses a subtotal.", above_target="Checks an edge case.",
+    )
+    saved = criterion.model_dump(mode="json")
+    context = json.dumps({"objective": {"criteria": [saved]}, "secondary_criteria": [saved]})
+
+    _, question = build_question_inputs(context)
+    judge = json.loads(build_judge_stage1_inputs(context)["rubric_criterion"])
+    alignment = json.loads(compact_alignment_context(json.dumps({"criterion": saved})))
+    blueprint = json.loads(review_prompt({"entries": [{"criteria": [saved]}]}))
+
+    for item in (
+        json.loads(question["target_criterion"])["criteria"][0],
+        judge["criteria"][0], judge["secondary_criteria"][0], alignment["criterion"],
+        blueprint["entries"][0]["criteria"][0],
+    ):
+        assert item["at_target"] == saved["at_target"]
+        assert ("expected_evidence" in item) == keep_expected
+        if keep_expected:
+            assert item["expected_evidence"] == expected
+    assert saved["expected_evidence"] == expected
+    assert criterion.model_dump(mode="json") == saved
 
 
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
@@ -99,6 +132,43 @@ def test_clarification_keeps_full_original_question_answer_and_scope(audit):
     assert [turn["answer"] for turn in context["history"]] == ["FIRST_UNCLEAR_ANSWER", "SECOND_UNCLEAR_ANSWER"]
     assert context["other_questions"] == []
     assert len(second.snapshot.turns) == 2
+
+
+def test_clarification_uses_the_same_graded_gap_for_generation_and_review(audit, monkeypatch):
+    provider, engine, _ = audit
+    previous_judge = provider.judge
+    reviewed = []
+
+    def judge(context):
+        judgment = previous_judge(context)
+        observation = judgment.observations[0]
+        observation.observation, observation.performance = "UNCLEAR", "UNDETERMINED"
+        observation.response_excerpt = "Em giữ khách chưa có đơn."
+        observation.unresolved_aspects = ["Chưa giải thích tác động của bộ lọc trạng thái."]
+        return judgment
+
+    def review(context):
+        reviewed.append(json.loads(context))
+        return "ALIGNED"
+
+    initial = start(engine, [task_skill()])
+    monkeypatch.setattr(provider, "judge", judge)
+    monkeypatch.setattr(provider, "review_question", review)
+    reply = "Nội dung mở đầu. " * 50 + "Em giữ khách chưa có đơn."
+    result = answer(engine, initial.snapshot, reply)
+
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.snapshot.turns[0].judgment is not None
+    generated = question_context(provider)
+    _, inputs = build_question_inputs(encode_context(generated))
+    focus = json.loads(inputs["session_context"])["clarification_focus"]
+    assert focus == reviewed[0]["clarification_focus"] == {
+        "criterion_id": initial.snapshot.pending_turn.question.criterion_ids[0],
+        "missing_details": ["Chưa giải thích tác động của bộ lọc trạng thái."],
+        "answer_excerpt": "Em giữ khách chưa có đơn.",
+    }
+    assert len(reviewed) == 1 and reviewed[0]["history"][-1]["answer"] == reply
+    assert result.snapshot.pending_turn.question.evidence_scope == initial.snapshot.pending_turn.question.evidence_scope
 
 
 def test_resumed_chain_keeps_contradictions_and_legacy_multicriterion_turns(audit):

@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
 import { Calendar, ChevronDown, FilterX, Search } from 'lucide-react';
 import { getTodayAuditDate } from '@/services/adminAudit';
+import { auditActionLabel } from './auditDisplay';
 import {
   auditActions,
   type AuditActionType,
@@ -74,10 +74,10 @@ export default function AuditLogsFilterBar({
   };
 
   return (
-    <div className="flex flex-col items-stretch justify-between gap-3 rounded-xl bg-white dark:bg-card p-4 shadow-xs lg:flex-row lg:items-center">
+    <div className="flex flex-col items-stretch justify-between gap-3 rounded-xl bg-surface p-4 shadow-card-nested lg:flex-row lg:items-center">
       {/* Search Input */}
       <div className="relative min-w-[240px] flex-1">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-text-secondary" />
         <input
           type="text"
           value={filter.search}
@@ -85,7 +85,7 @@ export default function AuditLogsFilterBar({
           maxLength={200}
           aria-label="Tìm nhật ký"
           placeholder="Tìm theo mã đối tượng hoặc nội dung…"
-          className="w-full rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-10 pr-4 text-xs text-[#141b2c] dark:text-foreground placeholder:text-[#5c4039] dark:placeholder:text-muted-foreground outline-none transition-all focus:bg-[#e9edff] dark:focus:bg-secondary"
+          className="w-full rounded-lg bg-recessed py-2 pl-10 pr-4 text-xs text-text-primary placeholder:text-text-secondary outline-none transition-all focus:bg-recessed"
         />
       </div>
 
@@ -93,12 +93,12 @@ export default function AuditLogsFilterBar({
       <div className="flex flex-wrap items-center gap-2">
         {/* Time / Date Filter */}
         <div className="relative">
-          <Calendar className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
+          <Calendar className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary" />
           <select
             value={filter.datePreset}
             onChange={(e) => handlePresetChange(e.target.value as AuditDatePreset)}
             aria-label="Lọc theo thời gian"
-            className="cursor-pointer appearance-none rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-8 pr-8 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+            className="cursor-pointer appearance-none rounded-lg bg-recessed py-2 pl-8 pr-8 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
           >
             {DATE_PRESET_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -106,7 +106,7 @@ export default function AuditLogsFilterBar({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary" />
         </div>
 
         {/* Specific Day Picker */}
@@ -117,7 +117,7 @@ export default function AuditLogsFilterBar({
             value={filter.date}
             max={today}
             onChange={(e) => onChange({ ...filter, date: e.target.value })}
-            className="rounded-lg bg-[#f1f3ff] dark:bg-muted px-2.5 py-1.5 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+            className="rounded-lg bg-recessed px-2.5 py-1.5 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
           />
         )}
 
@@ -130,9 +130,9 @@ export default function AuditLogsFilterBar({
               value={filter.fromDate}
               max={filter.toDate || today}
               onChange={(e) => onChange({ ...filter, fromDate: e.target.value })}
-              className="rounded-lg bg-[#f1f3ff] dark:bg-muted px-2.5 py-1.5 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+              className="rounded-lg bg-recessed px-2.5 py-1.5 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
             />
-            <span className="text-xs text-[#5c4039] dark:text-muted-foreground">–</span>
+            <span className="text-xs text-text-secondary">–</span>
             <input
               type="date"
               aria-label="Đến ngày"
@@ -140,7 +140,7 @@ export default function AuditLogsFilterBar({
               min={filter.fromDate || undefined}
               max={today}
               onChange={(e) => onChange({ ...filter, toDate: e.target.value })}
-              className="rounded-lg bg-[#f1f3ff] dark:bg-muted px-2.5 py-1.5 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+              className="rounded-lg bg-recessed px-2.5 py-1.5 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
             />
           </div>
         )}
@@ -151,7 +151,7 @@ export default function AuditLogsFilterBar({
             value={filter.actorId}
             onChange={(e) => onChange({ ...filter, actorId: e.target.value })}
             aria-label="Lọc theo Quản trị viên"
-            className="cursor-pointer appearance-none rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-3 pr-8 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+            className="cursor-pointer appearance-none rounded-lg bg-recessed py-2 pl-3 pr-8 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
           >
             <option value="">Tất cả Admin</option>
             {actors.map((actor) => (
@@ -160,7 +160,7 @@ export default function AuditLogsFilterBar({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary" />
         </div>
 
         {/* Action Filter */}
@@ -169,23 +169,23 @@ export default function AuditLogsFilterBar({
             value={filter.action}
             onChange={(e) => onChange({ ...filter, action: e.target.value as '' | AuditActionType })}
             aria-label="Lọc theo hành động"
-            className="cursor-pointer appearance-none rounded-lg bg-[#f1f3ff] dark:bg-muted py-2 pl-3 pr-8 text-xs font-medium text-[#141b2c] dark:text-foreground outline-none transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary"
+            className="cursor-pointer appearance-none rounded-lg bg-recessed py-2 pl-3 pr-8 text-xs font-medium text-text-primary outline-none transition-colors hover:bg-control-hover"
           >
             <option value="">Tất cả hành động</option>
             {auditActions.map((action) => (
               <option key={action} value={action}>
-                {action}
+                {auditActionLabel(action)}
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#5c4039] dark:text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary" />
         </div>
 
         {hasActiveFilter && (
           <button
             type="button"
             onClick={onResetFilters}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-medium text-[#186392] dark:text-sky-300 transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-medium text-status-info transition-colors hover:bg-control-hover cursor-pointer"
           >
             <FilterX className="size-3.5" />
             <span>Xóa lọc</span>

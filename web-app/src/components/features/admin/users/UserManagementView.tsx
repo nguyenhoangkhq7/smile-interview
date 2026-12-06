@@ -6,7 +6,7 @@ import { adminUsersError, useAdminUserDetail, useAdminUsers } from '@/hooks/useA
 import { adminUsers } from '@/services/adminUsers';
 import type { AdminUserRecord, PasswordSetupLink } from './types';
 import UserDetailDrawer from './UserDetailDrawer';
-import { AddAdminModal, LockAccountModal } from './UserModals';
+import { AddAdminModal, ChangeRoleModal, LockAccountModal } from './UserModals';
 import PasswordSetupLinkDialog from './PasswordSetupLinkDialog';
 import UsersFilterBar from './UsersFilterBar';
 import UsersHeader from './UsersHeader';
@@ -17,6 +17,7 @@ export default function UserManagementView() {
   const catalog = useAdminUsers();
   const [selected, setSelected] = useState<string | null>(null);
   const [lockTarget, setLockTarget] = useState<AdminUserRecord | null>(null);
+  const [roleTarget, setRoleTarget] = useState<AdminUserRecord | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [link, setLink] = useState<PasswordSetupLink>();
   const [busy, setBusy] = useState(false);
@@ -52,7 +53,7 @@ export default function UserManagementView() {
 
   return (
     <div className="relative flex w-full flex-col gap-5 pb-8">
-      <UsersHeader onExportCsv={exportCsv} onOpenAddAdmin={() => setAddOpen(true)} />
+      <UsersHeader busy={busy} onExportCsv={exportCsv} onOpenAddAdmin={() => setAddOpen(true)} />
       {page && <UsersStatsBento stats={page.stats} />}
       <UsersFilterBar
         searchTerm={catalog.filter.search}
@@ -67,9 +68,10 @@ export default function UserManagementView() {
       {page ? (
         <UsersTable users={page.users} totalCatalogCount={page.total} page={page.page} pageSize={page.size}
           selectedUserKey={selected} onSelectUser={setSelected} onRequestToggleLock={setLockTarget}
+          onRequestRoleChange={setRoleTarget}
           onRefresh={catalog.refresh} onPageChange={catalog.setPage} />
       ) : (
-        <div className="rounded-xl bg-white dark:bg-card p-6 text-sm text-[#5c4039] dark:text-muted-foreground" role={catalog.result?.error ? 'alert' : 'status'}>
+        <div className="rounded-xl bg-surface p-6 text-sm text-text-secondary" role={catalog.result?.error ? 'alert' : 'status'}>
           {catalog.result?.error ?? 'Đang tải danh sách người dùng…'}
           {catalog.result?.error && (
             <button type="button" onClick={catalog.refresh} className="ml-3 font-semibold underline">Thử lại</button>
@@ -82,6 +84,19 @@ export default function UserManagementView() {
           key={selected} detail={detail?.data} error={detail?.error} busy={busy} onClose={() => setSelected(null)}
           onResetPassword={(user) => void perform(async () => setLink(await adminUsers.resetPassword(user.id)))}
           onRequestLockAction={setLockTarget}
+          onRequestRoleChange={setRoleTarget}
+        />
+      )}
+
+      {roleTarget && (
+        <ChangeRoleModal key={roleTarget.id} targetUser={roleTarget} busy={busy}
+          onClose={() => setRoleTarget(null)}
+          onConfirm={(user, role) => void perform(async () => {
+            await adminUsers.changeRole(user.id, role);
+            setRoleTarget(null);
+            catalog.refresh();
+            toast.success('Đã cập nhật vai trò tài khoản.');
+          })}
         />
       )}
 

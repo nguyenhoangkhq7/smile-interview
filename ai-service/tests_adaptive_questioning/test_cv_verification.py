@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from adaptive_questioning.evidence import verification
 from adaptive_questioning.evidence.dspy_modules import build_question_inputs
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, ConversationRequest, InterviewOpening, Mode, Snapshot, StartRequest, SuitableMode,
+    Action, Assessment, ConversationRequest, InterviewOpening, Mode, ObjectiveState, Snapshot, StartRequest, SuitableMode,
     VerificationBatchDraft,
 )
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.question_validation import _grounding_errors, ground_foundation_question
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
@@ -30,10 +31,15 @@ UNRESOLVED = "Trường dùng để kiểm tra trong database."
 class VerificationProvider(ScriptedProvider):
     def __init__(self):
         super().__init__()
+        self.blueprint_inputs = []
         self.batches = []
         self.questions = []
         self.reviews = []
         self.judgments = []
+
+    def blueprint(self, context):
+        self.blueprint_inputs.append(json.loads(context)["requirements"])
+        return super().blueprint(context)
 
     def prepare_verification(self, context, *, deadline):
         batch = json.loads(context)["objectives"]
@@ -76,6 +82,48 @@ def request_with_quotes() -> StartRequest:
     return request
 
 
+def test_missing_skill_can_use_a_related_project_without_claiming_direct_experience(monkeypatch):
+    req = request_with_quotes()
+    jd = "Có kiến thức về Dockerfile và các bước xây dựng container image."
+    cv = "Used Docker Compose to package the service for local testing."
+    req.verification_sources.cv_document = f"PERSONAL PROJECTS\nAtlas – Calendar application\n• {cv}\n"
+    req.verification_sources.jd = {jd: jd}
+    req.skills[0].semantic_alignment = "MISSING"
+    obj = req.blueprint.objectives[0].model_copy(update={"claim": jd, "jd_evidence_spans": [jd]})
+    provider = VerificationProvider()
+
+    def unavailable(*args, **kwargs):
+        raise ValueError("Invalid selection")
+
+    monkeypatch.setattr(provider, "prepare_verification", unavailable)
+    prepared = verification.prepare_verification(req, [ObjectiveState(objective=obj)], provider)
+    assert prepared.focus_by_criterion
+    for focus in prepared.focus_by_criterion.values():
+        assert (focus.project, focus.cv_excerpt, focus.jd_excerpt) == ("Atlas", cv, jd)
+    assert req.skills[0].semantic_alignment == "MISSING"
+
+
+def test_project_lead_in_distinguishes_consuming_an_api_from_authoring_it():
+    context = {"verification_context": {"project": "Atlas", "detail_to_verify": "Vai trò của endpoint."},
+               "cv_evidence": ["Built the UI, consuming REST APIs from the backend."]}
+    assert _grounding_errors("Trong CV, bạn có dựng REST API ở Atlas. Endpoint là gì?", context)
+    assert not _grounding_errors("Trong CV, bạn có gọi REST API ở Atlas. Endpoint là gì?", context)
+
+
+def test_project_context_cannot_turn_a_jd_alternative_into_a_framework_comparison():
+    from adaptive_questioning.evidence.models import Question
+
+    source = "Có kiến thức cơ bản về Quarkus hoặc đã tìm hiểu cách xây dựng RESTful API bằng Java trên Quarkus."
+    context = {"action": Action.INITIAL, "verification_context": {"jd_excerpt": source, "project": "Atlas",
+               "detail_to_verify": "Có thể chuyển kinh nghiệm này sang Quarkus."}, "cv_evidence": ["Consumed REST APIs."]}
+    draft = Question(text="Trong CV, bạn đã gọi REST API trong Atlas. Quarkus khác Spring Boot ở điểm nào?",
+                     criterion_ids=["criterion"], mode=Mode.TECHNICAL_EXPLANATION, depth=1, evidence_scope="comparison")
+    question = ground_foundation_question(draft, context)
+    assert "đã gọi REST API trong Atlas" in question.text and "khác Spring Boot" not in question.text
+    assert "chọn giải thích một khái niệm cơ bản về Quarkus hoặc mô tả cách xây dựng RESTful API" in question.text
+    assert not _grounding_errors(question.text, context)
+
+
 def test_mixed_interview_verifies_jd_skills_and_keeps_synthesized_behavioral_objective():
     provider = VerificationProvider()
     request = request_with_quotes()
@@ -91,6 +139,29 @@ def test_mixed_interview_verifies_jd_skills_and_keeps_synthesized_behavioral_obj
     assert [item["skill_id"] for batch in provider.batches for item in batch] == [skill_id]
     assert snapshot.verification.focus_by_criterion
     assert snapshot.conversation.message is not None
+
+
+def test_skill_only_jd_starts_with_verified_cv_work():
+    broad_jd = "Có kiến thức về HTTP API."
+    provider = VerificationProvider()
+    request = StartRequest(
+        session_id="skill-only-jd",
+        skills=[skill("api_http", jd_skill_name="HTTP API", semantic_alignment="MATCH",
+                      jd_evidence_spans=[broad_jd], cv_evidence_spans=[CV])],
+        verification_sources={"jd": {broad_jd: broad_jd}, "cv": {CV: SOURCE_CV}},
+    )
+
+    result = EvidenceWorkflow(provider).start(request)
+
+    assert provider.blueprint_inputs[0]["api_http:inferred"]["cv_evidence_spans"] == [SOURCE_CV]
+    assert provider.batches[0][0]["jd_spans"] == []
+    context = provider.questions[0]
+    assert context["cv_evidence"] == [SOURCE_CV]
+    assert context["verification_context"] == {"detail_to_verify": DETAIL}
+    _, inputs = build_question_inputs(json.dumps(context))
+    assert json.loads(inputs["question_contract"])["required_source_framing"] == ["CV"]
+    assert "Trong CV" in result.public.pending_turn.question
+    assert result.public.report.objectives[0].criteria[0].assessment == Assessment.NOT_ASSESSED
 
 
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
@@ -284,10 +355,11 @@ def test_compiled_dspy_predictors_receive_prepared_evidence():
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
 
-    result = EvidenceWorkflow(provider).start(request)
+    engine = EvidenceWorkflow(provider)
+    result = engine.start(request)
     assert result.snapshot.pending_turn.question.criterion_ids == [criterion_id]
     assert len(lm.history) == 3
-    for call in lm.history[1:]:
+    for call in lm.history[1:3]:
         messages = json.dumps(call["messages"], ensure_ascii=False)
         assert "verification_context" in messages and DETAIL in messages
         assert JD in messages

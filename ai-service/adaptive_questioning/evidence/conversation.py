@@ -3,12 +3,20 @@ from collections.abc import Sequence
 import re
 from .models import InterviewSkillContext, Snapshot, Turn
 
-MAX_FEEDBACK_LENGTH = 300
+MAX_FEEDBACK_LENGTH = 420
 MAX_PRACTICE_FEEDBACK_LENGTH = 550
 ACKNOWLEDGMENT = "Cảm ơn bạn, mình đã ghi nhận câu trả lời."
 INABILITY_ACKNOWLEDGMENT = "Cảm ơn bạn đã chia sẻ."
 _SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 _MIN_TRIMMED_FEEDBACK_CHARS = 20
+_ASSESSMENT_FEEDBACK_REQUEST = re.compile(
+    r"[?？]|(?:^|[.!,:;–—]\s*)(?:"
+    r"(?:(?:bạn|em|anh|chị)\s+)?(?:hãy|vui lòng)|(?:xin )?mời (?:bạn|em|anh|chị)|"
+    r"(?:bạn|em|anh|chị)\s+(?:cần|nên|thử)\b|"
+    r"(?:bạn|em|anh|chị)\s+có thể\s+(?:cho|chia sẻ|giải thích|mô tả|nêu|trình bày)\b|"
+    r"(?:cho|chia sẻ|giải thích|mô tả|nêu)\s+(?:mình|tôi|thêm|rõ|cụ thể))\b",
+    re.IGNORECASE,
+)
 
 _KNOWN_ACRONYMS = {
     "sql": "SQL",
@@ -89,6 +97,16 @@ def fit_feedback_length(
     return ACKNOWLEDGMENT
 
 
+def format_candidate_feedback(
+    text: str, *, max_length: int = MAX_FEEDBACK_LENGTH, allow_sentence_trim: bool = False,
+) -> str:
+    """Keep questions and requests out of the assessment acknowledgment."""
+    formatted = fit_feedback_length(text, max_length=max_length, allow_sentence_trim=allow_sentence_trim)
+    if not allow_sentence_trim and _ASSESSMENT_FEEDBACK_REQUEST.search(formatted):
+        return ACKNOWLEDGMENT
+    return formatted
+
+
 def turn_introduction(snapshot: Snapshot, turn: Turn) -> str:
     if not snapshot.turns:
         return ""
@@ -111,6 +129,19 @@ def turn_introduction(snapshot: Snapshot, turn: Turn) -> str:
     return feedback
 
 
+def strip_feedback_prefix(introduction: str, feedback: str) -> str:
+    """Remove an already-spoken turn feedback prefix from pending_turn.introduction, leaving only the bridge."""
+    intro = (introduction or "").strip()
+    fb = (feedback or "").strip()
+    if not intro or not fb:
+        return intro
+    if intro == fb:
+        return ""
+    if intro.startswith(fb):
+        return intro[len(fb):].lstrip(" \t\r\n")
+    return intro
+
+
 def brief_feedback(
     turn: Turn,
     *,
@@ -124,7 +155,7 @@ def brief_feedback(
         return INABILITY_ACKNOWLEDGMENT
     if judgment is None or judgment.feedback_contains_hint:
         return ACKNOWLEDGMENT
-    return fit_feedback_length(
+    return format_candidate_feedback(
         judgment.feedback,
         max_length=max_length,
         allow_sentence_trim=allow_sentence_trim,

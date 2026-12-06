@@ -210,6 +210,12 @@ CANONICAL_SKILL_ID_MAP: Dict[str, str] = {
     "apache-kafka": "kafka",
     "restful-api": "rest-api",
     "express.js": "express",
+    "apis": "api",
+    "thiết-kế-ui-ux": "ui-ux",
+    "ui-ux-design": "ui-ux",
+    "ux-ui": "ui-ux",
+    "thiết-kế-ui": "ui-design",
+    "thiết-kế-ux": "ux-design",
 }
 
 # Parent-child sub-tool consolidation map (merged when both co-occur in the same document)
@@ -353,8 +359,13 @@ class SkillPostprocessor:
 
     @staticmethod
     def slugify_skill(surface_form: str) -> str:
-        """Compute canonical slug from surface_form with inflectional role normalization."""
-        slug = re.sub(r"[^\w\-\.]+|_+", "-", unicodedata.normalize("NFKC", surface_form).lower()).strip("-.")
+        """Compute canonical slug preserving distinct C++/C#/F# tokens within schema-safe charset."""
+        raw = unicodedata.normalize("NFKC", surface_form).strip().lower()
+        raw = re.sub(r"(?<!\w)c\+\+(?![a-z+])", "cpp", raw)
+        raw = re.sub(r"(?<!\w)c#(?![a-z#])", "c-sharp", raw)
+        raw = re.sub(r"(?<!\w)f#(?![a-z#])", "f-sharp", raw)
+        raw = re.sub(r"(?<!\w)g\+\+(?![a-z+])", "gpp", raw)
+        slug = re.sub(r"[^\w\-\.]+|_+", "-", raw).strip("-.")
         # Normalize inflectional plural role suffixes (e.g. frontends -> frontend)
         slug = re.sub(r"-backends$", "-backend", slug)
         slug = re.sub(r"-frontends$", "-frontend", slug)
@@ -405,7 +416,10 @@ class SkillPostprocessor:
             return None
 
         norm_sf = normalize_guard_phrase(surface_form)
-        if norm_sf.startswith(PROTECTED_SLASH_PREFIXES):
+        if norm_sf.startswith(PROTECTED_SLASH_PREFIXES) or any(
+            re.search(rf"(?<!\w){re.escape(term)}(?!\w)", norm_sf)
+            for term in PROTECTED_SLASH_PREFIXES
+        ):
             return None
 
         core_sf = SLASH_TRAILING_GENERIC_SUFFIX_RE.sub("", surface_form.strip()).strip()
@@ -819,7 +833,10 @@ class SkillPostprocessor:
             is_compact = True
 
         if is_compact:
-            from matching_cv.app.services.span_first_locator import SpanFirstLocator
+            from matching_cv.app.services.span_first_locator import (
+                SpanFirstLocator,
+                filter_grounded_mentions_by_context,
+            )
             locator = SpanFirstLocator(doc_type=document_type or "CV")
 
             for item in raw_items:
@@ -860,8 +877,17 @@ class SkillPostprocessor:
                     section_spans=section_spans,
                     return_all_matches=True,
                 )
+                filtered_mentions = filter_grounded_mentions_by_context(
+                    grounded_mentions,
+                    mention_str,
+                    doc_type=document_type or "CV",
+                )
+                if not filtered_mentions:
+                    if any(gm.offset_resolved for gm in grounded_mentions):
+                        continue
+                    filtered_mentions = grounded_mentions
 
-                for gm in grounded_mentions:
+                for gm in filtered_mentions:
                     gm_kind, _ = self.apply_deterministic_guard(gm.surface_form or mention_str, eff_kind)
                     evidence = Evidence(
                         surface_form=gm.surface_form,

@@ -1,21 +1,27 @@
 package fit.iuh.modules.study.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.application.ApplicationProfileService;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.auth.security.JwtService;
 import fit.iuh.modules.evidence.EvidenceJson;
-import fit.iuh.modules.evidence.InterviewRun;
-import fit.iuh.modules.evidence.InterviewRunRepository;
+import fit.iuh.modules.evidence.EvidenceDtos.ChecklistRef;
+import fit.iuh.modules.evidence.EvidenceStore;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
-import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
 import fit.iuh.modules.session.repository.ResumeRepository;
 import fit.iuh.modules.session.repository.SessionRepository;
+import fit.iuh.modules.skillgap.client.SkillGapClient;
+import fit.iuh.modules.skillgap.client.SkillGapClient.PracticeJd;
+import fit.iuh.modules.skillgap.client.SkillGapClient.PracticeSkill;
+import fit.iuh.modules.study.service.StudyPlanService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,18 +31,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class StudyPlanHttpTest {
@@ -53,36 +62,47 @@ class StudyPlanHttpTest {
     @Autowired SessionRepository sessions;
     @Autowired ApplicationProfileService applicationService;
     @Autowired ApplicationProfileRepository profiles;
-    @Autowired InterviewRunRepository runs;
+    @Autowired ProfileRubricSyncService rubricSync;
     @Autowired JwtService jwt;
     @Autowired EvidenceJson json;
     @Autowired JdbcClient jdbc;
+    @Autowired StudyPlanService study;
+    @Autowired EvidenceStore evidenceStore;
+    @MockitoBean SkillGapClient skillGap;
     private final HttpClient http = HttpClient.newHttpClient();
     private User owner;
     private User stranger;
     private Resume resume;
     private JobDescription jd;
     private UUID profileId;
-    private String sessionId;
+    private UUID sessionId;
 
     @BeforeEach void seedProfile() {
         owner = user();
         stranger = user();
         resume = resumes.save(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf")
-                .rawText("CV baseline").createdAt(LocalDateTime.now()).build());
+                .rawText("CV baseline").createdAt(Instant.now()).build());
         jd = descriptions.save(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("Backend")
-                .rawText("JD baseline").createdAt(LocalDateTime.now()).build());
-        sessionId = UUID.randomUUID().toString();
-        sessions.save(Session.builder().id(sessionId).userId(owner.getId()).resume(resume).jobDescription(jd)
-                .roleTitle("Backend").status("Not started").startedAt(LocalDateTime.now())
-                .skillGapJson("""
-                        [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
-                         {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
-                        """).gapReportJson("{}").build());
-        profileId = applicationService.create(owner, new ApplicationProfileService.Create(sessionId, "Backend", null)).id();
-        var profile = profiles.findById(profileId).orElseThrow();
-        profile.setBlueprintJson("{\"objectives\":[" + OBJECTIVE + "]}");
-        profiles.save(profile);
+                .rawText("JD baseline").createdAt(Instant.now()).build());
+        UUID draftId = UUID.randomUUID();
+        var draft = new ApplicationProfile();
+        draft.setId(draftId);
+        draft.setUserId(owner.getId());
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        draft.setTitle("Backend");
+        draft.setRoleTitle("Backend");
+        draft.setResume(resume);
+        draft.setJobDescription(jd);
+        profiles.saveAndFlush(draft);
+        rubricSync.syncAnalysis(draftId, "fixture", 0L, json.read("""
+                [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
+                 {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
+                """), json.read("{}"));
+        var activated = applicationService.activate(owner, draftId, new ApplicationProfileService.Activate("Backend", null));
+        profileId = activated.id();
+        sessionId = activated.attempts().getFirst().id();
+        String blueprint = "{\"objectives\":[" + OBJECTIVE + "]}";
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, json.read(blueprint))).isTrue();
     }
 
     @AfterEach void cleanFixture() {
@@ -153,6 +173,46 @@ class StudyPlanHttpTest {
                 .param("id", taskId).query(Long.class).single()).isZero();
     }
 
+    @Test void createsPracticePlanFromJdWithoutAResumeOrInterview() throws Exception {
+        String jdText = "Backend Engineer\nThe role requires Java and SQL.";
+        String evidence = "The role requires Java and SQL.";
+        String practicePath = "/api/v1/practice/plans";
+        when(skillGap.extractPracticeJd(jdText)).thenReturn(new PracticeJd(jdText, List.of(
+                new PracticeSkill("java", "Java", evidence), new PracticeSkill("sql", "SQL", evidence),
+                new PracticeSkill("docker", "Docker", "Docker experience is required."),
+                new PracticeSkill("sql", "SQL", evidence))));
+        var created = body(sendApi("POST", practicePath, owner, Map.of("jdText", jdText)), 201);
+        String id = created.path("id").asText();
+        assertThat(jdbc.sql("SELECT resume_id IS NULL FROM application_profiles WHERE id = :id")
+                .param("id", UUID.fromString(id)).query(Boolean.class).single()).isTrue();
+        var practice = body(sendApi("GET", practicePath + "/" + id, owner, null), 200);
+        assertThat(practice.path("jdOnly").asBoolean()).isTrue();
+        assertThat(practice.path("attempts")).isEmpty();
+        assertThat(practice.path("skills")).hasSize(2);
+        assertThat(practice.has("cvFilename")).isFalse();
+        var list = body(sendApi("GET", practicePath, owner, null), 200);
+        assertThat(list).anyMatch(item -> item.path("id").asText().equals(id));
+        assertThat(sendApi("GET", practicePath + "/" + id, stranger, null).statusCode()).isEqualTo(403);
+
+        String applicationPath = "/api/v1/application-profiles/" + id;
+        assertThat(sendApi("GET", applicationPath, owner, null).statusCode()).isEqualTo(404);
+        assertThat(sendApi("POST", applicationPath + "/attempts", owner, null).statusCode()).isEqualTo(404);
+        assertThat(sendApi("GET", applicationPath + "/study-plan", stranger, null).statusCode()).isEqualTo(403);
+        var plan = body(sendApi("GET", applicationPath + "/study-plan", owner, null), 200);
+        assertThat(plan.path("tasks")).hasSize(2);
+        assertThat(plan.at("/tasks/0/task/title").asText()).isEqualTo("Java");
+        assertThat(plan.at("/tasks/1/task/skillId").asText()).isEqualTo("sql");
+        String checklistPath = applicationPath + "/study-plan/tasks/" + plan.at("/tasks/0/task/id").asLong() + "/checklist";
+        var checklist = body(sendApi("POST", checklistPath, owner, Map.of("content", "Review Java collections")), 201);
+        assertThat(checklist.path("isCompleted").asBoolean()).isFalse();
+        assertThat(body(sendProgress(owner), 200)).anyMatch(item -> item.path("applicationProfileId").asText().equals(id));
+
+        String noSkills = "Thông tin về công ty và phúc lợi.";
+        when(skillGap.extractPracticeJd(noSkills)).thenReturn(new PracticeJd(noSkills, List.of()));
+        body(sendApi("POST", practicePath, owner, Map.of("jdText", noSkills)), 422);
+        assertThat(body(sendApi("GET", practicePath, owner, null), 200)).hasSize(list.size());
+    }
+
     @Test void knowledgeGapsOnlyUseFinalizedInterviewEvidence() throws Exception {
         String path = "/knowledge-gaps";
         assertThat(send("GET", path, stranger, null).statusCode()).isEqualTo(403);
@@ -160,7 +220,7 @@ class StudyPlanHttpTest {
         assertThat(baseline.path("weak")).isEmpty();
         assertThat(baseline.has("reportWeaknesses")).isFalse();
         assertThat(baseline.path("notAssessedSkillIds").toString()).isEqualTo("[\"sql\",\"java\"]");
-        var plan = Map.of("title", "Interview practice", "targetCompletionPercent", 80, "sourceSessionId", sessionId);
+        var plan = Map.of("title", "Interview practice", "targetCompletionPercent", 80, "sourceSessionId", sessionId.toString());
         body(send("PUT", "", owner, plan), 400);
 
         saveInterview(false);
@@ -173,17 +233,23 @@ class StudyPlanHttpTest {
         assertThat(result.path("weak").size()).isEqualTo(1);
         assertThat(result.at("/weak/0/skillId").asText()).isEqualTo("sql");
         var evidence = result.at("/weak/0/objectives/0/criteria/0/evidence/0");
-        assertThat(evidence.at("/source/sessionId").asText()).isEqualTo(sessionId);
+        assertThat(evidence.at("/source/sessionId").asText()).isEqualTo(sessionId.toString());
         assertThat(evidence.path("rationale").asText()).isEqualTo("Cannot explain the execution plan");
         assertThat(result.at("/objectiveSuggestions/0/criteria/0/kind").asText()).isEqualTo("REVIEW");
         assertThat(result.path("notAssessedSkillIds").toString()).isEqualTo("[\"java\"]");
-        assertThat(body(send("PUT", "", owner, plan), 200).at("/plan/sourceSessionId").asText()).isEqualTo(sessionId);
+        assertThat(body(send("PUT", "", owner, plan), 200).at("/plan/sourceSessionId").asText()).isEqualTo(sessionId.toString());
         body(send("PUT", "", owner, Map.of("title", "SQL plan", "targetCompletionPercent", 80,
-                "sourceSessionId", "unrelated-session")), 400);
+                "sourceSessionId", UUID.randomUUID().toString())), 400);
+
+        var laterSessionId = applicationService.newAttempt(profileId, owner).id();
+        saveInterview(laterSessionId, true);
+        var suggestion = body(send("GET", path, owner, null), 200).at("/objectiveSuggestions/0");
+        assertThat(suggestion.at("/source/sessionId").asText()).isEqualTo(laterSessionId.toString());
+        assertThat(suggestion.at("/criteria/0/source/sessionId").asText()).isEqualTo(laterSessionId.toString());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ready", "checklist item remaining", "child task remaining"})
+    @ValueSource(strings = {"ready", "checklist item remaining", "legacy child task remaining"})
     void confirmsCriterionAndClosesOnlyReadyStudyTask(String scenario) throws Exception {
         saveInterview(true);
         var gaps = body(send("GET", "/knowledge-gaps", owner, null), 200);
@@ -195,45 +261,59 @@ class StudyPlanHttpTest {
         assertThat(gaps.at("/objectiveSuggestions/0").has("assessment")).isFalse();
         var input = new java.util.HashMap<String, Object>();
         input.put("title", "Luyện đọc execution plan"); input.put("skillId", "sql"); input.put("status", "TODO");
-        input.put("gapOrigin", Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId, "attemptNumber", 1));
+        input.put("gapOrigin", Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId.toString(), "attemptNumber", 1));
         input.put("checklist", java.util.List.of(Map.of("content", "Giải thích execution plan", "sourceCriterionId", "sql-c1",
-                "sourceSessionId", sessionId, "sourceAttemptNumber", 1)));
+                "sourceSessionId", sessionId.toString(), "sourceAttemptNumber", 1)));
         var task = body(send("POST", "/tasks", owner, input), 201);
         assertThat(task.path("gapSourceObjectiveId").asText()).isEqualTo("sql-task");
         var item = body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0");
         assertThat(item.path("sourceCriterionId").asText()).isEqualTo("sql-c1");
-        assertThat(item.path("sourceSessionId").asText()).isEqualTo(sessionId);
+        assertThat(item.path("sourceSessionId").asText()).isEqualTo(sessionId.toString());
+        jdbc.sql("UPDATE study_task_checklist_items SET recheck_state = NULL WHERE id = ?").param(item.path("id").asLong()).update();
         var path = "/tasks/" + task.path("id").asLong() + "/checklist/" + item.path("id").asLong();
         var confirmPath = path + "/recheck/confirm";
         var taskPath = "/tasks/" + task.path("id").asLong();
         if ("checklist item remaining".equals(scenario)) {
             body(send("POST", taskPath + "/checklist", owner, Map.of("content", "Ôn lại ví dụ", "sortOrder", 1)), 201);
-        } else if ("child task remaining".equals(scenario)) {
+        } else if ("legacy child task remaining".equals(scenario)) {
             body(send("POST", "/tasks", owner, Map.of("title", "Đầu việc con", "status", "TODO",
-                    "parentTaskId", task.path("id").asLong(), "sortOrder", 1)), 201);
+                    "parentTaskId", task.path("id").asLong(), "sortOrder", 1)), 422);
+            var child = body(send("POST", "/tasks", owner, Map.of("title", "Tự ôn", "status", "TODO", "sortOrder", 1)), 201);
+            long childId = child.path("id").asLong();
+            body(send("PUT", "/tasks/" + childId + "/parent", owner, Map.of("parentTaskId", task.path("id").asLong())), 422);
+            body(send("PUT", taskPath + "/parent", owner, Map.of("parentTaskId", childId)), 422);
+            jdbc.sql("UPDATE study_tasks SET parent_task_id = ? WHERE id = ?").param(task.path("id").asLong()).param(childId).update();
+            assertThat(body(send("GET", "", owner, null), 200).at("/tasks/1/task/parentTaskId").isNull()).isTrue();
         }
         body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "DONE")), 422);
-        body(send("POST", confirmPath, owner, Map.of("sessionId", sessionId)), 409);
+        body(send("POST", confirmPath, owner, Map.of("sessionId", sessionId.toString())), 409);
         var preview = body(send("GET", path + "/recheck", owner, null), 200);
         assertThat(preview.path("description").asText()).isEqualTo("Inspect execution plan");
         assertThat(preview.path("goal").asText()).isEqualTo("Explain the plan and the chosen index");
         assertThat(preview.at("/before/turns/0/answer").asText()).isEqualTo("I do not know");
         assertThat(send("GET", path + "/recheck", stranger, null).statusCode()).isEqualTo(403);
-        body(send("PUT", "", owner, Map.of("title", "Plan", "targetCompletionPercent", 80, "sourceSessionId", sessionId)), 200);
+        body(send("PUT", "", owner, Map.of("title", "Plan", "targetCompletionPercent", 80, "sourceSessionId", sessionId.toString())), 200);
         var later = applicationService.newAttempt(profileId, owner);
-        var recheck = new InterviewRun();
-        recheck.setSessionId(later.id());
+        assertThat(later.recheck()).isNull();
+        var recheck = sessions.findById(later.id()).orElseThrow();
         recheck.setStateVersion(2L);
-        recheck.setConfigJson(json.tree(Map.of("recheck", Map.of("taskId", task.get("id"), "checklistItemId", item.get("id")))).toString());
-        var sourceRun = runs.findById(sessionId).orElseThrow();
-        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(sourceRun.getSnapshotJson());
-        snapshot.putObject("recheck_target").put("source_session_id", sessionId).put("objective_id", "sql-task").put("criterion_id", "sql-c1");
+        recheck.setStatus(SessionStatus.COMPLETED);
+        recheck.setEndedAt(Instant.now());
+        sessions.storeConfiguration(recheck.getId(),
+                json.tree(Map.of("recheck", Map.of("taskId", task.get("id"), "checklistItemId", item.get("id")))).toString());
+        var sourceSession = sessions.findById(sessionId).orElseThrow();
+        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(sourceSession.getSnapshotJson());
+        snapshot.putObject("recheck_target").put("source_session_id", sessionId.toString()).put("objective_id", "sql-task").put("criterion_id", "sql-c1");
         ((com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/turns/0")).put("answer", "EXPLAIN ANALYZE");
-        recheck.setSnapshotJson(snapshot.toString());
-        recheck.setPublicJson(json.tree(Map.of("is_finished", true, "report", Map.of("objectives", java.util.List.of(
+        String passingReport = json.tree(Map.of("is_finished", true, "report", Map.of("objectives", java.util.List.of(
                 Map.of("objective_id", "sql-task", "criteria", java.util.List.of(Map.of("criterion_id", "sql-c1",
-                        "assessment", "DEMONSTRATED_AT_TARGET"))))))).toString());
-        runs.save(recheck);
+                        "assessment", "DEMONSTRATED_AT_TARGET"))))))).toString();
+        sessions.storePayloads(recheck.getId(), snapshot.toString(), passingReport);
+        sessions.save(recheck);
+        var practice = body(sendApi("GET", "/api/v1/practice/plans/" + profileId, owner, null), 200);
+        assertThat(practice.at("/attempts/0/id").asText()).isEqualTo(later.id().toString());
+        assertThat(practice.at("/attempts/0/recheck/taskId").asLong()).isEqualTo(task.path("id").asLong());
+        assertThat(practice.at("/attempts/0/recheck/checklistItemId").asLong()).isEqualTo(item.path("id").asLong());
         String resultsPath = "/tasks/" + task.path("id").asLong() + "/rechecks";
         var comparison = body(send("GET", resultsPath, owner, null), 200);
         assertThat(comparison.at("/0/before/turns/0/answer").asText()).isEqualTo("I do not know");
@@ -241,40 +321,161 @@ class StudyPlanHttpTest {
         assertThat(comparison.at("/0/after/assessment").asText()).isEqualTo("DEMONSTRATED_AT_TARGET");
         assertThat(send("GET", resultsPath, stranger, null).statusCode()).isEqualTo(403);
         assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/isCompleted").asBoolean()).isFalse();
-        assertThat(send("POST", confirmPath, stranger, Map.of("sessionId", later.id())).statusCode()).isEqualTo(403);
-        String passingReport = recheck.getPublicJson();
-        recheck.setPublicJson(passingReport.replace("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET"));
-        runs.save(recheck);
-        body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 422);
-        recheck.setPublicJson(passingReport);
-        runs.save(recheck);
+        assertThat(send("POST", confirmPath, stranger, Map.of("sessionId", later.id().toString())).statusCode()).isEqualTo(403);
+        sessions.storePayloads(recheck.getId(), null,
+                passingReport.replace("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET"));
+        body(send("POST", confirmPath, owner, Map.of("sessionId", later.id().toString())), 422);
+        sessions.storePayloads(recheck.getId(), null, passingReport);
         body(send("PUT", path, owner, Map.of("content", "Nội dung đã sửa", "isCompleted", false)), 200);
-        var confirmed = body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 200);
+        var confirmed = body(send("POST", confirmPath, owner, Map.of("sessionId", later.id().toString())), 200);
         assertThat(confirmed.path("content").asText()).isEqualTo("Nội dung đã sửa");
         assertThat(confirmed.path("isCompleted").asBoolean()).isTrue();
         var confirmedPlan = body(send("GET", "", owner, null), 200);
-        boolean ready = "ready".equals(scenario);
+        boolean ready = !"checklist item remaining".equals(scenario);
         assertThat(confirmedPlan.at("/tasks/0/task/status").asText()).isEqualTo(ready ? "DONE" : "TODO");
         assertThat(confirmedPlan.at("/tasks/0/task/completedAt").isTextual()).isEqualTo(ready);
         assertThat(confirmedPlan.at("/progress/done").asInt()).isEqualTo(ready ? 1 : 0);
         if (ready) {
             body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "IN_PROGRESS")), 200);
         }
-        assertThat(body(send("POST", confirmPath, owner, Map.of("sessionId", later.id())), 200)
+        assertThat(body(send("POST", confirmPath, owner, Map.of("sessionId", later.id().toString())), 200)
                 .path("completedAt").asText()).isEqualTo(confirmed.path("completedAt").asText());
         var reloaded = body(send("GET", "", owner, null), 200);
         assertThat(reloaded.at("/tasks/0/task/status").asText()).isEqualTo(ready ? "IN_PROGRESS" : "TODO");
         assertThat(reloaded.at("/tasks/0/checklist/0/sourceCriterionId").asText()).isEqualTo("sql-c1");
         input.put("checklist", java.util.List.of(Map.of("content", "Invalid criterion", "sourceCriterionId", "foreign")));
         body(send("POST", "/tasks", owner, input), 400);
-        input.put("checklist", java.util.List.of(Map.of("content", "Invalid source", "sourceCriterionId", "sql-c1", "sourceSessionId", "foreign")));
+        input.put("checklist", java.util.List.of(Map.of("content", "Invalid source", "sourceCriterionId", "sql-c1", "sourceSessionId", UUID.randomUUID().toString())));
         body(send("POST", "/tasks", owner, input), 400);
         input.put("gapOrigin", Map.of("skillId", "sql", "objectiveId", "foreign"));
         body(send("POST", "/tasks", owner, input), 400);
-        var profile = profiles.findById(profileId).orElseThrow();
-        profile.setBlueprintJson(profile.getBlueprintJson().replace("sql-v1", "sql-v2"));
-        profiles.save(profile);
+        jdbc.sql("UPDATE profile_objectives SET rubric_fingerprint = 'sql-v2' WHERE application_profile_id = ?").param(profileId).update();
         assertThat(send("GET", path + "/recheck", owner, null).statusCode()).isEqualTo(409);
+    }
+
+    @Test void criterionCardArchivesAfterTwoIndependentPassingRechecks() throws Exception {
+        saveInterview(true);
+        var criterion = Map.of("content", "Đọc execution plan", "sourceCriterionId", "sql-c1", "isCompleted", true,
+                "sourceSessionId", sessionId.toString());
+        var origin = Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId.toString());
+        body(send("POST", "/tasks", owner, Map.of("title", "SQL", "skillId", "sql", "status", "TODO",
+                "gapOrigin", origin, "checklist", List.of(criterion, criterion))), 422);
+        var draft = Map.of("title", "SQL", "skillId", "sql", "status", "TODO",
+                "gapOrigin", origin, "checklist", List.of(criterion));
+        var task = body(send("POST", "/tasks", owner, draft), 201);
+        body(send("POST", "/tasks", owner, draft), 409);
+        var item = body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0");
+        var ref = new ChecklistRef(task.path("id").asLong(), item.path("id").asLong());
+        var taskPath = "/tasks/" + ref.taskId();
+        var itemPath = taskPath + "/checklist/" + ref.checklistItemId();
+        assertThat(item.path("isCompleted").asBoolean()).isFalse();
+        assertThat(item.path("recheckState").asText()).isEqualTo("STUDYING");
+        body(send("PUT", taskPath, owner, task("sql", "DONE")), 422);
+        body(send("POST", taskPath + "/checklist", owner, criterion), 422);
+        body(send("DELETE", itemPath, owner, null), 422);
+        var ready = body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
+        assertThat(ready.path("recheckState").asText()).isEqualTo("READY");
+        assertThat(ready.path("isCompleted").asBoolean()).isFalse();
+        var waiting = body(send("GET", "", owner, null), 200);
+        assertThat(waiting.at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(waiting.at("/progress/done").asInt()).isZero();
+        body(send("PUT", taskPath, owner, task("sql", "DONE")), 422);
+        assertThat(study.recheckTarget(profileId, owner, ref).path("criterion_id").asText()).isEqualTo("sql-c1");
+
+        jdbc.sql("UPDATE study_tasks SET status = 'TODO' WHERE id = ?").param(ref.taskId()).update();
+        var resumed = body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", false)), 200);
+        assertThat(resumed.path("recheckState").asText()).isEqualTo("STUDYING");
+        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
+        body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
+
+        finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
+        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("FOLLOW_UP");
+        finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
+        assertThat(body(send("GET", "", owner, null), 200).at("/progress/done").asInt()).isZero();
+        finishRecheck(ref, "query-c", "DEMONSTRATED_AT_TARGET");
+        var archived = body(send("GET", "", owner, null), 200);
+        assertThat(archived.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("VERIFIED");
+        assertThat(archived.at("/tasks/0/task/status").asText()).isEqualTo("DONE");
+        assertThat(archived.at("/progress/done").asInt()).isEqualTo(1);
+        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(3);
+        body(send("PUT", taskPath, owner, task("sql", "TODO")), 409);
+        body(send("POST", "/tasks", owner, draft), 409);
+
+        var regression = applicationService.newAttempt(profileId, owner).id();
+        saveInterview(regression, true);
+        body(send("PUT", "", owner, Map.of("title", "Plan", "targetCompletionPercent", 80,
+                "sourceSessionId", sessionId.toString())), 200);
+        var reopened = body(send("POST", "/tasks", owner, draft), 201);
+        body(send("POST", "/tasks", owner, draft), 409);
+        assertThat(reopened.path("gapSourceSessionId").asText()).isEqualTo(regression.toString());
+        var plan = body(send("GET", "", owner, null), 200);
+        assertThat(plan.path("tasks")).hasSize(2);
+        for (var entry : plan.path("tasks")) {
+            if (entry.at("/task/id").asLong() == ref.taskId()) {
+                assertThat(entry.at("/checklist/0")).isEqualTo(archived.at("/tasks/0/checklist/0"));
+            } else {
+                assertThat(entry.at("/checklist/0/recheckState").asText()).isEqualTo("STUDYING");
+                assertThat(entry.at("/checklist/0/sourceSessionId").asText()).isEqualTo(regression.toString());
+            }
+        }
+        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(3);
+        assertThat(body(send("GET", "/tasks/" + reopened.path("id").asLong() + "/rechecks", owner, null), 200)).isEmpty();
+    }
+
+    @Test void failedRecheckReturnsCriterionCardToTodo() throws Exception {
+        saveInterview(true);
+        var criterion = Map.of("content", "Đọc execution plan", "sourceCriterionId", "sql-c1",
+                "sourceSessionId", sessionId.toString());
+        var origin = Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId.toString());
+        var task = body(send("POST", "/tasks", owner, Map.of("title", "SQL", "skillId", "sql", "status", "TODO",
+                "gapOrigin", origin, "checklist", List.of(criterion))), 201);
+        var item = body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0");
+        var ref = new ChecklistRef(task.path("id").asLong(), item.path("id").asLong());
+        var itemPath = "/tasks/" + ref.taskId() + "/checklist/" + ref.checklistItemId();
+        body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
+        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
+
+        finishRecheck(ref, "query-b", "DEMONSTRATED_BELOW_TARGET");
+
+        var plan = body(send("GET", "", owner, null), 200);
+        assertThat(plan.at("/tasks/0/task/status").asText()).isEqualTo("TODO");
+        assertThat(plan.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("STUDYING");
+        var results = body(send("GET", "/tasks/" + ref.taskId() + "/rechecks", owner, null), 200);
+        assertThat(results.at("/0/after/assessment").asText()).isEqualTo("DEMONSTRATED_BELOW_TARGET");
+    }
+
+    private void finishRecheck(ChecklistRef ref, String scope, String assessment) {
+        boolean passed = "DEMONSTRATED_AT_TARGET".equals(assessment);
+        var run = sessions.findById(applicationService.newAttempt(profileId, owner).id()).orElseThrow();
+        var baseline = sessions.findById(sessionId).orElseThrow();
+        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(baseline.getSnapshotJson());
+        snapshot.putObject("recheck_target").put("source_session_id", sessionId.toString())
+                .put("objective_id", "sql-task").put("criterion_id", "sql-c1");
+        var turn = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/turns/0");
+        turn.put("answer", passed ? "Inspect the sequential scan" : "I do not know");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) turn.path("question")).put("evidence_scope", scope);
+        var objective = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/objectives/sql-task");
+        objective.put("assessment", assessment);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) objective.at("/evidence_history/0"))
+                .put("evidence_scope", scope).put("observation", passed ? "SUPPORTS" : "CONTRADICTS")
+                .put("performance", passed ? "AT_TARGET" : "BELOW").put("response_excerpt", turn.path("answer").asText());
+        String report = """
+                {"is_finished":true,"report":{"objectives":[{"objective_id":"sql-task","criteria":[
+                {"criterion_id":"sql-c1","assessment":"%s"}]}]}}
+                """.formatted(assessment);
+        var config = json.tree(Map.of("recheck", ref));
+        sessions.storeConfiguration(run.getId(), config.toString());
+        sessions.storePayloads(run.getId(), "{\"is_finished\":false}", "{\"is_finished\":false}");
+        run.setStateVersion(1L);
+        run.setStatus(SessionStatus.IN_PROGRESS);
+        sessions.saveAndFlush(run);
+        var visible = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(report);
+        for (var state : List.of(snapshot, visible)) {
+            state.put("schema_version", 2).put("session_id", run.getId().toString()).put("state_version", 2);
+            state.set("config", config);
+        }
+        var response = json.tree(Map.of("snapshot", snapshot, "public", visible));
+        evidenceStore.commit(new EvidenceStore.Commit(run.getId(), 1, null, null, config, response));
     }
 
     @Test void simultaneousFirstTasksShareOneActivePlan() throws Exception {
@@ -332,6 +533,8 @@ class StudyPlanHttpTest {
         input.put("parentTaskId", parentId);
         var child = body(send("POST", "/tasks", owner, input), 201);
         assertThat(child.path("parentTaskId").asLong()).isEqualTo(parentId);
+        body(send("PUT", "/tasks/" + parentId + "/parent", owner, Map.of("parentTaskId", child.path("id").asLong())), 400);
+        body(send("PUT", "/tasks/" + parentId, owner, task("sql", "DONE")), 400);
         String childPath = "/tasks/" + child.path("id").asLong();
         assertThat(body(send("PUT", childPath, owner, task("sql", "DONE")), 200)
                 .path("parentTaskId").asLong()).isEqualTo(parentId);
@@ -344,6 +547,10 @@ class StudyPlanHttpTest {
     }
 
     private void saveInterview(boolean finished) {
+        saveInterview(sessionId, finished);
+    }
+
+    private void saveInterview(UUID interviewId, boolean finished) {
         String snapshot = """
                 {"is_finished":%s,
                  "turns":[{"turn_id":"sql-turn","objective_id":"sql-task","answer":"I do not know",
@@ -356,21 +563,17 @@ class StudyPlanHttpTest {
                      "performance":"BELOW","response_excerpt":"I do not know","rationale":"Cannot explain the execution plan"}]
                  }}}
                 """.formatted(finished, OBJECTIVE);
-        var run = new InterviewRun();
-        run.setSessionId(sessionId);
-        run.setStateVersion(finished ? 2L : 1L);
-        run.setConfigJson("{}");
-        run.setSnapshotJson(snapshot);
         var publicState = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(snapshot);
         publicState.set("report", json.read("""
                 {"objectives":[{"skill_id":"sql","assessment":"DEMONSTRATED_BELOW_TARGET",
                     "weaknesses":["Needs practice interpreting an execution plan","Needs practice interpreting an execution plan"]}]}
                 """));
-        run.setPublicJson(publicState.toString());
-        runs.save(run);
-        var session = sessions.findById(sessionId).orElseThrow();
-        session.setStatus(finished ? "Completed" : "In progress");
-        session.setEndedAt(finished ? LocalDateTime.now() : null);
+        var session = sessions.findById(interviewId).orElseThrow();
+        session.setStateVersion(finished ? 2L : 1L);
+        sessions.storeConfiguration(interviewId, "{}");
+        sessions.storePayloads(interviewId, snapshot, publicState.toString());
+        session.setStatus(finished ? SessionStatus.COMPLETED : SessionStatus.IN_PROGRESS);
+        session.setEndedAt(finished ? Instant.now() : null);
         sessions.save(session);
     }
 
@@ -393,7 +596,16 @@ class StudyPlanHttpTest {
     }
 
     private HttpResponse<String> send(String method, String suffix, User user, Object payload) throws Exception {
-        var request = request(suffix, user);
+        return send(request(suffix, user), method, payload);
+    }
+
+    private HttpResponse<String> sendApi(String method, String path, User user, Object payload) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + jwt.generateToken(user));
+        return send(request, method, payload);
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request, String method, Object payload) throws Exception {
         if (payload != null) request.header("Content-Type", "application/json");
         return http.send(request.method(method, payload == null ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(json.tree(payload).toString())).build(), HttpResponse.BodyHandlers.ofString());

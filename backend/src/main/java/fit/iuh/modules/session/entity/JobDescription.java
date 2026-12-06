@@ -6,7 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -21,18 +21,28 @@ public class JobDescription {
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
-    @Column(name = "user_id")
+    @Column(name = "user_id", nullable = false)
     private UUID userId;
 
     @Column(name = "title", nullable = false)
     private String title;
 
-    @Column(name = "raw_text", columnDefinition = "text")
+    @Column(name = "raw_text", columnDefinition = "text", nullable = false)
     private String rawText;
 
     @Column(name = "file_url", length = 500)
     private String fileUrl;
 
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
+    @Column(name = "created_at", updatable = false, nullable = false)
+    private Instant createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+        if (rawText == null) {
+            rawText = "";
+        }
+    }
 }

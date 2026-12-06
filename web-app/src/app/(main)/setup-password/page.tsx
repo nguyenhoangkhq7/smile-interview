@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useAuthStore } from '@/store/authStore';
 import { useState, type FormEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export default function SetupPasswordPage() {
   const [password, setPassword] = useState('');
@@ -44,24 +46,24 @@ export default function SetupPasswordPage() {
   }
 
   return (
-    <div className="mx-auto my-12 w-full max-w-md rounded-2xl bg-white dark:bg-card p-6 shadow-sm">
+    <div className="mx-auto my-12 w-full max-w-md rounded-2xl border bg-card p-6 shadow-card-nested">
       <h1 className="text-xl font-semibold">Đặt mật khẩu</h1>
       {done ? (
         <p role="status" className="mt-4 text-sm">Đã cập nhật mật khẩu. <Link href="/login" className="underline">Đăng nhập</Link></p>
       ) : (
         <form className="mt-4 space-y-4" onSubmit={submit}>
           <label className="block text-sm">Mật khẩu mới
-            <input type="password" autoComplete="new-password" required minLength={8} maxLength={72}
-              className="mt-1 w-full rounded-lg border p-2" value={password} onChange={event => setPassword(event.target.value)} />
+            <Input type="password" autoComplete="new-password" required minLength={8} maxLength={72}
+              className="mt-1 h-10" value={password} onChange={event => setPassword(event.target.value)} />
           </label>
           <label className="block text-sm">Nhập lại mật khẩu
-            <input type="password" autoComplete="new-password" required minLength={8} maxLength={72}
-              className="mt-1 w-full rounded-lg border p-2" value={confirmation} onChange={event => setConfirmation(event.target.value)} />
+            <Input type="password" autoComplete="new-password" required minLength={8} maxLength={72}
+              className="mt-1 h-10" value={confirmation} onChange={event => setConfirmation(event.target.value)} />
           </label>
-          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-          <button type="submit" disabled={pending} className="rounded-lg bg-[#ad2c00] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Button type="submit" disabled={pending} className="h-9 px-4">
             Lưu mật khẩu
-          </button>
+          </Button>
         </form>
       )}
     </div>

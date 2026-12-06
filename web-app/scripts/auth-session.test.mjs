@@ -72,10 +72,10 @@ const token = (exp, sub = 'user') => `e30.${Buffer.from(JSON.stringify({ exp, su
 const login = (app, jwt) => app.store.getState().login({ id: '1', role: 'USER' }, jwt);
 
 test('a notification keeps its result link through login and discards unrelated URL parameters', () => {
-  const app = setup('/interview/new', '?sessionId=s&jobId=j&next=elsewhere');
-  assert.equal(app.session.loginPath(), '/login?sessionId=s&jobId=j');
-  const loginPage = setup('/login', '?sessionId=s&jobId=j');
-  assert.equal('/interview/new' + loginPage.session.analysisResultSearch(), '/interview/new?sessionId=s&jobId=j');
+  const app = setup('/interview/new', '?profileId=p&jobId=j&next=elsewhere');
+  assert.equal(app.session.loginPath(), '/login?profileId=p&jobId=j');
+  const loginPage = setup('/login', '?profileId=p&jobId=j');
+  assert.equal('/interview/new' + loginPage.session.analysisResultSearch(), '/interview/new?profileId=p&jobId=j');
 });
 
 test('expiry decoding rejects malformed/missing expiry and honors the exact boundary', () => {

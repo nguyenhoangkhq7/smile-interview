@@ -1,7 +1,20 @@
+import os
 import pytest
 
+from app.ai_runtime import TOKEN_HEADER, machine_token
 from matching_cv.app.schemas.module1 import Module1Output
 from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, MatchResult
+
+
+@pytest.fixture
+def runtime_headers(tmp_path, monkeypatch):
+    """Provision an isolated machine-to-machine runtime token for authenticated FastAPI routes."""
+    key = os.urandom(32)
+    key_file = tmp_path / "ai-runtime.key"
+    key_file.write_bytes(key)
+    monkeypatch.setenv("AI_RUNTIME_KEY_FILE", str(key_file))
+    monkeypatch.setenv("AI_RUNTIME_BACKEND_URL", "")
+    return {TOKEN_HEADER: machine_token(key)}
 
 
 @pytest.fixture

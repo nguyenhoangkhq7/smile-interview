@@ -10,6 +10,7 @@ Covers the 3 genuine LLM tasks while preserving 100% deterministic math in GapDe
 from typing import List
 import dspy
 from skill_gap.domain.models import JobBlock, SpanMapping, JDRequirement, SpanRichness
+from skill_gap.services.jd_source_coverage import JDSourceAudit
 
 
 class JobBlockExtractionSignature(dspy.Signature):
@@ -63,6 +64,7 @@ class JDRequirementSignature(dspy.Signature):
 
     Extract concrete job tasks for each skill into requirements[].tasks. Include exact
     JD evidence_spans, required_level, requirement_kind and level_basis for each task.
+    Choose verbatim excerpts specific to each task.
     Never infer proficiency from optional/nice-to-have wording. Task complexity and
     explicit expectations override years; seniority is only a fallback. If only a skill
     name is supplied, return tasks=[] rather than inventing responsibilities.
@@ -95,6 +97,13 @@ class JDRequirementSignature(dspy.Signature):
     )
 
 
+class JDSourceAuditSignature(dspy.Signature):
+    """Account for every supplied JD block using its original source text."""
+
+    context: str = dspy.InputField()
+    result: JDSourceAudit = dspy.OutputField()
+
+
 class SpanRichnessSignature(dspy.Signature):
     """
     Analyze each CV evidence span for a given candidate skill (or batch of skills) and classify its contextual richness into `RICH_CONTEXT`, `LIST_ONLY`, or `AMBIGUOUS`.
@@ -106,15 +115,16 @@ class SpanRichnessSignature(dspy.Signature):
        - The span is merely a keyword list (e.g., 'Kỹ năng: Docker, Kubernetes, Helm', 'React, Vue, Angular') OR a generic, ungrounded self-claim without any project/task action (e.g., 'Proficient in Java Core', 'Thành thạo Python').
     3. AMBIGUOUS:
        - The span mentions the skill in a vague, passive, or peripheral support statement where real hands-on project depth is unclear (e.g., 'Tham gia hỗ trợ môi trường Linux cơ bản', 'Làm quen với quy trình CI/CD của team').
-    4. Verbatim Span Preservation:
-       - Return an entry in `analyses` for EVERY input span in `spans_text`, copying the `span` text verbatim without the leading '- ' bullet.
+    4. Span identity:
+       - For a JSON object mapping IDs to evidence, return one analysis for every key. Set the span field to the exact ID and do not repeat the evidence text.
+       - For a legacy bulleted list, copy the span text verbatim without the leading '- ' bullet.
     """
 
     skill_id: str = dspy.InputField(
         desc="Identifier of the candidate skill(s) being evaluated (e.g., 'kubernetes', 'kafka, java')"
     )
     spans_text: str = dspy.InputField(
-        desc="Bulleted list of verbatim CV evidence spans to classify"
+        desc="JSON object mapping span IDs to verbatim CV evidence, or a legacy bulleted list"
     )
     analyses: List[SpanRichness] = dspy.OutputField(
         desc="List of SpanRichness objects for each input span with richness_label (RICH_CONTEXT, LIST_ONLY, AMBIGUOUS)"

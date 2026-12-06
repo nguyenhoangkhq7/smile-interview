@@ -56,5 +56,9 @@ public class AdminStorageRepository {
                 id);
     }
 
+    public void unretire(UUID id) {
+        jdbc.update("UPDATE managed_cv_objects SET retired_at = NULL WHERE id = ? AND deleted_at IS NULL", id);
+    }
+
     public record ManagedObject(UUID id, String etag) {}
 }

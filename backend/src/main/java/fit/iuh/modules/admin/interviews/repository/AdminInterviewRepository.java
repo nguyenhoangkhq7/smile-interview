@@ -9,45 +9,35 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 @Repository
 @RequiredArgsConstructor
 public class AdminInterviewRepository {
+    private static final String ADMIN_STATUS = """
+            CASE
+                WHEN s.status = 'COMPLETED' THEN 'COMPLETED'
+                WHEN s.status IN ('STOPPED_EARLY', 'CANCELLED') THEN 'ANOMALY'
+                WHEN s.status = 'IN_PROGRESS' AND s.ended_at IS NULL THEN 'IN_PROGRESS'
+                WHEN s.status = 'NOT_STARTED' AND s.ended_at IS NULL THEN 'NOT_STARTED'
+                ELSE 'OTHER'
+            END
+            """;
     private static final String CATALOG = """
             WITH catalog AS (
-                SELECT s.id, u.username AS candidate_name, s.role_title, s.user_rating,
-                       s.started_at AS created_at, s.ended_at, s.status AS raw_status, s.interview_type,
-                       r.created_at AS run_started_at, r.config_json,
-                       CASE
-                           WHEN state.value = 'completed' THEN 'COMPLETED'
-                           WHEN state.value IN ('stopped early', 'cancelled', 'canceled', 'failed', 'error', 'timed out', 'timeout')
-                               THEN 'ANOMALY'
-                           WHEN r.session_id IS NOT NULL AND s.ended_at IS NULL THEN 'IN_PROGRESS'
-                           WHEN state.value = 'in progress' AND s.ended_at IS NULL AND (
-                               s.ai_interview_session_id IS NOT NULL
-                               OR EXISTS (SELECT 1 FROM session_turns t WHERE t.session_id = s.id)
-                           ) THEN 'IN_PROGRESS'
-                           WHEN state.value IN ('', 'not started', 'pending', 'draft', 'in progress')
-                               AND s.ended_at IS NULL THEN 'NOT_STARTED'
-                           ELSE 'OTHER'
-                       END AS admin_status
-                FROM sessions s LEFT JOIN users u ON u.id = s.user_id
-                LEFT JOIN interview_runs r ON r.session_id = s.id
-                CROSS JOIN LATERAL (
-                    SELECT replace(lower(btrim(coalesce(s.status, ''))), '_', ' ') AS value
-                ) state
-                WHERE :search = '' OR strpos(lower(s.id), lower(:search)) > 0
+                SELECT s.id, u.username AS candidate_name, s.role_title,
+                       s.created_at, s.started_at, s.ended_at, s.status AS raw_status,
+                       s.interaction_mode, read_interview_session_configuration(s.id) AS config_json,
+                       s.termination_reason, s.weighted_readiness_percent,
+                       %s AS admin_status
+                FROM interview_sessions s
+                JOIN users u ON u.id = coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id))
+                WHERE :search = '' OR strpos(lower(s.id::text), lower(:search)) > 0
                    OR strpos(lower(u.username), lower(:search)) > 0
-                   OR strpos(lower(s.role_title), lower(:search)) > 0
+                   OR strpos(lower(coalesce(s.role_title, '')), lower(:search)) > 0
             )
-            """;
+            """.formatted(ADMIN_STATUS);
     private final NamedParameterJdbcTemplate jdbc;
 
     public Map<InterviewStatus, Long> counts(String search) {
@@ -71,56 +61,53 @@ public class AdminInterviewRepository {
                 (row, index) -> row(row));
     }
 
-    public Optional<DetailRow> detail(String id) {
+    public Optional<DetailRow> detail(UUID id) {
         return jdbc.query(CATALOG + """
-                SELECT c.*, COALESCE(p.cv_filename, cv.file_name) AS cv_name,
-                       COALESCE(p.jd_title, jd.title) AS jd_title, p.company,
-                       COALESCE(p.gap_report_json, s.gap_report_json) AS gap_report,
-                       COALESCE(p.skill_gap_json, s.skill_gap_json) IS NOT NULL AS has_gap,
-                       r.public_json, s.interview_report_json, s.overall_score, s.overall_feedback,
-                       CASE WHEN pg_input_is_valid(r.snapshot_json, 'jsonb')
-                           THEN (r.snapshot_json::jsonb -> 'policy')::text
-                       END AS policy_json
-                FROM catalog c JOIN sessions s ON s.id = c.id
-                LEFT JOIN interview_runs r ON r.session_id = c.id
+                SELECT c.*, cv.file_name AS cv_name, jd.title AS jd_title, p.company,
+                       p.id AS profile_id,
+                       p.analysis_matching_score AS matching_score,
+                       (p.analysis_analyzed_at IS NOT NULL) AS has_gap,
+                       read_relational_payload(s.public_payload_id)::text AS public_json,
+                       read_interview_snapshot_member(s.id, ARRAY['policy']) AS policy_json
+                FROM catalog c
+                JOIN interview_sessions s ON s.id = c.id
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-                LEFT JOIN resumes cv ON cv.id = s.resume_id
-                LEFT JOIN job_descriptions jd ON jd.id = s.jd_id
+                LEFT JOIN resumes cv ON cv.id = coalesce(p.resume_id, s.resume_id)
+                LEFT JOIN job_descriptions jd ON jd.id = coalesce(p.jd_id, s.jd_id)
                 WHERE c.id = :id
                 """, new MapSqlParameterSource("id", id).addValue("search", ""),
-                (row, index) -> new DetailRow(row(row), row.getString("cv_name"), row.getString("jd_title"),
-                        row.getString("company"), row.getString("gap_report"), row.getBoolean("has_gap"),
-                        row.getString("public_json"), row.getString("interview_report_json"),
-                        row.getObject("overall_score", Integer.class), row.getString("overall_feedback"),
-                        row.getString("policy_json")))
+                (row, index) -> new DetailRow(row(row), row.getObject("profile_id", UUID.class),
+                        row.getString("cv_name"), row.getString("jd_title"), row.getString("company"),
+                        decimal(row, "matching_score"), row.getBoolean("has_gap"),
+                        row.getString("public_json"), row.getString("policy_json")))
                 .stream().findFirst();
     }
 
-    public Optional<QualityRow> quality(String id) {
+    public Optional<QualityRow> quality(UUID id) {
         return jdbc.query("""
-                SELECT coalesce(p.cv_text, cv.raw_text) AS cv,
-                       coalesce(p.jd_text, jd.raw_text) AS jd,
-                       coalesce(p.skill_gap_json, s.skill_gap_json) AS skills_json,
-                       coalesce(p.gap_report_json, s.gap_report_json) AS report_json,
-                       s.interview_type, r.config_json, r.public_json
-                FROM sessions s
+                SELECT cv.raw_text AS cv,
+                       jd.raw_text AS jd,
+                       p.id AS profile_id,
+                       NULL::text AS draft_skills_json,
+                       s.interaction_mode, read_interview_session_configuration(s.id) AS config_json,
+                       read_relational_payload(s.public_payload_id)::text AS public_json
+                FROM interview_sessions s
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
-                LEFT JOIN resumes cv ON cv.id = s.resume_id
-                LEFT JOIN job_descriptions jd ON jd.id = s.jd_id
-                LEFT JOIN interview_runs r ON r.session_id = s.id
+                LEFT JOIN resumes cv ON cv.id = coalesce(p.resume_id, s.resume_id)
+                LEFT JOIN job_descriptions jd ON jd.id = coalesce(p.jd_id, s.jd_id)
                 WHERE s.id = :id
                 """, new MapSqlParameterSource("id", id), (row, index) -> new QualityRow(
-                row.getString("cv"), row.getString("jd"), row.getString("skills_json"), row.getString("report_json"),
-                row.getString("interview_type"), row.getString("config_json"), row.getString("public_json")))
+                row.getString("cv"), row.getString("jd"), row.getObject("profile_id", UUID.class),
+                row.getString("draft_skills_json"),
+                row.getString("interaction_mode"), row.getString("config_json"), row.getString("public_json")))
                 .stream().findFirst();
     }
 
-    public Optional<DocumentsRow> documents(String id) {
+    public Optional<DocumentsRow> documents(UUID id) {
         return jdbc.query("""
-                SELECT coalesce(p.cv_filename, cv.file_name) AS cv_name, coalesce(p.cv_text, cv.raw_text) AS cv_text,
-                       cv.file_url AS cv_file, coalesce(p.jd_title, jd.title) AS jd_title,
-                       coalesce(p.jd_text, jd.raw_text) AS jd_text, jd.file_url AS jd_file
-                FROM sessions s
+                SELECT cv.file_name AS cv_name, cv.raw_text AS cv_text, cv.file_url AS cv_file,
+                       jd.title AS jd_title, jd.raw_text AS jd_text, jd.file_url AS jd_file
+                FROM interview_sessions s
                 LEFT JOIN application_profiles p ON p.id = s.application_profile_id
                 LEFT JOIN resumes cv ON cv.id = coalesce(p.resume_id, s.resume_id)
                 LEFT JOIN job_descriptions jd ON jd.id = coalesce(p.jd_id, s.jd_id)
@@ -131,44 +118,62 @@ public class AdminInterviewRepository {
                 .stream().findFirst();
     }
 
-    public Optional<MatchingRow> matching(String id) {
+    public Optional<MatchingRow> matching(UUID id) {
         return jdbc.query("""
-                SELECT coalesce(p.skill_gap_json, s.skill_gap_json) AS skills,
-                       coalesce(p.gap_report_json, s.gap_report_json) AS report
-                FROM sessions s LEFT JOIN application_profiles p ON p.id = s.application_profile_id
+                SELECT p.id AS profile_id,
+                       NULL::text AS draft_skills,
+                       p.analysis_matching_score AS matching_score,
+                       coalesce(p.analysis_degraded, FALSE) AS degraded,
+                       (p.analysis_analyzed_at IS NOT NULL) AS has_report
+                FROM interview_sessions s
+                LEFT JOIN application_profiles p ON p.id = s.application_profile_id
                 WHERE s.id = :id
                 """, new MapSqlParameterSource("id", id),
-                (row, index) -> new MatchingRow(row.getString("skills"), row.getString("report"))).stream().findFirst();
+                (row, index) -> new MatchingRow(row.getObject("profile_id", UUID.class),
+                        row.getString("draft_skills"), decimal(row, "matching_score"),
+                        row.getBoolean("degraded"), row.getBoolean("has_report"))).stream().findFirst();
     }
 
     private static Row row(ResultSet result) throws SQLException {
-        var runStart = result.getObject("run_started_at", OffsetDateTime.class);
-        return new Row(result.getString("id"), result.getString("candidate_name"), result.getString("role_title"),
-                InterviewStatus.valueOf(result.getString("admin_status")), result.getString("raw_status"),
-                result.getString("interview_type"), localTime(result, "created_at"),
-                runStart == null ? null : runStart.toInstant(), localTime(result, "ended_at"),
-                result.getObject("user_rating", Integer.class), result.getString("config_json"));
+        return new Row(
+                result.getObject("id", UUID.class).toString(),
+                result.getString("candidate_name"),
+                result.getString("role_title"),
+                InterviewStatus.valueOf(result.getString("admin_status")),
+                result.getString("raw_status"),
+                result.getString("interaction_mode"),
+                instant(result, "created_at"),
+                instant(result, "started_at"),
+                instant(result, "ended_at"),
+                result.getString("config_json"),
+                result.getString("termination_reason"),
+                result.getObject("weighted_readiness_percent", Integer.class)
+        );
     }
 
-    private static Instant localTime(ResultSet result, String column) throws SQLException {
-        // The sessions table stores LocalDateTime values written in the backend's time zone.
-        var local = result.getObject(column, LocalDateTime.class);
-        return local == null ? null : local.atZone(ZoneId.systemDefault()).toInstant();
+    private static Instant instant(ResultSet result, String column) throws SQLException {
+        OffsetDateTime value = result.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
+    }
+
+    private static Double decimal(ResultSet result, String column) throws SQLException {
+        var value = result.getBigDecimal(column);
+        return value == null ? null : value.doubleValue();
     }
 
     public record Row(String id, String candidateName, String roleTitle, InterviewStatus status, String rawStatus,
-                      String interviewType, Instant createdAt, Instant runStartedAt, Instant endedAt,
-                      Integer userRating, String configJson) {}
-    public record DetailRow(Row session, String cvName, String jdTitle, String company, String gapReport,
-                            boolean hasGap, String publicJson, String legacyReport, Integer overallScore,
-                            String overallFeedback, String policyJson) {}
-    public record QualityRow(String cv, String jd, String skillsJson, String reportJson,
-                             String interviewType, String configJson, String publicJson) {
+                      String interactionMode, Instant createdAt, Instant startedAt, Instant endedAt,
+                      String configJson, String terminationReason, Integer readinessPercent) {}
+    public record DetailRow(Row session, UUID profileId, String cvName, String jdTitle, String company, Double matchingScore,
+                            boolean hasGap, String publicJson, String policyJson) {}
+    public record QualityRow(String cv, String jd, UUID profileId, String draftSkillsJson,
+                             String interactionMode, String configJson, String publicJson) {
         @Override public String toString() { return "QualityRow[redacted]"; }
     }
     public record DocumentsRow(DocumentRow cv, DocumentRow jd) {}
     public record DocumentRow(String name, String text, String locator) {
         @Override public String toString() { return "DocumentRow[redacted]"; }
     }
-    public record MatchingRow(String skillsJson, String reportJson) {}
+    public record MatchingRow(UUID profileId, String draftSkillsJson, Double matchingScore,
+                              boolean degraded, boolean hasReport) {}
 }

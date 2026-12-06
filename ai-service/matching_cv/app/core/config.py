@@ -50,9 +50,17 @@ class Settings(BaseSettings):
     OPENROUTER_MODEL: str = "google/gemini-2.5-flash"
     OPENROUTER_VERIFIER_MODEL: str = ""
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+    MATCHING_CV_FALLBACK_MODEL: str = "google/gemini-3.1-flash-lite"
 
     # Matching CV explicit extraction uses a compiled DSPy module by default.
     MATCHING_CV_DSPY_EXPLICIT_ENABLED: bool = True
+    # Compact DSPy output emits deduplicated (mention, kind, category) and locates verbatim
+    # sentences deterministically via SpanFirstLocator for faster, truncation-resistant extraction.
+    MATCHING_CV_DSPY_COMPACT_MODE: bool = True
+
+    # Document-level in-memory LRU cache for live unified skill extraction
+    MATCHING_CV_DOC_CACHE_ENABLED: bool = True
+    MATCHING_CV_DOC_CACHE_MAX_SIZE: int = 256
 
     # Stage 4 / Pre-GNN Pipeline Orchestration Settings
     PIPELINE_MAX_FILE_SIZE_BYTES: int = 15 * 1024 * 1024  # 15 MB
@@ -62,10 +70,16 @@ class Settings(BaseSettings):
     PIPELINE_MAX_CONCURRENCY: int = 5
     PIPELINE_DEFAULT_REASONING_MAX_PAIRS: int = 25
     PIPELINE_DEFAULT_SELECTION_STRATEGY: str = "balanced_coverage"
+    STAGE4_REASONING_BATCH_SIZE: int = 12
     # Standardized public output (standardized-output-v1): minimum raw SBERT cosine for a NON-identical
-    # JD->CV skill match to be reported in skill_gap_input. Operational default, NOT calibrated and NOT
-    # evidence of equivalence; tune against annotated skill-pair data. Verified-identity matches ignore it.
-    SKILL_GAP_MIN_SOFT_MATCH: float = 0.50
+    # JD->CV skill match to be reported in skill_gap_input (verified identity and DAG 1-hop prereqs use
+    # their dedicated paths).
+    SKILL_GAP_MIN_SOFT_MATCH: float = 0.60
+
+    # Product flow (/api/v1/pipeline/analyze) matching_score calculation mode:
+    # - "gnn": DepSim v5 SBERT+GNN dependency-aware semantic similarity metric (default)
+    # - "skill_gap_readiness": transparent weighted readiness from Module 1+2 outputs
+    PRODUCT_MATCHING_SCORE_MODE: Literal["skill_gap_readiness", "gnn"] = "gnn"
 
     # Production skill importance inference
     JSI_IMPORTANCE_ENABLED: bool = True
@@ -73,7 +87,8 @@ class Settings(BaseSettings):
     # Explicit skill extraction routing: route domain entities to skills
     ROUTE_DOMAIN_TO_SKILLS: bool = True
 
-    # Stage B2: Disable implicit LLM extraction for JD documents by default (CV unchanged)
+    # Disable implicit LLM extraction by default for both CV and JD (toggleable via env for research)
+    IMPLICIT_ENABLED_FOR_CV: bool = False
     IMPLICIT_ENABLED_FOR_JD: bool = False
 
     # Stage C: Skill clustering (deterministic near-duplicate grouping, non-destructive)

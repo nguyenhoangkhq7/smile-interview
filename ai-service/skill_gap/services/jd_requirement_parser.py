@@ -1,8 +1,9 @@
 from typing import List, Optional
-from uuid import NAMESPACE_URL, uuid5
+from app.provider_routing import ProviderUnavailable
 from skill_gap.domain.models import ExtractedJDSkill, JDRequirement, JDParserOutput
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
+from skill_gap.services.jd_source_coverage import apply_jd_coverage, audit_jd_sources
 
 class JDRequirementParser:
     """
@@ -18,8 +19,16 @@ class JDRequirementParser:
         """
         Parses JD text and skill evidence spans to determine required proficiency levels.
         """
+        audit_sources = getattr(type(self.llm_client), "supports_jd_coverage", False) is True
         if not jd_skills:
-            return JDParserOutput(requirements=[])
+            parsed = JDParserOutput(requirements=[])
+        else:
+            parsed = self._parse_skill_levels(jd_text, jd_skills, audit_sources=audit_sources)
+        if audit_sources:
+            return apply_jd_coverage(parsed, audit_jd_sources(self.llm_client, jd_text, jd_skills, parsed))
+        return parsed
+
+    def _parse_skill_levels(self, jd_text, jd_skills, *, audit_sources):
             
         skills_context = ""
         for skill in jd_skills:
@@ -32,7 +41,7 @@ Your task is to determine the REQUIRED PROFICIENCY LEVEL (P_JD on a standardized
 
 NOTE ON SCOPE:
 Skill importance (how critical the skill is to the role, w_j) is handled externally by a Graph Neural Network (GNN).
-Extract concrete tasks with verbatim JD quotes into tasks. Optional/required describes importance, never proficiency. Prefer explicit task complexity over years; use seniority only as fallback. Do not invent tasks when the JD only names a skill.
+Extract concrete tasks using only verbatim JD excerpts in evidence_spans. Choose excerpts specific to each task. Optional/required describes importance, never proficiency. Prefer explicit task complexity over years; use seniority only as fallback. Do not invent tasks when the JD only names a skill.
 Your responsibility is to evaluate the DEPTH OF MASTERY (how proficient the candidate needs to be in this specific skill).
 
 Standardized Proficiency Scale (1.0 - 5.0):
@@ -57,7 +66,9 @@ Return the required proficiency level and a concise reasoning for ALL provided S
 """
         try:
             output = self.llm_client.complete(prompt, JDParserOutput)
-            return self._validate_tasks(output, jd_text, jd_skills)
+            return self._validate_tasks(output, jd_text, jd_skills, audit_sources=audit_sources)
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             # Graceful degradation on LLM failure
             fallback_reqs = [
@@ -76,16 +87,24 @@ Return the required proficiency level and a concise reasoning for ALL provided S
 
 
     @staticmethod
-    def _validate_tasks(output, jd_text, jd_skills):
+    def _validate_tasks(output, jd_text, jd_skills, *, audit_sources=False):
         expected = {skill.skill_id: skill for skill in jd_skills}
         if {req.jd_skill_id for req in output.requirements} != set(expected):
             raise ValueError("JD parser must cover every requested skill exactly once")
         if len(output.requirements) != len(expected):
             raise ValueError("Duplicate JD skill requirements")
         for req in output.requirements:
+            req.jd_task_coverage = None
+            tasks_by_id = {}
             for task in req.tasks:
-                if not task.description.strip() or not task.evidence_spans or any(not span.strip() or span not in jd_text for span in task.evidence_spans):
+                if not task.evidence_spans or any(not span.strip() or span not in jd_text for span in task.evidence_spans):
+                    if audit_sources:
+                        continue  # The independent source audit supplies the tasks; keep this skill's calibrated level.
                     raise ValueError("Task evidence must be grounded in the JD")
-                key = f"{req.jd_skill_id}:{task.description}:{task.evidence_spans}"
-                task.task_id = str(uuid5(NAMESPACE_URL, key))
+                task.source_outcomes = []
+                task.source_start = None
+                task.cv_review = None
+                task.task_id = task.evidence_id(req.jd_skill_id)
+                tasks_by_id.setdefault(task.task_id, task)
+            req.tasks = list(tasks_by_id.values())
         return output

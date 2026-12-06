@@ -1,8 +1,7 @@
 'use client';
 
-import type { RefObject } from 'react';
 import Link from 'next/link';
-import { Check, ChevronDown, GripVertical, Plus } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -10,13 +9,9 @@ import type { StudyGap } from './studyGaps';
 
 export type { StudyGap } from './studyGaps';
 
-export const studyGapDragType = 'application/x-smile-study-gap';
-
 export interface StudyGapActions {
-  source: RefObject<StudyGap | null>;
   disabled: boolean;
-  canDrag: boolean;
-  add: (gap: StudyGap) => Promise<boolean>;
+  add: (gap: StudyGap) => void;
   openTask: (taskId: number) => void;
 }
 
@@ -25,62 +20,67 @@ export function StudyGapCard({ gap, actions }: {
   actions: StudyGapActions;
 }) {
   const label = skillLabel(gap.skillId);
-  const { objective, recommended, coveredIds, linkedTask, remaining } = gap;
+  const { objective, recommended, coveredIds, reopenedIds, linkedTask, remaining } = gap;
   const covered = recommended.length - remaining;
   const isCovered = remaining === 0;
-  const draggable = !isCovered && actions.canDrag && !actions.disabled;
+  const reopened = recommended.find(criterion => reopenedIds.has(criterion.criterionId));
+  const source = reopened?.source ?? objective.source;
+  const addLabel = reopened ? 'Tạo đợt ôn mới' : 'Thêm đầu việc';
   return (
-    <article draggable={draggable}
-      onDragStart={(event) => {
-        if (!draggable) {
-          event.preventDefault();
-          return;
-        }
-        actions.source.current = gap;
-        event.dataTransfer.effectAllowed = 'copy';
-        event.dataTransfer.setData(studyGapDragType, gap.skillId);
-      }}
-      onDragEnd={() => { actions.source.current = null; }}
-      className={cn('space-y-1.5 px-3 py-2.5 text-xs wrap-anywhere',
-        draggable && 'cursor-grab active:cursor-grabbing')}>
-      <div className="flex items-center gap-2">
-        <p className="mr-auto font-semibold text-(--practice-muted)">{label}</p>
+    <article className="space-y-3 rounded-xl border bg-card p-3.5 wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <p className="mr-auto rounded-md border border-border-subtle bg-recessed px-2 py-1 font-medium text-text-secondary">{label}</p>
         {isCovered ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-(--practice-green-bg) px-1.5 py-0.5 font-medium text-(--practice-green)">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-soft-border bg-emerald-soft px-1.5 py-0.5 font-medium text-emerald-soft-text">
             <Check size={12} aria-hidden="true" /> Đã thêm đầu việc
           </span>
-        ) : linkedTask && <span className="shrink-0 text-(--practice-muted)">Đã thêm {covered}/{recommended.length}</span>}
-        {draggable && <span title="Kéo vào cột Kanban"><GripVertical size={15} className="shrink-0 text-(--practice-muted)" aria-hidden="true" /></span>}
+        ) : covered > 0 && <span className="text-text-secondary">{covered}/{recommended.length} tiêu chí đã có thẻ</span>}
       </div>
-      <p className={cn('text-sm leading-snug font-semibold', isCovered && 'text-(--practice-muted) line-through')}>
+      <h3 className="text-base leading-snug font-semibold">
         {objective.claim}
-      </p>
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <details className="group/gap basis-full text-(--practice-muted) sm:basis-auto [&[open]]:basis-full">
-          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <ChevronDown size={13} aria-hidden="true" className="group-open/gap:rotate-180" />
-            {isCovered ? `${recommended.length} tiêu chí` : `${remaining} tiêu chí cần thêm`}
-          </summary>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed">
-            {recommended.map(criterion => <li key={criterion.criterionId}>
-              <span className={cn(coveredIds.has(criterion.criterionId) && 'line-through')}>{criterion.description}</span>
-              {coveredIds.has(criterion.criterionId) && <span className="sr-only"> · Đã thêm đầu việc</span>}
-            </li>)}
-          </ul>
-          {objective.source && <Link draggable={false} className="mt-1.5 inline-block font-medium text-(--practice-primary) hover:underline"
-            href={`/interview/session/${encodeURIComponent(objective.source.sessionId)}/result`}>
-            Xem kết quả lượt {objective.source.attemptNumber}
-          </Link>}
-        </details>
+      </h3>
+      <ul className="divide-y rounded-lg border border-border-subtle bg-recessed">
+        {recommended.map(criterion => (
+          <li key={criterion.criterionId} className="space-y-1.5 px-3 py-2.5 text-sm">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className={cn('rounded border px-1.5 py-0.5 font-medium',
+                criterion.kind === 'REVIEW'
+                  ? 'border-orange-soft-border bg-orange-soft text-orange-soft-text'
+                  : 'border-border-subtle bg-surface text-text-secondary')}>
+                {criterion.kind === 'REVIEW' ? 'Cần ôn' : 'Cần kiểm chứng thêm'}
+              </span>
+              <span className="text-(--practice-muted)">
+                {criterion.kind === 'REVIEW'
+                  ? criterion.assessment === 'NOT_DEMONSTRATED' ? 'Chưa thể hiện được' : 'Dưới mức yêu cầu'
+                  : criterion.assessment === 'NEEDS_VERIFICATION' ? 'Bằng chứng chưa nhất quán' : 'Chưa đủ bằng chứng'}
+              </span>
+              {reopenedIds.has(criterion.criterionId) && <span className="text-(--practice-muted)">Có đánh giá mới</span>}
+              {coveredIds.has(criterion.criterionId) && <span className="text-(--practice-muted)">Đã có thẻ</span>}
+            </div>
+            {criterion.description.trim() !== objective.claim.trim() && <p className="font-medium">{criterion.description}</p>}
+            {criterion.goal && <p className="leading-5 text-(--practice-muted)"><span className="font-medium">Cần làm được</span> · {criterion.goal}</p>}
+            {criterion.source && criterion.source.sessionId !== source?.sessionId && (
+              <Link draggable={false} className="text-xs font-medium text-(--practice-accent-text) hover:underline"
+                href={`/interview/session/${encodeURIComponent(criterion.source.sessionId)}/result`}>
+                Xem kết quả lượt {criterion.source.attemptNumber}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        {source && <Link draggable={false} className="font-medium text-(--practice-accent-text) hover:underline"
+          href={`/interview/session/${encodeURIComponent(source.sessionId)}/result`}>
+          Xem kết quả lượt {source.attemptNumber}
+        </Link>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          {linkedTask && <Button type="button" variant="ghost" size="xs" draggable={false}
+          {linkedTask && <Button type="button" variant="ghost" size="sm" draggable={false}
             aria-label={`Mở đầu việc ${linkedTask.title}`} onClick={() => actions.openTask(linkedTask.id)}>
-            Mở đầu việc
+            {reopened && linkedTask.status === 'DONE' ? 'Mở đợt trước' : 'Mở đầu việc'}
           </Button>}
-          {!isCovered && <Button type="button" variant="outline" size="xs" draggable={false} disabled={actions.disabled}
-            onClick={() => void actions.add(gap)} aria-label={`Thêm đầu việc cho ${objective.claim}`}
-            className="text-(--practice-primary)">
-            <Plus size={13} aria-hidden="true" /> {linkedTask ? 'Thêm phần còn lại' : 'Thêm đầu việc'}
+          {!isCovered && <Button type="button" variant="outline" size="sm" draggable={false} disabled={actions.disabled}
+            onClick={() => actions.add(gap)} aria-label={`${addLabel} cho ${objective.claim}`}>
+            <Plus size={13} aria-hidden="true" /> {linkedTask && !reopened ? 'Thêm phần còn lại' : addLabel}
           </Button>}
         </div>
       </div>

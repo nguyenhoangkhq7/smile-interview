@@ -6,7 +6,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.question_validation import (
-    VOICE_MAX_WORDS, question_errors, single_question,
+    neutral_assessment_wording,
+    VOICE_MAX_WORDS, include_previous_diagnostic_code, question_errors, scoped_async_filter_opening,
+    scoped_diagnostic_question, single_question,
 )
 from adaptive_questioning.evidence.models import ConversationRequest, InterviewOpening, NextQuestionRequest, Question, StartRequest
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
@@ -15,6 +17,26 @@ import dspy
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from test_evidence_workflow import setup, skill, start, answer
+
+
+def test_assessment_probe_does_not_supply_the_mechanism_it_asks_for():
+    probe = Question(text="Khi hai yêu cầu cùng key đến đồng thời, máy chủ dựa vào cơ chế nào "
+                     "— ví dụ một unique constraint chặn lần chèn thứ hai, hay khóa trong transaction? "
+                     "Không cần viết code.", mode="TECHNICAL_EXPLANATION", criterion_ids=["criterion"])
+    revised = neutral_assessment_wording(probe, "CLARIFY", [])
+    assert revised.text.endswith("máy chủ dựa vào cơ chế nào? Không cần viết code.")
+    assert revised.criterion_ids == probe.criterion_ids
+    assert neutral_assessment_wording(probe, "ASK_INITIAL", []) is probe
+
+
+@pytest.mark.parametrize("lead", ["có ghi sẽ có", "có yêu cầu làm"])
+def test_assessment_preserves_an_optional_sql_exercise_in_the_jd(lead):
+    draft = Question(text=f"JD của vị trí {lead} bài SQL trên dữ liệu đơn hàng. Hãy viết truy vấn.",
+                     mode="CODING", criterion_ids=["sql"])
+    corrected = neutral_assessment_wording(draft, "ASK_INITIAL", ["Có thể có bài SQL trên dữ liệu đơn hàng."])
+    assert corrected.text == "Theo JD, có thể có bài SQL trên dữ liệu đơn hàng. Hãy viết truy vấn."
+    assert neutral_assessment_wording(draft, "ASK_INITIAL", ["Sẽ có bài SQL."]) is draft
+    assert neutral_assessment_wording(draft, "ASK_INITIAL", ["Có thể có bài SQL.", "Phải làm bài SQL."]) is draft
 
 
 _MISSING_SNIPPET = (
@@ -37,6 +59,32 @@ def test_rewrite_preserves_contract_and_reviewer_checks_repaired_task():
     }))
     assert (question.mode, question.depth, question.criterion_ids, question.evidence_scope) == ("DESIGN", 2, ["c1"], "cart")
     assert provider.review_question(json.dumps({"question": question.text})).verdict == "WRONG_SKILL"
+
+
+@pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
+def test_focused_clarification_generates_only_text_under_the_prior_contract(interaction_mode):
+    lm = dspy.utils.DummyLM([{"text": "Với truy vấn trên, điều kiện trạng thái ảnh hưởng thế nào đến khách chưa có đơn?"}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
+    question = provider.question(json.dumps({
+        "action": "CLARIFY",
+        "interaction_mode": interaction_mode,
+        "objective": {"skill_id": "sql", "criteria": [{"criterion_id": "c1", "description": "Giữ khách chưa có đơn"}]},
+        "required_question_contract": {
+            "mode": "TECHNICAL_EXPLANATION", "criterion_ids": ["c1"], "depth": 2, "evidence_scope": "orders",
+        },
+        "history": [{"question": "Em dùng truy vấn nào để giữ khách chưa có đơn?", "answer": "Em dùng LEFT JOIN."}],
+        "clarification_focus": {"criterion_id": "c1", "missing_details": ["Tác động của bộ lọc trạng thái"]},
+        "candidate_background": "UNRELATED_ANDROID_EXPERIENCE",
+    }, ensure_ascii=False))
+
+    assert (question.mode, question.depth, question.criterion_ids, question.evidence_scope) == (
+        "TECHNICAL_EXPLANATION", 2, ["c1"], "orders",
+    )
+    assert len(lm.history) == 1
+    prompt = lm.history[0]["messages"][-1]["content"]
+    assert "Em dùng LEFT JOIN." in prompt and "Tác động của bộ lọc trạng thái" in prompt
+    assert "UNRELATED_ANDROID_EXPERIENCE" not in prompt and interaction_mode in prompt
 
 
 def test_judge_retry_exposes_numbered_evidence_for_single_paragraph():
@@ -130,6 +178,228 @@ def test_length_of_review_explanation_cannot_change_its_verdict():
     from adaptive_questioning.evidence.provider import AlignmentReview
     verdict = AlignmentReview(verdict="WRONG_SKILL", reason="Lệch tiêu chí. " * 30)
     assert verdict.verdict == "WRONG_SKILL" and len(verdict.reason) == 300
+
+
+def test_diagnostic_solution_leak_is_not_overridden_by_adjudication():
+    lm = dspy.utils.DummyLM([
+        {"review": {"verdict": "GIVES_SOLUTION", "reason": "Đề đưa sẵn truy vấn của lượt trước."}},
+    ])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    review = provider.review_question(json.dumps({
+        "question": "Cho truy vấn có LEFT JOIN, kết quả của khách chưa có đơn là gì?",
+        "action": "ASK_EASIER", "history": [{"question": "Viết truy vấn đếm đơn.",
+                                            "answer": "Em chưa biết viết truy vấn."}],
+    }, ensure_ascii=False))
+    assert review.verdict == "GIVES_SOLUTION"
+    assert len(lm.history) == 1
+    assert "Em chưa biết viết truy vấn." in lm.history[0]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("verdict,text", [
+    ("INSUFFICIENT_EVIDENCE", "Trong CV em đã dùng Spring Boot để xác thực địa chỉ. Em chọn quy tắc nào?"),
+    ("UNANSWERABLE", "Đơn hàng thiếu địa chỉ. Server bắt buộc phải từ chối hay vẫn lưu?"),
+])
+def test_initial_review_receives_cv_and_requires_business_rules(verdict, text):
+    lm = dspy.utils.DummyLM([{"review": {"verdict": verdict, "reason": "Thiếu căn cứ."}}])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm)
+    result = provider.review_question(json.dumps({
+        "action": "INITIAL", "question": text, "cv_evidence": ["Em xây API bằng Java."],
+        "request_required_checks": True,
+    }, ensure_ascii=False))
+    assert result.verdict == verdict
+    messages = lm.history[0]["messages"]
+    assert "business rule" in messages[0]["content"]
+    assert "Em xây API bằng Java." in messages[-1]["content"]
+
+
+@pytest.mark.parametrize("text,requires_code,is_valid", [
+    ("Trong Python, bạn viết một dòng lệnh để tính tổng số phút như thế nào?", False, False),
+    ("Giá trị số dùng để làm gì trong một phép tính tổng?", True, False),
+    ("Giải thích biến tích lũy dùng để làm gì khi tính tổng các số.", False, True),
+])
+def test_foundation_probe_checks_the_requested_work(text, requires_code, is_valid):
+    question = Question(text=text, mode="CODING", depth=1, criterion_ids=["c1"],
+                        evidence_scope="prior-step", requires_code=requires_code)
+    context = {"action": "ASK_EASIER", "interaction_mode": "TEXT",
+               "required_question_contract": {"mode": "CODING", "depth": 1, "criterion_ids": ["c1"]}}
+    errors = question_errors(question, context)
+    assert (not errors) == is_valid
+
+
+@pytest.mark.parametrize("text,previous,valid", [
+    ("Nếu dùng `LEFT JOIN`, khách hàng chưa có đơn sẽ xuất hiện ra sao?",
+     "Hãy viết truy vấn đếm đơn cho mọi khách hàng.", False),
+    ("Nếu dùng `LEFT JOIN`, khách hàng chưa có đơn sẽ xuất hiện ra sao?",
+     "Hãy viết truy vấn dùng LEFT JOIN để đếm đơn cho mọi khách hàng.", True),
+    ("Nếu chạy `d['A'] = d.get('A', 0) + 5`, d sẽ thay đổi thế nào?",
+     "Hãy viết hàm Python tính tổng theo từng mã.", False),
+    ("Với `d = {}`, một dict có thể dùng mã nhân viên làm khóa để làm gì?",
+     "Hãy viết hàm Python tính tổng theo từng mã.", True),
+])
+def test_foundation_coding_probe_does_not_introduce_worked_solution(text, previous, valid):
+    contract = {"mode": "CODING", "depth": 1, "criterion_ids": ["c1"]}
+    question = Question(text=text, evidence_scope="prerequisite", **contract)
+    context = {"action": "ASK_EASIER", "required_question_contract": contract, "interaction_mode": "TEXT",
+               "history": [{"question": previous, "answer": "Em chưa làm được."}]}
+    assert (not question_errors(question, context)) == valid
+
+
+@pytest.mark.parametrize("action", ["INITIAL", "CLARIFY"])
+@pytest.mark.parametrize("text,valid", [
+    ("Bạn lưu bản nháp ở đâu và gắn nó với cái gì để mở lại trên máy khác?", False),
+    ("JD yêu cầu đánh đổi khi lưu nháp. Bạn lưu nháp ở đâu và gắn với cái gì?", False),
+    ("Máy thứ hai đăng nhập lại. Bạn sẽ lấy đúng bản nháp của người dùng bằng cách nào?", True),
+])
+def test_l4_question_requires_a_design_mechanism(text, valid, action):
+    contract = {"mode": "DESIGN", "depth": 4, "criterion_ids": ["c1"]}
+    question = Question(text=text, evidence_scope="draft-sync", **contract)
+    context = {"action": action, "required_question_contract": contract, "interaction_mode": "TEXT"}
+    assert (not question_errors(question, context)) == valid
+
+
+@pytest.mark.parametrize("text,valid", [
+    ("Với trường số lượng từ 1 đến 10, em sẽ chọn những giá trị cụ thể nào để kiểm thử?", False),
+    ("Chỉ xét phía ngoài giới hạn trên 10. Giá trị nguyên gần giới hạn đó nhất là bao nhiêu?", True),
+])
+def test_clarification_rejects_near_duplicate_but_accepts_a_narrower_probe(text, valid):
+    contract = {"mode": "TECHNICAL_EXPLANATION", "depth": 2, "criterion_ids": ["c1"]}
+    question = Question(text=text, evidence_scope="cart", **contract)
+    context = {
+        "action": "CLARIFY", "required_question_contract": contract, "interaction_mode": "TEXT",
+        "history": [{"question": "Số lượng hợp lệ từ 1 đến 10. Với trường số lượng này, "
+                                  "em sẽ chọn những giá trị nào để kiểm thử?"}],
+    }
+    assert (not question_errors(question, context)) == valid
+
+
+def test_debugging_clarification_reuses_published_code_and_discards_unasked_fix(setup, monkeypatch):
+    from adaptive_questioning.evidence.models import Action
+    from adaptive_questioning.evidence.provider import AlignmentReviewWithChecks
+    from test_evidence_workflow import skill_with_task
+
+    provider, engine, _ = setup
+    code = "```js\nload(id).then(setItems);\n```"
+    original = provider.question
+    answers = []
+
+    def draft(context):
+        question = original(context)
+        if json.loads(context)["action"] == "INITIAL":
+            question.text = f"{code}\n\nVì sao dữ liệu hiển thị có thể lệch mục đang được chọn?"
+        else:
+            question.text = "Khi bỏ chọn một mục, thao tác nào trong đoạn mã ở trên vẫn có thể cập nhật danh sách và vì sao?"
+        return question
+
+    def judge(context):
+        answers.append(json.loads(context)["assessment_requirements"])
+        return original_judge(context)
+
+    original_judge = provider.judge
+    monkeypatch.setattr(provider, "question", draft)
+    monkeypatch.setattr(provider, "review_question", lambda _: AlignmentReviewWithChecks(
+        verdict="ALIGNED", required_checks=["Chỉ ra nguồn ghi danh sách.", "Đề xuất cách sửa."]))
+    monkeypatch.setattr(provider, "judge", judge)
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    first = start(engine, [skill_with_task("javascript", "Chẩn đoán bộ lọc hiển thị sai")]).snapshot
+    second = answer(engine, first, "Em thấy thứ tự có vấn đề.").snapshot
+    assert [item["check"] for item in answers[0]] == ["Chỉ ra nguồn ghi danh sách."]
+    assert second.pending_turn.action == Action.CLARIFY
+    assert second.pending_turn.question.text.startswith(code)
+    assert second.pending_turn.question.evidence_scope == first.pending_turn.question.evidence_scope
+
+
+def test_diagnostic_cannot_substitute_previous_code_for_an_unshown_new_snippet():
+    question = Question(text="Đoạn mã sau đây thay đổi kết quả thế nào?", mode="DEBUGGING",
+                        depth=2, criterion_ids=["c1"], evidence_scope="existing")
+    context = {"action": "CLARIFY", "interaction_mode": "TEXT",
+               "history": [{"question": "```js\nload(id).then(setItems);\n```"}]}
+    assert include_previous_diagnostic_code(question, context) is question
+
+
+def test_async_filter_opening_uses_request_selection_and_marks_scenario_as_hypothetical():
+    context = {
+        "action": "INITIAL", "interaction_mode": "TEXT", "async_filter_diagnosis_opening": True,
+        "required_question_contract": {"mode": "DEBUGGING", "depth": 3, "criterion_ids": ["root-cause"]},
+        "verification_context": {"jd_excerpt": "Chẩn đoán lỗi bộ lọc", "detail_to_verify": "lọc danh sách"},
+        "cv_evidence": ["Em từng làm trang lọc danh sách."],
+    }
+    question = scoped_async_filter_opening(context)
+    assert "CV có ghi" in question.text and "Giả sử" in question.text
+    assert "selectedIds.join" in question.text and "render(items);" in question.text
+    assert not question.requires_code and not question_errors(question, context)
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_async_application_probe_states_response_order_and_uses_the_old_snippet(guarded):
+    code = "```js\nfetch(url).then(showResults);\n```"
+    if guarded:
+        code = code.replace("fetch", "const controller = new AbortController();\nfetch")
+    context = {
+        "action": "ASK_EASIER", "interaction_mode": "TEXT", "diagnosis_only": True,
+        "required_question_contract": {"mode": "DEBUGGING", "depth": 2, "criterion_ids": ["c1"]},
+        "history": [{"question": f"{code}\nVì sao bộ lọc có thể hiển thị sai?"}],
+        "objective": {"claim": "Chẩn đoán bộ lọc xử lý kết quả bất đồng bộ"},
+    }
+    question = scoped_diagnostic_question(context)
+    if guarded:
+        assert question is None
+        return
+    assert question.text.startswith(code)
+    assert "yêu cầu mới trả về trước" in question.text
+    assert question.depth == 2
+    assert not question_errors(question, context)
+
+
+@pytest.mark.parametrize("field,high,expected", [
+    ("Số lượng", "10", True), ("Nhiệt độ", "10", False), ("Số lượng", "10.5", False),
+])
+def test_boundary_probe_asks_one_adjacent_case_only_for_discrete_inputs(field, high, expected):
+    context = {
+        "action": "CLARIFY", "interaction_mode": "TEXT",
+        "required_question_contract": {"mode": "TECHNICAL_EXPLANATION", "depth": 2,
+                                       "criterion_ids": ["c1"], "evidence_scope": "limits"},
+        "history": [{"question": f"{field} hợp lệ từ 1 đến {high}. Bạn sẽ chọn các giá trị nào để kiểm thử?"}],
+        "objective": {"claim": "Áp dụng phân tích giá trị biên cho trường nhập."},
+    }
+    question = scoped_diagnostic_question(context)
+    assert (question is not None) == expected
+    if question:
+        assert "ngay ngoài cận dưới" in question.text
+        assert not question_errors(question, context)
+
+
+def test_draft_recovery_prerequisite_keeps_identity_open_and_uses_the_active_criterion():
+    criterion = {"description": "Thiết kế cách khôi phục đúng bản nháp khi đổi thiết bị."}
+    context = {
+        "action": "ASK_EASIER", "interaction_mode": "TEXT", "open_draft_recovery_design": True,
+        "required_question_contract": {"mode": "DESIGN", "depth": 3, "criterion_ids": ["recover"]},
+        "history": [{"question": "Cơ chế lưu nháp sẽ hoạt động thế nào khi đổi thiết bị?"}],
+        "objective": {"criteria": [criterion]},
+    }
+    question = scoped_diagnostic_question(context)
+    assert question.depth == 3
+    assert question.criterion_ids == ["recover"]
+    assert "hai bản nháp" in question.text and "tài khoản" not in question.text
+    assert not question_errors(question, context)
+    assert scoped_diagnostic_question(context | {
+        "objective": {"criteria": [{"description": "Phân tích đánh đổi giữa hai cách lưu."}]},
+    }) is None
+
+
+def test_boundary_clarification_rejects_rephrased_request_for_all_values():
+    contract = {"mode": "TECHNICAL_EXPLANATION", "depth": 2, "criterion_ids": ["c1"], "evidence_scope": "limits"}
+    context = {
+        "action": "CLARIFY", "interaction_mode": "TEXT", "required_question_contract": contract,
+        "history": [{"question": "Với ô nhập số lượng, bạn sẽ chọn những giá trị nào để kiểm thử và vì sao?"}],
+        "objective": {"claim": "Áp dụng phân tích giá trị biên để kiểm thử số lượng sản phẩm."},
+    }
+    repeated = Question(text="Bạn sẽ chọn những giá trị số lượng nào để kiểm thử cho khoảng hợp lệ 1 đến 10?",
+                        **contract)
+    assert any("repeats substantially" in item for item in question_errors(repeated, context))
+    narrower = repeated.model_copy(update={"text": "Bạn chọn giá trị nào ngay ngoài cận dưới?"})
+    assert not question_errors(narrower, context)
 
 
 def test_missing_material_failure_does_not_force_all_later_attempts_into_snippet_repair(setup, monkeypatch):

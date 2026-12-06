@@ -2,10 +2,11 @@ import type { AdminNavItem, TimeRangeKey } from '../types';
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { key: 'tong-quan', label: 'Tổng quan' },
+  { key: 'bao-cao-thong-ke', label: 'Báo cáo & Thống kê' },
   { key: 'nguoi-dung', label: 'Người dùng' },
   { key: 'phien-phong-van', label: 'Phiên phỏng vấn' },
   { key: 'hang-doi-va-luu-tru', label: 'Hàng đợi & Lưu trữ' },
-  { key: 'ai-va-chinh-sach', label: 'AI & Chính sách' },
+  { key: 'ai-va-chinh-sach', label: 'AI, Chính sách & Mẫu vòng' },
   { key: 'nhat-ky-quan-tri', label: 'Nhật ký quản trị' },
 ];
 

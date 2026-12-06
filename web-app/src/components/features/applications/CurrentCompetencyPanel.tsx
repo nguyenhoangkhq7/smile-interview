@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -37,15 +37,15 @@ const groupLabel: Record<Group, string> = {
   verify: 'Cần kiểm chứng lại',
   review: 'Dưới yêu cầu',
   incomplete: 'Chưa đủ bằng chứng',
-  unassessed: 'Chưa có dữ liệu',
+  unassessed: 'Chưa đánh giá',
   met: 'Đáp ứng yêu cầu',
 };
 const groupColor: Record<Group, string> = {
-  verify: 'bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200',
-  review: 'bg-orange-50 text-orange-900 dark:bg-orange-500/15 dark:text-orange-200',
+  verify: 'bg-orange-soft text-orange-soft-text',
+  review: 'bg-orange-soft text-orange-soft-text',
   incomplete: 'bg-muted text-muted-foreground',
   unassessed: 'bg-muted text-muted-foreground',
-  met: 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200',
+  met: 'bg-emerald-soft text-emerald-soft-text',
 };
 const skillPageSize = 6;
 const genericObjectivePrefix = 'Đánh giá kiến thức thực hành ';
@@ -307,20 +307,23 @@ function CriterionContent({ criterion }: { criterion: CompetencyCriterion }) {
 }
 
 export function CurrentCompetencyPanel({
-  profileId, refreshKey, baselineSkills, nextAction, nextHint,
+  profileId, refreshKey, baselineSkills, nextAction, nextHint, initialFilter,
 }: {
   profileId: string;
   refreshKey: string;
   baselineSkills: SkillGapResult[];
   nextAction: ReactNode;
   nextHint?: string;
+  initialFilter?: Filter;
 }) {
   const [revision, setRevision] = useState(0);
   const [request, setRequest] = useState<{ key: string; data: CurrentCompetency | null; error: string } | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter | null>(null);
+  const [filter, setFilter] = useState<Filter | null>(initialFilter ?? null);
   const [limit, setLimit] = useState(skillPageSize);
   const [selected, setSelected] = useState<SelectedCriterion | null>(null);
+  const skillsSection = useRef<HTMLElement>(null);
+  const revealSkills = useRef(Boolean(initialFilter));
   const requestKey = `${profileId}:${refreshKey}:${revision}`;
 
   useEffect(() => {
@@ -341,6 +344,13 @@ export function CurrentCompetencyPanel({
 
   const loading = request?.key !== requestKey;
   const data = request?.data;
+  useEffect(() => {
+    if (!data || !revealSkills.current || !skillsSection.current) return;
+    revealSkills.current = false;
+    skillsSection.current.focus({ preventScroll: true });
+    skillsSection.current.scrollIntoView();
+  }, [data]);
+
   const error = loading ? '' : (request?.error ?? '');
   const baselineById = new Map(baselineSkills.map(skill => [skill.jd_skill_id, skill]));
   const summary = competencySummary(data?.skills ?? []);
@@ -455,12 +465,12 @@ export function CurrentCompetencyPanel({
           {Boolean(data.timeline?.length) && <CompetencyProgressTimeline timeline={data.timeline!} />}
 
           {summary.totalSkills > 0 && (
-            <section aria-labelledby="competency-skills-title" className="space-y-3">
+            <section ref={skillsSection} tabIndex={-1} aria-labelledby="competency-skills-title" className="scroll-mt-24 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 id="competency-skills-title" className="font-semibold">Kỹ năng</h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Hiển thị {Math.min(filtered.length, limit)} trên {summary.totalSkills} kỹ năng
+                    Hiển thị {Math.min(filtered.length, limit)} trên {filtered.length} kỹ năng
                   </p>
                 </div>
                 <label className="flex min-w-0 w-full items-center gap-2 rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-44">

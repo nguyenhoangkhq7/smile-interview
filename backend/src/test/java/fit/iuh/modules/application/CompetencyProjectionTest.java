@@ -4,8 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
 import fit.iuh.modules.evidence.*;
 import fit.iuh.modules.session.entity.Session;
+import fit.iuh.modules.session.entity.SessionStatus;
 import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static fit.iuh.modules.application.CompetencyProjection.*;
@@ -14,11 +18,14 @@ class CompetencyProjectionTest {
     private final EvidenceJson json = new EvidenceJson(new ObjectMapper());
     private final CompetencyProjection projection = new CompetencyProjection(json);
     private final ApplicationProfile profile = new ApplicationProfile();
-    private record Attempt(Session session, InterviewRun run, ObjectNode snapshot) {}
+    private List<ProfileSkill> skills;
+    private record Attempt(Session session, ObjectNode snapshot) {}
 
     CompetencyProjectionTest() {
-        profile.setSkillGapJson("[{\"jd_skill_id\":\"sql\",\"semantic_alignment\":\"MISSING\"},"
-                + "{\"jd_skill_id\":\"java\",\"semantic_alignment\":\"MATCH\"}]");
+        skills = List.of(
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(AnalysisEnums.SemanticAlignment.MISSING).build(),
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment(AnalysisEnums.SemanticAlignment.MATCH).build()
+        );
         profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(definition("sql"), definition("java")))).toString());
     }
 
@@ -54,22 +61,34 @@ class CompetencyProjectionTest {
                     .put("answer", "I use EXPLAIN ANALYZE to inspect the plan.");
             turn.putObject("question").put("text", "How would you diagnose this incident?");
         }
-        Session session = Session.builder().id("s" + number).attemptNumber(number).applicationProfile(profile)
-                .status("Completed").endedAt(LocalDateTime.of(2026, 11, 7, 10, number)).build();
-        InterviewRun run = new InterviewRun(); run.setSessionId(session.getId());
-        return new Attempt(session, run, snapshot);
+        Session session = Session.builder().id(UUID.randomUUID()).attemptNumber(number).applicationProfile(profile)
+                .status(SessionStatus.COMPLETED).stateVersion(1L)
+                .endedAt(LocalDateTime.of(2026, 11, 7, 10, number).toInstant(ZoneOffset.UTC)).build();
+        return new Attempt(session, snapshot);
     }
 
     private View view(Attempt... attempts) {
         for (Attempt attempt : attempts) {
-            attempt.run().setSnapshotJson(attempt.snapshot().toString());
-            attempt.run().setPublicJson(attempt.snapshot().toString());
+            attempt.session().setSnapshotJson(attempt.snapshot().toString());
+            attempt.session().setPublicJson(attempt.snapshot().toString());
         }
-        return projection.project(profile, Arrays.stream(attempts).map(Attempt::session).toList(),
-                Arrays.stream(attempts).map(Attempt::run).toList());
+        return projection.project(profile, skills, Arrays.stream(attempts).map(Attempt::session).toList());
     }
     private Skill sql(View view) { return view.skills().getFirst(); }
     private ObjectNode state(Attempt attempt) { return (ObjectNode) attempt.snapshot().path("objectives").path("sql-task"); }
+
+    @Test void redundantExpectedEvidenceDoesNotChangeRubricCompatibility() {
+        var compact = definition("sql");
+        var expanded = compact.deepCopy();
+        var criterion = (ObjectNode) expanded.at("/criteria/0");
+        criterion.set("expected_evidence", criterion.path("at_target"));
+
+        assertThat(compatible(expanded, compact)).isTrue();
+        assertThat(compatible(compact, expanded)).isTrue();
+
+        criterion.put("expected_evidence", "Compare the estimated and actual row counts");
+        assertThat(compatible(expanded, compact)).isFalse();
+    }
 
     @Test void cvDiagnosisNeverBecomesAbilityAndAbsentBlueprintIsSupported() {
         View result = view();
@@ -81,16 +100,16 @@ class CompetencyProjectionTest {
     }
 
     @Test void completedInterviewUpdatesAbilityWithTraceableEvidenceWithoutChangingBaseline() {
-        String baseline = profile.getSkillGapJson();
-        View result = view(attempt(1, Map.of("sql", AT), "query A"));
+        var first = attempt(1, Map.of("sql", AT), "query A");
+        View result = view(first);
         assertThat(sql(result).assessment()).isEqualTo(AT);
         assertThat(result.skills().getLast().assessment()).isEqualTo(NONE);
         var criterion = sql(result).objectives().getFirst().criteria().getFirst();
         assertThat(criterion.atTarget()).isEqualTo("Identify which operation uses the most time");
         var evidence = criterion.evidence().getFirst();
-        assertThat(evidence.source().sessionId()).isEqualTo("s1");
+        assertThat(evidence.source().sessionId()).isEqualTo(first.session().getId().toString());
         assertThat(evidence.responseExcerpt()).isEqualTo("EXPLAIN ANALYZE");
-        assertThat(profile.getSkillGapJson()).isEqualTo(baseline);
+        assertThat(skills.getFirst().getSemanticAlignment()).isEqualTo(AnalysisEnums.SemanticAlignment.MISSING);
         assertThat(result.skills().stream().filter(s -> AT.equals(s.assessment())).count()).isEqualTo(1);
     }
 
@@ -254,8 +273,12 @@ class CompetencyProjectionTest {
     }
 
     @Test void practiceSessionsAreIsolatedAndTimelineTracksWeightedProgression() {
-        profile.setSkillGapJson("[{\"jd_skill_id\":\"sql\",\"semantic_alignment\":\"MISSING\",\"importance_weight\":0.9},"
-                + "{\"jd_skill_id\":\"java\",\"semantic_alignment\":\"MATCH\",\"importance_weight\":0.4}]");
+        skills = List.of(
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("sql").semanticAlignment(AnalysisEnums.SemanticAlignment.MISSING)
+                        .importanceWeight(new BigDecimal("0.9")).build(),
+                ProfileSkill.builder().id(UUID.randomUUID()).skillCode("java").semanticAlignment(AnalysisEnums.SemanticAlignment.MATCH)
+                        .importanceWeight(new BigDecimal("0.4")).build()
+        );
         var practice = attempt(1, Map.of("sql", AT), "P1");
         practice.snapshot().putObject("config").put("session_purpose", "PRACTICE");
         var assess1 = attempt(2, Map.of("java", AT), "A1");

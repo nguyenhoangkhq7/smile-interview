@@ -6,6 +6,7 @@ from io import BytesIO
 
 from fastapi import UploadFile
 
+from app.analysis_progress import Phase, Step, report_async_step
 from matching_cv.app.core.config import settings
 from matching_cv.app.eligibility.service import check_eligibility
 from matching_cv.app.schemas.module1 import Module1Output
@@ -88,24 +89,35 @@ async def match_documents(
 
 
 async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score: bool) -> MatchedDocuments:
-    with BytesIO(cv_text.encode("utf-8")) as cv_data, BytesIO(jd_text.encode("utf-8")) as jd_data:
-        result = await pipeline_orchestrator.execute_pipeline(
-            cv_file=UploadFile(cv_data, filename="candidate.txt"),
-            jd_file=UploadFile(jd_data, filename="job-description.txt"),
-            enable_skill_importance=True,
-            include_compatibility_score=include_compatibility_score,
-        )
+    result = await pipeline_orchestrator.execute_pipeline(
+        cv_file=None,
+        jd_file=None,
+        cv_text=cv_text,
+        jd_text=jd_text,
+        enable_skill_importance=True,
+        include_compatibility_score=include_compatibility_score,
+        encode_evidences_and_requirements=False,
+        build_public_context_only=True,
+    )
     context = result._public_context
     if context is None:
         code = result.failure.error_code if result.failure else result.status
         raise Module1OutputError(f"Matching pipeline failed ({code}, run {result.run_id})")
+    await report_async_step(Phase.MATCHING, Step.ASSEMBLE_MATCH)
     matching = result.matching_result
     score = None
     if matching is not None:
         score = matching.matching_score / 100 if matching.score_scale == "0_100" else matching.matching_score
+    output = build_module1_output(context)
+    if matching is not None:
+        output.semantic_similarity = score
+        output.score_version = matching.score_version
+        output.task_matches = matching.task_matches
+        output.per_skill_similarities = matching.per_skill_similarities
+        output.dependency_summary = matching.dependency_summary
     return MatchedDocuments(
         cv_text=context.cv_text,
-        jd_text=context.jd_text,
-        output=build_module1_output(context),
+        jd_text=jd_text,
+        output=output,
         matching_score=score,
     )

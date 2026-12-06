@@ -1,9 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { FolderOpen } from 'lucide-react';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { ArrowLeft, FolderOpen } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { usePracticePlanDetail, usePracticeProfiles, usePracticeRequest } from '@/hooks/usePracticeProfiles';
 import { studyPlans } from '@/services/studyPlans';
 import { PracticePlanBoard } from './PracticePlanBoard';
@@ -24,18 +23,14 @@ function ProfileStatus({ loadingLabel, message, onRetry }: ProfileStatusProps) {
     );
   }
 
-  return <p role="status" className="rounded-xl border border-slate-100 dark:border-border bg-card p-5 text-sm text-(--practice-muted)">{loadingLabel}</p>;
+  return <p role="status" className="rounded-xl border border-border-subtle bg-card p-5 text-sm text-(--practice-muted)">{loadingLabel}</p>;
 }
 
 function NoPracticeProfiles() {
   return (
-    <section className="flex flex-col items-center gap-3 rounded-2xl border border-slate-100 dark:border-border bg-card p-8 text-center">
+    <section className="flex flex-col items-center gap-3 rounded-2xl border border-border-subtle bg-card p-8 text-center">
       <FolderOpen size={24} className="text-(--practice-primary)" aria-hidden="true" />
-      <h2 className="font-semibold">Bạn chưa có hồ sơ ứng tuyển</h2>
-      <p className="text-sm text-(--practice-muted)">Hồ sơ bạn tạo sẽ tự xuất hiện trong danh sách ôn tập.</p>
-      <Link href="/applications" className={cn(buttonVariants({ variant: 'outline' }), 'rounded-full')}>
-        Đến Hồ sơ ứng tuyển
-      </Link>
+      <h2 className="font-semibold">Bạn chưa có kế hoạch ôn tập</h2>
     </section>
   );
 }
@@ -43,7 +38,7 @@ function NoPracticeProfiles() {
 export function PracticeProfilesContent() {
   const { state, retry } = usePracticeProfiles();
   const progress = usePracticeRequest(studyPlans.listProgress);
-  if (state.status === 'loading') return <ProfileStatus loadingLabel="Đang tải hồ sơ ứng tuyển…" />;
+  if (state.status === 'loading') return <ProfileStatus loadingLabel="Đang tải kế hoạch ôn tập…" />;
   if (state.status === 'error') return <ProfileStatus message={state.message} onRetry={retry} />;
   const progressByProfile = new Map(progress.state.status === 'ready'
     ? progress.state.data.map((item) => [item.applicationProfileId, item.progress]) : []);
@@ -59,7 +54,14 @@ export function PracticeProfilesContent() {
 
 export function PracticePlanDetail({ profileId }: { profileId: string }) {
   const { state, retry } = usePracticePlanDetail(profileId);
-  if (state.status === 'loading') return <ProfileStatus loadingLabel="Đang tải kế hoạch ôn tập…" />;
-  if (state.status === 'error') return <ProfileStatus message={state.message} onRetry={retry} />;
-  return <PracticePlanBoard profile={state.data.profile} initialPlan={state.data.plan} />;
+  if (state.status === 'ready') return <PracticePlanBoard profile={state.data.profile} initialPlan={state.data.plan} />;
+  return (
+    <div className="space-y-3">
+      <Link href="/practice" className="inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-sm text-(--practice-muted) hover:bg-muted hover:text-foreground">
+        <ArrowLeft size={16} aria-hidden="true" /> Kế hoạch ôn tập
+      </Link>
+      {state.status === 'loading' ? <ProfileStatus loadingLabel="Đang tải kế hoạch ôn tập…" />
+        : <ProfileStatus message={state.message} onRetry={retry} />}
+    </div>
+  );
 }

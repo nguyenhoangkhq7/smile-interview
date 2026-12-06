@@ -41,13 +41,25 @@ ROLE_ANCHORS = [
     "associate",
     "intern",
     "trainee",
+    "kỹ sư",
+    "lập trình viên",
+    "chuyên viên",
+    "trưởng nhóm",
+    "kiến trúc sư",
+    "quản lý dự án",
+    "chuyên gia",
+    "thực tập sinh",
 ]
 
-# Explicit prefix patterns
+# Explicit prefix patterns (English & Vietnamese)
 PREFIX_PATTERNS = [
-    re.compile(r"^(?:position\s+title|job\s+title|position|role|title)\s*[\:\-]\s*(.+)$", re.IGNORECASE),
+    re.compile(
+        r"^(?:position\s+title|job\s+title|position|role|title|vị\s+trí\s+tuyển\s+dụng|vị\s+trí|chức\s+danh|tuyển\s+dụng|cần\s+tuyển)\s*[\:\-]\s*(.+)$",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bwe\s*(?:are|\'re)\s*(?:looking\s+for|seeking|hiring)\s*(?:a|an)\s+([a-zA-Z0-9\s\/\-\(\)]+?)(?:\s+to|\s+who|\s+for|\.|$)", re.IGNORECASE),
     re.compile(r"seeks\s+(?:a|an)\s+(?:talented\s+individual\s+for\s+(?:a|an)\s+)?([a-zA-Z0-9\s\/\-\(\)]+?)\s+position", re.IGNORECASE),
+    re.compile(r"(?:đang\s+tìm\s+kiếm|tuyển\s+dụng|cần\s+tuyển)\s+(?:vị\s+trí\s+)?([^\.\,\;\n]{4,80})", re.IGNORECASE),
 ]
 
 

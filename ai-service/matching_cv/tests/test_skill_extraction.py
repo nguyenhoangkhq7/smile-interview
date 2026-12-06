@@ -1279,15 +1279,7 @@ PROMPT_VARIANTS = {
         pytest.param("C1"),
         pytest.param("C2"),
         pytest.param("C3"),
-        pytest.param(
-            "IMPLICIT_DEFAULT",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Default implicit prompt contains 9 known offending strings: "
-                "Kafka, Kafka-based event pipeline, Python, REST APIs, caching, "
-                "code review, mentored, microservices, query optimization",
-            ),
-        ),
+        pytest.param("IMPLICIT_DEFAULT"),
         pytest.param("IMPLICIT_V2"),
         pytest.param("VERIFIER_V1"),
         pytest.param("VERIFIER_V2"),

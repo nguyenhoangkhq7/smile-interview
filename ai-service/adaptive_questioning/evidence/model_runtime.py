@@ -1,18 +1,23 @@
 """Bound model concurrency with isolated pools and explicit transient failure retry."""
 import os
 import random
+from contextlib import nullcontext
 from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 from typing import Callable, TypeVar
 
 from dspy.utils.exceptions import LMTransportError
 
+from app.provider_routing import BACKGROUND, provider_status, workload_limit
+
 from .errors import ProviderUnavailableError
 from .telemetry import event
 
 T = TypeVar("T")
 LIVE_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_LIVE_CONCURRENCY", "6")))
-BLUEPRINT_CONCURRENCY = max(1, int(os.getenv("EVIDENCE_BLUEPRINT_CONCURRENCY", "4")))
+BLUEPRINT_CONCURRENCY = min(
+    workload_limit(BACKGROUND), max(1, int(os.getenv("EVIDENCE_BLUEPRINT_CONCURRENCY", "4"))),
+)
 MODEL_CONCURRENCY = LIVE_CONCURRENCY
 RETRY_DELAYS = (1.0, 3.0)
 TRANSPORT_RETRY_DELAYS = (*RETRY_DELAYS, 8.0, 16.0)
@@ -24,20 +29,6 @@ UNAVAILABLE_MESSAGE = "Dịch vụ AI chưa thể phản hồi. Vui lòng thử 
 
 def _default_jitter() -> float:
     return random.uniform(0.0, 0.25)
-
-
-def provider_status(error: Exception) -> int | None:
-    cause: BaseException | None = error
-    while cause is not None:
-        status = getattr(cause, "status", None) or getattr(cause, "status_code", None)
-        if isinstance(status, int):
-            return status
-        if isinstance(cause, (TimeoutError, ConnectionError)):
-            return 503
-        if isinstance(cause, LMTransportError):
-            return 503
-        cause = cause.__cause__
-    return None
 
 
 def _transport_cause(error: Exception) -> str:
@@ -53,12 +44,12 @@ class ModelRuntime:
     def __init__(
         self,
         *,
-        concurrency: int = MODEL_CONCURRENCY,
+        concurrency: int | None = MODEL_CONCURRENCY,
         clock: Callable[[], float] = monotonic,
         wait: Callable[[float], None] = sleep,
         jitter: Callable[[], float] | None = None,
     ):
-        self._slots = BoundedSemaphore(concurrency)
+        self._slots = BoundedSemaphore(concurrency) if concurrency is not None else nullcontext()
         self._lock = Lock()
         self._clock, self._wait = clock, wait
         self._jitter = _default_jitter if jitter is None else jitter
@@ -104,10 +95,12 @@ class ModelRuntime:
                         max_retries: int, delays: tuple[float, ...]) -> None:
         retry_after = getattr(error, "retry_after", None) or 0.0
         if status not in TRANSIENT_STATUSES or attempt >= max_retries or retry_after > MAX_RETRY_DELAY:
+            error_code = getattr(error, "code", None)
             event("model.failed", operation=operation, status=status, attempts=attempt + 1,
-                  error_type=type(error).__name__, cause=_transport_cause(error))
+                  error_type=type(error).__name__, cause=_transport_cause(error),
+                  error_code=error_code or ("AI_RATE_LIMITED" if status == 429 else "AI_UPSTREAM_TRANSIENT"))
             message = RATE_LIMIT_MESSAGE if status == 429 else UNAVAILABLE_MESSAGE
-            raise ProviderUnavailableError(message, status=status) from error
+            raise ProviderUnavailableError(message, status=status, error_code=error_code) from error
         base_delay = delays[min(attempt, len(delays) - 1)]
         extra = max(0.0, float(self._jitter())) if retry_after <= 0 else 0.0
         delay = max(base_delay + extra, retry_after)
@@ -121,6 +114,7 @@ class ModelRuntime:
             self._wait(delay)
 
 
-live_runtime = ModelRuntime(concurrency=LIVE_CONCURRENCY)
+# Live admission is shared with the other adapters through provider_routing.
+live_runtime = ModelRuntime(concurrency=None)
 blueprint_runtime = ModelRuntime(concurrency=BLUEPRINT_CONCURRENCY)
 model_runtime = live_runtime

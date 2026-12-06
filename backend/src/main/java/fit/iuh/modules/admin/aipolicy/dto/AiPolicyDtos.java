@@ -50,7 +50,15 @@ public final class AiPolicyDtos {
     public record Parameter(String key, double value) {}
     public record Defaults(Settings settings, boolean openRouterConfigured, boolean simliConfigured,
                            List<Parameter> skillGapParameters, int embeddingDimension,
-                           boolean embeddingLoaded, boolean evidenceReady) {}
+                           boolean embeddingLoaded, boolean evidenceReady,
+                           boolean codeRunnerConfigured, String codeRunnerMode) {
+        public Defaults(Settings settings, boolean openRouterConfigured, boolean simliConfigured,
+                        List<Parameter> skillGapParameters, int embeddingDimension,
+                        boolean embeddingLoaded, boolean evidenceReady) {
+            this(settings, openRouterConfigured, simliConfigured, skillGapParameters,
+                    embeddingDimension, embeddingLoaded, evidenceReady, false, "local");
+        }
+    }
     public record View(long revision, Instant updatedAt, Settings settings, boolean overridden,
                        boolean openRouterOverridden, boolean simliOverridden, boolean openRouterConfigured,
                        boolean simliConfigured, List<Parameter> skillGapParameters, Integer embeddingDimension) {}
@@ -59,4 +67,20 @@ public final class AiPolicyDtos {
         @Override public String toString() { return "Runtime[revision=" + revision + "]"; }
     }
     public record SealedRuntime(String payload) {}
+
+    public record RevealKeyRequest(
+            @NotBlank @Pattern(regexp = "openRouterKey|simliKey") String field,
+            @NotBlank @Size(max = 256) String passkey) {
+        @Override public String toString() { return "RevealKeyRequest[field=" + field + ", passkey=redacted]"; }
+    }
+
+    public record RevealKeyResponse(String field, String source, String value) {
+        @Override public String toString() { return "RevealKeyResponse[field=" + field + ", source=" + source + ", value=redacted]"; }
+    }
+
+    public record PasskeyStatus(boolean configured, boolean locked, int failedAttempts, int maxAttempts,
+                                int remainingAttempts, Instant lockedUntil, long retryAfterSeconds) {}
+
+    public record PasskeyError(String code, String message, int failedAttempts, int maxAttempts,
+                               int remainingAttempts, Instant lockedUntil, long retryAfterSeconds) {}
 }

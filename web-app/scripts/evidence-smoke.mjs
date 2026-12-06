@@ -44,6 +44,7 @@ try {
         config, deadline_at: new Date(Date.now() + 900000).toISOString(), pending_turn: turn, turns: [], report };
       return send(session);
     }
+    if (url.pathname.endsWith('/interview/candidate-intent')) return send({ intent: 'ANSWER' });
     if (url.pathname.endsWith('/interview/respond')) {
       const payload = JSON.parse(request.postData()); answers.push(payload);
       if (answers.length === 1) return send({ message: 'Lỗi mạng thử nghiệm, hãy thử lại.' }, 502);

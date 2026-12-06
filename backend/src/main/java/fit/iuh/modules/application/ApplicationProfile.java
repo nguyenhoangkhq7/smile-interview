@@ -4,27 +4,101 @@ import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import jakarta.persistence.*;
 import lombok.*;
-import java.time.LocalDateTime;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.Formula;
+
+import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
-@Entity @Table(name = "application_profiles")
-@Getter @Setter @NoArgsConstructor
+@Entity
+@DynamicUpdate
+@Table(name = "application_profiles")
+@Getter
+@Setter
+@NoArgsConstructor
 public class ApplicationProfile {
-    @Id private UUID id;
-    @Column(nullable = false) private UUID userId;
-    @Column(nullable = false, length = 200) private String title;
-    @Column(length = 200) private String company;
-    @Column(nullable = false) private String roleTitle;
-    @ManyToOne(optional = false) @JoinColumn(name = "resume_id") private Resume resume;
-    @ManyToOne(optional = false) @JoinColumn(name = "jd_id") private JobDescription jobDescription;
-    @Column(nullable = false) private String cvFilename;
-    @Column(nullable = false) private String jdTitle;
-    @Column(nullable = false, columnDefinition = "text") private String cvText;
-    @Column(nullable = false, columnDefinition = "text") private String jdText;
-    @Column(nullable = false, columnDefinition = "text") private String skillGapJson;
-    @Column(nullable = false, columnDefinition = "text") private String gapReportJson;
-    @Column(columnDefinition = "text") private String blueprintJson;
-    @Column(columnDefinition = "text") private String policyJson;
-    @Column(nullable = false) private LocalDateTime createdAt;
-    @Column(name = "deleted_at") private LocalDateTime deletedAt;
+
+    @Id
+    private UUID id;
+
+    @Formula("job_description_owner(jd_id)")
+    private UUID userId;
+
+    @Column(name = "title", nullable = false, length = 200)
+    private String title;
+
+    @Column(name = "company", length = 200)
+    private String company;
+
+    @Column(name = "role_title", nullable = false)
+    private String roleTitle;
+
+    @ManyToOne
+    @JoinColumn(name = "resume_id")
+    private Resume resume;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "jd_id", nullable = false)
+    private JobDescription jobDescription;
+
+    public static final String STATUS_DRAFT = "DRAFT";
+    public static final String STATUS_ACTIVE = "ACTIVE";
+    public static final String STATUS_PRACTICE = "PRACTICE";
+
+    /** DRAFT while CV/JD are being prepared and analyzed; ACTIVE once the user saved the profile. */
+    @Column(name = "status", nullable = false, length = 16)
+    private String status = STATUS_ACTIVE;
+
+    @Embedded
+    private ProfileAnalysisReport analysisReport;
+
+    @Transient
+    public boolean isDraft() {
+        return STATUS_DRAFT.equals(status);
+    }
+
+    @Transient
+    public boolean isPractice() {
+        return STATUS_PRACTICE.equals(status);
+    }
+
+    @Formula("cast(read_profile_blueprint(id) as text)")
+    private String blueprintJson;
+
+    @Column(name = "blueprint_revision", insertable = false, updatable = false)
+    private int blueprintRevision;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+    }
+
+    @Transient
+    public String getCvFilename() {
+        return resume == null ? null : resume.getFileName();
+    }
+
+    @Transient
+    public String getJdTitle() {
+        return jobDescription == null ? null : jobDescription.getTitle();
+    }
+
+    @Transient
+    public String getCvText() {
+        return resume == null ? "" : Objects.requireNonNullElse(resume.getRawText(), "");
+    }
+
+    @Transient
+    public String getJdText() {
+        return jobDescription == null ? "" : Objects.requireNonNullElse(jobDescription.getRawText(), "");
+    }
 }

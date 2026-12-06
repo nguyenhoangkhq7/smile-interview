@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
-import { PracticeHeading } from '@/components/features/practice/PracticeOverview';
 import { PracticeProfilesContent } from '@/components/features/practice/PracticeProfileContent';
+import { ListPageHeader, ListPageLayout } from '@/components/ui/list-page';
 import styles from '@/components/features/practice/practice.module.css';
 
 export const metadata: Metadata = {
@@ -10,13 +10,16 @@ export const metadata: Metadata = {
 
 export default function PracticePage() {
   return (
-    <ProtectedRoute>
-      <div className={styles.surface}>
-        <div className="mx-auto max-w-7xl space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-12">
-          <PracticeHeading />
+    <div className={`${styles.surface} min-h-page`}>
+      <ProtectedRoute>
+        <ListPageLayout>
+          <ListPageHeader
+            title="Kế hoạch ôn tập"
+            description="Theo dõi tiến độ và tiếp tục ôn tập theo từng kế hoạch."
+          />
           <PracticeProfilesContent />
-        </div>
-      </div>
-    </ProtectedRoute>
+        </ListPageLayout>
+      </ProtectedRoute>
+    </div>
   );
 }

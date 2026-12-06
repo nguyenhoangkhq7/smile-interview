@@ -1,5 +1,6 @@
 """Per-criterion probe budgets. Exhausting a budget never decides competence."""
 from .models import Action, CriterionProgress, ObjectiveState, Turn
+from .requirements import requirement_scope
 
 CRITERION_SOFT_LIMIT = 3
 MAX_TURNS_PER_CRITERION = 6
@@ -16,7 +17,11 @@ def record_progress(state: ObjectiveState, turn: Turn) -> None:
     for item in turn.judgment.observations:
         progress = progress_for(state, item.criterion_id)
         gaps = sorted({gap.strip().casefold() for gap in item.unresolved_aspects if gap.strip()})
-        progressed = _new_case(progress, turn, item.observation) or bool(gaps and gaps != progress.unresolved_aspects)
+        new_evidence = _record_requirements(progress, turn)
+        progressed = _new_case(progress, turn, item.observation) or new_evidence
+        if turn.judgment.requirement_checks is None:
+            # Historical snapshots and providers without structured checks keep their original behavior.
+            progressed |= bool(gaps and gaps != progress.unresolved_aspects)
         progress.stagnant_turns = 0 if progressed else progress.stagnant_turns + 1
         progress.unresolved_aspects = gaps
         progress.turns_spent += 1
@@ -25,8 +30,13 @@ def record_progress(state: ObjectiveState, turn: Turn) -> None:
         progress.deeper_spent |= turn.action == Action.DEEPER
         progress.stop_reason = _stop_reason(progress)
         if (turn.judgment.explicit_inability and item.observation == "NO_EVIDENCE"
-                and (turn.question_depth == 1 or turn.action == Action.EASIER)):
+                and (progress.turns_spent >= 2 or _requested_skip(turn.answer or ""))):
             progress.stop_reason = "NO_PROGRESS"
+
+
+def _requested_skip(answer: str) -> bool:
+    words = answer.casefold().replace(",", " ").split()
+    return "bỏ qua" in " ".join(words) or any(word.rstrip(".!?…") == "skip" for word in words)
 
 
 def _new_case(progress: CriterionProgress, turn: Turn, observation: str) -> bool:
@@ -37,6 +47,21 @@ def _new_case(progress: CriterionProgress, turn: Turn, observation: str) -> bool
         return False
     progress.observed_cases.append(case)
     return True
+
+
+def _record_requirements(progress: CriterionProgress, turn: Turn) -> bool:
+    checks = turn.judgment.requirement_checks
+    if (not checks or turn.judgment.explicit_inability or turn.practice_step == "RETRY"
+            or any(item.kind == "HINT" for item in turn.clarifications)):
+        return False
+    scope = requirement_scope(turn)
+    previous = set(progress.demonstrated_requirements.get(scope, []))
+    present = {item.requirement_id for item in checks if item.status == "PRESENT"}
+    incorrect = {item.requirement_id for item in checks if item.status == "INCORRECT"}
+    demonstrated = (previous | present) - incorrect
+    if demonstrated or previous:
+        progress.demonstrated_requirements[scope] = sorted(demonstrated)
+    return bool(present - previous)
 
 
 def _stop_reason(progress: CriterionProgress) -> str | None:

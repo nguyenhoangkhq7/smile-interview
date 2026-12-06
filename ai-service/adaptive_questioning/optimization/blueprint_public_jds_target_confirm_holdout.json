@@ -1,0 +1,224 @@
+[
+  {
+    "id": "backblaze-sre",
+    "split": "holdout",
+    "company": "Backblaze",
+    "role": "Site Reliability Engineer III (DBA)",
+    "source": "https://job-boards.greenhouse.io/backblaze/jobs/5465827008",
+    "requirements": [
+      {
+        "id": "recovery-practice",
+        "skill": "Thực hiện và xác nhận khôi phục",
+        "task": "Thực hiện kiểm thử khôi phục cơ sở dữ liệu và xác nhận kết quả.",
+        "jd_quotes": [
+          "Perform and validate disaster recovery testing and database recovery procedures"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "DEBUGGING"
+        ],
+        "outcomes": "Có đầu ra thực hiện theo kịch bản và xác nhận khôi phục dựa trên kết quả quan sát được. Không buộc replika, tốc độ hay quy trình kiểm tra tính toàn vẹn cụ thể khi đề không ràng buộc."
+      },
+      {
+        "id": "incident-response",
+        "skill": "Ứng phó và giải quyết sự cố",
+        "task": "Ứng phó và giải quyết sự cố cơ sở dữ liệu đang vận hành.",
+        "jd_quotes": [
+          "Respond to and resolve production database",
+          "service incidents"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Cho thấy việc ứng phó dựa trên dữ kiện và một biện pháp xử lý phù hợp có thể xác nhận. Không chỉ khoanh vùng nguyên nhân hoặc đòi thêm báo cáo sau sự cố."
+      },
+      {
+        "id": "readiness-review",
+        "skill": "Rà soát sẵn sàng vận hành",
+        "task": "Chủ trì rà soát mức độ sẵn sàng vận hành của tính năng được bàn giao từ nhóm kỹ thuật.",
+        "jd_quotes": [
+          "Lead Production Readiness Reviews (PRRs)",
+          "handed off from engineering partner teams"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "DESIGN",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Đưa ra kết luận sẵn sàng hoặc chưa sẵn sàng dựa trên dữ kiện và cho thấy cách dẫn dắt rà soát trong tình huống. Không bắt buộc hệ thống phê duyệt hay thành phần họp cụ thể."
+      }
+    ]
+  },
+  {
+    "id": "placements-qa",
+    "split": "holdout",
+    "company": "Placements.io",
+    "role": "Senior QA Engineer",
+    "source": "https://job-boards.greenhouse.io/placementsio/jobs/5170228007",
+    "requirements": [
+      {
+        "id": "defect-to-resolution",
+        "skill": "Quản lý lỗi đến khi xử lý",
+        "task": "Phát hiện, ghi nhận, ưu tiên và theo dõi lỗi phần mềm đến khi được xử lý.",
+        "jd_quotes": [
+          "Identify, document, prioritize, and track software defects through resolution"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "DEBUGGING"
+        ],
+        "outcomes": "Mốc đạt thể hiện riêng bốn đầu ra và giữ phạm vi theo dõi đến khi xử lý. Không đòi ứng viên tự sửa mã, dùng Jira hay điền danh sách trường cứng."
+      },
+      {
+        "id": "release-regression",
+        "skill": "Xác minh bản sửa và hồi quy",
+        "task": "Xác minh bản sửa lỗi và thực hiện kiểm thử hồi quy trước phát hành.",
+        "jd_quotes": [
+          "Validate bug fixes and perform regression testing before releases"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Có bằng chứng quan sát cho xác minh bản sửa và cho hồi quy, cùng kết luận so với kỳ vọng. Không buộc sửa lỗi, truy nguyên nhân hay một loại bằng chứng cụ thể."
+      },
+      {
+        "id": "tracker-familiarity",
+        "skill": "Quen thuộc công cụ theo dõi lỗi",
+        "task": "Quen thuộc với công cụ theo dõi lỗi và quản lý dự án, chẳng hạn Jira.",
+        "jd_quotes": [
+          "defect tracking and project management tools such as Jira"
+        ],
+        "depths": [
+          1
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Nêu đúng công dụng cơ bản trong hai phạm vi. Chấp nhận công cụ tương đương và giải thích phù hợp. Không buộc thao tác trong Jira."
+      }
+    ]
+  },
+  {
+    "id": "blacklane-data",
+    "split": "holdout",
+    "company": "BLACKLANE",
+    "role": "Senior Data Engineer",
+    "source": "https://job-boards.greenhouse.io/blacklane/jobs/8933129002",
+    "requirements": [
+      {
+        "id": "incident-follow-through",
+        "skill": "Chẩn đoán, thông báo và phòng ngừa",
+        "task": "Chẩn đoán sự cố dữ liệu có hệ thống, thông báo ảnh hưởng và theo đuổi cải tiến phòng ngừa.",
+        "jd_quotes": [
+          "diagnose data incidents systematically, communicate impact, and follow through on preventive improvements"
+        ],
+        "depths": [
+          3,
+          4
+        ],
+        "modes": [
+          "DEBUGGING",
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL",
+          "DESIGN"
+        ],
+        "outcomes": "Đo đủ ba đầu ra riêng. Chẩn đoán dựa trên dữ kiện, truyền đạt ảnh hưởng, và mô tả biện pháp phòng ngừa cùng cách theo dõi hiệu quả. Không buộc định dạng báo cáo, người nhận, kênh hay công cụ."
+      },
+      {
+        "id": "technical-documentation",
+        "skill": "Ghi quyết định và duy trì tài liệu",
+        "task": "Ghi lại quyết định kỹ thuật quan trọng và cập nhật tài liệu kỹ thuật.",
+        "jd_quotes": [
+          "Document important decisions and keep technical documentation current"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Ghi được quyết định với bối cảnh cần thiết và phản ánh được cập nhật tài liệu khi thông tin thay đổi. Không buộc ADR, phê duyệt, trường ngày hay một định dạng."
+      }
+    ]
+  },
+  {
+    "id": "mrbeast-frontend",
+    "split": "holdout",
+    "company": "MrBeast",
+    "role": "Senior Frontend Engineer",
+    "source": "https://job-boards.greenhouse.io/mrbeastyoutube/jobs/6093141004",
+    "requirements": [
+      {
+        "id": "frontend-quality",
+        "skill": "Cải thiện chất lượng giao diện",
+        "task": "Tối ưu hiệu năng, khả năng tiếp cận, khả năng thích ứng kích cỡ và tính dễ dùng của luồng giao diện chính.",
+        "jd_quotes": [
+          "Optimize for performance, accessibility, responsiveness, and usability across core flows"
+        ],
+        "depths": [
+          3,
+          4
+        ],
+        "modes": [
+          "DEBUGGING",
+          "TECHNICAL_EXPLANATION",
+          "DESIGN"
+        ],
+        "outcomes": "Bao phủ cả bốn mặt bằng quyết định cải thiện có căn cứ. Không buộc số cỡ màn hình, ngưỡng điểm, công cụ audit hay chỉ một cách triển khai."
+      },
+      {
+        "id": "architecture-ownership",
+        "skill": "Dẫn dắt quyết định thiết kế",
+        "task": "Dẫn dắt thảo luận thiết kế kỹ thuật và chịu trách nhiệm cho quyết định kiến trúc trong phạm vi được giao.",
+        "jd_quotes": [
+          "Lead technical design discussions and own architectural decisions within your domain"
+        ],
+        "depths": [
+          3,
+          4
+        ],
+        "modes": [
+          "DESIGN",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Thể hiện cách tiến hành thảo luận và đưa ra quyết định kiến trúc có lý do theo ràng buộc. Không buộc một mẫu tài liệu hay quyền sở hữu ngoài phạm vi."
+      },
+      {
+        "id": "frontend-frameworks",
+        "skill": "Framework frontend",
+        "task": "Kinh nghiệm với framework frontend hiện đại như React, Vue hoặc Angular là lợi thế.",
+        "jd_quotes": [
+          "modern frameworks like React, Vue, or Angular"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Cho thấy hiểu biết hoặc kinh nghiệm với một lựa chọn phù hợp. Không buộc React, cả ba framework hay so sánh chúng.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  }
+]

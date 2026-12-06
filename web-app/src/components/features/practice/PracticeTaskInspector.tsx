@@ -1,17 +1,19 @@
 'use client';
 
-import { useRef } from 'react';
-import { Lightbulb } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import styles from './practice.module.css';
-import type { StudyTask, StudyTaskUpdate } from './studyPlan';
+import { hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, type NewStudyTask, type StudyTask, type StudyTaskUpdate } from './studyPlan';
 import { StudyTaskChecklist, type StudyTaskChecklistActions } from './StudyTaskChecklist';
+import { StudyCriterionFooterActions, StudyTaskCriteria, type StudyTaskCriterionActions } from './StudyTaskCriteria';
 import { StudyTaskResources, type StudyTaskResourceActions } from './StudyTaskResources';
-import { TaskModalHeader, TaskModalTopBar } from './TaskModalHeader';
-import { TaskModalSidebar } from './TaskModalSidebar';
+import { TaskModalHeader } from './TaskModalHeader';
 import { TaskNotesSection } from './TaskNotesSection';
+import { DeleteStudyTaskDialog } from './DeleteStudyTaskDialog';
+import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
 
 interface PracticeTaskInspectorProps {
   profileId: string;
@@ -20,135 +22,102 @@ interface PracticeTaskInspectorProps {
   disabled: boolean;
   skillIds: readonly string[];
   onUpdate: (update: StudyTaskUpdate) => Promise<boolean>;
+  onCreateSubtask: (task: NewStudyTask) => Promise<boolean>;
   onDelete: () => Promise<boolean>;
   checklist: StudyTaskChecklistActions;
+  criterionActions: StudyTaskCriterionActions;
+  hasOpenSubtasks: boolean;
   resources: StudyTaskResourceActions;
-  onClose?: () => void;
+  onClose: () => void;
+  nextRecheck?: () => void;
 }
 
 export function PracticeTaskInspector({
-  task, profileId,
-  className,
-  disabled,
-  skillIds,
-  onUpdate,
-  onDelete,
-  checklist,
-  resources,
-  onClose,
+  task, profileId, className, disabled, skillIds, onUpdate, onCreateSubtask, onDelete, checklist, criterionActions, hasOpenSubtasks, resources, onClose, nextRecheck,
 }: PracticeTaskInspectorProps) {
-  const checklistInputRef = useRef<HTMLInputElement>(null);
-  const skillSelectRef = useRef<HTMLSelectElement>(null);
-  const resourcesDetailsRef = useRef<HTMLDetailsElement>(null);
-
-  function focusChecklist() {
-    window.requestAnimationFrame(() => {
-      checklistInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      checklistInputRef.current?.focus();
-    });
-  }
-
-  function focusSkill() {
-    window.requestAnimationFrame(() => {
-      skillSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      skillSelectRef.current?.focus();
-    });
-  }
-
-  function focusResources() {
-    if (resourcesDetailsRef.current) {
-      resourcesDetailsRef.current.open = true;
-      window.requestAnimationFrame(() => {
-        resourcesDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-    }
-  }
+  const criteria = task.checklist.filter(isStudyCriterion);
+  const activities = task.checklist.filter(item => !isStudyCriterion(item));
+  const managedCriterion = criteria.find(item => item.recheckState);
+  const selfStudy = isSelfStudyTask(task);
+  const criterionSkill = task.gapSourceSkillId ?? task.skillId;
+  const canCompleteSelfStudy = selfStudy && task.status !== 'DONE';
+  const blockedReason = activities.some(item => !item.isCompleted) ? 'Hoàn thành các mục checklist trước.'
+    : hasOpenSubtasks ? 'Hoàn thành các đầu việc con trước.' : undefined;
+  const canStart = task.status === 'TODO' && (!managedCriterion || managedCriterion.recheckState === 'STUDYING');
+  const canFinishVerified = task.status !== 'DONE' && hasVerifiedStudyCriteria(task) && !blockedReason;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose?.(); }}>
-      <DialogContent
-        showCloseButton={false}
-        overlayClassName="bg-slate-900/55 backdrop-blur-xs duration-200"
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent showCloseButton={false}
         className={cn(
           styles.taskDialog,
-          'flex max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 shadow-2xl ring-1 ring-slate-900/5 duration-200 sm:max-w-5xl',
+          'flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-clip bg-card p-0 text-card-foreground sm:max-w-[42rem]',
           className,
-        )}
-      >
-        <DialogTitle className="sr-only">Chi tiết đầu việc: {task.title}</DialogTitle>
-        <DialogDescription className="sr-only">
-          Chỉnh sửa tiêu đề, trạng thái, ghi chú trọng tâm, danh sách kiểm tra và tài liệu ôn tập.
-        </DialogDescription>
+        )}>
+        <div data-task-inspector="true" className="flex min-h-0 flex-col overflow-clip">
+          <header className="flex shrink-0 items-start justify-between gap-2 border-b px-4 py-3 sm:px-5">
+            <TaskModalHeader task={task} skill={!selfStudy && criterionSkill ? skillLabel(criterionSkill) : undefined}
+              disabled={disabled} onUpdate={onUpdate} />
+            <DialogClose render={<Button type="button" variant="ghost" size="icon-lg" aria-label="Đóng chi tiết đầu việc"
+              title="Đóng" className="text-muted-foreground" />}>
+              <X aria-hidden="true" />
+            </DialogClose>
+          </header>
 
-        {/* Modal Top Bar + Body */}
-        <div data-task-inspector="true" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <TaskModalTopBar task={task} onClose={() => onClose?.()} />
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-6">
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* LEFT COLUMN (~68%): Main Task Content */}
-              <div className="flex min-w-0 flex-col gap-6 lg:col-span-8">
-                <TaskModalHeader
-                  task={task}
-                  disabled={disabled}
-                  onUpdate={onUpdate}
-                  onFocusChecklist={focusChecklist}
-                  onFocusSkill={focusSkill}
-                  onFocusResources={focusResources}
-                />
-
-                {task.gapNeedsConfirmation && (
-                  <div
-                    role="status"
-                    className="flex items-start gap-3 rounded-xl bg-(--practice-orange)/45 p-3.5 text-sm text-foreground"
-                  >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--practice-primary) text-primary-foreground shadow-xs">
-                      <Lightbulb size={16} aria-hidden="true" />
-                    </span>
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold text-(--practice-primary)">
-                        {task.gapSourceObjectiveId
-                          ? 'Các tiêu chí ôn tập đã có bằng chứng đạt yêu cầu'
-                          : `Kỹ năng ${skillLabel(task.gapSourceSkillId ?? task.skillId ?? '')} đã cải thiện`}
-                      </p>
-                      <p className="text-xs leading-relaxed text-(--practice-muted)">
-                        Đầu việc vẫn được giữ mở để bạn tự quyết định. Nếu đã nắm vững, hãy nhấn “Xác nhận đã xử lý”.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
+          <div className="flex min-h-0 flex-col overflow-clip">
+            <div className="min-h-0 divide-y overflow-y-auto overscroll-contain px-4 sm:px-5">
+              {criteria.length > 0 && <div className="py-3.5">
+                <StudyTaskCriteria items={criteria} profileId={profileId} taskId={task.id} actions={criterionActions} disabled={disabled} />
+              </div>}
+              {task.gapNeedsConfirmation && (
+                <p role="status" className="py-2.5 text-xs text-muted-foreground">Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện.</p>
+              )}
+              <div className="py-3.5">
                 <TaskNotesSection task={task} disabled={disabled} onUpdate={onUpdate} />
-
-                <StudyTaskChecklist
-                  items={task.checklist} profileId={profileId} taskId={task.id}
-                  actions={checklist}
-                  disabled={disabled}
-                  inputRef={checklistInputRef}
-                />
-
-                <StudyTaskResources
-                  items={task.resources}
-                  actions={resources}
-                  disabled={disabled}
-                  detailsRef={resourcesDetailsRef}
-                />
               </div>
-
-              {/* RIGHT COLUMN (~32%): Trello-style Action Sidebar */}
-              <div className="lg:col-span-4">
-                <TaskModalSidebar
-                  task={task}
-                  disabled={disabled}
-                  skillIds={skillIds}
-                  skillSelectRef={skillSelectRef}
-                  onUpdate={onUpdate}
-                  onDelete={onDelete}
-                  onFocusChecklist={focusChecklist}
-                  onFocusResources={focusResources}
-                  onClose={() => onClose?.()}
-                />
+              <div className="py-3.5">
+                <StudyTaskChecklist items={activities} actions={checklist} disabled={disabled} />
               </div>
+              <div className="py-3.5">
+                <StudyTaskResources items={task.resources} actions={resources} disabled={disabled} />
+              </div>
+              {selfStudy && (
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                  <label className="flex min-w-0 items-center gap-3">
+                    <span className="shrink-0 text-sm font-medium">Kỹ năng</span>
+                    <select value={task.skillId ?? ''} disabled={disabled}
+                      onChange={(event) => void onUpdate({ skillId: event.target.value || null })}
+                      className="h-9 w-full min-w-0 max-w-56 rounded-lg border border-border-strong bg-input-bg px-2.5 text-base text-text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60 md:text-sm">
+                      <option value="">Chưa gắn kỹ năng</option>
+                      {task.skillId && !skillIds.includes(task.skillId) && <option value={task.skillId}>{skillLabel(task.skillId)}</option>}
+                      {skillIds.map((id) => <option key={id} value={id}>{skillLabel(id)}</option>)}
+                    </select>
+                  </label>
+                  <StudyTaskCreateDialog parent={task} skillIds={skillIds} disabled={disabled} onCreate={onCreateSubtask} triggerVariant="outline" />
+                </div>
+              )}
             </div>
+            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 sm:px-5">
+              <DeleteStudyTaskDialog title={task.title} disabled={disabled} onConfirm={onDelete}
+                trigger={
+                  <Button type="button" variant="ghostDestructive" disabled={disabled}>
+                    <Trash2 aria-hidden="true" /> Xóa đầu việc
+                  </Button>
+                } />
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {canStart && <Button type="button" variant="outline" disabled={disabled}
+                  onClick={() => void onUpdate({ status: 'IN_PROGRESS' })}>
+                  {selfStudy ? 'Bắt đầu làm' : 'Bắt đầu ôn'}
+                </Button>}
+                {canCompleteSelfStudy && <Button type="button" variant={nextRecheck ? 'outline' : 'default'} disabled={disabled}
+                  onClick={() => void onUpdate({ status: 'DONE' })}>Đánh dấu hoàn thành</Button>}
+                {canFinishVerified && <Button type="button" variant="outline" disabled={disabled}
+                  onClick={() => void onUpdate({ status: 'DONE' })}>Hoàn thành thẻ đã kiểm chứng</Button>}
+                {managedCriterion && <StudyCriterionFooterActions item={managedCriterion} actions={criterionActions} disabled={disabled}
+                  blockedReason={blockedReason} secondary={Boolean(nextRecheck)} />}
+                {nextRecheck && <Button type="button" disabled={disabled} onClick={nextRecheck}>Kiểm chứng thẻ tiếp theo</Button>}
+              </div>
+            </footer>
           </div>
         </div>
       </DialogContent>

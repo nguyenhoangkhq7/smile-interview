@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-export async function proxyBackend(request: NextRequest, path: string, requireAuth = true) {
+export async function proxyBackend(request: NextRequest, path: string, requireAuth = true, timeoutMs = 30_000) {
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   const authorization = request.headers.get('authorization');
   if (requireAuth && !authorization) {
@@ -16,6 +16,10 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
     if (requireAuth && authorization) outgoing.set('Authorization', authorization);
     const contentType = request.headers.get('content-type');
     if (contentType) outgoing.set('Content-Type', contentType);
+    const forwardedFor = request.headers.get('x-forwarded-for');
+    const realIp = request.headers.get('x-real-ip');
+    if (forwardedFor) outgoing.set('X-Forwarded-For', forwardedFor);
+    if (realIp) outgoing.set('X-Real-IP', realIp);
 
     const response = await fetch(target, {
       method: request.method,
@@ -23,13 +27,16 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
       body: request.method === 'GET' ? undefined : await request.text() || undefined,
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]),
     });
     for (const name of ['Content-Type', 'Content-Disposition']) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(response.body, { status: response.status, headers });
+    const body = response.status === 204 || response.status === 205 || response.status === 304
+      ? null
+      : response.body;
+    return new Response(body, { status: response.status, headers });
   } catch (error) {
     if (!request.signal.aborted) console.error('Backend request failed', error);
     return Response.json({ message: 'Backend unavailable' }, { status: 502, headers });

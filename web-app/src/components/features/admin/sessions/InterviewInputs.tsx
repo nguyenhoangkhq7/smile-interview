@@ -27,11 +27,11 @@ function DocumentField({ id, kind, name }: { id: string; kind: InterviewDocument
   const [open, setOpen] = useState(false);
   const query = new URLSearchParams({ id, kind });
   return <div className="min-w-0">
-    <dt className="text-xs text-[#5c4039]">{kind === 'CV' ? 'Tên tệp CV' : 'Tiêu đề mô tả công việc'}</dt>
+    <dt className="text-xs text-text-secondary">{kind === 'CV' ? 'Tên tệp CV' : 'Tiêu đề mô tả công việc'}</dt>
     <dd className="flex items-center gap-2">
       <span className="min-w-0 wrap-anywhere text-sm font-medium">{name?.trim() || 'Chưa có tên tài liệu'}</span>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger render={<Button variant="ghost" size="icon-sm" className="shrink-0 text-[#186392]"
+        <DialogTrigger render={<Button variant="ghost" size="icon-sm" className="shrink-0 text-status-info"
           aria-label={`Xem trước ${kind}`} title={`Xem trước ${kind}`} />}>
           <Eye aria-hidden="true" className="size-4" />
         </DialogTrigger>
@@ -52,13 +52,13 @@ function DocumentField({ id, kind, name }: { id: string; kind: InterviewDocument
 }
 
 export default function InterviewInputs({ id, inputs }: { id: string; inputs: InterviewDetail['inputs'] }) {
-  return <section className="space-y-3 rounded-xl bg-white p-5 shadow-xs">
+  return <section className="space-y-3 rounded-xl bg-surface p-5 shadow-card-nested">
     <h2 className="font-semibold">Hồ sơ đầu vào</h2>
     <dl className="grid gap-4 sm:grid-cols-2">
       <DocumentField id={id} kind="CV" name={inputs.cvName} />
       <DocumentField id={id} kind="JD" name={inputs.jdTitle} />
       {inputs.company?.trim() && <div>
-        <dt className="text-xs text-[#5c4039]">Công ty</dt>
+        <dt className="text-xs text-text-secondary">Công ty</dt>
         <dd className="wrap-anywhere text-sm font-medium">{inputs.company}</dd>
       </div>}
     </dl>

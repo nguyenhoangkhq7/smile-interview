@@ -2,18 +2,42 @@
 
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, Search, Sparkles } from 'lucide-react';
-import { searchText, skillLabel } from './applicationUi';
+import { isCvJdMatchingScore, searchText, skillLabel } from './applicationUi';
 import { getTaskPreparation } from './taskPreparation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { jdSkillLabel } from '@/lib/skillLabels';
 import { EligibilityPanel } from './eligibility/EligibilityPanel';
-import type { ExtractedCvSkill, SkillGapResult, SkillGapReport } from '@/services/cvJdMatching';
+import type { ExtractedCvSkill, JobTask, SkillGapResult, SkillGapReport } from '@/services/cvJdMatching';
+
+const taskReviewLabels = {
+  SUPPORTED: 'CV có bằng chứng cho nhiệm vụ',
+  PARTIAL: 'CV thể hiện một phần',
+  NEEDS_VERIFICATION: 'Cần xác minh',
+  UNAVAILABLE: 'Chưa đối chiếu được nhiệm vụ',
+};
+
+function TaskEvidence({ task }: { task: JobTask }) {
+  const review = task.cv_review;
+  if (!review) return null;
+  return <section className="space-y-2 rounded-lg border p-3 text-sm">
+    <h4 className="font-semibold">{taskReviewLabels[review.status]}</h4>
+    <p className="whitespace-pre-line">{task.evidence_spans.join('\n')}</p>
+    {review.evidence.map(item => <div key={item.statement + item.cv_quote}>
+      <p className="font-medium">{item.kind === 'LIMITATION' && 'Giới hạn theo CV · '}{item.statement}</p>
+      <blockquote className="whitespace-pre-line border-l pl-2 text-muted-foreground">{item.cv_quote}</blockquote>
+    </div>)}
+    {!!review.needs_verification.length && <div>
+      <p className="font-medium">Cần xác minh khi phỏng vấn</p>
+      <ul className="list-disc pl-5">{review.needs_verification.map(point => <li key={point}>{point}</li>)}</ul>
+    </div>}
+  </section>;
+}
 
 const alignmentInfo = {
-  MATCH: { label: 'Phù hợp', profileLabel: 'CV có nội dung phù hợp', tone: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200', order: 2 },
-  PARTIAL: { label: 'Liên quan', profileLabel: 'CV có nội dung liên quan', tone: 'bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200', order: 1 },
+  MATCH: { label: 'Phù hợp', profileLabel: 'CV có nội dung phù hợp', tone: 'bg-emerald-soft text-emerald-soft-text', order: 2 },
+  PARTIAL: { label: 'Liên quan', profileLabel: 'CV có nội dung liên quan', tone: 'bg-orange-soft text-orange-soft-text', order: 1 },
   MISSING: { label: 'CV chưa thể hiện', profileLabel: 'CV chưa thể hiện', tone: 'bg-muted text-muted-foreground', order: 0 },
 };
 
@@ -27,6 +51,7 @@ function hasQuote(spans?: readonly string[]) {
 }
 
 function skillRow(skill: SkillGapResult, profileView: boolean) {
+  const pendingTask = skill.job_tasks?.find(task => task.cv_review?.needs_verification.length);
   const requiredTask = profileView
     ? skill.job_tasks?.find(task => task.requirement_kind === 'REQUIRED' && hasQuote(task.evidence_spans))
     : undefined;
@@ -35,12 +60,21 @@ function skillRow(skill: SkillGapResult, profileView: boolean) {
     name: jdSkillLabel(skill),
     relatedName: cvLabel(skill),
     requiredTask,
-    reviewFirst: Boolean(requiredTask && skill.semantic_alignment !== 'MATCH'),
+    pendingTask,
+    reviewFirst: skill.job_tasks?.some(task => task.requirement_kind === 'REQUIRED'
+      && (task.cv_review?.needs_verification.length || skill.semantic_alignment !== 'MATCH')) ?? false,
   };
 }
 
 function distinctQuotes(spans: readonly string[]) {
   return [...new Set(spans.map(span => span.trim()).filter(Boolean))];
+}
+
+function jobRequirementQuotes(skill: SkillGapResult) {
+  return [
+    ...(skill.job_tasks ?? []).flatMap(task => task.evidence_spans ?? []),
+    ...(skill.jd_evidence_spans ?? []),
+  ];
 }
 
 function DocumentEvidence({ title, quotes, empty, children }: {
@@ -63,15 +97,14 @@ function DocumentEvidence({ title, quotes, empty, children }: {
 }
 
 function ProfileSkillRow({ row, group }: { row: ReturnType<typeof skillRow>; group: string }) {
-  const { skill, name, relatedName, requiredTask } = row;
+  const { skill, name, relatedName, requiredTask, pendingTask } = row;
   const alignment = alignmentInfo[skill.semantic_alignment];
   const tasks = skill.job_tasks ?? [];
   const preparation = skill.semantic_alignment === 'MATCH' ? undefined : getTaskPreparation(tasks);
   const jdQuotes = distinctQuotes([
     ...(preparation ? [preparation.jdQuote] : []),
     ...(requiredTask?.evidence_spans ?? []),
-    ...tasks.flatMap(task => task.evidence_spans ?? []),
-    ...(skill.jd_evidence_spans ?? []),
+    ...jobRequirementQuotes(skill),
   ]);
   const cvQuotes = distinctQuotes(skill.cv_evidence_spans ?? []);
 
@@ -84,6 +117,7 @@ function ProfileSkillRow({ row, group }: { row: ReturnType<typeof skillRow>; gro
         <span className="col-start-1 row-start-1 min-w-0">
           <span className="block text-sm font-semibold wrap-anywhere">{name}</span>
           {requiredTask && <span className="mt-0.5 block text-xs text-muted-foreground">Có yêu cầu bắt buộc</span>}
+          {pendingTask && <span className="mt-0.5 block text-xs text-muted-foreground">Có nhiệm vụ cần xác minh</span>}
         </span>
         <span className={`col-start-1 row-start-2 justify-self-start rounded-md px-2 py-1 text-xs font-medium sm:col-start-2 sm:row-start-1 ${alignment.tone}`}>
           {alignment.profileLabel}
@@ -108,11 +142,11 @@ function ProfileSkillRow({ row, group }: { row: ReturnType<typeof skillRow>; gro
             {relatedName && skill.matched_cv_skill_id !== skill.jd_skill_id && <p className="wrap-anywhere">Kỹ năng liên quan · {relatedName}</p>}
           </DocumentEvidence>
         </div>
+        {tasks?.map(task => <TaskEvidence key={task.task_id} task={task} />)}
         {preparation && (
           <div className="mt-3 border-t pt-3">
             <h3 className="text-xs font-semibold">Gợi ý chuẩn bị</h3>
             <p className="mt-1 font-semibold">{preparation.title}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground wrap-anywhere">Theo nhiệm vụ “{preparation.taskDescription}”</p>
             <p className="mt-1">Nếu từng làm nhiệm vụ này, {preparation.exercise}</p>
           </div>
         )}
@@ -136,7 +170,20 @@ export function CandidateCvJdSummary(props: SummaryProps) {
       <TabsTrigger value="cv">Kỹ năng từ CV{cvSkills && <span className="tabular-nums">({cvSkills.length})</span>}</TabsTrigger>
     </TabsList>
     <TabsContent value="jd" className="space-y-4">
-      <JdComparison {...props} />
+      <JdComparison {...props} skills={props.skills.filter(s => s.jd_skill_id !== 'jd-source-duties')} />
+      {props.skills.filter(s => s.jd_skill_id === 'jd-source-duties').map(s => <details key={s.jd_skill_id} className="rounded-xl border p-4">
+        <summary>Nhiệm vụ JD chưa gắn với kỹ năng</summary>
+        <div className="mt-2 space-y-2">{s.job_tasks?.map(task => task.cv_review
+          ? <TaskEvidence key={task.task_id} task={task} />
+          : <p key={task.task_id}>{task.evidence_spans.join(' ')}</p>)}</div>
+      </details>)}
+      {!!props.report?.source_checks?.length && <section className="space-y-2 rounded-xl border p-4">
+        <h3 className="font-semibold">Đối chiếu yêu cầu cụ thể</h3>
+        {props.report.source_checks.map(c => <details key={c.topic}>
+          <summary>{c.topic} · {c.status === 'TRANSFERABLE' ? 'Có kinh nghiệm liên quan' : c.status === 'CV_EVIDENCE' ? 'CV có nêu' : 'Cần xác minh'}</summary>
+          <p>JD · {c.jd_quote}</p><p>CV · {c.cv_quote ?? 'Chưa tìm thấy bằng chứng trực tiếp.'}</p>
+        </details>)}
+      </section>}
       {props.report?.eligibility && <EligibilityPanel report={props.report.eligibility} />}
     </TabsContent>
     <TabsContent value="cv"><CvSkillList skills={cvSkills} /></TabsContent>
@@ -204,7 +251,7 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
   const currentPage = Math.min(page, Math.max(0, totalPages - 1));
   const offset = currentPage * pageSize;
   const score = report?.matching_score;
-  const hasScore = typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1;
+  const hasScore = isCvJdMatchingScore(score);
   const emptyMessage = profileView ? 'Chưa có kết quả đối chiếu kỹ năng.' : 'Chưa có kết quả đối chiếu kỹ năng. Hãy kiểm tra tài liệu rồi phân tích lại.';
   const filters: { value: Filter; label: string; count: number }[] = [
     { value: 'all', label: 'Tất cả', count: skills.length },
@@ -212,11 +259,11 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
   ];
 
   return <div className="space-y-4" aria-label="Kết quả đối chiếu CV và mô tả công việc">
-    {!profileView && <div className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3">
-      <p className="shrink-0 text-3xl font-semibold tabular-nums text-emerald-800">{hasScore ? `${Math.round(score * 100)}%` : '—'}</p>
+    {!profileView && <div className="flex items-center gap-4 rounded-xl border border-emerald-soft-border bg-emerald-soft px-4 py-3">
+      <p className="shrink-0 text-3xl font-semibold tabular-nums text-emerald-soft-text">{hasScore ? `${Math.round(score * 100)}%` : '—'}</p>
       <div className="min-w-0"><p className="text-sm font-medium">Mức phù hợp CV–JD</p><p className="mt-0.5 text-xs leading-5 text-muted-foreground">{hasScore ? 'Ước tính từ tài liệu, chưa phải kết quả đánh giá qua phỏng vấn.' : 'Chưa có điểm phù hợp từ tài liệu.'}</p></div>
     </div>}
-    {!profileView && report?.degraded && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Một phần phân tích chưa đầy đủ. Bạn có thể kiểm tra tài liệu hoặc phân tích lại.</p>}
+    {!profileView && report?.degraded && <p role="status" className="rounded-lg bg-orange-soft px-3 py-2 text-xs leading-5 text-orange-soft-text">Một phần phân tích chưa đầy đủ. Bạn có thể kiểm tra tài liệu hoặc phân tích lại.</p>}
     {showControls && <div className="flex flex-wrap items-center justify-between gap-3">
       <div role="group" aria-label="Lọc đối chiếu kỹ năng" className="flex flex-wrap gap-1">
         {filters.map(item => <button key={item.value} type="button" aria-pressed={filter === item.value}
@@ -238,7 +285,9 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
         ) : <button key={row.skill.jd_skill_id} type="button" data-cv-skill={row.skill.jd_skill_id}
           aria-haspopup="dialog" onClick={() => setSelectedId(row.skill.jd_skill_id)}
           className="flex min-h-14 w-full items-center gap-3 px-3 py-3 text-left transition hover:bg-muted/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-orange sm:px-4">
-          <span className="min-w-0 flex-1 break-words text-sm font-medium">{row.name}</span>
+          <span className="min-w-0 flex-1 break-words text-sm font-medium">{row.name}
+            {row.pendingTask && <span className="block text-xs font-normal text-muted-foreground">Có nhiệm vụ cần xác minh</span>}
+          </span>
           <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-medium ${alignmentInfo[row.skill.semantic_alignment].tone}`}>{alignmentInfo[row.skill.semantic_alignment].label}</span>
           <ChevronRight size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>)}
@@ -261,14 +310,23 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader><DialogTitle>{selected?.name}</DialogTitle><DialogDescription>Chi tiết đối chiếu thông tin CV với yêu cầu công việc.</DialogDescription></DialogHeader>
         {selected && <div className="max-h-[60dvh] space-y-4 overflow-y-auto overscroll-contain pr-1 text-sm leading-6">
-          <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${alignmentInfo[selected.skill.semantic_alignment].tone}`}>{alignmentInfo[selected.skill.semantic_alignment].label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${alignmentInfo[selected.skill.semantic_alignment].tone}`}>{alignmentInfo[selected.skill.semantic_alignment].label}</span>
+            {selected.skill.required_proficiency >= 1 && selected.skill.required_proficiency <= 5 && (
+              <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                Mức JD yêu cầu {selected.skill.required_proficiency.toLocaleString('vi-VN')}/5
+              </span>
+            )}
+          </div>
           {selected.relatedName && selected.skill.matched_cv_skill_id !== selected.skill.jd_skill_id && <p><span className="text-muted-foreground">Kỹ năng liên quan trong CV: </span><strong>{selected.relatedName}</strong></p>}
           {selected.skill.context_job && <div><h4 className="mb-1 font-medium">Ứng dụng trong công việc</h4><p className="whitespace-pre-wrap break-words text-muted-foreground">{selected.skill.context_job}</p></div>}
-          <div><h4 className="mb-2 font-medium">Thông tin từ CV</h4>
-            {selected.skill.cv_evidence_spans?.length ? <ul className="space-y-3 border-l-2 border-brand-orange/30 pl-3 text-muted-foreground">
-              {selected.skill.cv_evidence_spans.map((span, index) => <li key={index} className="whitespace-pre-wrap break-words">“{span}”</li>)}
-            </ul> : <p className="text-muted-foreground">Chưa tìm thấy trích dẫn tương ứng. Bạn có thể bổ sung dự án hoặc kinh nghiệm liên quan vào CV nếu có.</p>}
+          <div className="grid gap-4 rounded-xl border bg-muted/25 p-4 sm:grid-cols-2">
+            <DocumentEvidence title="Yêu cầu trong JD" quotes={distinctQuotes(jobRequirementQuotes(selected.skill))}
+              empty="Chưa có trích dẫn từ JD." />
+            <DocumentEvidence title="Căn cứ trong CV" quotes={distinctQuotes(selected.skill.cv_evidence_spans ?? [])}
+              empty="Chưa tìm thấy nội dung tương ứng trong CV." />
           </div>
+          {selected.skill.job_tasks?.map(task => <TaskEvidence key={task.task_id} task={task} />)}
         </div>}
       </DialogContent>
     </Dialog>}

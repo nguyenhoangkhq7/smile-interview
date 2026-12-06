@@ -1,14 +1,17 @@
 """Internal snapshots and public contracts for evidence interviewing V2."""
 from datetime import datetime
 from enum import Enum
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from skill_gap.domain.models import JobTask
+from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
+
+
+NonBlankText = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
 
 class GroundedRequirement(TypedDict):
@@ -19,6 +22,13 @@ class GroundedRequirement(TypedDict):
     has_task: bool
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
     jd_evidence_spans: list[str]
+    cv_evidence_spans: NotRequired[list[str]]
+    jd_skill_depth: NotRequired[int]
+    jd_skill_quotes: NotRequired[list[str]]
+    metric_reading: NotRequired[bool]
+    foundation_topic: NotRequired[str]
+    foundation_process: NotRequired[str]
+    source_outcomes: NotRequired[list[str]]
 
 
 class Mode(str, Enum):
@@ -121,10 +131,11 @@ class InterviewSkill(InterviewSkillContext):
     importance_weight: float = Field(default=0.0, ge=0.0, le=1.0)
     jd_evidence_spans: list[str] = Field(default_factory=list)
     job_tasks: list[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
 
 
 class CriterionDraft(BaseModel):
-    description: str = Field(min_length=3)
+    description: NonBlankText
     expected_evidence: str = Field(min_length=3)
     below_target: str = Field(min_length=3)
     at_target: str = Field(min_length=3)
@@ -150,7 +161,7 @@ class ObjectiveDraft(BaseModel):
     depth_rationale: str = ""
     depth_evidence_spans: list[str] = Field(default_factory=list)
     extension_depth: int | None = Field(default=None, ge=2, le=4)
-    criteria: list[CriterionDraft] = Field(min_length=1, max_length=5)
+    criteria: list[CriterionDraft] = Field(min_length=1)
     suitable_modes: list[SuitableMode] = Field(min_length=1)
     estimated_seconds: int = Field(default=120, ge=30, le=1800)
 
@@ -159,12 +170,48 @@ class BlueprintDraft(BaseModel):
     objectives: list[ObjectiveDraft] = Field(min_length=1, max_length=100)
 
 
+class TaskOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: NonBlankText = Field(max_length=360)
+    evidence: str = Field(min_length=3, max_length=600)
+    source: NonBlankText
+    modes: list[Mode] = Field(min_length=1)
+
+
+class TaskMinimum(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    requirement_id: str
+    depth: int = Field(ge=1, le=4)
+    depth_rationale: str = Field(min_length=3, max_length=360)
+    outcomes: list[TaskOutcome] = Field(min_length=1)
+
+
+class OutcomeAnchors(BaseModel):
+    below_target: str = Field(min_length=3)
+    above_target: str = Field(min_length=3)
+
+
+class TaskAnchors(BaseModel):
+    requirement_id: str
+    anchors: list[OutcomeAnchors] = Field(min_length=1)
+    extension_depth: int | None = Field(default=None, ge=2, le=4)
+
+
+class BlueprintReview(BaseModel):
+    rubric_corrections: dict[str, str] = Field(default_factory=dict)
+    minimum_corrections: dict[str, str] = Field(default_factory=dict)
+    mode_corrections: dict[str, dict[int, list[Mode]]] = Field(default_factory=dict)
+    depth_corrections: dict[str, int] = Field(default_factory=dict)
+
+
 class Objective(ObjectiveDraft):
     model_config = ConfigDict(extra="forbid")
     objective_id: str = ""
-    claim: str = Field(min_length=3)
+    claim: NonBlankText
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
-    criteria: list[Criterion] = Field(min_length=1, max_length=5)
+    criteria: list[Criterion] = Field(min_length=1)
     jd_evidence_spans: list[str] = Field(default_factory=list)
 
 
@@ -224,6 +271,18 @@ class RecordedEvidence(_EvidenceBase):
     is_extension: bool = False
 
 
+class EvidenceRequirement(BaseModel):
+    requirement_id: int
+    check: str
+
+
+class RequirementCheck(BaseModel):
+    requirement_id: int
+    status: Literal["PRESENT", "MISSING", "INCORRECT", "NOT_ASKED"]
+    response_excerpt: str = ""
+    response_line_range: tuple[int, int] | None = None
+
+
 class Judgment(BaseModel):
     observations: list[Observation]
     secondary_observations: list[Observation] = Field(default_factory=list)
@@ -231,6 +290,18 @@ class Judgment(BaseModel):
     explicit_inability: bool = False
     inability_excerpt: str = ""
     feedback_contains_hint: bool = False
+    missing_evidence_id: int | None = None
+    clarification_draft: str | None = None
+    requirement_checks: list[RequirementCheck] | None = None
+
+
+class ClarificationDraft(BaseModel):
+    evidence: str = Field(min_length=3, max_length=220)
+    question: str = Field(min_length=10, max_length=500)
+
+
+class PreparedClarification(ClarificationDraft):
+    evidence_id: int
 
 
 class StoredQuestion(BaseModel):
@@ -247,6 +318,7 @@ class Question(StoredQuestion):
 
     mode: Mode | None = None
     depth: int | None = Field(default=None, ge=1, le=4)
+    _rubric_checks: list[str] = PrivateAttr(default_factory=list)
 
 
 class CriterionProgress(BaseModel):
@@ -259,6 +331,7 @@ class CriterionProgress(BaseModel):
     unresolved_aspects: list[str] = Field(default_factory=list)
     stop_reason: str | None = None
     observed_cases: list[str] = Field(default_factory=list)
+    demonstrated_requirements: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ObjectiveState(BaseModel):
@@ -270,6 +343,7 @@ class ObjectiveState(BaseModel):
     assessment: Assessment = Assessment.NOT_ASSESSED
     stop_reason: str | None = None
     turns_spent: int = 0
+    first_pass_required: bool = False
     evidence_history: list[RecordedEvidence] = Field(default_factory=list)
     assisted_criteria: list[str] = Field(default_factory=list)
     hinted_criteria: list[str] = Field(default_factory=list)
@@ -279,12 +353,15 @@ class ObjectiveState(BaseModel):
     active_criterion_id: str | None = None
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
     probe_reason: str = "Initial evidence for an essential criterion"
+    cv_verification_points: list[str] = Field(default_factory=list)
 
 
 class VerificationSources(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cv: dict[str, str] = Field(default_factory=dict)
     jd: dict[str, str] = Field(default_factory=dict)
+    cv_document: str = ""
+    jd_document: str = ""
 
 
 class VerificationFocus(BaseModel):
@@ -292,6 +369,7 @@ class VerificationFocus(BaseModel):
     cv_excerpt: str
     detail_to_verify: str
     jd_excerpt: str | None = None
+    project: str | None = None
 
 
 class InterviewVerification(BaseModel):
@@ -344,6 +422,9 @@ class Turn(BaseModel):
     transcript: str | None = None
     coding_checks: CodingCheckResult | None = None
     judgment: Judgment | None = None
+    prepared_clarification: PreparedClarification | None = None
+    evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list)
+    clarification_requirement_id: int | None = Field(default=None, ge=1)
     introduction: str = ""
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
 
@@ -411,6 +492,7 @@ class StartRequest(BaseModel):
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     config: InterviewConfig = Field(default_factory=InterviewConfig)
     blueprint: Blueprint | None = None
+    blueprint_revision: int | None = Field(default=None, ge=0)
     opening: "InterviewOpening | None" = None
     prior_attempts: PriorAttemptContext | None = None
     recheck_target: RecheckTarget | None = None
@@ -428,6 +510,7 @@ class StartRequest(BaseModel):
 class BlueprintRequest(BaseModel):
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     opening: "InterviewOpening | None" = None
+    verification_sources: VerificationSources | None = None
 
 
 MAX_OPENING_SUMMARY_LENGTH = 2000
@@ -525,6 +608,21 @@ class RunCodeResponse(BaseModel):
     environment_notice: str = ""
 
 
+CandidateIntent = Literal["ANSWER", "CLARIFICATION", "OFF_TOPIC", "UNCERTAIN"]
+
+
+class CandidateIntentRequest(BaseModel):
+    session_id: str
+    question: NonBlankText
+    clarifications: list[TurnClarification] = Field(default_factory=list)
+    candidate_response: NonBlankText = Field(max_length=50000)
+    has_submitted_code: bool = False
+
+
+class CandidateIntentResult(BaseModel):
+    intent: CandidateIntent
+
+
 class ClarifyRequest(BaseModel):
     snapshot: Snapshot
     turn_id: str
@@ -533,10 +631,18 @@ class ClarifyRequest(BaseModel):
     candidate_question: str = Field(default="", max_length=1500)
 
 
+class AnswerPoint(BaseModel):
+    check: str
+    status: Literal["PRESENT", "MISSING", "INCORRECT", "NOT_ASKED"]
+    excerpt: str = ""
+
+
 class TurnReview(BaseModel):
     turn_id: str
     excerpt: str
     reason: str
+    answer_points: list[AnswerPoint] = Field(default_factory=list)
+    follow_up_status: Literal["ANSWERED", "NOT_ASKED"] | None = None
     gaps: list[str] = Field(default_factory=list)
     next_step: str
     reference_answer: str = ""
@@ -546,6 +652,7 @@ class TurnReview(BaseModel):
 
 class CriterionReport(BaseModel):
     transfer_verified: bool = False
+    follow_up_status: Literal["AWAITING_ANSWER", "NO_OPPORTUNITY"] | None = None
     essential: bool = True
     criterion_id: str
     description: str

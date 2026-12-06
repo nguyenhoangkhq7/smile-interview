@@ -31,10 +31,10 @@ def create_in_memory_pdf(text_content: str) -> bytes:
 
 
 @pytest.fixture
-def dual_input_client(fixed_matching_result):
+def dual_input_client(fixed_matching_result, runtime_headers):
     mock_llm = SimulatedLatencyMockLLM()
     app = create_app(llm_client=mock_llm)
-    return TestClient(app)
+    return TestClient(app, headers=runtime_headers)
 
 
 def test_json_analyze_pipeline(dual_input_client):
@@ -81,4 +81,4 @@ def test_multipart_pdf_upload_pipeline(dual_input_client):
     assert response.status_code == 200
     res_data = response.json()
     assert res_data["analysis_id"] == "test-multipart-pdf-1"
-    assert set(res_data["report"]) == {"matching_score", "degraded", "cv_skills", "eligibility"}
+    assert set(res_data["report"]) == {"matching_score", "degraded", "cv_skills", "eligibility", "scoring"}

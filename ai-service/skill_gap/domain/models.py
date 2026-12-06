@@ -1,9 +1,11 @@
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 from typing import List, Optional, Literal
+from uuid import NAMESPACE_URL, uuid5
 from matching_cv.app.eligibility.models import EligibilityReport
 from .enums import SkillType, SemanticAlignment, SeniorityLevel, RichnessLabel
 
 UNASSIGNED_JOB_ID = "UNASSIGNED"
+MAX_PARTIAL_TRANSFER = 0.99
 
 # --- Module 1 Inputs (SBERT + GNN Contracts) ---
 
@@ -11,14 +13,14 @@ class ExtractedCVSkill(BaseModel):
     skill_id: str
     skill_name: Optional[str] = None
     type: SkillType
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
 
 class ExtractedJDSkill(BaseModel):
     skill_id: str
     skill_name: Optional[str] = None
     type: SkillType
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
 
 class MatchResult(BaseModel):
@@ -26,6 +28,18 @@ class MatchResult(BaseModel):
     w_j: float = Field(ge=0.0, le=1.0, description="Trọng số tầm quan trọng của kỹ năng trong JD (từ Module 1 JSI)")
     matched_cv_skill_id: str
     soft_match: float = Field(ge=0.0, le=1.0, description="Độ tương đồng ngữ nghĩa định hướng (từ Module 1 SBERT + DAG)")
+    verified_equivalent: bool | None = Field(
+        default=None, description="Module 1 đã xác minh hai kỹ năng tương đương"
+    )
+
+    @property
+    def has_verified_equivalence(self) -> bool:
+        if self.matched_cv_skill_id in ("", "none"):
+            return False
+        if self.verified_equivalent is not None:
+            return self.verified_equivalent
+        # Older payloads supplied canonical IDs but no verification field.
+        return self.matched_cv_skill_id == self.jd_skill_id and self.soft_match > 0.0
 
 # --- Step A Models (Resume Segmenter) ---
 
@@ -62,13 +76,50 @@ class SegmenterOutput(BaseModel):
 
 # --- Step B Models (JD Requirement Parser) ---
 
+JDTaskCoverage = Literal["VERIFIED", "INCOMPLETE"]
+JD_DUTIES_SKILL_ID = "jd-source-duties"
+JD_DUTIES_SKILL_NAME = "Nhiệm vụ theo mô tả công việc"
+
+
+class TaskCvFinding(BaseModel):
+    kind: Literal["DEMONSTRATED", "LIMITATION"]
+    statement: str = Field(min_length=1)
+    cv_quote: str = Field(min_length=1)
+
+
+class TaskEvidenceReview(BaseModel):
+    status: Literal["SUPPORTED", "PARTIAL", "NEEDS_VERIFICATION", "UNAVAILABLE"]
+    evidence: list[TaskCvFinding] = Field(default_factory=list)
+    needs_verification: list[str] = Field(default_factory=list)
+
+
 class JobTask(BaseModel):
     task_id: str = ""
-    description: str
     evidence_spans: List[str] = Field(default_factory=list)
     required_level: float = Field(ge=1.0, le=5.0)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
+    source_outcomes: List[str] = Field(default_factory=list)
+    source_start: int | None = Field(default=None, ge=0)
+    cv_review: TaskEvidenceReview | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_task(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if not self.source_outcomes:
+            data.pop("source_outcomes", None)
+        if self.source_start is None:
+            data.pop("source_start", None)
+        if self.cv_review is None:
+            data.pop("cv_review", None)
+        return data
+
+    @property
+    def evidence_text(self) -> str:
+        return " ".join(span.strip() for span in self.evidence_spans if span.strip())
+
+    def evidence_id(self, skill_id: str) -> str:
+        return str(uuid5(NAMESPACE_URL, f"{skill_id}:{sorted(set(self.evidence_spans))}"))
 
 
 class JDRequirement(BaseModel):
@@ -76,6 +127,7 @@ class JDRequirement(BaseModel):
     required_level: float = Field(ge=1.0, le=5.0, description="Độ sâu năng lực yêu cầu P_JD trên thang chuẩn hóa 1.0 - 5.0")
     reasoning: str
     tasks: List[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
 
 class JDParserOutput(BaseModel):
     requirements: List[JDRequirement]
@@ -124,6 +176,7 @@ class SkillGapSummary(BaseModel):
     context_job: Optional[str] = Field(default=None, description="Tóm tắt công việc, chức danh và mốc thời gian")
     importance_weight: float = Field(default=0.0, ge=0.0, le=1.0)
     job_tasks: List[JobTask] = Field(default_factory=list)
+    jd_task_coverage: JDTaskCoverage | None = None
     jd_evidence_spans: List[str] = Field(default_factory=list, description="Trích dẫn JD khi chưa có nhiệm vụ cụ thể")
 
     @model_serializer(mode="wrap")
@@ -131,6 +184,8 @@ class SkillGapSummary(BaseModel):
         data = handler(self)
         if self.job_tasks or not self.jd_evidence_spans:
             data.pop("jd_evidence_spans", None)
+        if self.jd_task_coverage is None:
+            data.pop("jd_task_coverage", None)
         return data
 
 
@@ -144,7 +199,30 @@ class SkillGapResult(SkillGapSummary):
     flags: List[str] = Field(default_factory=list)
 
 
+class ScoreFactors(BaseModel):
+    estimated: float
+    similarity: float | None
+    transfer: float
+    gap: float
+    coverage: float
+
+
+class MatchingScoreEvidence(BaseModel):
+    method: str
+    weight_total: float
+    weighted_coverage: float
+    skills: dict[str, ScoreFactors]
+
+
+class SourceCheck(BaseModel):
+    topic: str
+    jd_quote: str
+    cv_quote: str | None = None
+    status: Literal["CV_EVIDENCE", "TRANSFERABLE", "NEEDS_VERIFICATION"]
+
+
 class SkillGapReportSummary(BaseModel):
+    source_checks: list[SourceCheck] = Field(default_factory=list)
     eligibility: EligibilityReport | None = None
 
     cv_skills: List[ExtractedCVSkill] = Field(default_factory=list)
@@ -155,10 +233,15 @@ class SkillGapReportSummary(BaseModel):
         description="Module 1 semantic & dependency GNN CV-JD match score (S_semantic) on a 0-1 scale",
     )
     degraded: bool = False
+    scoring: MatchingScoreEvidence | None = None
 
     @model_serializer(mode="wrap")
     def serialize_report(self, handler: SerializerFunctionWrapHandler):
         data = handler(self)
+        if not self.source_checks:
+            data.pop("source_checks", None)
         if self.eligibility is None:
             data.pop("eligibility", None)
+        if self.scoring is None:
+            data.pop("scoring", None)
         return data

@@ -41,12 +41,12 @@ sudo sysctl --system
 
    [Chứng chỉ RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) · [TLS với RDS PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 
-5. Lấy checkpoint `semantic-importance-dependency-gnn-v4` do team huấn luyện, đặt file `paper_aligned_hybrid_gnn_v4_semantic_importance.pt` vào `ai-service/matching_cv/data/checkpoints/paper_aligned_gnn/` và cấp quyền đọc cho container. Nếu dùng thư mục khác, đặt `GNN_CHECKPOINT_DIR` trong `.env` gốc thành đường dẫn tuyệt đối và thay `checkpoint_dir` bên dưới bằng đường dẫn đó. Kiểm tra file bằng [checksum của checkpoint](gnn-v4.sha256) từ thư mục gốc repository.
+5. Lấy checkpoint `dependency-metric-gnn-v5` do team huấn luyện, đặt file `paper_aligned_hybrid_gnn_v5_dep_metric.pt` vào `ai-service/matching_cv/data/checkpoints/paper_aligned_gnn/` và cấp quyền đọc cho container. Nếu dùng thư mục khác, đặt `GNN_CHECKPOINT_DIR` trong `.env` gốc thành đường dẫn tuyệt đối và thay `checkpoint_dir` bên dưới bằng đường dẫn đó. Kiểm tra file bằng [checksum của checkpoint](gnn-v5.sha256) từ thư mục gốc repository.
 
    ```bash
    repo_dir="$PWD"
    checkpoint_dir="$repo_dir/ai-service/matching_cv/data/checkpoints/paper_aligned_gnn"
-   (cd "$checkpoint_dir" && sha256sum --check "$repo_dir/deploy/gnn-v4.sha256")
+   (cd "$checkpoint_dir" && sha256sum --check "$repo_dir/deploy/gnn-v5.sha256")
    ```
 
    Compose mount thư mục ở chế độ chỉ đọc. AI kiểm tra và nạp trọng số lúc khởi động. Với staging chỉ dùng chế độ chẩn đoán, tạo thư mục mount và đặt `GNN_REQUIRE_CHECKPOINT=false` trong `.env` gốc.

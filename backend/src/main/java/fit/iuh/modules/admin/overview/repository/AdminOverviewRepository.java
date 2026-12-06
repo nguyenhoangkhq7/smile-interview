@@ -54,11 +54,9 @@ public class AdminOverviewRepository {
 
     private MapSqlParameterSource parameters(Window window, ZoneId zone) {
         return new MapSqlParameterSource()
-                .addValue("previous", window.previousStart().atStartOfDay())
-                .addValue("start", window.start().atStartOfDay())
-                .addValue("end", window.end().atStartOfDay())
-                .addValue("jobStart", window.start().atStartOfDay(zone).toOffsetDateTime())
-                .addValue("jobEnd", window.end().atStartOfDay(zone).toOffsetDateTime())
+                .addValue("previous", window.previousStart().atStartOfDay(zone).toOffsetDateTime())
+                .addValue("start", window.start().atStartOfDay(zone).toOffsetDateTime())
+                .addValue("end", window.end().atStartOfDay(zone).toOffsetDateTime())
                 .addValue("zone", zone.getId());
     }
 

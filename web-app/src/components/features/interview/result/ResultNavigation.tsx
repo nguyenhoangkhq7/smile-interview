@@ -1,26 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { ChartNoAxesCombined, ClipboardList, Crosshair, ListChecks, NotebookPen, Printer } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import styles from './interview-result.module.css';
 
-const sections = [
-  { id: 'overview', label: 'Tổng quan', Icon: ChartNoAxesCombined },
-  { id: 'skills', label: 'Kỹ năng', Icon: Crosshair },
-  { id: 'questions', label: 'Câu hỏi', Icon: ClipboardList },
-  { id: 'study', label: 'Ôn tập', Icon: ListChecks },
+const reportSections = [
+  { id: 'overview', label: 'Tổng quan' },
+  { id: 'skills', label: 'Kỹ năng' },
+  { id: 'questions', label: 'Câu hỏi' },
+  { id: 'study', label: 'Ôn tập' },
 ] as const;
 
-const control = 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 xl:px-3';
-
-export function ResultNavigation({ studyHref, hasNavbar = false }: { studyHref: string; hasNavbar?: boolean }) {
+export function ResultNavigation({ showSkills, hasNavbar }: { showSkills: boolean; hasNavbar: boolean }) {
   const nav = useRef<HTMLElement>(null);
-  const [active, setActive] = useState<(typeof sections)[number]['id']>('overview');
-  const [stickyTop, setStickyTop] = useState(hasNavbar ? 69 : 0);
+  const [active, setActive] = useState<(typeof reportSections)[number]['id']>('overview');
+  const [stickyTop, setStickyTop] = useState(0);
+  const sections = useMemo(() => reportSections.filter(section => showSkills || section.id !== 'skills'), [showSkills]);
 
   useEffect(() => {
-    const navbar = document.querySelector<HTMLElement>('[data-site-navbar]');
+    const navbar = hasNavbar ? document.querySelector<HTMLElement>('[data-site-navbar]') : null;
 
     const syncStickyOffsets = () => {
       const top = navbar ? Math.ceil(navbar.getBoundingClientRect().height) : 0;
@@ -30,7 +28,7 @@ export function ResultNavigation({ studyHref, hasNavbar = false }: { studyHref: 
     };
 
     const update = () => {
-      const threshold = Math.max(48, (nav.current?.getBoundingClientRect().bottom ?? 0) + 12);
+      const threshold = Math.max(48, (nav.current?.getBoundingClientRect().bottom ?? 0) + 20);
       const current = sections.findLast(({ id }) => {
         const section = document.getElementById(id);
         return section && section.getBoundingClientRect().top <= threshold;
@@ -58,34 +56,22 @@ export function ResultNavigation({ studyHref, hasNavbar = false }: { studyHref: 
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', onLayoutChange);
     };
-  }, []);
+  }, [hasNavbar, sections]);
 
   return (
     <nav
       ref={nav}
       aria-label="Các phần của báo cáo"
       style={{ top: stickyTop }}
-      className="sticky z-20 border-b border-slate-200 dark:border-border bg-[#f9f8f6]/95 dark:bg-background/95 backdrop-blur print:hidden"
+      className="sticky z-20 border-y bg-card/95 backdrop-blur print:hidden"
     >
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-0.5">
-          {sections.map(({ id, label, Icon }) => (
-            <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} onClick={() => setActive(id)}
-              className={cn(control, active === id ? 'bg-[#e4edf8] dark:bg-secondary text-slate-900 dark:text-foreground' : 'text-[#63504a] dark:text-muted-foreground hover:bg-[#eee9e5] dark:hover:bg-muted')}>
-              <Icon size={14} aria-hidden="true" className={active === id ? 'text-[#b02700] dark:text-orange-300' : undefined} />
-              {label}
-            </a>
-          ))}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <button type="button" onClick={() => window.print()} title="In kết quả"
-            className={cn(control, 'cursor-pointer bg-[#e4edf8] dark:bg-secondary text-slate-800 dark:text-foreground hover:bg-[#d7e4f4] dark:hover:bg-secondary')}>
-            <Printer size={14} aria-hidden="true" /> <span className="sr-only sm:not-sr-only">In</span>
-          </button>
-          <Link href={studyHref} title="Lập kế hoạch" className={cn(control, 'bg-[#b02700] text-white hover:bg-[#8c2100] dark:bg-primary dark:text-primary-foreground dark:hover:bg-brand-orange-hover')}>
-            <NotebookPen size={14} aria-hidden="true" /> <span className="sr-only sm:not-sr-only">Kế hoạch ôn tập</span>
-          </Link>
-        </div>
+      <div className={cn(styles.container, 'flex items-center gap-3 overflow-x-auto sm:gap-6')}>
+        {sections.map(({ id, label }) => (
+          <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} onClick={() => setActive(id)}
+            className={cn(styles.sectionLink, 'inline-flex shrink-0 items-center px-0.5 py-2 text-sm font-semibold whitespace-nowrap sm:py-3')}>
+            {label}
+          </a>
+        ))}
       </div>
     </nav>
   );

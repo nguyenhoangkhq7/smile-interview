@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
 public class AdminStorageService {
     private static final Duration MINIMUM_AGE = Duration.ofHours(24);
     private static final Path LOCAL_AVATARS = Path.of("uploads", "avatars");
+    private static final Path LOCAL_RESUMES = Path.of("uploads", "resumes");
+    private static final Path LOCAL_JDS = Path.of("uploads", "jds");
 
     private final AdminStorageRepository storage;
     private final AdminS3Inventory s3;
@@ -44,14 +46,17 @@ public class AdminStorageService {
         Instant now = Instant.now();
         List<Segment> segments = new ArrayList<>();
         segments.add(new Segment("postgres", storage.databaseBytes()));
-        boolean localMeasured = measureAvatars(segments);
+        boolean avatarsMeasured = addLocalSegment(segments, "avatars", LOCAL_AVATARS, 1);
+        boolean localCvMeasured = addLocalSegment(segments, "server-cv", LOCAL_RESUMES, 4);
+        boolean localJdMeasured = addLocalSegment(segments, "server-jd", LOCAL_JDS, 4);
         Inventory inventory = inventory(now.minus(MINIMUM_AGE));
         if (inventory != null) {
-            segments.add(new Segment("cv", inventory.cvBytes()));
-            segments.add(new Segment("jd", inventory.jdBytes()));
+            segments.add(new Segment("s3-cv", inventory.cvBytes()));
+            segments.add(new Segment("s3-jd", inventory.jdBytes()));
         }
         return new Overview(List.copyOf(segments), segments.stream().mapToLong(Segment::bytes).sum(),
-                quotaBytes > 0 ? quotaBytes : null, inventory != null, localMeasured && inventory != null,
+                quotaBytes > 0 ? quotaBytes : null, inventory != null,
+                avatarsMeasured && localCvMeasured && localJdMeasured && inventory != null,
                 inventory == null ? null : inventory.orphans(), AdminStorageDtos.CLEANUP_BATCH_SIZE, now);
     }
 
@@ -62,7 +67,7 @@ public class AdminStorageService {
             List<UUID> orphanIds = new ArrayList<>();
             long[] orphanBytes = {0};
             long cvBytes = objects.mapToLong(object -> measureCv(object, candidates, orphanIds, orphanBytes)).sum();
-            long jdBytes = jobDescriptions.mapToLong(S3Object::size).sum();
+            long jdBytes = jobDescriptions.mapToLong(object -> Objects.requireNonNullElse(object.size(), 0L)).sum();
             return new Inventory(cvBytes, jdBytes, new Orphans(List.copyOf(orphanIds), orphanBytes[0], (int) MINIMUM_AGE.toHours()));
         } catch (SdkException ex) {
             log.warn("Could not measure S3 storage ({})", ex.getClass().getSimpleName());
@@ -80,18 +85,23 @@ public class AdminStorageService {
         return size;
     }
 
-    private static boolean measureAvatars(List<Segment> segments) {
-        if (Files.notExists(LOCAL_AVATARS, LinkOption.NOFOLLOW_LINKS)) {
-            segments.add(new Segment("avatars", 0));
-            return true;
+    private static boolean addLocalSegment(List<Segment> segments, String code, Path directory, int maxDepth) {
+        long bytes = measureDirectory(directory, maxDepth);
+        if (bytes < 0) return false;
+        segments.add(new Segment(code, bytes));
+        return true;
+    }
+
+    private static long measureDirectory(Path directory, int maxDepth) {
+        if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return 0L;
         }
-        try (var files = Files.find(LOCAL_AVATARS, 1, (path, attributes) -> attributes.isRegularFile())) {
-            long bytes = files.mapToLong(AdminStorageService::fileBytes).sum();
-            segments.add(new Segment("avatars", bytes));
-            return true;
+        try (var files = Files.find(directory, maxDepth,
+                (path, attributes) -> attributes.isRegularFile() && !attributes.isSymbolicLink())) {
+            return files.mapToLong(AdminStorageService::fileBytes).sum();
         } catch (IOException | UncheckedIOException ex) {
-            log.warn("Could not measure local avatar storage ({})", ex.getClass().getSimpleName());
-            return false;
+            log.warn("Could not measure local storage {} ({})", directory, ex.getClass().getSimpleName());
+            return -1L;
         }
     }
 
@@ -117,7 +127,10 @@ public class AdminStorageService {
         if (candidate.isEmpty()) return CleanupStatus.SKIPPED;
         try {
             var status = s3.delete(candidate.get());
-            if (status == AdminS3Inventory.DeleteStatus.CHANGED) return CleanupStatus.SKIPPED;
+            if (status == AdminS3Inventory.DeleteStatus.CHANGED) {
+                storage.unretire(id);
+                return CleanupStatus.SKIPPED;
+            }
             storage.acknowledgeDeletion(id);
             return status == AdminS3Inventory.DeleteStatus.DELETED ? CleanupStatus.DELETED : CleanupStatus.SKIPPED;
         } catch (SdkException ex) {

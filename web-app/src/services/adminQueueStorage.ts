@@ -22,9 +22,12 @@ export const adminQueueStorage = {
   async detail(id: string, signal: AbortSignal) {
     return (await axiosClient.get<QueueJobDetail>(jobs + '/' + id, { baseURL, signal })).data;
   },
-  async act(job: SkillGapJobItem, action: 'release' | 'prioritize') {
+  async act(job: SkillGapJobItem, action: 'release' | 'prioritize' | 'retry') {
     const payload = action === 'release' ? { claimToken: job.claimToken } : undefined;
     await axiosClient.post(jobs + '/' + job.id + '/' + action, payload, { baseURL });
+  },
+  async retryFailed() {
+    return (await axiosClient.post<{ retriedCount: number }>(jobs + '/retry-failed', undefined, { baseURL })).data;
   },
   async storage(signal: AbortSignal) {
     return (await axiosClient.get<StorageOverviewData>(storage, { baseURL, signal })).data;

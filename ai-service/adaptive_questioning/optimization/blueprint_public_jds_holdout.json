@@ -1,0 +1,250 @@
+[
+  {
+    "id": "temus-qa",
+    "split": "holdout",
+    "company": "Temus",
+    "role": "Quality Assurance/Tester Intern",
+    "source": "https://job-boards.greenhouse.io/temus/jobs/5459424008",
+    "requirements": [
+      {
+        "id": "regression-uat",
+        "skill": "Kiểm thử hồi quy và kiểm thử chấp nhận người dùng",
+        "task": "Hỗ trợ thực hiện kiểm thử hồi quy và kiểm thử chấp nhận người dùng cho dự án khách hàng.",
+        "depths": [2],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Đo khả năng kiểm tra hành vi cũ sau một thay đổi và khả năng kiểm tra tính năng theo nhu cầu hoặc tiêu chí chấp nhận của người dùng. Cả hai phạm vi có thể được đo riêng. Không mặc định thực tập sinh duyệt phát hành, sửa lỗi hoặc viết mã kiểm thử."
+      },
+      {
+        "id": "test-objectives",
+        "skill": "Xác định mục tiêu kiểm thử",
+        "task": "Cùng nhóm dự án xác định mục tiêu kiểm thử phù hợp với phần triển khai cho khách hàng.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Đề xuất mục tiêu kiểm thử có thể kiểm chứng từ phạm vi triển khai đã cho. Chấp nhận nhiều mục tiêu hợp lý. Chọn mục tiêu không đồng nghĩa với lập kế hoạch kiểm thử đầy đủ hoặc phải điều phối một cuộc họp."
+      },
+      {
+        "id": "project-documentation",
+        "skill": "Tài liệu dự án",
+        "task": "Hỗ trợ ghi lại yêu cầu, phạm vi, rủi ro và vấn đề của dự án.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Từ dữ kiện có sẵn, ghi lại đúng yêu cầu, ranh giới phạm vi, rủi ro và vấn đề đã phát sinh. Chấp nhận hình thức tài liệu phù hợp, không bắt công cụ hay quy trình quản trị rủi ro cụ thể."
+      },
+      {
+        "id": "follow-up",
+        "skill": "Trao đổi và theo dõi công việc với các bên liên quan",
+        "task": "Hỗ trợ trao đổi giữa nhóm và các bên liên quan bằng việc ghi chép cuộc họp và theo dõi việc cần làm sau họp.",
+        "depths": [2, 3],
+        "modes": ["BEHAVIORAL", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Ghi lại nội dung thiết yếu của cuộc họp và cho thấy cách theo dõi việc đã thống nhất. Cho phép tình huống mô phỏng có dữ kiện. Không đòi quyền quyết định của nhà tài trợ hoặc kinh nghiệm dự án thương mại."
+      }
+    ]
+  },
+  {
+    "id": "figma-data",
+    "split": "holdout",
+    "company": "Figma",
+    "role": "Data Engineer Intern (2027)",
+    "source": "https://job-boards.greenhouse.io/figma/jobs/6178851004",
+    "requirements": [
+      {
+        "id": "etl-job",
+        "skill": "Tích hợp dữ liệu bằng ETL",
+        "task": "Phát triển tác vụ ETL để tích hợp dữ liệu sản phẩm hoặc dữ liệu kinh doanh vào kho dữ liệu.",
+        "depths": [2, 3],
+        "modes": ["CODING", "TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Thể hiện cách đưa dữ liệu từ một nguồn vào đích theo luồng ETL phù hợp với tình huống và kiểm tra được đầu ra. Gọi tên các bước riêng lẻ chưa chứng minh được việc xây dựng tác vụ. Chấp nhận một loại dữ liệu và công cụ triển khai tương đương."
+      },
+      {
+        "id": "pipeline-tests",
+        "skill": "Kiểm thử luồng dữ liệu",
+        "task": "Kiểm thử các luồng đưa dữ liệu sản phẩm hoặc dữ liệu kinh doanh vào kho dữ liệu.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN", "CODING"],
+        "outcomes": "Đề xuất hoặc thực hiện phép kiểm trên dữ liệu đầu vào hoặc đầu ra với kết quả mong đợi có thể xác minh. JD để mở dữ liệu mẫu, công cụ và việc dùng kiểm thử thủ công hay tự động."
+      },
+      {
+        "id": "pipeline-efficiency",
+        "skill": "Hiệu năng và khả năng mở rộng của luồng dữ liệu",
+        "task": "Tối ưu luồng dữ liệu về hiệu năng và khả năng mở rộng khi hệ thống phát triển.",
+        "depths": [3, 4],
+        "modes": ["DEBUGGING", "DESIGN", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Đề xuất hoặc giải thích cải tiến có căn cứ về hiệu năng và cách giải pháp hoạt động khi tải hoặc khối lượng tăng. Chấp nhận nhiều kỹ thuật và cách dùng dữ kiện. Không bắt dịch vụ, bộ xử lý phân tán hay ngưỡng tốc độ cụ thể."
+      },
+      {
+        "id": "data-needs",
+        "skill": "Hiểu nhu cầu dữ liệu của nhóm khác",
+        "task": "Phối hợp với các nhóm chức năng khác để hiểu nhu cầu dữ liệu và cung cấp giải pháp phù hợp.",
+        "depths": [2, 3],
+        "modes": ["BEHAVIORAL", "DESIGN", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Thể hiện hành động làm rõ nhu cầu và cách nối nhu cầu đã hiểu với một giải pháp dữ liệu. Cho phép tình huống được cung cấp. Giải pháp cần phù hợp với vấn đề, không mặc định dashboard, SQL hay nguồn dữ liệu cụ thể."
+      }
+    ]
+  },
+  {
+    "id": "verkada-frontend",
+    "split": "holdout",
+    "company": "Verkada",
+    "role": "Frontend Software Engineering Intern 2027",
+    "source": "https://job-boards.greenhouse.io/verkada/jobs/5210942007",
+    "requirements": [
+      {
+        "id": "react-web",
+        "skill": "Phát triển giao diện React",
+        "task": "Viết mã cho tính năng giao diện trên nền tảng web Command bằng React.",
+        "depths": [2, 3],
+        "modes": ["CODING"],
+        "outcomes": "Mã React hiện thực hành vi của tính năng trong bài tập. Chấp nhận nhiều cách quản lý trạng thái và tổ chức giao diện. Không đòi ứng viên biết mã nguồn Command, tích hợp thiết bị hay làm cả phần mobile."
+      },
+      {
+        "id": "reusable-ui",
+        "skill": "Thành phần giao diện tái sử dụng",
+        "task": "Viết mã thành phần giao diện web có thể tái sử dụng.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN"],
+        "outcomes": "Thể hiện một thành phần có thể dùng lại cho ngữ cảnh phù hợp và vẫn đáp ứng hành vi cần có. Chấp nhận nhiều cách truyền cấu hình, tổ hợp hoặc thiết kế API thành phần, không khóa vào một thư viện giao diện."
+      },
+      {
+        "id": "language-concepts",
+        "skill": "Ngữ cảnh, prototype hoặc lớp và closure",
+        "task": "Nắm vững ngữ cảnh, prototype hoặc lớp và closure trong JavaScript hoặc TypeScript.",
+        "depths": [1, 2],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Đo sự hiểu đúng về ngữ cảnh, prototype hoặc lớp, và closure bằng lời giải thích hoặc một ví dụ nhỏ. Chấp nhận JavaScript hoặc TypeScript và chấp nhận cách diễn đạt tương đương cho chủ đề prototype hay lớp."
+      },
+      {
+        "id": "product-collaboration",
+        "skill": "Phối hợp phát triển tính năng",
+        "task": "Phối hợp với các nhóm sản phẩm, thiết kế và kỹ thuật khi xây dựng tính năng cho người dùng.",
+        "depths": [2, 3],
+        "modes": ["BEHAVIORAL"],
+        "outcomes": "Mô tả hành động cụ thể để làm việc cùng các nhóm liên quan nhằm xây dựng tính năng. Cho phép một tình huống được cung cấp hoặc ví dụ tương đương. Không bắt quyền phê duyệt thiết kế hoặc phải có kinh nghiệm với Command."
+      }
+    ]
+  },
+  {
+    "id": "enfos-software",
+    "split": "holdout",
+    "company": "ENFOS",
+    "role": "Software Engineer Intern (Summer 2027)",
+    "source": "https://job-boards.greenhouse.io/enfos/jobs/4469165009",
+    "requirements": [
+      {
+        "id": "spring-rest",
+        "skill": "REST API với Java và Spring Boot",
+        "task": "Viết mã REST API bằng Java và Spring Boot cho nền tảng ứng dụng.",
+        "depths": [2, 3],
+        "modes": ["CODING"],
+        "outcomes": "Mã Java và Spring Boot thực hiện hành vi API quy định trong tình huống. Không bắt một annotation, mẫu kiến trúc, phiên bản thư viện hoặc bảng dữ liệu cụ thể ngoài điều kiện của bài."
+      },
+      {
+        "id": "backend-integration",
+        "skill": "Tích hợp dịch vụ backend",
+        "task": "Viết mã tích hợp dịch vụ backend bằng Java và Spring Boot.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN"],
+        "outcomes": "Thể hiện cách phần tích hợp trao đổi dữ liệu hoặc gọi dịch vụ đúng với hợp đồng được cung cấp. Các cách triển khai hợp lệ được chấp nhận. Không mặc định đó là API của bên thứ ba hay bắt một thư viện tích hợp."
+      },
+      {
+        "id": "code-review",
+        "skill": "Code review",
+        "task": "Tham gia code review cùng nhóm kỹ thuật trong quá trình phát triển phần mềm.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DEBUGGING", "BEHAVIORAL"],
+        "outcomes": "Thể hiện đóng góp code review có căn cứ, chẳng hạn đưa ra một nhận xét có thể hành động dựa trên đoạn mã hoặc tình huống. Không đòi sửa mã, bắt buộc tìm lỗi bảo mật hoặc đảm nhiệm vai trò phê duyệt."
+      },
+      {
+        "id": "relational-tools",
+        "skill": "SQL và PostgreSQL",
+        "task": "Có kinh nghiệm làm việc với SQL và PostgreSQL.",
+        "kind": "OPTIONAL",
+        "depths": [1, 2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "CODING", "DEBUGGING"],
+        "outcomes": "Một giải thích có căn cứ hoặc bài nhỏ thể hiện khả năng sử dụng SQL với PostgreSQL. Giữ tính tùy chọn và không mặc định ứng viên phải vận hành database ở quy mô sản xuất, dùng tính năng nâng cao hoặc quản trị hệ thống."
+      }
+    ]
+  },
+  {
+    "id": "dkb-android",
+    "split": "holdout",
+    "company": "DKB Code Factory",
+    "role": "Junior Android Developer",
+    "source": "https://job-boards.greenhouse.io/dkbcodefactory/jobs/8035544003",
+    "requirements": [
+      {
+        "id": "compose-feature",
+        "skill": "Tính năng Android với Kotlin và Jetpack Compose",
+        "task": "Viết mã tính năng Android bằng Kotlin và Jetpack Compose, chú trọng tính dễ dùng, hiệu năng và độ tin cậy.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN"],
+        "outcomes": "Hiện thực hành vi Android với hai công nghệ đã nêu, xét các điều kiện dễ dùng, hiệu năng và độ tin cậy của bài. Có thể xét từng hành vi hoặc ràng buộc riêng. Không mặc định một API Compose hoặc ngưỡng đo ngoài dữ kiện."
+      },
+      {
+        "id": "modular-architecture",
+        "skill": "Kiến trúc Android theo mô-đun",
+        "task": "Góp phần triển khai và cải thiện kiến trúc Android theo mô-đun có sử dụng MVVM, Kotlin Coroutines và các thành phần kiến trúc Android.",
+        "depths": [3, 4],
+        "modes": ["DESIGN", "CODING", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Đánh giá một đóng góp vừa sức về phân tách mô-đun, trách nhiệm MVVM, xử lý bất đồng bộ và cách dùng thành phần nền tảng trong phạm vi đề. Chấp nhận cách tổ chức hợp lý và tránh bắt thẩm quyền thiết kế toàn bộ ứng dụng."
+      },
+      {
+        "id": "backend-api",
+        "skill": "Tích hợp API backend từ Android",
+        "task": "Tích hợp API backend vào luồng sử dụng của ứng dụng Android.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Thể hiện luồng tích hợp Android gọi API và sử dụng kết quả theo tình huống. Chấp nhận nhiều thư viện và phương án xử lý trạng thái. Tỉ lệ phát hành MVP của cả nhóm không phải tiêu chí cá nhân."
+      },
+      {
+        "id": "android-test-tools",
+        "skill": "Công cụ kiểm thử tự động Android",
+        "task": "Có kinh nghiệm với các framework kiểm thử tự động như JUnit hoặc Espresso.",
+        "kind": "OPTIONAL",
+        "depths": [1, 2],
+        "modes": ["TECHNICAL_EXPLANATION", "CODING"],
+        "outcomes": "Cho thấy biết công dụng hoặc cách áp dụng một công cụ phù hợp cho kiểm thử Android. JUnit và Espresso là ví dụ. Chấp nhận công cụ tương đương, không đòi đã làm cả kiểm thử đơn vị và kiểm thử giao diện nếu chỉ chọn một phạm vi."
+      }
+    ]
+  },
+  {
+    "id": "heartflow-platform",
+    "split": "holdout",
+    "company": "Heartflow",
+    "role": "Platform Engineering Intern (Summer 2027)",
+    "source": "https://job-boards.greenhouse.io/heartflowinc/jobs/6263395004",
+    "requirements": [
+      {
+        "id": "infrastructure-config",
+        "skill": "Infrastructure as Code",
+        "task": "Viết, review và triển khai cấu hình hạ tầng theo IaC để tạo môi trường có thể lặp lại và mở rộng.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN", "CODING"],
+        "outcomes": "Thể hiện cách viết, kiểm tra và áp dụng cấu hình cho một môi trường có thể tạo lại và mở rộng theo nhu cầu. Cho phép mô phỏng hoặc cấu hình minh họa. Không bắt Terraform, AWS hay triển khai lên hệ thống thật."
+      },
+      {
+        "id": "delivery-pipeline",
+        "skill": "Thiết kế và vận hành CI/CD",
+        "task": "Thiết kế, tối ưu và duy trì pipeline CI/CD để cải thiện quy trình phát hành phần mềm.",
+        "depths": [3, 4],
+        "modes": ["DESIGN", "DEBUGGING", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Có phương án tổ chức pipeline phục vụ quy trình, cải tiến hiệu quả và cách duy trì hoạt động dựa trên tình huống. Cho phép kỹ thuật và nhà cung cấp tương đương. Không tự thêm cổng duyệt, ngưỡng hoặc công cụ bắt buộc."
+      },
+      {
+        "id": "container-orchestration",
+        "skill": "Điều phối microservice",
+        "task": "Triển khai và quản lý microservice bằng công nghệ điều phối container.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Thể hiện cách đưa một dịch vụ vào môi trường lẫn cách quản lý trạng thái hoặc vòng đời của dịch vụ trong phạm vi hợp lý. Chấp nhận nhiều công cụ điều phối. Không bắt ứng viên viết ứng dụng, lệnh CLI hoặc vận hành cluster thật."
+      },
+      {
+        "id": "developer-tooling",
+        "skill": "Cải tiến công cụ phát triển",
+        "task": "Xác định điểm nghẽn trong công cụ phát triển nội bộ và đề xuất cải tiến để nâng năng suất kỹ thuật.",
+        "depths": [3],
+        "modes": ["DEBUGGING", "DESIGN", "TECHNICAL_EXPLANATION"],
+        "outcomes": "Xác định được điểm nghẽn dựa trên dữ kiện và đề xuất hướng cải tiến phù hợp. Hai đầu ra có thể quan sát riêng. Chấp nhận các cải tiến khác nhau và không đòi triển khai đầy đủ hay một chỉ số đo duy nhất."
+      }
+    ]
+  }
+]

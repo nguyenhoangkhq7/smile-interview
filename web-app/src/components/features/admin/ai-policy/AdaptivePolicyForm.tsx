@@ -50,10 +50,10 @@ export default function AdaptivePolicyForm({
     >
       {models}
       <div>
-        <h2 className="text-lg font-semibold text-[#141b2c] dark:text-foreground">
+        <h2 className="text-lg font-semibold text-text-primary">
           Cấu hình chính sách phỏng vấn thích ứng
         </h2>
-        <p className="text-xs text-[#5c4039] dark:text-muted-foreground">
+        <p className="text-xs text-text-secondary">
           Áp dụng cho các phiên phỏng vấn mới được khởi tạo sau khi lưu.
         </p>
       </div>
@@ -63,29 +63,29 @@ export default function AdaptivePolicyForm({
         {/* LEFT COLUMN (Span 7) */}
         <div className="flex flex-col gap-5 lg:col-span-7">
           {/* GROUP 1: Interview Policy */}
-          <div className="flex flex-col gap-3.5 rounded-xl bg-white dark:bg-card p-5 shadow-xs">
-            <div className="flex items-center gap-2 border-b border-[#e0e8ff] dark:border-border pb-2.5">
-              <SlidersHorizontal className="size-4.5 text-[#ad2c00] dark:text-orange-300" />
-              <h3 className="text-sm font-semibold text-[#141b2c] dark:text-foreground">
+          <div className="flex flex-col gap-3.5 rounded-xl bg-surface p-5 shadow-card-nested">
+            <div className="flex items-center gap-2 border-b border-border-subtle pb-2.5">
+              <SlidersHorizontal className="size-4.5 text-orange-soft-text" />
+              <h3 className="text-sm font-semibold text-text-primary">
                 Thuật toán khảo sát & Thích ứng
               </h3>
             </div>
 
             {/* Item 1.1: core_importance */}
-            <div className="flex flex-col gap-1.5 rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+            <div className="flex flex-col gap-1.5 rounded-lg bg-recessed/55 p-3">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="core_importance"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Trọng số ưu tiên kỹ năng cốt lõi
                 </label>
-                <span className="rounded bg-white dark:bg-card px-2 py-0.5 font-mono text-xs font-bold text-[#ad2c00] dark:text-orange-300 shadow-2xs">
+                <span className="rounded bg-surface px-2 py-0.5 font-mono text-xs font-bold text-orange-soft-text shadow-card-nested">
                   {config.coreImportance.toFixed(2)} / 1.0
                 </span>
               </div>
               <div className="mt-1 flex items-center gap-3">
-                <span className="font-mono text-[11px] text-[#5c4039] dark:text-muted-foreground">0</span>
+                <span className="font-mono text-[11px] text-text-secondary">0</span>
                 <input
                   id="core_importance"
                   type="range"
@@ -94,27 +94,27 @@ export default function AdaptivePolicyForm({
                   step={0.05}
                   value={config.coreImportance}
                   onChange={(e) => onUpdateField('coreImportance', parseFloat(e.target.value))}
-                  className="h-1.5 w-full cursor-pointer rounded-lg bg-[#e0e8ff] dark:bg-secondary accent-[#ad2c00]"
+                  className="h-1.5 w-full cursor-pointer rounded-lg bg-recessed accent-orange-accent"
                 />
-                <span className="font-mono text-[11px] text-[#5c4039] dark:text-muted-foreground">1.0</span>
+                <span className="font-mono text-[11px] text-text-secondary">1.0</span>
               </div>
             </div>
 
             {/* Item 1.2: reserve_followup_fraction */}
-            <div className="flex flex-col gap-1.5 rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+            <div className="flex flex-col gap-1.5 rounded-lg bg-recessed/55 p-3">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="reserve_followup"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Tỷ lệ câu hỏi đào sâu dự phòng
                 </label>
-                <span className="rounded bg-white dark:bg-card px-2 py-0.5 font-mono text-xs font-bold text-[#186392] dark:text-sky-300 shadow-2xs">
+                <span className="rounded bg-surface px-2 py-0.5 font-mono text-xs font-bold text-status-info shadow-card-nested">
                   {config.reserveFollowupFraction.toFixed(2)}
                 </span>
               </div>
               <div className="mt-1 flex items-center gap-3">
-                <span className="font-mono text-[11px] text-[#5c4039] dark:text-muted-foreground">0</span>
+                <span className="font-mono text-[11px] text-text-secondary">0</span>
                 <input
                   id="reserve_followup"
                   type="range"
@@ -125,22 +125,22 @@ export default function AdaptivePolicyForm({
                   onChange={(e) =>
                     onUpdateField('reserveFollowupFraction', parseFloat(e.target.value))
                   }
-                  className="h-1.5 w-full cursor-pointer rounded-lg bg-[#e0e8ff] dark:bg-secondary accent-[#186392]"
+                  className="h-1.5 w-full cursor-pointer rounded-lg bg-recessed accent-status-info"
                 />
-                <span className="font-mono text-[11px] text-[#5c4039] dark:text-muted-foreground">0.80</span>
+                <span className="font-mono text-[11px] text-text-secondary">0.80</span>
               </div>
             </div>
 
             {/* Item 1.3 & 1.4 side by side */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+              <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
                 <label
                   htmlFor="fallback_depth"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Số lần hạ độ sâu câu hỏi
                 </label>
-                <div className="flex shrink-0 items-center rounded-lg bg-white dark:bg-card px-2 py-1 shadow-2xs">
+                <div className="flex shrink-0 items-center rounded-lg bg-surface px-2 py-1 shadow-card-nested">
                   <input
                     id="fallback_depth"
                     type="number"
@@ -153,20 +153,20 @@ export default function AdaptivePolicyForm({
                         Math.min(4, Math.max(1, Number(e.target.value)))
                       )
                     }
-                    className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                    className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-text-primary focus:outline-none"
                   />
-                  <span className="text-[11px] text-[#5c4039] dark:text-muted-foreground">lần</span>
+                  <span className="text-[11px] text-text-secondary">lần</span>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+              <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
                 <label
                   htmlFor="min_failure_contexts"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Số lần sai chuyển chủ đề
                 </label>
-                <div className="flex shrink-0 items-center rounded-lg bg-white dark:bg-card px-2 py-1 shadow-2xs">
+                <div className="flex shrink-0 items-center rounded-lg bg-surface px-2 py-1 shadow-card-nested">
                   <input
                     id="min_failure_contexts"
                     type="number"
@@ -176,19 +176,19 @@ export default function AdaptivePolicyForm({
                     onChange={(e) =>
                       onUpdateField(
                         'minFailureContexts',
-                        Math.min(5, Math.max(1, Number(e.target.value)))
+                        Math.min(5, Math.max(2, Number(e.target.value) || 2))
                       )
                     }
-                    className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                    className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-text-primary focus:outline-none"
                   />
-                  <span className="text-[11px] text-[#5c4039] dark:text-muted-foreground">lần</span>
+                  <span className="text-[11px] text-text-secondary">lần</span>
                 </div>
               </div>
             </div>
 
             {/* Item 1.5: allow_extension_probes */}
-            <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
-              <span className="text-xs font-medium text-[#141b2c] dark:text-foreground">
+            <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
+              <span className="text-xs font-medium text-text-primary">
                 Cho phép mở rộng câu hỏi tình huống thực tế (Case Study)
               </span>
 
@@ -200,12 +200,12 @@ export default function AdaptivePolicyForm({
                   onUpdateField('allowExtensionProbes', !config.allowExtensionProbes)
                 }
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-300 ${
-                  config.allowExtensionProbes ? 'bg-[#006b2f]' : 'bg-[#dbe2f9] dark:bg-muted'
+                  config.allowExtensionProbes ? 'bg-emerald-soft' : 'bg-recessed'
                 }`}
               >
                 <span
-                  className={`inline-block size-5 transform rounded-full bg-white dark:bg-card shadow-2xs transition-transform duration-300 ${
-                    config.allowExtensionProbes ? 'translate-x-5.5' : 'translate-x-0.5'
+                  className={`inline-block size-5 transform rounded-full shadow-card-nested transition-transform duration-300 ${
+                    config.allowExtensionProbes ? 'translate-x-5.5 bg-primary-foreground' : 'translate-x-0.5 bg-text-muted'
                   }`}
                 />
               </button>
@@ -213,23 +213,23 @@ export default function AdaptivePolicyForm({
           </div>
 
           {/* GROUP 2: Session Limits */}
-          <div className="flex flex-col gap-3.5 rounded-xl bg-white dark:bg-card p-5 shadow-xs">
-            <div className="flex items-center gap-2 border-b border-[#e0e8ff] dark:border-border pb-2.5">
-              <Timer className="size-4.5 text-[#186392] dark:text-sky-300" />
-              <h3 className="text-sm font-semibold text-[#141b2c] dark:text-foreground">
+          <div className="flex flex-col gap-3.5 rounded-xl bg-surface p-5 shadow-card-nested">
+            <div className="flex items-center gap-2 border-b border-border-subtle pb-2.5">
+              <Timer className="size-4.5 text-status-info" />
+              <h3 className="text-sm font-semibold text-text-primary">
                 Giới hạn phiên phỏng vấn
               </h3>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="flex flex-col justify-between gap-2 rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+              <div className="flex flex-col justify-between gap-2 rounded-lg bg-recessed/55 p-3">
                 <label
                   htmlFor="max_questions"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Tổng câu hỏi tối đa
                 </label>
-                <div className="flex items-center rounded-lg bg-white dark:bg-card px-2.5 py-1.5 shadow-2xs">
+                <div className="flex items-center rounded-lg bg-surface px-2.5 py-1.5 shadow-card-nested">
                   <input
                     id="max_questions"
                     type="number"
@@ -237,20 +237,20 @@ export default function AdaptivePolicyForm({
                     max={40}
                     value={config.maxQuestions}
                     onChange={(e) => onUpdateField('maxQuestions', Number(e.target.value))}
-                    className="w-full bg-transparent font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                    className="w-full bg-transparent font-mono text-xs font-semibold text-text-primary focus:outline-none"
                   />
-                  <span className="shrink-0 text-[11px] text-[#5c4039] dark:text-muted-foreground">câu</span>
+                  <span className="shrink-0 text-[11px] text-text-secondary">câu</span>
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+              <div className="flex flex-col justify-between gap-2 rounded-lg bg-recessed/55 p-3">
                 <label
                   htmlFor="duration_seconds"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Thời lượng tối đa
                 </label>
-                <div className="flex items-center rounded-lg bg-white dark:bg-card px-2.5 py-1.5 shadow-2xs">
+                <div className="flex items-center rounded-lg bg-surface px-2.5 py-1.5 shadow-card-nested">
                   <input
                     id="duration_seconds"
                     type="number"
@@ -258,22 +258,22 @@ export default function AdaptivePolicyForm({
                     max={7200}
                     value={config.durationSeconds}
                     onChange={(e) => onUpdateField('durationSeconds', Number(e.target.value))}
-                    className="w-full bg-transparent font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                    className="w-full bg-transparent font-mono text-xs font-semibold text-text-primary focus:outline-none"
                   />
-                  <span className="shrink-0 text-[11px] text-[#5c4039] dark:text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-text-secondary">
                     {Math.round(config.durationSeconds / 60)}p
                   </span>
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+              <div className="flex flex-col justify-between gap-2 rounded-lg bg-recessed/55 p-3">
                 <label
                   htmlFor="max_obj_questions"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Tối đa mỗi kỹ năng
                 </label>
-                <div className="flex items-center rounded-lg bg-white dark:bg-card px-2.5 py-1.5 shadow-2xs">
+                <div className="flex items-center rounded-lg bg-surface px-2.5 py-1.5 shadow-card-nested">
                   <input
                     id="max_obj_questions"
                     type="number"
@@ -283,9 +283,9 @@ export default function AdaptivePolicyForm({
                     onChange={(e) =>
                       onUpdateField('maxQuestionsPerObjective', Number(e.target.value))
                     }
-                    className="w-full bg-transparent font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                    className="w-full bg-transparent font-mono text-xs font-semibold text-text-primary focus:outline-none"
                   />
-                  <span className="shrink-0 text-[11px] text-[#5c4039] dark:text-muted-foreground">câu</span>
+                  <span className="shrink-0 text-[11px] text-text-secondary">câu</span>
                 </div>
               </div>
             </div>
@@ -295,16 +295,16 @@ export default function AdaptivePolicyForm({
         {/* RIGHT COLUMN (Span 5) */}
         <div className="flex flex-col gap-5 lg:col-span-5">
           {/* GROUP 3: Feature Flags */}
-          <div className="flex flex-col gap-3 rounded-xl bg-white dark:bg-card p-5 shadow-xs">
-            <div className="flex items-center gap-2 border-b border-[#e0e8ff] dark:border-border pb-2.5">
-              <ToggleRight className="size-4.5 text-[#ad2c00] dark:text-orange-300" />
-              <h3 className="text-sm font-semibold text-[#141b2c] dark:text-foreground">Tính năng hệ thống</h3>
+          <div className="flex flex-col gap-3 rounded-xl bg-surface p-5 shadow-card-nested">
+            <div className="flex items-center gap-2 border-b border-border-subtle pb-2.5">
+              <ToggleRight className="size-4.5 text-orange-soft-text" />
+              <h3 className="text-sm font-semibold text-text-primary">Tính năng hệ thống</h3>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+            <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
               <div className="flex items-center gap-2.5 pr-2">
-                <MicVocal className="size-4 shrink-0 text-[#006b2f] dark:text-emerald-300" />
-                <span className="text-xs font-medium text-[#141b2c] dark:text-foreground">
+                <MicVocal className="size-4 shrink-0 text-emerald-soft-text" />
+                <span className="text-xs font-medium text-text-primary">
                   Phỏng vấn giọng nói (Voice STT/TTS)
                 </span>
               </div>
@@ -315,21 +315,21 @@ export default function AdaptivePolicyForm({
                 aria-checked={config.voiceEnabled}
                 onClick={() => onUpdateField('voiceEnabled', !config.voiceEnabled)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-300 ${
-                  config.voiceEnabled ? 'bg-[#006b2f]' : 'bg-[#dbe2f9] dark:bg-muted'
+                  config.voiceEnabled ? 'bg-primary' : 'bg-control-hover'
                 }`}
               >
                 <span
-                  className={`inline-block size-5 transform rounded-full bg-white dark:bg-card shadow-2xs transition-transform duration-300 ${
-                    config.voiceEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                  className={`inline-block size-5 transform rounded-full shadow-card-nested transition-transform duration-300 ${
+                    config.voiceEnabled ? 'translate-x-5.5 bg-primary-foreground' : 'translate-x-0.5 bg-text-muted'
                   }`}
                 />
               </button>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+            <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
               <div className="flex items-center gap-2.5 pr-2">
-                <Bot className="size-4 shrink-0 text-[#186392] dark:text-sky-300" />
-                <span className="text-xs font-medium text-[#141b2c] dark:text-foreground">
+                <Bot className="size-4 shrink-0 text-status-info" />
+                <span className="text-xs font-medium text-text-primary">
                   Avatar 3D Simli (WebRTC)
                 </span>
               </div>
@@ -340,29 +340,29 @@ export default function AdaptivePolicyForm({
                 aria-checked={config.simliAvatarEnabled}
                 onClick={() => onUpdateField('simliAvatarEnabled', !config.simliAvatarEnabled)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-300 ${
-                  config.simliAvatarEnabled ? 'bg-[#006b2f]' : 'bg-[#dbe2f9] dark:bg-muted'
+                  config.simliAvatarEnabled ? 'bg-primary' : 'bg-control-hover'
                 }`}
               >
                 <span
-                  className={`inline-block size-5 transform rounded-full bg-white dark:bg-card shadow-2xs transition-transform duration-300 ${
-                    config.simliAvatarEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                  className={`inline-block size-5 transform rounded-full shadow-card-nested transition-transform duration-300 ${
+                    config.simliAvatarEnabled ? 'translate-x-5.5 bg-primary-foreground' : 'translate-x-0.5 bg-text-muted'
                   }`}
                 />
               </button>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg bg-[#f1f3ff]/55 dark:bg-muted/55 p-3">
+            <div className="flex items-center justify-between rounded-lg bg-recessed/55 p-3">
               <div className="flex items-center gap-2.5 pr-2">
-                <Zap className="size-4 shrink-0 text-[#ad2c00] dark:text-orange-300" />
+                <Zap className="size-4 shrink-0 text-orange-soft-text" />
                 <label
                   htmlFor="daily_quota"
-                  className="text-xs font-medium text-[#141b2c] dark:text-foreground"
+                  className="text-xs font-medium text-text-primary"
                 >
                   Hạn mức phỏng vấn mỗi ngày
                 </label>
               </div>
 
-              <div className="flex shrink-0 items-center rounded-lg bg-white dark:bg-card px-2.5 py-1 shadow-2xs">
+              <div className="flex shrink-0 items-center rounded-lg bg-surface px-2.5 py-1 shadow-card-nested">
                 <input
                   id="daily_quota"
                   type="number"
@@ -371,19 +371,19 @@ export default function AdaptivePolicyForm({
                   title="0 là không giới hạn"
                   value={config.dailyQuota}
                   onChange={(e) => onUpdateField('dailyQuota', Number(e.target.value))}
-                  className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground focus:outline-none"
+                  className="w-10 bg-transparent text-center font-mono text-xs font-semibold text-text-primary focus:outline-none"
                 />
-                <span className="text-[11px] text-[#5c4039] dark:text-muted-foreground">phiên</span>
+                <span className="text-[11px] text-text-secondary">phiên</span>
               </div>
             </div>
           </div>
 
           {/* GROUP 4: Read-only Academic Parameters */}
-          <div className="flex flex-col gap-3 rounded-xl border border-[#e5beb4]/40 dark:border-border/40 bg-[#f1f3ff] dark:bg-muted p-5 shadow-xs">
-            <div className="flex items-center justify-between border-b border-[#e5beb4]/50 dark:border-border/50 pb-2.5">
+          <div className="flex flex-col gap-3 rounded-xl border border-orange-soft-border bg-recessed p-5 shadow-card-nested">
+            <div className="flex items-center justify-between border-b border-orange-soft-border pb-2.5">
               <div className="flex items-center gap-2">
-                <Lock className="size-4 text-[#907067] dark:text-muted-foreground" />
-                <h3 className="text-sm font-semibold text-[#141b2c] dark:text-foreground">
+                <Lock className="size-4 text-text-muted" />
+                <h3 className="text-sm font-semibold text-text-primary">
                   Tham số mô hình Skill Gap (Chỉ xem)
                 </h3>
               </div>
@@ -394,14 +394,14 @@ export default function AdaptivePolicyForm({
               {parameters.map((param) => (
                 <div
                   key={param.key}
-                  className="flex items-center justify-between rounded-lg bg-white dark:bg-card px-3 py-2.5 shadow-2xs"
+                  className="flex items-center justify-between rounded-lg bg-surface px-3 py-2.5 shadow-card-nested"
                 >
                   <div className="pr-2">
-                    <div className="font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                    <div className="font-mono text-xs font-semibold text-text-primary">
                       {param.key}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded bg-[#e0e8ff] dark:bg-secondary px-2.5 py-1 font-mono text-xs font-bold text-[#141b2c] dark:text-foreground">
+                  <span className="shrink-0 rounded bg-recessed px-2.5 py-1 font-mono text-xs font-bold text-text-primary">
                     {param.value}
                   </span>
                 </div>
@@ -412,12 +412,12 @@ export default function AdaptivePolicyForm({
       </div>
 
       {/* FOOTER ACTION BAR */}
-      <div className="sticky bottom-4 z-30 flex flex-col items-center justify-between gap-3 rounded-xl bg-white/95 dark:bg-card/95 p-3.5 shadow-lg backdrop-blur-md sm:flex-row">
+      <div className="sticky bottom-4 z-30 flex flex-col items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface/95 p-3.5 shadow-popover backdrop-blur-md sm:flex-row">
         <button
           type="button"
           onClick={onResetDefault}
           disabled={isSaving}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#f1f3ff] dark:bg-muted px-3.5 py-2 text-xs font-medium text-[#141b2c] dark:text-foreground transition-colors hover:bg-[#e0e8ff] dark:hover:bg-secondary sm:w-auto cursor-pointer"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-recessed px-3.5 py-2 text-xs font-medium text-text-primary transition-colors hover:bg-control-hover sm:w-auto cursor-pointer"
         >
           <RotateCcw className="size-3.5" />
           <span>Khôi phục mặc định</span>
@@ -428,7 +428,7 @@ export default function AdaptivePolicyForm({
             type="button"
             onClick={onCancelChanges}
             disabled={isSaving}
-            className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#5c4039] dark:text-muted-foreground transition-colors hover:text-[#141b2c] dark:hover:text-foreground cursor-pointer"
+            className="rounded-lg px-3.5 py-2 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary cursor-pointer"
           >
             Hủy thay đổi
           </button>
@@ -436,7 +436,7 @@ export default function AdaptivePolicyForm({
           <button
             type="submit"
             disabled={isSaving}
-            className="flex items-center gap-1.5 rounded-lg bg-[#ad2c00] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#d83900] disabled:opacity-60 cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-card-nested transition-all hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-60 cursor-pointer"
           >
             {isSaving ? (
               <>

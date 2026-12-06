@@ -1,11 +1,14 @@
 package fit.iuh.modules.application;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.evidence.*;
 import fit.iuh.modules.session.entity.*;
 import fit.iuh.modules.session.repository.*;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
+import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapResultDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
@@ -15,52 +18,56 @@ import static org.mockito.Mockito.*;
 class ApplicationProfileServiceTest {
     private final ApplicationProfileRepository profiles = mock(ApplicationProfileRepository.class);
     private final SessionRepository sessions = mock(SessionRepository.class);
-    private final InterviewRunRepository runs = mock(InterviewRunRepository.class);
-    private final SessionTurnRepository turns = mock(SessionTurnRepository.class);
+    private final ProfileRubricSyncService rubricSync = mock(ProfileRubricSyncService.class);
     private final EvidenceJson json = new EvidenceJson(new ObjectMapper());
-    private final ApplicationProfileService service = new ApplicationProfileService(profiles, sessions, runs, turns, json);
+    private final ApplicationProfileService service = new ApplicationProfileService(profiles, sessions, rubricSync, json);
     private final User owner = User.builder().id(UUID.randomUUID()).build();
+    private final String defaultSkillsJson = "[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]";
 
     private ApplicationProfile profile() {
         ApplicationProfile profile = new ApplicationProfile();
         profile.setId(UUID.randomUUID()); profile.setUserId(owner.getId());
+        profile.setStatus(ApplicationProfile.STATUS_ACTIVE);
         profile.setRoleTitle("Backend");
         profile.setResume(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf").rawText("CV").build());
         profile.setJobDescription(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("JD").rawText("JD text").build());
-        profile.setSkillGapJson("[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]");
-        profile.setGapReportJson("{}");
+        when(rubricSync.hasAnalysis(profile.getId())).thenReturn(true);
+        when(rubricSync.reconstructReportNode(profile.getId())).thenReturn(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode());
         return profile;
     }
 
-    @Test void createsProfileFromOwnedAnalysisAndIsIdempotent() {
-        when(profiles.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        var template = profile();
-        var source = Session.builder().id("source").userId(owner.getId()).resume(template.getResume())
-                .jobDescription(template.getJobDescription()).roleTitle("Backend").skillGapJson(template.getSkillGapJson())
-                .gapReportJson("{}").build();
-        when(sessions.lockById("source")).thenReturn(Optional.of(source));
-        var request = new ApplicationProfileService.Create("source", "Company A", "A");
-        var result = service.create(owner, request);
+    @Test void activatesDraftProfileAndIsIdempotent() {
+        when(profiles.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        var request = new ApplicationProfileService.Activate("Company A", "A");
+        var result = service.activate(owner, draft.getId(), request);
         assertThat(result.title()).isEqualTo("Company A");
-        assertThat(source.getAttemptNumber()).isEqualTo(1);
-        assertThat(source.getApplicationProfile().getCvText()).isEqualTo("CV");
-        assertThat(service.create(owner, request).id()).isEqualTo(result.id());
-        verify(profiles, times(1)).save(any());
+        assertThat(draft.isDraft()).isFalse();
+        verify(sessions, times(1)).save(argThat(s -> s.getApplicationProfile() == draft && s.getAttemptNumber() == 1));
+        assertThat(service.activate(owner, draft.getId(), request).id()).isEqualTo(result.id());
+        verify(profiles, times(1)).saveAndFlush(any());
+        verify(sessions, times(1)).save(any());
     }
 
-    @Test void newAttemptCopiesBaselineWithoutAnswersAndReusesPendingAttempt() {
+    @Test void newAttemptLinksProfileWithoutDuplicatingDocumentsAndReusesPendingAttempt() {
         var profile = profile();
         when(profiles.lockById(profile.getId())).thenReturn(Optional.of(profile));
-        var old = Session.builder().id("old").applicationProfile(profile).attemptNumber(1).status("Completed").build();
+        var old = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).attemptNumber(1)
+                .status(SessionStatus.COMPLETED).stateVersion(2L).build();
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId())).thenReturn(List.of(old));
         var created = service.newAttempt(profile.getId(), owner);
         var captor = org.mockito.ArgumentCaptor.forClass(Session.class);
         verify(sessions).save(captor.capture());
         var fresh = captor.getValue();
         assertThat(created.number()).isEqualTo(2);
-        assertThat(fresh.getSkillGapJson()).isEqualTo(profile.getSkillGapJson());
-        assertThat(fresh.getInterviewReportJson()).isNull();
-        assertThat(fresh.getAiInterviewSessionId()).isNull();
+        assertThat(fresh.getApplicationProfile()).isEqualTo(profile);
+        assertThat(fresh.getResume()).isNull();
+        assertThat(fresh.getJobDescription()).isNull();
+        assertThat(fresh.getStateVersion()).isZero();
+        assertThat(fresh.getPublicJson()).isNull();
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId())).thenReturn(List.of(fresh, old));
         assertThat(service.newAttempt(profile.getId(), owner).id()).isEqualTo(created.id());
         verify(sessions, times(1)).save(any());
@@ -71,7 +78,7 @@ class ApplicationProfileServiceTest {
         when(profiles.lockById(profile.getId())).thenReturn(Optional.of(profile));
         when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId())).thenReturn(List.of(
-                Session.builder().id("running").status("In progress").attemptNumber(1).build()));
+                Session.builder().id(UUID.randomUUID()).status(SessionStatus.IN_PROGRESS).attemptNumber(1).stateVersion(1L).build()));
         assertThatThrownBy(() -> service.newAttempt(profile.getId(), owner)).isInstanceOfSatisfying(ResponseStatusException.class,
                 ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
         var stranger = User.builder().id(UUID.randomUUID()).build();
@@ -84,12 +91,12 @@ class ApplicationProfileServiceTest {
     @Test void profileInputNeverCallsAnalysisPipelineAgain() {
         SkillGapClient gaps = mock(SkillGapClient.class);
         var profile = profile();
-        var session = Session.builder().applicationProfile(profile).build();
-        profile.setSkillGapJson("""
+        var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
+        when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn((ArrayNode) json.read("""
                 [{"jd_skill_id":"sql","job_tasks":[],"jd_evidence_spans":["Tối ưu SQL"],
                   "importance_weight":1,"candidate_proficiency":3,"suggested_strategy":"PROBE_DEPTH"}]
-                """);
-        var skills = new EvidenceInputs(gaps, json).skills(session);
+                """));
+        var skills = new EvidenceInputs(gaps, rubricSync, json).skills(session);
         assertThat(skills).isEqualTo(json.read("""
                 [{"jd_skill_id":"sql","job_tasks":[],"jd_evidence_spans":["Tối ưu SQL"],"importance_weight":1}]
                 """));
@@ -97,29 +104,72 @@ class ApplicationProfileServiceTest {
     }
 
     @Test void missingAnalysisAndForeignSourceAreRejected() {
-        Session source = Session.builder().id("source").userId(owner.getId()).build();
-        when(sessions.lockById("source")).thenReturn(Optional.of(source));
-        var request = new ApplicationProfileService.Create("source", "Profile", null);
-        assertThatThrownBy(() -> service.create(owner, request)).isInstanceOfSatisfying(ResponseStatusException.class,
-                ex -> assertThat(ex.getStatusCode().value()).isEqualTo(422));
-        assertThatThrownBy(() -> service.create(User.builder().id(UUID.randomUUID()).build(), request))
+        var unanalyzedDraft = profile();
+        unanalyzedDraft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(rubricSync.hasAnalysis(unanalyzedDraft.getId())).thenReturn(false);
+        when(rubricSync.reconstructReportNode(unanalyzedDraft.getId())).thenReturn(null);
+        when(profiles.lockById(unanalyzedDraft.getId())).thenReturn(Optional.of(unanalyzedDraft));
+        when(rubricSync.reconstructSkillsNode(unanalyzedDraft.getId())).thenReturn((ArrayNode) json.read("[]"));
+        var request = new ApplicationProfileService.Activate("Profile", null);
+        assertThatThrownBy(() -> service.activate(owner, unanalyzedDraft.getId(), request))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(422));
+        assertThatThrownBy(() -> service.activate(User.builder().id(UUID.randomUUID()).build(), unanalyzedDraft.getId(), request))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
-        verifyNoInteractions(profiles);
+        verify(profiles, never()).saveAndFlush(any());
+    }
+
+    @Test void incompleteJdCoverageKeepsTheProfileAsADraft() {
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read("""
+                [{"jd_skill_id":"sql","job_tasks":[],"importance_weight":1,"jd_task_coverage":"INCOMPLETE"}]
+                """));
+
+        assertThatThrownBy(() -> service.activate(owner, draft.getId(), new ApplicationProfileService.Activate("Profile", null)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                    assertThat(error.getStatusCode().value()).isEqualTo(422);
+                    assertThat(error.getReason()).contains("Chưa xác minh đủ nhiệm vụ");
+                });
+        assertThat(draft.isDraft()).isTrue();
+        verifyNoInteractions(sessions);
+    }
+
+    @Test void module2CoverageAndSourceOutcomesReachBlueprintPayload() throws Exception {
+        var profile = profile();
+        var original = "Diagnose the incident and confirm recovery";
+        profile.getJobDescription().setRawText(original);
+        var mapper = new ObjectMapper();
+        var skill = mapper.readValue("""
+                {"jd_skill_id":"incident","importance_weight":1,"jd_task_coverage":"VERIFIED",
+                 "job_tasks":[{"evidence_spans":["Diagnose the incident and confirm recovery"],
+                               "source_start":0,"source_outcomes":["Diagnose the incident","confirm recovery"]}]}
+                """, SkillGapResultDto.class);
+        JsonNode serialized = mapper.valueToTree(skill);
+        var skills = mapper.createArrayNode().add(serialized);
+        var payload = json.tree(service.buildBlueprintPayload(profile, skills));
+        assertThat(payload.path("skills").get(0).path("jd_task_coverage").asText()).isEqualTo("VERIFIED");
+        assertThat(payload.path("skills").get(0).path("job_tasks").get(0).path("source_outcomes"))
+                .isEqualTo(json.read("[\"Diagnose the incident\",\"confirm recovery\"]"));
+        assertThat(payload.path("verification_sources").path("jd").path(original).asText()).isEqualTo(original);
     }
 
     @Test void preservesRichModule2ContextAndPrewarmsBlueprintConditionally() {
         SkillGapClient gaps = mock(SkillGapClient.class);
         var profile = profile();
         profile.setCompany("Smile Tech");
-        profile.setJdText("Thiết kế hệ thống phân tán Java Spring Boot");
-        profile.setSkillGapJson("""
+        profile.getJobDescription().setRawText("Thiết kế hệ thống phân tán Java Spring Boot");
+        profile.getResume().setRawText("Xây dựng REST API\nbằng Java Spring.");
+        var richSkills = (ArrayNode) json.read("""
                 [{"jd_skill_id":"spring_boot","jd_skill_name":"Spring Boot",
                   "matched_cv_skill_name":"Java Spring","semantic_alignment":"PARTIAL",
                   "context_job":"Xây dựng REST API tại công ty cũ","job_tasks":[],
+                  "cv_evidence_spans":["Xây dựng REST API bằng Java Spring.","Trích dẫn không có trong CV"],
                   "jd_evidence_spans":["Spring Boot"],"importance_weight":0.9}]
                 """);
-        var session = Session.builder().applicationProfile(profile).build();
-        var evidenceInputs = new EvidenceInputs(gaps, json);
+        when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn(richSkills);
+        var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
+        var evidenceInputs = new EvidenceInputs(gaps, rubricSync, json);
         var skills = evidenceInputs.enrichPersonalization(evidenceInputs.skills(session), session);
         var first = skills.get(0);
         assertThat(first.path("jd_skill_name").asText()).isEqualTo("Spring Boot");
@@ -130,13 +180,18 @@ class ApplicationProfileServiceTest {
         EvidenceAiClient ai = mock(EvidenceAiClient.class);
         var blueprint = json.read("{\"objectives\":[{\"objective_id\":\"obj-1\",\"skill_id\":\"spring_boot\"}]}");
         when(ai.blueprint(any())).thenReturn(blueprint);
-        when(profiles.savePrewarmedBlueprintIfAbsent(eq(profile.getId()), any())).thenReturn(1);
 
-        var prewarmService = new ApplicationProfileService(profiles, sessions, runs, turns, json, ai);
-        var payload = prewarmService.buildBlueprintPayload(profile);
+        var prewarmService = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
+        var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
+        assertThat(json.tree(payload).path("verification_sources")).isEqualTo(json.read("""
+                {"cv_document":"Xây dựng REST API\\nbằng Java Spring.",
+                 "jd_document":"Thiết kế hệ thống phân tán Java Spring Boot",
+                 "cv":{"Xây dựng REST API bằng Java Spring.":"Xây dựng REST API\\nbằng Java Spring."},
+                 "jd":{"Spring Boot":"Spring Boot"}}
+                """));
         prewarmService.prewarmBlueprint(profile.getId(), payload);
 
         verify(ai).blueprint(payload);
-        verify(profiles).savePrewarmedBlueprintIfAbsent(profile.getId(), blueprint.toString());
+        verify(rubricSync).savePrewarmedBlueprintIfAbsent(profile.getId(), blueprint);
     }
 }

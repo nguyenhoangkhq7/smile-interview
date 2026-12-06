@@ -1,4 +1,5 @@
 from typing import List, Optional, Tuple
+from app.stage_checkpoint import StageCheckpointStore
 from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, MatchResult, SkillGapResult
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
@@ -23,6 +24,7 @@ class SkillGapOrchestrator:
         config: AppConfig,
         estimator: Optional[ProficiencyEstimating] = None,
         max_workers: int = 8,
+        checkpoint_store: Optional[StageCheckpointStore] = None,
     ):
         self.llm_client = llm_client
         self.config = config
@@ -42,6 +44,7 @@ class SkillGapOrchestrator:
             jd_parser=self.jd_parser,
             gap_detector=self.gap_detector,
             max_workers=max_workers,
+            checkpoint_store=checkpoint_store,
         )
 
     def run_pipeline(

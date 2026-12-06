@@ -51,16 +51,18 @@ class EligibilityAuditRecord(BaseModel):
     evidence_sentence: Optional[str] = None
 
 
-# Collaboration verbal cues that identify companion actors/collaborators
+# Collaboration verbal cues that identify companion actors/collaborators (EN & VI)
 COLLABORATOR_VERB_PATTERNS = [
     re.compile(r"\b(?:partner\s+with|collaborate\s+with|work\s+with|work\s+closely\s+with|interface\s+with|liaise\s+with|report\s+to|support|interact\s+with|coordinate\s+with)\b", re.IGNORECASE),
     re.compile(r"\b(?:cross\-functional\s+partners|teammates|colleagues|stakeholders|peers)\b", re.IGNORECASE),
+    re.compile(r"(?:phối\s+hợp\s+với|làm\s+việc\s+(?:cùng|với)|hợp\s+tác\s+với|báo\s+cáo\s+cho|trao\s+đổi\s+với)", re.IGNORECASE),
 ]
 
-# Actor role noun patterns (plural occupational roles or stakeholder collective nouns)
+# Actor role noun patterns (plural occupational roles or stakeholder collective nouns, EN & VI)
 ACTOR_NOUN_PATTERNS = [
     re.compile(r"\b(?:backend|frontend|fullstack|software|qa|devops|data|platform|systems?|infrastructure|cloud)\s+(?:engineers?|developers?|architects?|analysts?|specialists?|leads?)\b", re.IGNORECASE),
     re.compile(r"\b(?:stakeholders?|clients?|customers?|residents?|patients?|users?|vendors?|providers?|clinicians?|product\s+owners?|product\s+managers?|scrum\s+masters?|management|team\s+members?)\b", re.IGNORECASE),
+    re.compile(r"(?:các\s+bên\s+liên\s+quan|khách\s+hàng|đối\s+tác|đồng\s+nghiệp|quản\s+lý\s+sản\s+phẩm)", re.IGNORECASE),
 ]
 
 # Form factor / platform target nouns that are context-only deployment media
@@ -70,13 +72,14 @@ FORM_FACTOR_PATTERNS = [
 
 # Known technology keywords (open, non-exhaustive seed patterns)
 TECH_STEMS = {
-    "java", "python", "typescript", "javascript", "golang", "go", "c#", "c++", "ruby", "php",
-    "react", "angular", "vue", "next.js", "nuxt", "svelte", "tailwind", "bootstrap", "css", "html",
-    "spring", "spring-boot", "hibernate", "django", "flask", "fastapi", "express", "node", "nodejs",
-    "sql", "mysql", "postgresql", "postgres", "oracle", "sqlite", "mongodb", "redis", "cassandra",
-    "kafka", "rabbitmq", "activemq", "graphql", "rest", "restful", "grpc", "soap",
-    "docker", "kubernetes", "k8s", "aws", "azure", "gcp", "git", "jenkins", "gitlab", "ci/cd",
-    "jest", "playwright", "cypress", "junit", "mockito", "selenium", "terraform", "ansible",
+    "java", "python", "typescript", "javascript", "golang", "go", "c#", "c++", "rust", "kotlin", "swift", "dart", "ruby", "php",
+    "react", "angular", "vue", "next.js", "nuxt", "svelte", "tailwind", "tailwindcss", "bootstrap", "css", "html", "flutter", "react-native",
+    "spring", "spring-boot", "hibernate", "django", "flask", "fastapi", "express", "nestjs", "node", "nodejs", "node.js", ".net",
+    "sql", "mysql", "postgresql", "postgres", "oracle", "sqlite", "mongodb", "redis", "cassandra", "elasticsearch",
+    "kafka", "rabbitmq", "activemq", "graphql", "rest", "restful", "grpc", "soap", "oauth2", "jwt",
+    "docker", "kubernetes", "k8s", "helm", "aws", "azure", "gcp", "git", "jenkins", "gitlab", "gitlab-ci", "github-actions", "ci/cd", "ci-cd",
+    "jest", "vitest", "playwright", "cypress", "junit", "mockito", "selenium", "terraform", "ansible",
+    "pytorch", "tensorflow", "spark", "pyspark", "airflow", "langchain",
 }
 
 

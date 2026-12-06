@@ -1,196 +1,85 @@
 'use client';
 
-import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Check, CheckCircle2, Circle, FileText, ListChecks, Paperclip, Sparkles, Tag, View, X } from 'lucide-react';
-import { skillLabel } from '@/components/features/applications/applicationUi';
+import { useRef, useState, type FormEvent } from 'react';
+import { Check, Pencil, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import { studyTaskStatuses, studyTaskTones, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate } from './studyPlan';
+import { DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import type { StudyTask, StudyTaskUpdate } from './studyPlan';
 
-interface TaskModalTopBarProps {
+export function TaskModalHeader({ task, skill, disabled, onUpdate }: {
   task: StudyTask;
-  onClose: () => void;
-}
-
-export function TaskModalTopBar({ task, onClose }: TaskModalTopBarProps) {
-  const currentStatus = studyTaskStatuses.find(({ value }) => value === task.status);
-  return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 dark:border-border bg-card px-5 py-3.5 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2 text-xs text-(--practice-muted)">
-        <View size={16} className="shrink-0 text-(--practice-primary)" aria-hidden="true" />
-        <span className="truncate">
-          Trong danh sách:{' '}
-          <span className="font-semibold text-foreground underline decoration-slate-300 underline-offset-4">
-            {currentStatus?.label}
-          </span>
-        </span>
-      </div>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Đóng cửa sổ chi tiết đầu việc (Esc)"
-        title="Đóng (Esc)"
-        onClick={onClose}
-        className="rounded-full text-(--practice-muted) hover:bg-red-50 hover:text-destructive"
-      >
-        <X size={18} aria-hidden="true" />
-      </Button>
-    </div>
-  );
-}
-
-interface TaskModalHeaderProps {
-  task: StudyTask;
+  skill?: string;
   disabled: boolean;
   onUpdate: (update: StudyTaskUpdate) => Promise<boolean>;
-  onFocusChecklist: () => void;
-  onFocusSkill: () => void;
-  onFocusResources: () => void;
-}
+}) {
+  const [editing, setEditing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const savingRef = useRef(false);
 
-export function TaskModalHeader({
-  task,
-  disabled,
-  onUpdate,
-  onFocusChecklist,
-  onFocusSkill,
-  onFocusResources,
-}: TaskModalHeaderProps) {
-  const [titleDraft, setTitleDraft] = useState(task.title);
-  const [savingTitle, setSavingTitle] = useState(false);
+  function finishEditing(restoreFocus: boolean) {
+    setEditing(false);
+    if (restoreFocus) requestAnimationFrame(() => editRef.current?.focus());
+  }
 
-  useEffect(() => {
-    setTitleDraft(task.title);
-  }, [task.id, task.title]);
-
-  const currentStatus = studyTaskStatuses.find(({ value }) => value === task.status);
-  const isDone = task.status === 'DONE';
-
-  async function commitTitle() {
-    const trimmed = titleDraft.trim();
-    if (!trimmed) {
-      setTitleDraft(task.title);
+  async function saveTitle(form: HTMLFormElement, restoreFocus: boolean) {
+    if (disabled || savingRef.current) return;
+    const title = String(new FormData(form).get('title') ?? '').trim();
+    if (!title || title === task.title) {
+      finishEditing(restoreFocus);
       return;
     }
-    if (trimmed === task.title || savingTitle || disabled) return;
-    setSavingTitle(true);
+    savingRef.current = true;
+    setFailed(false);
     try {
-      const ok = await onUpdate({ title: trimmed });
-      if (!ok) setTitleDraft(task.title);
+      if (await onUpdate({ title })) finishEditing(restoreFocus);
+      else setFailed(true);
     } finally {
-      setSavingTitle(false);
+      savingRef.current = false;
     }
   }
 
-  function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      event.currentTarget.blur();
-    } else if (event.key === 'Escape') {
-      event.stopPropagation();
-      setTitleDraft(task.title);
-      event.currentTarget.blur();
-    }
-  }
-
-  async function toggleDone() {
-    if (disabled) return;
-    const nextStatus: StudyTaskStatus = isDone ? 'IN_PROGRESS' : 'DONE';
-    await onUpdate({ status: nextStatus });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void saveTitle(event.currentTarget, true);
   }
 
   return (
-    <div className="flex items-start gap-3">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => void toggleDone()}
-          aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
-          title={isDone ? 'Chuyển về Đang ôn' : 'Đánh dấu Đã xong'}
-          className={cn(
-            'mt-1 grid size-7 shrink-0 place-items-center rounded-full transition-all duration-200 focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50',
-            isDone
-              ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-brand-green-light dark:text-brand-green dark:hover:bg-brand-green/20'
-              : 'bg-slate-100 dark:bg-muted text-slate-400 dark:text-muted-foreground hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-brand-green-light dark:hover:text-brand-green',
-          )}
-        >
-          {isDone ? <CheckCircle2 size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />}
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <input
-            type="text"
-            aria-label="Tên đầu việc"
-            disabled={disabled || savingTitle}
-            maxLength={255}
-            value={titleDraft}
-            onChange={(event) => setTitleDraft(event.target.value)}
-            onBlur={() => void commitTitle()}
-            onKeyDown={handleTitleKeyDown}
-            className={cn(
-              '-ml-2 w-full rounded-xl bg-transparent px-2 py-1 text-lg font-extrabold tracking-tight text-foreground outline-none transition-all sm:text-xl',
-              'hover:bg-slate-100/70 dark:hover:bg-muted/70 focus:bg-(--practice-pale)/70 focus:ring-2 focus:ring-(--practice-primary)/25',
-              isDone && 'text-(--practice-muted)',
-            )}
-          />
-
-          {/* Metadata Pills */}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {task.skillId && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-(--practice-orange)/70 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-(--practice-primary) uppercase">
-                <span className="size-1.5 rounded-full bg-(--practice-primary)" aria-hidden="true" />
-                Kỹ năng: {skillLabel(task.skillId)}
-              </span>
-            )}
-            <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold', studyTaskTones[task.status].badge)}>
-              {isDone && <Check size={12} aria-hidden="true" />}
-              {currentStatus?.label}
-            </span>
-            {task.gapNeedsConfirmation && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-brand-green-light dark:text-brand-green">
-                <Sparkles size={12} aria-hidden="true" />
-                Kỹ năng đã cải thiện · chờ xác nhận
-              </span>
-            )}
+    <div className="min-w-0 flex-1">
+      <DialogTitle className={editing ? 'sr-only' : 'text-xl leading-snug font-semibold'}>
+        {editing ? task.title : (
+          <button ref={editRef} type="button" disabled={disabled} title="Sửa tên đầu việc"
+            onClick={() => { setFailed(false); setEditing(true); }}
+            className="inline-flex min-h-9 max-w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-(--practice-primary) disabled:hover:bg-transparent">
+            <span className="line-clamp-2 wrap-anywhere">{task.title}</span>
+            {!disabled && <Pencil size={14} className="mt-1.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          </button>
+        )}
+      </DialogTitle>
+      {editing && (
+        <form onSubmit={submit}
+          onBlur={(event) => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              void saveTitle(event.currentTarget, false);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || disabled) return;
+            event.stopPropagation();
+            finishEditing(true);
+          }}>
+          <div className="flex items-center gap-1">
+            <Input autoFocus name="title" aria-label="Tên đầu việc" className="h-9 flex-1" defaultValue={task.title}
+              required pattern=".*\S.*" maxLength={255} disabled={disabled} />
+            <Button type="submit" size="icon-sm" aria-label="Lưu tên đầu việc" disabled={disabled}><Check aria-hidden="true" /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="Hủy sửa tên"
+              disabled={disabled} onClick={() => finishEditing(true)}><X aria-hidden="true" /></Button>
           </div>
-
-          {/* Quick Action Bar */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onFocusChecklist}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100/90 dark:bg-muted/90 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-foreground transition-colors hover:bg-slate-200/80 dark:hover:bg-muted/80 disabled:opacity-50"
-            >
-              <ListChecks size={14} aria-hidden="true" />
-              Việc cần làm
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onFocusSkill}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100/90 dark:bg-muted/90 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-foreground transition-colors hover:bg-slate-200/80 dark:hover:bg-muted/80 disabled:opacity-50"
-            >
-              <Tag size={14} aria-hidden="true" />
-              Kỹ năng
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onFocusResources}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100/90 dark:bg-muted/90 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-foreground transition-colors hover:bg-slate-200/80 dark:hover:bg-muted/80 disabled:opacity-50"
-            >
-              <Paperclip size={14} aria-hidden="true" />
-              Tài liệu
-            </button>
-            <span className="ml-auto hidden items-center gap-1 text-[11px] text-(--practice-muted) sm:inline-flex">
-              <FileText size={12} aria-hidden="true" />
-              Nhấn vào tiêu đề để sửa nhanh
-            </span>
-          </div>
-        </div>
-      </div>
+          {failed && <p role="alert" className="mt-1 text-xs text-destructive">Không lưu được tên đầu việc.</p>}
+        </form>
+      )}
+      {skill && <p className="px-1.5 text-xs wrap-anywhere text-muted-foreground">{skill}</p>}
+    </div>
   );
 }

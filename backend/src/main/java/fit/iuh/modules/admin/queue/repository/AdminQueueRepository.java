@@ -21,17 +21,20 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdminQueueRepository {
     private static final String JOIN = """
-            FROM skill_gap_jobs j JOIN users u ON u.id = j.owner_id JOIN sessions s ON s.id = j.session_id
+            FROM skill_gap_jobs j JOIN application_profiles p ON p.id = j.application_profile_id
+            JOIN users u ON u.id = application_profile_owner(p.id)
             """;
     private static final String FILTER = """
             WHERE (CAST(:status AS text) IS NULL OR j.status = :status)
               AND (strpos(j.id::text, :search) > 0 OR strpos(lower(u.username), :search) > 0
-                   OR strpos(lower(coalesce(s.role_title, '')), :search) > 0)
+                   OR strpos(lower(coalesce(p.role_title, '')), :search) > 0)
             """;
-    private static final String SELECT_JOB = "SELECT j.*, u.username, s.role_title ";
+    private static final String SELECT_JOB = "SELECT j.id, j.application_profile_id::text AS profile_id, j.status, j.attempts, "
+            + "j.created_at, j.available_at, j.claimed_at, j.lease_until, j.claim_token, j.finished_at, "
+            + "j.failure_code, j.priority_at, j.skill_count, j.matching_score, j.degraded, u.username, p.role_title ";
     private static final RowMapper<Job> JOB = (rs, row) -> new Job(
             rs.getObject("id", UUID.class), rs.getString("username"), rs.getString("role_title"),
-            rs.getString("session_id"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"),
+            rs.getString("profile_id"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"),
             instant(rs, "created_at"), instant(rs, "available_at"), instant(rs, "claimed_at"), instant(rs, "lease_until"),
             rs.getObject("claim_token", UUID.class), instant(rs, "finished_at"), rs.getString("failure_code"),
             instant(rs, "priority_at") != null);
@@ -40,12 +43,11 @@ public class AdminQueueRepository {
 
     public Stats stats() {
         return jdbc.getJdbcTemplate().queryForObject("""
-                SELECT count(*) FILTER (WHERE status = 'PENDING') AS pending,
-                       count(*) FILTER (WHERE status = 'RUNNING') AS running,
-                       count(*) FILTER (WHERE status = 'SUCCEEDED') AS succeeded,
-                       count(*) FILTER (WHERE status = 'FAILED') AS failed
-                FROM skill_gap_jobs
-                """, (rs, row) -> new Stats(rs.getLong("pending"), rs.getLong("running"),
+                SELECT count(*) FILTER (WHERE j.status = 'PENDING') AS pending,
+                       count(*) FILTER (WHERE j.status = 'RUNNING') AS running,
+                       count(*) FILTER (WHERE j.status = 'SUCCEEDED') AS succeeded,
+                       count(*) FILTER (WHERE j.status = 'FAILED') AS failed
+                """ + JOIN, (rs, row) -> new Stats(rs.getLong("pending"), rs.getLong("running"),
                 rs.getLong("succeeded"), rs.getLong("failed")));
     }
 
@@ -60,7 +62,13 @@ public class AdminQueueRepository {
 
     public Optional<JobResult> detail(UUID id) {
         return jdbc.query(SELECT_JOB + JOIN + " WHERE j.id = :id", new MapSqlParameterSource("id", id),
-                (row, index) -> new JobResult(JOB.mapRow(row, index), row.getString("result_json")))
+                (row, index) -> {
+                    var score = row.getBigDecimal("matching_score");
+                    return new JobResult(JOB.mapRow(row, index),
+                            row.getObject("skill_count", Integer.class),
+                            score == null ? null : score.doubleValue(),
+                            row.getObject("degraded", Boolean.class));
+                })
                 .stream().findFirst();
     }
 
@@ -79,6 +87,53 @@ public class AdminQueueRepository {
                     priority_at = NULL, failure_code = NULL
                 WHERE id = :id AND status = 'RUNNING' AND claim_token = :token
                 """, idParam(id).addValue("token", token));
+    }
+
+    public int retry(UUID id) {
+        return jdbc.update("""
+                UPDATE skill_gap_jobs j
+                SET status = 'PENDING', attempts = 0, available_at = clock_timestamp(),
+                    lease_until = NULL, claim_token = NULL, claimed_at = NULL,
+                    finished_at = NULL, failure_code = NULL, priority_at = NULL
+                FROM application_profiles p
+                WHERE j.id = :id
+                  AND j.application_profile_id = p.id
+                  AND p.deleted_at IS NULL
+                  AND p.status = 'DRAFT'
+                  AND j.status = 'FAILED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM skill_gap_jobs active
+                      WHERE active.application_profile_id = j.application_profile_id
+                        AND active.input_key = j.input_key
+                        AND active.status IN ('PENDING', 'RUNNING', 'SUCCEEDED')
+                  )
+                """, idParam(id));
+    }
+
+    public int retryFailed() {
+        return jdbc.getJdbcTemplate().update("""
+                WITH latest_failed AS (
+                    SELECT DISTINCT ON (j.application_profile_id, j.input_key) j.id
+                    FROM skill_gap_jobs j
+                    JOIN application_profiles p ON p.id = j.application_profile_id
+                    WHERE j.status = 'FAILED'
+                      AND p.deleted_at IS NULL
+                      AND p.status = 'DRAFT'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM skill_gap_jobs active
+                          WHERE active.application_profile_id = j.application_profile_id
+                            AND active.input_key = j.input_key
+                            AND active.status IN ('PENDING', 'RUNNING', 'SUCCEEDED')
+                      )
+                    ORDER BY j.application_profile_id, j.input_key, j.created_at DESC, j.id DESC
+                )
+                UPDATE skill_gap_jobs j
+                SET status = 'PENDING', attempts = 0, available_at = clock_timestamp(),
+                    lease_until = NULL, claim_token = NULL, claimed_at = NULL,
+                    finished_at = NULL, failure_code = NULL, priority_at = NULL
+                FROM latest_failed lf
+                WHERE j.id = lf.id
+                """);
     }
 
     public boolean exists(UUID id) {
@@ -100,5 +155,5 @@ public class AdminQueueRepository {
                 .addValue("status", filter.status() == null ? null : filter.status().name(), Types.VARCHAR);
     }
 
-    public record JobResult(Job job, String resultJson) {}
+    public record JobResult(Job job, Integer skillCount, Double matchingScore, Boolean degraded) {}
 }

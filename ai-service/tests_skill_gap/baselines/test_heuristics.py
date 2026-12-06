@@ -164,8 +164,8 @@ def test_simgap_with_injected_alignment_fn(demo_baseline_input: BaselineInput) -
     results = baseline.run(demo_baseline_input)
     res_map = {r.jd_skill_id: r for r in results}
 
-    # soft_match = 1.0 >= 0.85 -> MATCH
-    assert res_map["kubernetes"].semantic_alignment == SemanticAlignment.MATCH
+    # The injected classifier is given only a score, with no equivalence signal.
+    assert res_map["kubernetes"].semantic_alignment == SemanticAlignment.PARTIAL
     # soft_match = 0.25 < 0.40 -> MISSING
     assert res_map["ui_ux"].semantic_alignment == SemanticAlignment.MISSING
 

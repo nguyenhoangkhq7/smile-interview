@@ -2,7 +2,7 @@ from typing import List, Optional
 from skill_gap.domain.enums import SemanticAlignment
 from skill_gap.domain.models import (
     JDRequirement, ProficiencyResult, MatchResult, SkillGapResult,
-    ExtractedCVSkill, JobBlock, SpanMapping, UNASSIGNED_JOB_ID
+    ExtractedCVSkill, JobBlock, SpanMapping, UNASSIGNED_JOB_ID, MAX_PARTIAL_TRANSFER,
 )
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
@@ -19,38 +19,23 @@ class GapDetector:
         self.llm_client = llm_client
         self.config = config or AppConfig()
 
-    def compute_semantic_alignment(self, soft_match: float) -> SemanticAlignment:
-        """Categorizes alignment into MATCH, PARTIAL, or MISSING based on thresholds."""
-        if soft_match >= self.config.thresholds.identity_threshold:
+    def compute_semantic_alignment(self, soft_match: float, *, verified_equivalent: bool = False) -> SemanticAlignment:
+        """Classify verified equivalence and use similarity to admit partial matches."""
+        if verified_equivalent:
             return SemanticAlignment.MATCH
         elif soft_match >= self.config.thresholds.floor_threshold:
             return SemanticAlignment.PARTIAL
         else:
             return SemanticAlignment.MISSING
 
-    def compute_substitution_factor(self, soft_match: float) -> float:
-        """
-        Computes continuous substitution transferability factor s in [0.0, 1.0].
-
-        Dùng trực tiếp cosine similarity từ SBERT làm hệ số chuyển giao ngữ nghĩa,
-        nhất quán với Skill Match Score formula trong nghiên cứu NLP matching:
-            SMS = Σ w_i · sim(S_i, R_j)
-
-        Công thức cũ: s = clip((soft - τ_lo) / (τ_hi - τ_lo), 0, 1)
-        → Tạo điểm 0 nhân tạo tại τ_lo: kỹ năng PARTIAL vẫn nhận s=0 khi soft=τ_lo.
-
-        Công thức mới:
-        - MATCH  (soft ≥ τ_hi): s = 1.0         → full credit, công nhận kỹ năng đúng
-        - PARTIAL (τ_lo ≤ soft < τ_hi): s = soft_match → giữ nguyên cosine similarity thực
-        - MISSING (soft < τ_lo): s = 0.0         → không tín dụng (handled by gap formula)
-        """
-        tau_lo = self.config.thresholds.floor_threshold
-        tau_hi = self.config.thresholds.identity_threshold
-        if soft_match >= tau_hi:
+    def compute_substitution_factor(self, soft_match: float, *, verified_equivalent: bool = False) -> float:
+        """Reserve full transfer for verified pairs and retain the score for partial matches."""
+        alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified_equivalent)
+        if alignment == SemanticAlignment.MATCH:
             return 1.0
-        if soft_match < tau_lo:
+        if alignment == SemanticAlignment.MISSING:
             return 0.0
-        return soft_match
+        return min(soft_match, MAX_PARTIAL_TRANSFER)
 
     def compute_gap_magnitude(
         self,
@@ -105,8 +90,10 @@ class GapDetector:
                 continue
 
             # 1. Semantic alignment & continuous substitution
-            alignment = self.compute_semantic_alignment(match.soft_match)
-            substitution_factor = self.compute_substitution_factor(match.soft_match)
+            soft_match = match.soft_match if match.matched_cv_skill_id not in ("", "none") else 0.0
+            verified = match.has_verified_equivalence
+            alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified)
+            substitution_factor = self.compute_substitution_factor(soft_match, verified_equivalent=verified)
             is_substituted = (alignment == SemanticAlignment.PARTIAL)
 
             # Cleanly isolate MISSING skills so rejected SBERT top-1 noise never leaks into P_CV or spans
@@ -188,6 +175,7 @@ class GapDetector:
                 flags=flags,
                 importance_weight=match.w_j,
                 job_tasks=req.tasks,
+                jd_task_coverage=req.jd_task_coverage,
             ))
 
         return results

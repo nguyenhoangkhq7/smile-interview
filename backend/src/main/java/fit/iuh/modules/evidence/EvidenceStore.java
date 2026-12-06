@@ -2,35 +2,77 @@ package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.session.entity.Session;
-import fit.iuh.modules.session.entity.SessionTurn;
+import fit.iuh.modules.session.entity.SessionStatus;
 import fit.iuh.modules.session.repository.SessionRepository;
-import fit.iuh.modules.session.repository.SessionTurnRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import java.time.LocalDateTime;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
-@Service @RequiredArgsConstructor
+@Service
 public class EvidenceStore {
-    private final InterviewRunRepository runs;
-    private final InterviewCommandRepository commands;
+    private static final Set<String> FOCUSED_MODES = Set.of(
+            "CODING", "DEBUGGING", "DESIGN", "TECHNICAL_EXPLANATION", "BEHAVIORAL"
+    );
+
     private final SessionRepository sessions;
-    private final SessionTurnRepository turns;
+    private final InterviewCommandRepository commands;
     private final EvidenceJson json;
     private final EvidenceAdmission admission;
+    private final InterviewProjectionSyncService projectionSync;
+    private final ProfileRubricSyncService rubricSync;
+    private final ApplicationEventPublisher events;
 
-    public record Commit(String sessionId, long expectedVersion, UUID requestId,
+    public record RecheckFinished(Session session, EvidenceDtos.ChecklistRef ref) {}
+
+    @Autowired
+    public EvidenceStore(SessionRepository sessions,
+                         InterviewCommandRepository commands,
+                         EvidenceJson json,
+                         EvidenceAdmission admission,
+                         InterviewProjectionSyncService projectionSync,
+                         ProfileRubricSyncService rubricSync,
+                         ApplicationEventPublisher events) {
+        this.sessions = sessions;
+        this.commands = commands;
+        this.json = json;
+        this.admission = admission;
+        this.projectionSync = projectionSync;
+        this.rubricSync = rubricSync;
+        this.events = events;
+    }
+
+    EvidenceStore(SessionRepository sessions,
+                  InterviewCommandRepository commands,
+                  EvidenceJson json,
+                  EvidenceAdmission admission,
+                  InterviewProjectionSyncService projectionSync,
+                  ProfileRubricSyncService rubricSync) {
+        this(sessions, commands, json, admission, projectionSync, rubricSync, event -> {});
+    }
+
+    public record Commit(UUID sessionId, long expectedVersion, UUID requestId,
                          String requestHash, JsonNode config, JsonNode result) {}
 
-    public JsonNode replay(String sessionId, UUID requestId, String hash) {
+    static final class BlueprintChanged extends ResponseStatusException {
+        BlueprintChanged() {
+            super(HttpStatus.CONFLICT, "Bộ tiêu chí của hồ sơ đã thay đổi trong lúc chuẩn bị phiên.");
+        }
+    }
+
+    public JsonNode replay(UUID sessionId, UUID requestId, String hash) {
         return commands.findBySessionIdAndRequestId(sessionId, requestId).map(command -> {
             if (!command.getRequestHash().equals(hash)) throw conflict("Request ID reused with a different payload");
             return json.read(command.getResponseJson());
@@ -38,45 +80,55 @@ public class EvidenceStore {
     }
 
     @Transactional
-    public JsonNode acceptAnswer(String id, EvidenceDtos.Answer answer, Instant receivedAt) {
-        sessions.lockById(id).orElseThrow(() -> conflict("Session removed"));
-        var run = runs.findById(id).orElseThrow(() -> conflict("Interview not started"));
+    public JsonNode acceptAnswer(UUID id, EvidenceDtos.Answer answer, Instant receivedAt) {
+        Session session = sessions.lockById(id).orElseThrow(() -> conflict("Session removed"));
+        if (!session.hasStartedInterview()) throw conflict("Interview not started");
         String hash = json.hash(answer);
         var cached = replay(id, answer.requestId(), hash);
-        if (cached != null) return cached.hasNonNull("submission") ? json.read(run.getPublicJson()) : cached;
-        if (run.getStateVersion() != answer.expectedVersion() || run.getGradingDueAt() != null)
+        if (cached != null) return cached.hasNonNull("submission") ? json.read(session.getPublicJson()) : cached;
+        if (session.getStateVersion() != answer.expectedVersion() || session.getGradingDueAt() != null)
             throw conflict("Trạng thái phiên đã thay đổi. Hãy tải lại phiên.");
-        ObjectNode visible = (ObjectNode) json.read(run.getPublicJson());
-        ObjectNode snapshot = (ObjectNode) json.read(run.getSnapshotJson());
+        ObjectNode visible = (ObjectNode) json.read(session.getPublicJson());
+        ObjectNode snapshot = (ObjectNode) json.read(session.getSnapshotJson());
         JsonNode turn = snapshot.path("pending_turn");
         if (visible.path("is_finished").asBoolean() || !answer.turnId().equals(turn.path("turn_id").asText()))
             throw conflict("Câu hỏi này đã kết thúc.");
         JsonNode previous = visible.path("submission");
+        JsonNode visiblePending = visible.path("pending_turn");
         if ("FAILED".equals(previous.path("status").asText())) {
             if (!answer.response().equals(previous.path("candidate_response").asText())
-                    || !java.util.Objects.equals(answer.code(), previous.path("submitted_code").asText(null)))
+                    || !Objects.equals(answer.code(), previous.path("submitted_code").asText(null)))
                 throw conflict("Chỉ có thể chấm lại bài đã nộp.");
             receivedAt = Instant.parse(previous.path("received_at").asText());
         }
         Instant deadline = Instant.parse(snapshot.path("deadline_at").asText());
         if (!receivedAt.isBefore(deadline)) throw conflict("Đã hết thời gian nộp bài.");
         validateAnswer(snapshot, turn, answer);
-        long version = run.getStateVersion() + 1;
+        long version = session.getStateVersion() + 1;
+        JsonNode turnPreview = visiblePending.isObject() ? visiblePending.deepCopy() : previous.path("turn").deepCopy();
         ObjectNode submission = visible.putObject("submission");
         submission.put("turn_id", answer.turnId()).put("candidate_response", answer.response())
                 .put("received_at", receivedAt.toString()).put("status", "QUEUED");
         if (answer.code() != null) submission.put("submitted_code", answer.code());
+        if (turnPreview.isObject()) {
+            ObjectNode preservedTurn = submission.putObject("turn");
+            for (String field : List.of("turn_id", "objective_id", "mode", "question", "introduction", "clarifications")) {
+                if (turnPreview.hasNonNull(field)) preservedTurn.set(field, turnPreview.get(field).deepCopy());
+            }
+        }
         visible.putNull("pending_turn").put("state_version", version);
         visible.put("paused_remaining_seconds", Duration.between(receivedAt, deadline).toNanos() / 1e9);
         snapshot.put("state_version", version).set("paused_remaining_seconds", visible.path("paused_remaining_seconds"));
-        run.setStateVersion(version);
-        run.setSnapshotJson(snapshot.toString());
-        run.setPublicJson(visible.toString());
-        run.setGradingDueAt(Instant.now());
-        run.setGradingAttempt(0);
-        runs.save(run);
-        saveReceipt(new Commit(id, answer.expectedVersion(), answer.requestId(), hash, null, null), run.getPublicJson());
-        return json.read(run.getPublicJson());
+        session.setStateVersion(version);
+        session.setSnapshotJson(snapshot.toString());
+        session.setPublicJson(visible.toString());
+        session.setGradingDueAt(Instant.now());
+        session.setGradingAttempt(0);
+        Long responsePayloadId = sessions.storePayloads(id, session.getSnapshotJson(), session.getPublicJson());
+        sessions.save(session);
+        saveReceipt(new Commit(id, answer.expectedVersion(), answer.requestId(), hash, null, null), responsePayloadId);
+        events.publishEvent(new GradingQueuedEvent(id));
+        return json.read(session.getPublicJson());
     }
 
     private void validateAnswer(JsonNode snapshot, JsonNode turn, EvidenceDtos.Answer answer) {
@@ -92,49 +144,52 @@ public class EvidenceStore {
 
     private static boolean isInability(String response) {
         String normalized = java.text.Normalizer.normalize(response, java.text.Normalizer.Form.NFC)
-                .strip().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
+                .strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         return normalized.matches("(?:dạ[, ]+)?(?:(?:tôi|em|mình) )?(?:(?:không|chưa) (?:biết|làm được|trả lời được|nhớ)"
                 + "(?: câu trả lời| trả lời| cách làm| câu này)?|bỏ qua(?: câu này| câu hỏi này)?|skip(?: this question)?)(?: ạ)?[.!…]*");
     }
 
-    public record GradingJob(String sessionId, long version, int attempt, JsonNode payload, JsonNode config) {}
+    public record GradingJob(UUID sessionId, long version, int attempt, JsonNode payload, JsonNode config) {}
 
     @Transactional
     public GradingJob claimAnswer(Duration lease) {
-        return runs.lockNextSubmission().map(run -> {
-            JsonNode submission = json.read(run.getPublicJson()).path("submission");
+        return sessions.lockNextSubmission().map(session -> {
+            JsonNode submission = json.read(session.getPublicJson()).path("submission");
             ObjectNode payload = (ObjectNode) submission.deepCopy();
             payload.remove("status");
-            payload.set("snapshot", json.read(run.getSnapshotJson()));
-            payload.put("expected_state_version", run.getStateVersion()).put("defer_question", true);
-            run.setGradingAttempt(run.getGradingAttempt() + 1);
-            run.setGradingDueAt(Instant.now().plus(lease));
-            return new GradingJob(run.getSessionId(), run.getStateVersion(), run.getGradingAttempt(),
-                    payload, json.read(run.getConfigJson()));
+            payload.remove("turn");
+            payload.set("snapshot", json.read(session.getSnapshotJson()));
+            payload.put("expected_state_version", session.getStateVersion()).put("defer_question", true);
+            session.setGradingAttempt(session.getGradingAttempt() + 1);
+            session.setGradingDueAt(Instant.now().plus(lease));
+            sessions.save(session);
+            return new GradingJob(session.getId(), session.getStateVersion(), session.getGradingAttempt(),
+                    payload, json.read(session.getConfigJson()));
         }).orElse(null);
     }
 
     @Transactional
     public void gradingFailed(GradingJob job) {
-        if (sessions.lockById(job.sessionId()).isEmpty()) return;
-        var run = runs.lockRun(job.sessionId()).orElse(null);
-        if (run == null || run.getStateVersion() != job.version() || run.getGradingAttempt() != job.attempt()) return;
+        Session session = sessions.lockById(job.sessionId()).orElse(null);
+        if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()) return;
         if (job.attempt() < 3) {
-            run.setGradingDueAt(Instant.now().plusSeconds(job.attempt() * 5L));
+            session.setGradingDueAt(Instant.now().plusSeconds(job.attempt() * 5L));
+            sessions.save(session);
             return;
         }
-        ObjectNode visible = (ObjectNode) json.read(run.getPublicJson());
+        ObjectNode visible = (ObjectNode) json.read(session.getPublicJson());
         ((ObjectNode) visible.path("submission")).put("status", "FAILED");
-        run.setPublicJson(visible.toString());
-        run.setGradingDueAt(null);
+        session.setPublicJson(visible.toString());
+        session.setGradingDueAt(null);
+        sessions.storePayloads(session.getId(), null, session.getPublicJson());
+        sessions.save(session);
     }
 
     @Transactional
     public void completeGrading(GradingJob job, JsonNode result) {
-        if (sessions.lockById(job.sessionId()).isEmpty()) return;
-        var run = runs.lockRun(job.sessionId()).orElse(null);
-        if (run == null || run.getStateVersion() != job.version() || run.getGradingAttempt() != job.attempt()
-                || run.getGradingDueAt() == null) return;
+        Session session = sessions.lockById(job.sessionId()).orElse(null);
+        if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()
+                || session.getGradingDueAt() == null) return;
         commit(new Commit(job.sessionId(), job.version(), null, null, job.config(), result));
     }
 
@@ -145,38 +200,42 @@ public class EvidenceStore {
             JsonNode cached = replay(input.sessionId(), input.requestId(), input.requestHash());
             if (cached != null) return cached;
         }
-        InterviewRun run = runs.findById(input.sessionId()).orElse(null);
-        if (input.expectedVersion() == 0 && run != null) return sameStart(run, input.config());
-        if (run == null && (session.getAiInterviewSessionId() != null
-                || !turns.findBySessionIdOrderByIdAsc(session.getId()).isEmpty())) {
-            throw conflict("Session was started by another engine; clone to start V2");
-        }
-        if ((run == null ? 0 : run.getStateVersion()) != input.expectedVersion()) throw conflict("State changed; refresh the interview");
+        boolean started = session.hasStartedInterview();
+        if (input.expectedVersion() == 0 && started) return sameStart(session, input.config());
+        if (session.getStateVersion() != input.expectedVersion()) throw conflict("State changed; refresh the interview");
         validateTransition(input);
-        if (run == null) admission.checkQuota(session.getUserId(), true);
-        run = updateRun(run, input);
-        runs.save(run);
-        var profile = session.getApplicationProfile();
-        if (profile != null && profile.getBlueprintJson() == null) {
-            var objectives = json.read("[]").deepCopy();
-            input.result().path("snapshot").path("objectives").elements().forEachRemaining(state -> {
-                var objective = state.path("objective");
-                if (!"behavioral_competency".equals(objective.path("skill_id").asText())) {
-                    ((com.fasterxml.jackson.databind.node.ArrayNode) objectives).add(objective);
-                }
-            });
-            if (objectives.isEmpty()) throw conflict("Interview blueprint is missing");
-            profile.setBlueprintJson(json.tree(java.util.Map.of("objectives", objectives)).toString());
+        if (!started) admission.checkQuota(session.getUserId(), true);
+
+        updateSessionState(session, input, !started);
+        if (!started) {
+            sessions.storeConfiguration(session.getId(), session.getConfigJson());
         }
-        projectSession(session, input.result().path("public"));
-        if (input.requestId() != null) saveReceipt(input, run.getPublicJson());
-        return json.read(run.getPublicJson());
+
+        var profile = session.getApplicationProfile();
+        if (!started && profile != null) {
+            int revision = rubricSync.bindInterviewBlueprint(profile.getId(), input.result().path("snapshot"));
+            if (revision < 0) throw new BlueprintChanged();
+            session.setBlueprintRevision(revision);
+        }
+
+        if (projectionSync != null) {
+            projectionSync.syncFromCommit(session, input.result().path("snapshot"), input.result().path("public"));
+        }
+        Long responsePayloadId = sessions.storePayloads(session.getId(), session.getSnapshotJson(), session.getPublicJson());
+        sessions.save(session);
+        if (input.requestId() != null) saveReceipt(input, responsePayloadId);
+        var recheck = normalizedConfig(input.config()).path("recheck");
+        if (session.getEndedAt() != null && recheck.isObject()) {
+            events.publishEvent(new RecheckFinished(session,
+                    new EvidenceDtos.ChecklistRef(recheck.path("taskId").asLong(), recheck.path("checklistItemId").asLong())));
+        }
+        return json.read(session.getPublicJson());
     }
 
-    public JsonNode sameStart(InterviewRun run, JsonNode config) {
-        if (!normalizedConfig(json.read(run.getConfigJson())).equals(normalizedConfig(config)))
+    public JsonNode sameStart(Session session, JsonNode config) {
+        if (!normalizedConfig(json.read(session.getConfigJson())).equals(normalizedConfig(config)))
             throw conflict("Configuration is locked after start");
-        return json.read(run.getPublicJson());
+        return json.read(session.getPublicJson());
     }
 
     private JsonNode normalizedConfig(JsonNode config) {
@@ -198,7 +257,7 @@ public class EvidenceStore {
             normalized.remove("focus_skill_ids");
         }
         if (normalized.get("recheck") instanceof ObjectNode ref) {
-            for (String key : java.util.List.of("taskId", "checklistItemId")) {
+            for (String key : List.of("taskId", "checklistItemId")) {
                 if (ref.path(key).isIntegralNumber() && ref.path(key).canConvertToLong()) ref.put(key, ref.path(key).longValue());
             }
         } else if (!normalized.hasNonNull("recheck")) {
@@ -211,12 +270,13 @@ public class EvidenceStore {
         JsonNode snapshot = input.result().path("snapshot");
         JsonNode visible = input.result().path("public");
         long next = input.expectedVersion() + 1;
-        if (!snapshot.path("session_id").asText().equals(input.sessionId())
+        String idText = input.sessionId().toString();
+        if (!snapshot.path("session_id").asText().equals(idText)
                 || snapshot.path("schema_version").asInt() != 2
                 || visible.path("schema_version").asInt() != 2
                 || snapshot.path("state_version").asLong() != next
                 || visible.path("state_version").asLong() != next
-                || !visible.path("session_id").asText().equals(input.sessionId())) {
+                || !visible.path("session_id").asText().equals(idText)) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI transition identity/version mismatch");
         }
         String channel = input.config().path("interaction_mode").asText("TEXT");
@@ -238,92 +298,64 @@ public class EvidenceStore {
         }
     }
 
-    private InterviewRun updateRun(InterviewRun run, Commit input) {
-        if (run == null) run = new InterviewRun();
-        if (run.getPublicJson() != null && input.result().path("public").path("is_finished").asBoolean()) {
-            var submission = json.read(run.getPublicJson()).path("submission");
+    private void updateSessionState(Session session, Commit input, boolean isFirstStart) {
+        JsonNode visibleNode = input.result().path("public");
+        if (session.getPublicJson() != null && visibleNode.path("is_finished").asBoolean()) {
+            var submission = json.read(session.getPublicJson()).path("submission");
             if ("FAILED".equals(submission.path("status").asText()) || "UNASSESSED".equals(submission.path("status").asText())) {
                 ObjectNode ungraded = submission.deepCopy();
                 ungraded.put("status", "UNASSESSED");
-                ((ObjectNode) input.result().path("public")).set("submission", ungraded);
+                ((ObjectNode) visibleNode).set("submission", ungraded);
             }
         }
-        run.setSessionId(input.sessionId());
-        run.setStateVersion(input.expectedVersion() + 1);
-        run.setConfigJson(input.config().toString());
-        run.setSnapshotJson(input.result().path("snapshot").toString());
-        run.setPublicJson(input.result().path("public").toString());
-        run.setGradingDueAt(null);
-        run.setGradingAttempt(0);
-        return run;
+        JsonNode normalized = normalizedConfig(input.config());
+        String interactionMode = normalized.path("interaction_mode").asText("TEXT").toUpperCase(Locale.ROOT);
+        if (!"TEXT".equals(interactionMode) && !"VOICE".equals(interactionMode)) {
+            interactionMode = "TEXT";
+        }
+        String purpose = normalized.path("recheck").isObject()
+                ? "RECHECK"
+                : "PRACTICE".equalsIgnoreCase(normalized.path("session_purpose").asText("ASSESSMENT"))
+                    ? "PRACTICE" : "ASSESSMENT";
+        String focusedRaw = normalized.path("focused_question_mode").asText(null);
+        String focused = focusedRaw != null && FOCUSED_MODES.contains(focusedRaw.toUpperCase(Locale.ROOT))
+                ? focusedRaw.toUpperCase(Locale.ROOT) : null;
+
+        boolean finished = visibleNode.path("is_finished").asBoolean();
+        String reason = visibleNode.path("report").path("termination_reason").asText(null);
+        if (reason != null && reason.isBlank()) reason = null;
+
+        SessionStatus nextStatus = !finished ? SessionStatus.IN_PROGRESS
+                : "USER_STOP".equals(reason)
+                    ? (visibleNode.path("turns").isEmpty() && !visibleNode.hasNonNull("submission")
+                        ? SessionStatus.CANCELLED : SessionStatus.STOPPED_EARLY)
+                    : SessionStatus.COMPLETED;
+
+        if (isFirstStart && session.getStartedAt() == null) {
+            session.setStartedAt(Instant.now());
+        }
+        session.setStateVersion(input.expectedVersion() + 1);
+        session.setInteractionMode(interactionMode);
+        session.setSessionPurpose(purpose);
+        session.setFocusedQuestionMode(focused);
+        session.setStatus(nextStatus);
+        session.setTerminationReason(finished ? reason : null);
+        session.setEndedAt(finished ? Instant.now() : null);
+        session.setConfigJson(input.config().toString());
+        session.setSnapshotJson(input.result().path("snapshot").toString());
+        session.setPublicJson(visibleNode.toString());
+        session.setGradingDueAt(null);
+        session.setGradingAttempt(0);
     }
 
-    private void saveReceipt(Commit input, String response) {
+    private void saveReceipt(Commit input, Long responsePayloadId) {
         InterviewCommand command = new InterviewCommand();
         command.setId(UUID.randomUUID());
         command.setSessionId(input.sessionId());
         command.setRequestId(input.requestId());
         command.setRequestHash(input.requestHash());
-        command.setResponseJson(response);
+        command.setResponsePayloadId(responsePayloadId);
         commands.save(command);
-    }
-
-    private void projectSession(Session session, JsonNode visible) {
-        boolean finished = visible.path("is_finished").asBoolean();
-        String reason = visible.path("report").path("termination_reason").asText();
-        session.setStatus(!finished ? "In progress" : "USER_STOP".equals(reason)
-                ? (visible.path("turns").isEmpty() && !visible.hasNonNull("submission") ? "Cancelled" : "Stopped early") : "Completed");
-        session.setEndedAt(finished ? LocalDateTime.now() : null);
-        Map<String, String> skillByObjective = new HashMap<>();
-        for (JsonNode objective : visible.path("report").path("objectives")) {
-            String objectiveId = objective.path("objective_id").asText("");
-            String skillId = objective.path("skill_id").asText("");
-            if (!objectiveId.isEmpty() && !skillId.isEmpty()) skillByObjective.put(objectiveId, skillId);
-        }
-        Map<String, SessionTurn> existingTurns = new HashMap<>();
-        var loadedTurns = turns.findBySessionIdOrderByIdAsc(session.getId());
-        if (loadedTurns != null) {
-            for (SessionTurn existing : loadedTurns) {
-                if (existing.getExternalTurnId() != null) {
-                    existingTurns.put(existing.getExternalTurnId(), existing);
-                }
-            }
-        }
-        for (JsonNode turn : visible.path("turns")) {
-            projectTurn(session.getId(), turn, skillByObjective, existingTurns);
-        }
-        if (visible.path("pending_turn").isObject()) {
-            projectTurn(session.getId(), visible.path("pending_turn"), skillByObjective, existingTurns);
-        }
-        sessions.save(session);
-    }
-
-    private void projectTurn(String sessionId, JsonNode value, Map<String, String> skillByObjective,
-                             Map<String, SessionTurn> existingTurns) {
-        String turnId = value.path("turn_id").asText();
-        if (turnId.isEmpty()) return;
-        SessionTurn turn = existingTurns.get(turnId);
-        boolean isNew = turn == null;
-        if (isNew) {
-            turn = new SessionTurn();
-        }
-        String question = value.path("question").asText();
-        String answer = value.path("answer").asText("");
-        String topicTag = skillByObjective.getOrDefault(value.path("objective_id").asText(""), "");
-        boolean changed = isNew
-                || !java.util.Objects.equals(turn.getQuestion(), question)
-                || !java.util.Objects.equals(turn.getAnswer(), answer)
-                || !java.util.Objects.equals(turn.getTopicTag(), topicTag)
-                || !Boolean.FALSE.equals(turn.getIsDeepDive());
-        if (!changed) return;
-        turn.setSessionId(sessionId);
-        turn.setExternalTurnId(turnId);
-        turn.setQuestion(question);
-        turn.setAnswer(answer);
-        turn.setTopicTag(topicTag);
-        turn.setIsDeepDive(false);
-        turns.save(turn);
-        existingTurns.put(turnId, turn);
     }
 
     static ResponseStatusException conflict(String message) {

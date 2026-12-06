@@ -1,15 +1,51 @@
 """Feedback precedes the next task without changing the assessed question."""
 import json
 
+import dspy
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from adaptive_questioning.evidence.conversation import ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH
+from adaptive_questioning.evidence.conversation import (
+    ACKNOWLEDGMENT,
+    MAX_FEEDBACK_LENGTH,
+    format_candidate_feedback,
+    strip_feedback_prefix,
+)
+from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
 from adaptive_questioning.evidence.models import Action, Question, Snapshot
 from adaptive_questioning.evidence.reporting import public_session
 from adaptive_questioning.evidence.question_validation import question_errors
+from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.routes import router
+from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from test_evidence_workflow import setup, start, answer, skill
 
 FEEDBACK = "Bạn đã đề cập việc kiểm tra kế hoạch thực thi."
+
+
+@pytest.mark.parametrize("intent,message", [
+    ("CLARIFICATION", "Dạ mảng có trùng giá trị không ạ"),
+    ("ANSWER", "Em sẽ lọc các phần tử trùng bằng một tập hợp."),
+    ("OFF_TOPIC", "Cho em hỏi bây giờ mấy giờ rồi?"),
+    ("UNCERTAIN", "Đoạn đó ấy ạ"),
+])
+def test_candidate_intent_uses_structured_llm_with_the_visible_context(intent, message):
+    question = "Viết hàm loại bỏ giá trị trùng lặp trong mảng."
+    lm = dspy.utils.DummyLM([{"intent": intent}])
+    lm.adapter = dspy.JSONAdapter()
+    app = FastAPI()
+    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm))
+    app.include_router(router)
+    with TestClient(app) as client:
+        result = client.post("/api/v2/interview/candidate-intent", json={
+            "session_id": "s", "question": question, "candidate_response": message,
+            "clarifications": [{"kind": "CLARIFY_PROMPT", "question": "Mảng có thể rỗng không?", "answer": "Có."}],
+        })
+    assert result.status_code == 200
+    assert result.json() == {"intent": intent}
+    prompt = " ".join(item["content"] for item in lm.history[-1]["messages"])
+    assert question in prompt and message in prompt and "Mảng có thể rỗng không?" in prompt
 
 
 @pytest.mark.parametrize("response", ["tôi không biết", "Dạ, em chưa biết ạ."])
@@ -188,3 +224,60 @@ def test_overlong_feedback_uses_acknowledgment_without_regrading(setup, monkeypa
     assert result.snapshot.turns[0].judgment.feedback == ACKNOWLEDGMENT
     assert result.snapshot.turns[0].judgment.observations[0].performance == "AT_TARGET"
     assert result.public.pending_turn.introduction.startswith(ACKNOWLEDGMENT)
+
+
+@pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
+@pytest.mark.parametrize(("feedback", "expected"), [
+    (FEEDBACK, FEEDBACK),
+    ("Bạn có thể chia sẻ thêm về cách tổ chức file không?", ACKNOWLEDGMENT),
+    ("Bạn cần mô tả cụ thể hơn về cách tổ chức file.", ACKNOWLEDGMENT),
+    (FEEDBACK + " Hãy mô tả cấu trúc thư mục.", ACKNOWLEDGMENT),
+])
+def test_assessment_feedback_leaves_the_request_to_the_next_question(setup, monkeypatch, interaction_mode,
+                                                                    feedback, expected):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    original = provider.judge
+    calls = []
+
+    def judge(context):
+        calls.append(context)
+        judgment = original(context)
+        judgment.feedback = feedback
+        return judgment
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine, interaction_mode=interaction_mode).snapshot)
+    assert len(calls) == 1
+    guide = json.loads(build_judge_stage1_inputs(calls[0])["turn_context"])["feedback_guidance"]
+    assert "Do not ask a question" in guide
+    assert result.snapshot.pending_turn.action == Action.CLARIFY
+    assert result.public.pending_turn.introduction == result.public.turns[-1].feedback == expected
+
+
+def test_practice_feedback_keeps_a_concrete_suggestion(setup, monkeypatch):
+    provider, engine, _ = setup
+    original = provider.judge
+    feedback = FEEDBACK + " Hãy giải thích thêm cách đọc chi phí ước tính."
+
+    def judge(context):
+        assert "feedback_guidance" not in json.loads(build_judge_stage1_inputs(context)["turn_context"])
+        judgment = original(context)
+        judgment.feedback = feedback
+        return judgment
+
+    monkeypatch.setattr(provider, "judge", judge)
+    result = answer(engine, start(engine, session_purpose="PRACTICE").snapshot)
+    assert result.public.turns[-1].feedback == feedback
+
+
+def test_natural_descriptive_feedback_and_strip_feedback_prefix():
+    descriptive = "Bạn trình bày khá rõ cách dùng transaction và khóa dòng để tránh bán vượt tồn kho."
+    assert format_candidate_feedback(descriptive) == descriptive
+    with_unmentioned = "Bạn đã nêu rõ cách dùng index và chưa nhắc đến chi phí khi ghi dữ liệu."
+    assert format_candidate_feedback(with_unmentioned) == with_unmentioned
+    assert strip_feedback_prefix(descriptive, descriptive) == ""
+    assert strip_feedback_prefix(
+        f"{descriptive}\n\nTiếp theo, mình chuyển sang trao đổi về SQL nhé.",
+        descriptive,
+    ) == "Tiếp theo, mình chuyển sang trao đổi về SQL nhé."

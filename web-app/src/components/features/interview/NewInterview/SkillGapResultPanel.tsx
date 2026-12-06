@@ -3,6 +3,7 @@
 import type { AnalyzeWithReportResponse } from '@/services/cvJdMatching';
 import { Button } from '@/components/ui/button';
 import { CandidateCvJdSummary } from '@/components/features/applications/CandidateCvJdSummary';
+import { AnalysisMethod, CompletedAnalysisSteps } from './AnalysisWorkflow';
 import { RefreshCw, RotateCcw, Save, Sparkles } from 'lucide-react';
 
 interface SkillGapResultPanelProps {
@@ -26,6 +27,10 @@ export function SkillGapResultPanel({ analysis, roleTitle, analyzing, startingIn
         <Button variant="outline" size="sm" onClick={onRefresh} disabled={analyzing || startingInterview}><RefreshCw size={14} className={analyzing ? 'animate-spin' : ''} />Phân tích lại</Button>
         <Button variant="ghost" size="sm" onClick={onReset} disabled={analyzing || startingInterview}><RotateCcw size={14} />Đổi CV/JD</Button>
       </div>
+    </div>
+    <div className="space-y-2">
+      <CompletedAnalysisSteps report={analysis.report} />
+      <AnalysisMethod report={analysis.report} />
     </div>
     <CandidateCvJdSummary skills={analysis.skills ?? []} report={analysis.report} />
     <div className="flex flex-col items-start justify-between gap-4 border-t pt-5 sm:flex-row sm:items-center">

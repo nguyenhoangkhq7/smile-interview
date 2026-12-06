@@ -1,0 +1,241 @@
+[
+  {
+    "id": "constructor-qa",
+    "split": "main",
+    "company": "Constructor Tech",
+    "role": "QA Intern",
+    "source": "https://job-boards.greenhouse.io/constructortech/jobs/4539726101",
+    "requirements": [
+      {
+        "id": "manual-tests",
+        "skill": "Kiểm thử thủ công web và API",
+        "task": "Thực thi ca kiểm thử thủ công cho ứng dụng web và API.",
+        "depths": [2],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Thực hiện thao tác kiểm thử được mô tả và so sánh hành vi thực tế với kỳ vọng. Chấp nhận quy trình tương đương."
+      },
+      {
+        "id": "verify-fix",
+        "skill": "Xác minh bản sửa lỗi",
+        "task": "Kiểm tra lại để xác minh một bản sửa lỗi hoạt động như kỳ vọng.",
+        "depths": [2],
+        "modes": ["TECHNICAL_EXPLANATION", "DEBUGGING"],
+        "outcomes": "Kiểm tra hành vi liên quan sau khi sửa và đối chiếu với hành vi mong đợi. Phân tích nguyên nhân hoặc thực hiện bản sửa là việc khác."
+      },
+      {
+        "id": "document-defect",
+        "skill": "Ghi nhận lỗi",
+        "task": "Ghi nhận và theo dõi lỗi một cách chính xác, rõ ràng.",
+        "depths": [2],
+        "modes": ["TECHNICAL_EXPLANATION", "DEBUGGING"],
+        "outcomes": "Ghi đủ thông tin để hiểu và theo dõi vấn đề, có thể minh họa bằng bước tái hiện hoặc hành vi kỳ vọng và thực tế. Chấp nhận các công cụ và quy trình theo dõi tương đương."
+      },
+      {
+        "id": "review-requirement",
+        "skill": "Phân tích yêu cầu kiểm thử",
+        "task": "Hỗ trợ rà soát yêu cầu để xác định tình huống kiểm thử từ sớm.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Đề xuất một tình huống kiểm thử suy ra từ yêu cầu được giao. Chấp nhận nhiều tình huống hợp lệ và mức đóng góp phù hợp với thực tập sinh."
+      }
+    ]
+  },
+  {
+    "id": "muon-information-systems",
+    "split": "main",
+    "company": "Muon Space",
+    "role": "Software Engineering Intern, Information Systems",
+    "source": "https://job-boards.greenhouse.io/muonspace/jobs/5293973007",
+    "requirements": [
+      {
+        "id": "frontend",
+        "skill": "React và TypeScript",
+        "task": "Viết mã cho phần giao diện React và TypeScript của tính năng web nội bộ.",
+        "depths": [2, 3],
+        "modes": ["CODING"],
+        "outcomes": "Hiện thực phần giao diện của một tính năng nội bộ có phạm vi rõ. Chấp nhận nhiều cách tổ chức component và state hợp lệ."
+      },
+      {
+        "id": "backend",
+        "skill": "Node.js và PostgreSQL",
+        "task": "Viết mã cho phần backend Node.js và PostgreSQL của tính năng web nội bộ.",
+        "depths": [2, 3],
+        "modes": ["CODING"],
+        "outcomes": "Hiện thực hành vi backend liên quan đến dữ liệu bằng công nghệ đã nêu. Chấp nhận thư viện, cấu trúc và cách truy cập dữ liệu tương đương."
+      },
+      {
+        "id": "automation-tests",
+        "skill": "Kiểm thử tự động",
+        "task": "Viết mã kiểm thử tự động cho phần mềm phục vụ hệ thống nội bộ.",
+        "depths": [2],
+        "modes": ["CODING"],
+        "outcomes": "Đưa ra ca kiểm thử tự động với điều kiện và kết quả kỳ vọng có thể kiểm tra. JD để mở framework và mức độ bao phủ."
+      },
+      {
+        "id": "debugging",
+        "skill": "Chẩn đoán lỗi hệ thống",
+        "task": "Chẩn đoán sự cố trong công cụ hoặc hệ thống chưa quen.",
+        "depths": [3],
+        "modes": ["DEBUGGING"],
+        "outcomes": "Dùng dữ kiện phù hợp để khoanh nguyên nhân sự cố. Chấp nhận nhiều cách điều tra. Phạm vi này chỉ yêu cầu chẩn đoán."
+      },
+      {
+        "id": "stakeholders",
+        "skill": "Làm rõ yêu cầu với các nhóm nghiệp vụ",
+        "task": "Phối hợp với các nhóm nghiệp vụ và kỹ thuật để hiểu yêu cầu và thu thập phản hồi.",
+        "depths": [2, 3],
+        "modes": ["BEHAVIORAL"],
+        "outcomes": "Cho thấy hành động cụ thể để làm rõ nhu cầu và thu nhận phản hồi. Chấp nhận trải nghiệm đồ án hoặc tình huống giả định phù hợp."
+      }
+    ]
+  },
+  {
+    "id": "reolink-java",
+    "split": "main",
+    "company": "Reolink",
+    "role": "Java Software Trainee",
+    "source": "https://job-boards.greenhouse.io/reolink/jobs/4448326009",
+    "requirements": [
+      {
+        "id": "backend-troubleshooting",
+        "skill": "Khắc phục sự cố backend",
+        "task": "Chẩn đoán và sửa một vấn đề kỹ thuật backend với hướng dẫn của kỹ sư có kinh nghiệm.",
+        "depths": [3],
+        "modes": ["DEBUGGING"],
+        "outcomes": "Khoanh nguyên nhân và đưa ra cách sửa phù hợp. Hai năng lực có thể quan sát riêng. JD không yêu cầu tự xử lý sự cố sản xuất."
+      },
+      {
+        "id": "scalability-reliability",
+        "skill": "Thiết kế hệ thống",
+        "task": "Tham gia thảo luận thiết kế hệ thống với trọng tâm là khả năng mở rộng và độ tin cậy.",
+        "depths": [3, 4],
+        "modes": ["DESIGN"],
+        "outcomes": "Nêu được một quyết định hoặc nhận xét thiết kế có căn cứ, trong đó xét các vấn đề về tải và độ tin cậy ở phạm vi phù hợp với thực tập sinh. Chấp nhận các giải pháp tương đương."
+      },
+      {
+        "id": "mysql-basics",
+        "skill": "MySQL và SQL cơ bản",
+        "task": "Giải thích kiến thức nền về cơ sở dữ liệu MySQL và SQL.",
+        "depths": [1],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Cho thấy hiểu khái niệm cơ bản trong phạm vi được hỏi. Tối ưu truy vấn hoặc thiết kế schema là nội dung ở mức khác."
+      },
+      {
+        "id": "messaging-awareness",
+        "skill": "Làm quen công nghệ backend",
+        "task": "Có tiếp xúc với một trong các công nghệ Redis, Kafka, RocketMQ, ZooKeeper hoặc Dubbo.",
+        "kind": "OPTIONAL",
+        "depths": [1],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Nhận biết công dụng của một công nghệ được liệt kê. Giữ tính tùy chọn và quan hệ lựa chọn giữa các công nghệ."
+      }
+    ]
+  },
+  {
+    "id": "auctane-e2e",
+    "split": "holdout",
+    "company": "Auctane",
+    "role": "Associate Software Engineer Intern",
+    "source": "https://job-boards.greenhouse.io/auctane/jobs/8202418003",
+    "requirements": [
+      {
+        "id": "e2e-tests",
+        "skill": "Playwright và TypeScript",
+        "task": "Thiết kế và viết mã kiểm thử E2E bằng Playwright và TypeScript cho ứng dụng đối soát hóa đơn.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN"],
+        "outcomes": "Chọn được tình huống E2E và hiện thực kiểm thử bằng công nghệ chỉ định. Công cụ được JD nêu rõ, còn dữ liệu mẫu, locator và cấu trúc test có thể linh hoạt."
+      },
+      {
+        "id": "ci-integration",
+        "skill": "Tích hợp kiểm thử vào CI",
+        "task": "Tích hợp kiểm thử tự động vào pipeline CI và hỗ trợ duy trì độ ổn định khi chạy.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DEBUGGING", "DESIGN"],
+        "outcomes": "Mô tả vị trí và cách chạy test trong CI, đồng thời nêu được cách giữ kết quả chạy đáng tin cậy nếu xét phần ổn định. JD để mở nhà cung cấp CI."
+      },
+      {
+        "id": "bug-reproduction",
+        "skill": "Báo cáo lỗi tái hiện được",
+        "task": "Báo cáo lỗi với các bước tái hiện rõ ràng.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DEBUGGING"],
+        "outcomes": "Báo cáo giúp người khác tái hiện vấn đề và hiểu hành vi quan sát. Phạm vi này không yêu cầu tìm nguyên nhân gốc hay tự sửa."
+      }
+    ]
+  },
+  {
+    "id": "firework-data",
+    "split": "holdout",
+    "company": "Firework",
+    "role": "Data Engineer Intern",
+    "source": "https://jobs.lever.co/fireworkhq/36722fbd-2705-4beb-83aa-1884068eaa09",
+    "requirements": [
+      {
+        "id": "sql",
+        "skill": "SQL cho xử lý dữ liệu",
+        "task": "Viết và tối ưu truy vấn SQL phục vụ xử lý dữ liệu, báo cáo hoặc phân tích.",
+        "depths": [3],
+        "modes": ["CODING", "DEBUGGING"],
+        "outcomes": "Viết truy vấn cho kết quả đúng và cải thiện hiệu quả dựa trên thông tin được cung cấp. Chấp nhận cách viết và tối ưu tương đương."
+      },
+      {
+        "id": "python",
+        "skill": "Python cho xử lý dữ liệu",
+        "task": "Viết tập lệnh Python để hỗ trợ xử lý dữ liệu, báo cáo hoặc phân tích.",
+        "depths": [2],
+        "modes": ["CODING"],
+        "outcomes": "Tập lệnh tạo đúng kết quả xử lý theo đầu vào và yêu cầu. JD để mở thư viện và công cụ triển khai."
+      },
+      {
+        "id": "etl",
+        "skill": "ETL hoặc ELT",
+        "task": "Hỗ trợ xây dựng quy trình ETL hoặc ELT để thu thập, biến đổi và tổ chức dữ liệu.",
+        "depths": [2, 3],
+        "modes": ["TECHNICAL_EXPLANATION", "DESIGN"],
+        "outcomes": "Đóng góp một luồng hoặc bước xử lý dữ liệu theo trình tự phù hợp với ETL hoặc ELT. Chấp nhận công cụ tương đương và phạm vi phù hợp với thực tập sinh."
+      },
+      {
+        "id": "data-pipeline",
+        "skill": "Chẩn đoán sự cố pipeline dữ liệu",
+        "task": "Hỗ trợ chẩn đoán sự cố trong pipeline dữ liệu.",
+        "depths": [3],
+        "modes": ["DEBUGGING"],
+        "outcomes": "Dùng tín hiệu quan sát được để khoanh bước gây lỗi. Chấp nhận nhiều cách điều tra, tập trung vào phần chẩn đoán được chọn từ JD."
+      }
+    ]
+  },
+  {
+    "id": "cargurus-frontend",
+    "split": "holdout",
+    "company": "CarGurus",
+    "role": "Software Development Engineer Intern, Frontend",
+    "source": "https://job-boards.greenhouse.io/ecjobb/jobs/8230763",
+    "requirements": [
+      {
+        "id": "responsive-ui",
+        "skill": "React, TypeScript và khả năng tiếp cận",
+        "task": "Viết mã cho tính năng giao diện React và TypeScript có thể sử dụng trên các kích thước màn hình và hỗ trợ khả năng tiếp cận.",
+        "depths": [2, 3],
+        "modes": ["CODING", "DESIGN"],
+        "outcomes": "Giao diện đáp ứng yêu cầu cụ thể về bố cục thích ứng và khả năng tiếp cận. Cho phép đánh giá từng đầu ra hoặc hiện thực tương đương theo tình huống."
+      },
+      {
+        "id": "web-basics",
+        "skill": "Kiến thức nền về web",
+        "task": "Giải thích kiến thức nền về HTTP, JavaScript bất đồng bộ, quản lý trạng thái và kết nối API REST.",
+        "depths": [1],
+        "modes": ["TECHNICAL_EXPLANATION"],
+        "outcomes": "Mô tả đúng các khái niệm nền. Có thể chia thành các tiêu chí riêng. JD không yêu cầu thiết kế giao thức, triển khai server hoặc bắt buộc thư viện cụ thể."
+      },
+      {
+        "id": "test-debugging",
+        "skill": "Chẩn đoán lỗi kiểm thử",
+        "task": "Chẩn đoán lỗi kiểm thử trong môi trường cục bộ hoặc CI.",
+        "depths": [3],
+        "modes": ["DEBUGGING"],
+        "outcomes": "Xác định nguyên nhân có căn cứ từ lỗi hoặc môi trường chạy. Chấp nhận bối cảnh cục bộ hoặc CI và quy trình điều tra tương đương."
+      }
+    ]
+  }
+]

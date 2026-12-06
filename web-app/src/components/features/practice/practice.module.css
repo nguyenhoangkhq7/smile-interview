@@ -1,21 +1,104 @@
-/* Practice palette */
+/* Practice palette — driven 100% by unified Light/Dark semantic tokens */
 .surface,
 .taskDialog {
-  --practice-ink: light-dark(#141c24, var(--foreground));
-  --practice-muted: light-dark(#526071, var(--muted-foreground));
-  --practice-primary: light-dark(#b02700, var(--primary));
-  --practice-primary-hover: light-dark(#8a1d00, var(--brand-orange-hover));
-  --practice-orange: light-dark(#ffdad2, var(--accent));
-  --practice-pale: light-dark(#edf4ff, var(--secondary));
-  --practice-blue: light-dark(#e5edf9, var(--muted));
-  --practice-blue-strong: light-dark(#dbe3ef, var(--border));
-  --practice-green: light-dark(#146535, var(--brand-green));
-  --practice-green-bg: light-dark(#a9f3ba, var(--brand-green-light));
+  --practice-ink: var(--text-primary);
+  --practice-muted: var(--text-secondary);
+  --practice-primary: var(--primary);
+  --practice-primary-hover: var(--primary-hover);
+  --practice-accent-text: var(--brand-emerald-text);
+  --practice-orange: var(--brand-orange-soft-bg);
+  --practice-pale: var(--bg-recessed);
+  --practice-blue: var(--bg-recessed);
+  --practice-blue-strong: var(--border-subtle);
+  --practice-green: var(--brand-emerald-soft-text);
+  --practice-green-bg: var(--brand-emerald-soft-bg);
+  --practice-task-todo: var(--text-secondary);
+  --practice-task-in-progress: var(--status-info-text);
 }
 
 .surface {
-  background: light-dark(#f4f7fd, var(--background));
+  --practice-lane: var(--bg-recessed);
+  --practice-lane-border: var(--border-subtle);
+  --practice-card: var(--bg-card-nested);
+  --practice-card-border: var(--border-subtle);
+  --practice-map-grid: var(--border-strong);
+  --practice-map-weak-line: var(--brand-orange-accent);
+  --practice-map-verify: var(--brand-orange-accent);
+  --practice-map-verify-line: var(--brand-orange-accent);
+  background: var(--bg-canvas);
   color: var(--practice-ink);
+}
+
+.planCard {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-nested);
+}
+
+.planCard:hover {
+  border-color: var(--border-strong);
+}
+
+.kanbanTaskCard {
+  background: var(--bg-card-nested);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-nested);
+}
+
+.kanbanTaskCard:hover {
+  border-color: var(--border-strong);
+}
+
+.kanbanTaskCard[data-selected] {
+  border-color: var(--brand-emerald-soft-border);
+  box-shadow: 0 0 0 1px var(--brand-emerald-soft-border);
+}
+
+.segmentedControl {
+  background: var(--bg-segmented-track);
+  border-color: var(--border-subtle);
+  padding: 3px;
+}
+
+.segmentedOption {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.segmentedOption:hover {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.segmentedOption:is([aria-pressed='true'], [aria-selected='true'], [data-active]) {
+  border-color: var(--border-segmented-active);
+  background: var(--bg-segmented-active);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: var(--shadow-segmented-active);
+}
+
+.recheckBadge {
+  background: var(--bg-recessed);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.recheckBadge[data-recheck-state='READY'],
+.recheckBadge[data-recheck-state='FOLLOW_UP'] {
+  background: var(--brand-orange-soft-bg);
+  color: var(--brand-orange-soft-text);
+  box-shadow: inset 0 0 0 1px var(--brand-orange-soft-border);
+}
+
+.recheckBadge[data-recheck-state='VERIFIED'] {
+  background: var(--brand-emerald-soft-bg);
+  color: var(--brand-emerald-soft-text);
+  box-shadow: inset 0 0 0 1px var(--brand-emerald-soft-border);
+}
+
+.planDetail {
+  --practice-board-height: max(21rem, calc(100dvh - var(--site-navbar-min-height) - 7.75rem));
 }
 
 .workspace {
@@ -28,9 +111,9 @@
 }
 
 .kanbanCard[data-nest-target] {
-  border-color: var(--practice-primary);
-  background-color: color-mix(in srgb, var(--practice-orange) 28%, light-dark(white, var(--card)));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--practice-primary) 20%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background-color: var(--brand-emerald-soft-bg);
+  box-shadow: 0 0 0 2px var(--brand-emerald-soft-border);
 }
 
 .mindMapStatusFilter {
@@ -47,9 +130,9 @@
 }
 
 .mindMapStatusFilter[data-drop-active] {
-  border-color: var(--practice-primary);
-  background: color-mix(in srgb, var(--practice-orange) 45%, light-dark(white, var(--card)));
-  box-shadow: inset 0 0 0 1px var(--practice-primary), 0 0 0 3px color-mix(in srgb, var(--practice-primary) 14%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-emerald-soft-border);
 }
 
 .mindMapScene[data-filter-active] [data-mindmap-context] {
@@ -106,15 +189,15 @@
 }
 
 .kanbanNestingTarget {
-  border-color: color-mix(in srgb, var(--practice-primary) 72%, light-dark(white, var(--card)));
-  background: color-mix(in srgb, var(--practice-orange) 30%, light-dark(white, var(--card)));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--practice-primary) 16%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
+  box-shadow: 0 0 0 2px var(--brand-emerald-soft-border);
 }
 
 .kanbanNestPlaceholder {
   min-height: 2.5rem;
-  border-color: color-mix(in srgb, var(--practice-primary) 58%, light-dark(white, var(--card)));
-  background: color-mix(in srgb, var(--practice-orange) 35%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
   animation: kanban-nest-placeholder-in 180ms ease-out both;
 }
 
@@ -122,84 +205,54 @@
   animation: kanban-nested-arrival 520ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
 }
 
+.kanbanBoard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
 .kanbanColumn {
-  transition: background-color 180ms ease, border-color 180ms ease;
+  border-color: var(--practice-lane-border);
+  background: var(--practice-lane);
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.kanbanCompleteButton {
-  position: absolute;
-  z-index: 20;
-  top: 0.75rem;
-  left: 0.5rem;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-0.375rem) scale(0.92);
-  transition: opacity 140ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.kanbanTaskCard:has(> .kanbanCard:hover) .kanbanCompleteButton,
-.kanbanTaskCard:has(> .kanbanCard:focus-visible) .kanbanCompleteButton,
-.kanbanTaskCard:has(> .kanbanCompleteButton:hover) .kanbanCompleteButton,
-.kanbanTaskCard:has(> .kanbanCompleteButton:focus-visible) .kanbanCompleteButton {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0) scale(1);
-}
-
-.kanbanTaskCard > .kanbanCard {
-  padding-left: 0.25rem;
-  transition: padding-left 200ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease, box-shadow 160ms ease;
-}
-
-.kanbanTaskCard:has(> .kanbanCard:hover) > .kanbanCard,
-.kanbanTaskCard:has(> .kanbanCard:focus-visible) > .kanbanCard,
-.kanbanTaskCard:has(> .kanbanCompleteButton:hover) > .kanbanCard,
-.kanbanTaskCard:has(> .kanbanCompleteButton:focus-visible) > .kanbanCard {
-  padding-left: 1.75rem;
-}
-
-.kanbanWithInspector {
-  position: relative;
-  min-width: 0;
-}
-
-.hasKanbanInspector > aside {
-  position: absolute;
-  z-index: 30;
-  top: 0;
-  right: 0;
-  min-width: 0;
-  min-height: 26rem;
-  width: min(24rem, calc(100% - 1rem));
-  height: calc(68dvh + 7rem);
-  max-height: calc(68dvh + 7rem);
-  overflow: hidden;
-  border: 1px solid var(--practice-blue-strong);
-  border-radius: 1rem;
-  box-shadow: 0 4px 14px rgb(20 28 36 / 7%);
-}
-
-.hasKanbanInspector[data-inspector-side="left"] > aside {
-  right: auto;
-  left: 0;
-}
-
-.kanbanWithInspector[data-selection-active] .kanbanTaskCard[data-task-dimmed] {
-  opacity: 0.24;
-  filter: saturate(0.45);
-  transition: opacity 180ms ease, filter 180ms ease;
-}
-
-.kanbanWithInspector[data-selection-active] .kanbanTaskCard[data-task-selected] {
-  z-index: 2;
-  opacity: 1;
-  filter: none;
+.kanbanTaskCard[data-selected] {
   border-color: var(--practice-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--practice-primary) 22%, transparent), 0 8px 18px rgb(20 28 36 / 12%);
 }
 
-.kanbanWithInspector[data-selection-active] .kanbanTaskCard[data-task-selected] > .kanbanCard {
-  border-color: color-mix(in srgb, var(--practice-primary) 45%, var(--practice-blue-strong));
+.kanbanColumn[data-drop-active] {
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
+}
+
+@media (min-width: 48rem) {
+  .kanbanBoard {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .kanbanBoard[data-track='interview'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .kanbanBoard {
+    min-height: var(--practice-board-height);
+    align-items: stretch;
+  }
+
+  .kanbanBoard[data-track='interview'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .kanbanList {
+    max-height: calc(var(--practice-board-height) - 4rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
 }
 
 .kanbanInsertion,
@@ -221,9 +274,9 @@
   position: absolute;
   inset: 2px 0 auto;
   height: 2rem;
-  border: 1px dashed var(--practice-primary);
+  border: 1px dashed var(--brand-emerald-soft-border);
   border-radius: 0.625rem;
-  background: color-mix(in srgb, var(--practice-orange) 42%, transparent);
+  background: var(--brand-emerald-soft-bg);
   content: '';
   pointer-events: none;
 }
@@ -294,7 +347,7 @@
 
   .mindMapNode[data-node-dragging] {
     transform: scale(1.015);
-    box-shadow: 0 18px 34px -10px rgb(20 28 36 / 24%);
+    box-shadow: var(--shadow-floating);
     transition: box-shadow 120ms ease;
   }
 
@@ -343,12 +396,12 @@
   }
 
   @media (hover: hover) {
-    .kanbanCard[draggable='true']:hover {
+    .mindMapScene .kanbanCard[draggable='true']:hover {
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgb(20 28 36 / 10%);
+      box-shadow: var(--shadow-nested);
     }
 
-    .kanbanCard[draggable='true']:active {
+    .mindMapScene .kanbanCard[draggable='true']:active {
       transform: scale(0.98);
     }
   }
@@ -497,18 +550,14 @@
   width: min(24rem, calc(100% - 1rem));
   overflow: hidden;
   border-inline-start: 1px solid var(--practice-blue-strong);
-  background: var(--card, white);
-  box-shadow: -8px 0 24px -14px #141c2460;
+  background: var(--card);
+  box-shadow: var(--shadow-inspector-right);
   animation: mind-map-inspector-in 190ms ease-out both;
 }
 
 @media (min-width: 64rem) {
   .mindMapWorkspace {
-    height: clamp(35rem, 70dvh, 49rem);
-  }
-
-  .mindMapWorkspace.inspectorOnLeft {
-    --inspector-shadow: 8px 0 24px -14px #141c2460;
+    height: var(--practice-board-height);
   }
 
   .mindMapWorkspace.inspectorOnLeft > aside {
@@ -516,13 +565,9 @@
     left: 0;
     border-inline-start: 0;
     border-inline-end: 1px solid var(--practice-blue-strong);
-    box-shadow: var(--inspector-shadow);
+    box-shadow: var(--shadow-inspector-left);
   }
 
-  .hasKanbanInspector[data-inspector-side="left"] > aside {
-    right: auto;
-    left: 0;
-  }
 }
 
 @media (min-width: 80rem) {
@@ -534,94 +579,7 @@
   }
 }
 
-/* ==========================================================================
-   Progress Gradient Component & Animations
-   ========================================================================== */
-
-.progressGradientTrack {
-  position: relative;
-  overflow: hidden;
-  background-color: light-dark(#e7eef9, var(--muted));
-  border-radius: 9999px;
-  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08);
-}
-
-.progressGradientFill {
-  height: 100%;
-  border-radius: 9999px;
-  position: relative;
-  overflow: hidden;
-  transition: width 900ms cubic-bezier(0.2, 0.8, 0.25, 1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
-.progressGradientFillRed {
-  background: linear-gradient(90deg, #dc2626 0%, #ef4444 48%, #fca5a5 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 10px rgba(220, 38, 38, 0.42);
-}
-
-.progressGradientFillYellow {
-  background: linear-gradient(90deg, #d97706 0%, #f59e0b 48%, #fde68a 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 10px rgba(245, 158, 11, 0.45);
-}
-
-.progressGradientFillGreen {
-  background: linear-gradient(90deg, #059669 0%, #10b981 48%, #a7f3d0 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 10px rgba(16, 185, 129, 0.45);
-}
-
-/* Nitro boost slow, smooth energy surge */
-.progressGradientFill::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.5) 50%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  transform: translateX(-100%);
-  animation: nitroPulse 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.progressGradientTrack[data-nitro-surge="true"] {
-  animation: nitroTrackBurst 480ms ease-out;
-}
-
-@keyframes nitroPulse {
-  0% {
-    transform: translateX(-100%);
-  }
-  65%, 100% {
-    transform: translateX(200%);
-  }
-}
-
-@keyframes nitroTrackBurst {
-  0% {
-    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 0 rgba(245, 158, 11, 0.45);
-  }
-  45% {
-    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 12px 3px rgba(245, 158, 11, 0.35);
-  }
-  100% {
-    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 0 transparent;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .progressGradientFill {
-    transition: none;
-  }
-  .progressGradientFill::after,
-  .progressGradientTrack[data-nitro-surge="true"],
-  .checklistAllDoneBadge {
-    animation: none;
-  }
   .checklistCheckbox {
     transition: none;
   }
@@ -629,15 +587,6 @@
 
 .checklistCheckbox {
   transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 150ms ease, border-color 150ms ease;
-}
-
-.checklistAllDoneBadge {
-  animation: checklistPopIn 300ms cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
-}
-
-@keyframes checklistPopIn {
-  0% { transform: scale(0.8); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
 }
 
 .kanbanTaskCard[data-attention="true"],

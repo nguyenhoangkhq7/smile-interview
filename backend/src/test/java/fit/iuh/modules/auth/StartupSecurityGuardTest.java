@@ -95,7 +95,7 @@ class StartupSecurityGuardTest {
     }
 
     private static String readV1AdminPasswordHash() throws IOException {
-        String migration = new ClassPathResource("db/migration/V1__init_schema.sql")
+        String migration = new ClassPathResource("db/migration/V1__identity_documents_and_profiles.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
         var matcher = Pattern.compile("'admin@smile\\.com',\\s*'([^']+)'").matcher(migration);
         assertThat(matcher.find()).as("V1 admin seed hash").isTrue();

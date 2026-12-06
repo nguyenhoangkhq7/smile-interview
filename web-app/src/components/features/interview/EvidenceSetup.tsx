@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { studyPlans } from '@/services/studyPlans';
 import { applicationProfiles } from '@/services/applicationProfiles';
@@ -9,71 +9,12 @@ import { Input } from '@/components/ui/input';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { InterviewLimits, InterviewStartConfig, QuestionMode, SessionPurpose, defaultConfig, evidenceInterview, questionModes } from '@/services/evidenceInterview';
 import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
-import { recheckChecklistHref } from '@/lib/studyRecheck';
+import { recheckChecklistHref, type RecheckRef } from '@/lib/studyRecheck';
 import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
-export const modeLabels: Record<QuestionMode, string> = {
-  CODING: 'Lập trình', DEBUGGING: 'Tìm và sửa lỗi', DESIGN: 'Thiết kế hệ thống',
-  TECHNICAL_EXPLANATION: 'Giải thích kỹ thuật', BEHAVIORAL: 'Kinh nghiệm và cách ứng xử',
-};
-
-interface InterviewPreset {
-  id: string;
-  label: string;
-  detail: string;
-  focused_question_mode: QuestionMode | null;
-  minutes: number;
-  questions: number;
-  include_behavioral_in_mixed: boolean;
-}
-
-const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
-  {
-    id: 'screening',
-    label: 'Sàng lọc nhanh',
-    detail: 'Tổng hợp · 15p · 6 câu',
-    focused_question_mode: null,
-    minutes: 15,
-    questions: 6,
-    include_behavioral_in_mixed: true,
-  },
-  {
-    id: 'coding',
-    label: 'Luyện Coding',
-    detail: 'Lập trình · 30p · 4 câu',
-    focused_question_mode: 'CODING',
-    minutes: 30,
-    questions: 4,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'design',
-    label: 'Thiết kế hệ thống',
-    detail: 'Design · 30p · 5 câu',
-    focused_question_mode: 'DESIGN',
-    minutes: 30,
-    questions: 5,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'behavioral',
-    label: 'Hành vi STAR',
-    detail: 'Behavioral · 20p · 6 câu',
-    focused_question_mode: 'BEHAVIORAL',
-    minutes: 20,
-    questions: 6,
-    include_behavioral_in_mixed: false,
-  },
-  {
-    id: 'full-mock',
-    label: 'Phỏng vấn đầy đủ',
-    detail: 'Tổng hợp · 40p · 12 câu',
-    focused_question_mode: null,
-    minutes: 40,
-    questions: 12,
-    include_behavioral_in_mixed: true,
-  },
-];
+import { modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
+import { PublishedRoundPicker } from './PublishedRoundPicker';
+export { modeLabels } from '@/lib/interviewPresets';
 
 interface FocusableSkill {
   id: string;
@@ -99,11 +40,12 @@ const interactionOptions = [
 const selectClass =
   'h-10 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-9 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
 
-interface Props { busy: boolean; profileId?: string | null; onStart: (config: InterviewStartConfig) => void }
+interface Props { busy: boolean; profileId?: string | null; target?: RecheckRef; onStart: (config: InterviewStartConfig) => void }
 
-export function EvidenceSetup({ busy, profileId, onStart }: Props) {
+export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const [query] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search));
-  const taskId = Number(query.get('task')), checklistItemId = Number(query.get('item'));
+  const taskId = target?.taskId ?? Number(query.get('task'));
+  const checklistItemId = target?.checklistItemId ?? Number(query.get('item'));
   const recheck = taskId > 0 && checklistItemId > 0;
   const [config, setConfig] = useState<InterviewStartConfig>(() => recheck ? {
     ...defaultConfig, max_questions: 3, max_questions_per_objective: 3, duration_seconds: 300,
@@ -155,13 +97,23 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
   const applyPreset = (preset: InterviewPreset) => {
     const minutes = Math.max(1, Math.min(preset.minutes, maxMinutes));
     const questions = Math.max(1, Math.min(preset.questions, maxQuestions));
-    setConfig(previous => ({
-      ...previous,
-      focused_question_mode: preset.focused_question_mode,
-      duration_seconds: minutes * 60,
-      max_questions: questions,
-      include_behavioral_in_mixed: preset.focused_question_mode === null ? preset.include_behavioral_in_mixed : false,
-    }));
+    setConfig(previous => {
+      const next: InterviewStartConfig = {
+        ...previous,
+        interaction_mode: 'TEXT',
+        session_purpose: 'ASSESSMENT',
+        focused_question_mode: preset.focused_question_mode,
+        duration_seconds: minutes * 60,
+        max_questions: questions,
+        include_behavioral_in_mixed: preset.focused_question_mode === null ? preset.include_behavioral_in_mixed : false,
+        include_mastered_skills: false,
+      };
+      delete next.max_questions_per_objective;
+      if (preset.focused_question_mode === 'BEHAVIORAL') {
+        delete next.focus_skill_ids;
+      }
+      return next;
+    });
   };
 
   const selectedFocusSkills = config.focus_skill_ids ?? [];
@@ -206,7 +158,7 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
   }, []);
 
   return (
-    <section aria-busy={busy} className="space-y-6 rounded-2xl border bg-card p-6 shadow-xs sm:p-8">
+    <section aria-busy={busy} className="space-y-6 rounded-2xl border bg-card p-6 shadow-card-nested sm:p-8">
       <header className="space-y-1.5 border-b pb-5">
         <h1 className="text-2xl font-semibold tracking-tight">{recheck ? 'Kiểm chứng lại tiêu chí' : 'Chuẩn bị phỏng vấn'}</h1>
         {recheck ? <p className="text-sm text-muted-foreground">Tối đa {config.max_questions} câu trong {Math.floor(config.duration_seconds / 60)} phút.</p>
@@ -336,40 +288,15 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
       )}
 
       {!recheck && <div className="space-y-4 rounded-xl border bg-muted/25 p-4 sm:p-5">
-        <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-            <SlidersHorizontal size={13} aria-hidden="true" />
-            Chọn nhanh mẫu vòng phỏng vấn
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {INTERVIEW_PRESETS.map(preset => {
-              const clampedMinutes = Math.max(1, Math.min(preset.minutes, maxMinutes));
-              const clampedQuestions = Math.max(1, Math.min(preset.questions, maxQuestions));
-              const active = config.focused_question_mode === preset.focused_question_mode
-                && config.duration_seconds === clampedMinutes * 60
-                && config.max_questions === clampedQuestions;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={active}
-                  onClick={() => applyPreset(preset)}
-                  className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                    active
-                      ? 'border-brand-orange bg-brand-orange/10 text-foreground ring-1 ring-brand-orange/25'
-                      : 'border-border/80 bg-background text-foreground hover:border-foreground/25 hover:bg-muted/40'
-                  }`}
-                >
-                  <span className="block font-semibold">{preset.label}</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {preset.focused_question_mode ? modeLabels[preset.focused_question_mode] : 'Tổng hợp'} · {clampedMinutes}p · {clampedQuestions} câu
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <PublishedRoundPicker config={config} limits={limits} busy={busy || !ready}
+          apply={round => setConfig(previous => {
+            const next: InterviewStartConfig = { ...previous, ...round };
+            if (round.focused_question_mode === 'BEHAVIORAL') {
+              delete next.focus_skill_ids;
+            }
+            return next;
+          })}
+          applyDefault={applyPreset} />
 
         <div className="grid gap-4 sm:grid-cols-12">
           <label className="grid gap-1.5 sm:col-span-6">
@@ -440,7 +367,7 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
         {(config.focused_question_mode === 'CODING' || config.focused_question_mode === 'DESIGN')
           && config.max_questions > 0
           && (config.duration_seconds / config.max_questions) < 120 && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">
+          <p className="text-xs text-orange-soft-text">
             Gợi ý: với dạng {modeLabels[config.focused_question_mode]}, nên dành ít nhất 2–3 phút mỗi câu để đủ thời gian suy nghĩ, viết code hoặc phân tích đánh đổi.
           </p>
         )}
@@ -480,7 +407,7 @@ export function EvidenceSetup({ busy, profileId, onStart }: Props) {
                   >
                     <span>{skillItem.label}</span>
                     {skillItem.isCore && (
-                      <span className="rounded bg-orange-500/15 px-1 py-0.2 text-[10px] font-bold text-orange-800 dark:text-orange-300">
+                      <span className="rounded bg-orange-soft px-1 py-0.2 text-[10px] font-bold text-orange-soft-text">
                         Core
                       </span>
                     )}

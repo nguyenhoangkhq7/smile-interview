@@ -19,7 +19,6 @@ import org.springframework.web.context.WebApplicationContext;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -48,7 +47,7 @@ class AdminUsersTest {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         administrator = account("ADMIN", "Quản trị kiểm thử", "");
-        member = account("CANDIDATE", "=Sample CSV account", "0123459876");
+        member = account("USER", "=Sample CSV account", "0123459876");
         adminToken = token(administrator);
         memberToken = token(member);
     }
@@ -63,36 +62,38 @@ class AdminUsersTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get(PATH).param("size", "0").header("Authorization", adminToken))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get(PATH).param("search", "459876").param("role", "CANDIDATE").param("page", "5")
+        mvc.perform(get(PATH).param("search", "459876").param("role", "USER").param("page", "5")
                         .header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.users[0].id").value(member.toString()));
         mvc.perform(get(PATH + "/" + administrator).header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.self").value(true));
-        mvc.perform(get(PATH + "/export").param("role", "CANDIDATE").param("search", "459876")
+        mvc.perform(get(PATH + "/export").param("role", "USER").param("search", "459876")
                         .header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(header().string("Content-Disposition", containsString("users.csv")))
                 .andExpect(content().string(containsString("'=Sample CSV account")));
+        mvc.perform(get("/api/v1/admin/audit-logs").param("action", "EXPORT_USERS").header("Authorization", adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     }
 
     @Test
-    void excludesAdministratorsFromTheCatalogAndCsv() throws Exception {
-        long existingUsers = jdbc.queryForObject("SELECT count(*) FROM users WHERE role IN ('USER', 'CANDIDATE')", Long.class);
+    void includesAllRolesInCatalogFilterAndCsv() throws Exception {
+        long existingUsers = jdbc.queryForObject("SELECT count(*) FROM users", Long.class);
         String search = UUID.randomUUID().toString();
         UUID regular = account("USER", search + " user", "");
         UUID admin = account("ADMIN", search + " admin", "");
 
         mvc.perform(get(PATH).param("search", search).header("Authorization", adminToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
-                .andExpect(jsonPath("$.users.length()").value(1))
-                .andExpect(jsonPath("$.users[0].id").value(regular.toString()))
-                .andExpect(jsonPath("$.stats.totalUsers").value(existingUsers + 1));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.users.length()").value(2))
+                .andExpect(jsonPath("$.stats.totalUsers").value(existingUsers + 2));
         mvc.perform(get(PATH).param("search", search).param("role", "ADMIN").header("Authorization", adminToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.users[0].id").value(admin.toString()));
         mvc.perform(get(PATH + "/export").param("search", search).header("Authorization", adminToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(regular.toString())))
-                .andExpect(content().string(not(containsString(admin.toString()))));
+                .andExpect(content().string(containsString(admin.toString())));
     }
 
     @Test
@@ -110,12 +111,17 @@ class AdminUsersTest {
     }
 
     @Test
-    void rejectsUpdatesToAnExistingUsersRole() throws Exception {
+    void updatesExistingUsersRoleRevokesSessionsAndBlocksSelfRoleChange() throws Exception {
+        mvc.perform(patch(PATH + "/" + administrator + "/role").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"USER\"}"))
+                .andExpect(status().isConflict());
+        assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, administrator));
+
         mvc.perform(patch(PATH + "/" + member + "/role").header("Authorization", adminToken)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ADMIN\"}"))
-                .andExpect(status().isNotFound());
-        assertEquals("CANDIDATE", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, member));
-        mvc.perform(get("/api/auth/me").header("Authorization", memberToken)).andExpect(status().isOk());
+                .andExpect(status().isNoContent());
+        assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, member));
+        mvc.perform(get("/api/auth/me").header("Authorization", memberToken)).andExpect(status().isUnauthorized());
     }
 
     @Test

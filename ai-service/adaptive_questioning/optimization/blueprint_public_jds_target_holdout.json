@@ -1,0 +1,353 @@
+[
+  {
+    "id": "centralreach-reliability",
+    "split": "holdout",
+    "company": "CentralReach",
+    "role": "Sr. Site Reliability Engineer",
+    "source": "https://job-boards.greenhouse.io/centralreach/jobs/4407401009",
+    "requirements": [
+      {
+        "id": "slo-incident",
+        "skill": "Chẩn đoán và xử lý sự cố",
+        "task": "Phân tích và xử lý vấn đề vận hành ảnh hưởng tới độ tin cậy dịch vụ và khả năng đáp ứng SLO.",
+        "jd_quotes": [
+          "troubleshoot, and resolve operational issues",
+          "service reliability and SLO performance"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Mốc đạt riêng cho khoanh vùng nguyên nhân từ dữ kiện và cho biện pháp xử lý phù hợp. Giữ ảnh hưởng đến độ tin cậy/SLO trong bối cảnh. Không buộc một công cụ hoặc một cơ chế rollback cụ thể."
+      },
+      {
+        "id": "operational-readiness",
+        "skill": "Phối hợp chuẩn bị vận hành",
+        "task": "Phối hợp với nhóm kỹ sư phần mềm để chuẩn bị vận hành hoặc quản lý phát hành.",
+        "jd_quotes": [
+          "Collaborate with software engineering teams on release management"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Thể hiện hành động phối hợp cụ thể và kết quả giúp các nhóm sẵn sàng hoặc thống nhất phát hành. Không bắt buộc biên bản, vai trò sở hữu hoàn toàn hay mốc thời gian."
+      },
+      {
+        "id": "monitoring-platform",
+        "skill": "Công cụ quan sát",
+        "task": "Kinh nghiệm với công cụ giám sát hoặc APM như Prometheus, Datadog hay OpenTelemetry là một điểm mong muốn.",
+        "jd_quotes": [
+          "monitoring, APM, and observability tools such as"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Nêu vai trò hay cách dùng một công cụ phù hợp trong tình huống. Chấp nhận công cụ tương đương và không buộc nêu hoặc so sánh đủ danh sách.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  },
+  {
+    "id": "arcana-qa",
+    "split": "holdout",
+    "company": "Arcana Analytics",
+    "role": "QA Engineer (Manual)",
+    "source": "https://job-boards.greenhouse.io/arcanaanalytics/jobs/4021514009",
+    "requirements": [
+      {
+        "id": "defect-lifecycle",
+        "skill": "Vòng đời lỗi",
+        "task": "Phát hiện, báo cáo và theo dõi lỗi trong quá trình kiểm thử.",
+        "jd_quotes": [
+          "Identify, report, and track defects"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Có thể phân biệt ba đầu ra ở mốc đạt. Xác định lỗi dựa trên hành vi, ghi đủ để người khác hiểu hoặc tái hiện, và thể hiện theo dõi trạng thái. Không buộc cột dữ liệu, công cụ hoặc tự sửa lỗi."
+      },
+      {
+        "id": "test-documentation",
+        "skill": "Tài liệu kiểm thử",
+        "task": "Ghi chép rõ ràng quy trình thực hiện kiểm thử và kết quả.",
+        "jd_quotes": [
+          "documentation for test procedures and results"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Ghi được quy trình và kết quả thực tế dựa vào tình huống. Chấp nhận cách bố trí thông tin tương đương. Không buộc Jira, ảnh chụp, video, người phê duyệt hoặc mẫu biểu."
+      },
+      {
+        "id": "bug-tracking-tools",
+        "skill": "Công cụ theo dõi lỗi",
+        "task": "Quen thuộc với công cụ theo dõi lỗi, chẳng hạn Linear hoặc JIRA.",
+        "jd_quotes": [
+          "Familiarity with bug-tracking tools such as Linear or JIRA"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Hiểu công dụng phù hợp của công cụ theo dõi lỗi hoặc dùng một công cụ trong tình huống nhỏ. Không bắt buộc cả hai công cụ, tính năng riêng hoặc so sánh chúng."
+      }
+    ]
+  },
+  {
+    "id": "civicplus-support",
+    "split": "holdout",
+    "company": "CivicPlus",
+    "role": "Technical Support Engineer III",
+    "source": "https://job-boards.greenhouse.io/civicplus/jobs/4485682009",
+    "requirements": [
+      {
+        "id": "customer-issue",
+        "skill": "Điều tra và giải quyết vấn đề của khách hàng",
+        "task": "Điều tra và giải quyết vấn đề kỹ thuật của khách hàng.",
+        "jd_quotes": [
+          "Investigate, troubleshoot, and resolve customer issues"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Mốc đạt bao phủ khoanh vùng có căn cứ và một cách xử lý phù hợp với kết quả. Hai đầu ra đều cần được đo. Không đòi cung cấp postmortem hoặc sửa mã nguồn nếu tình huống không yêu cầu."
+      },
+      {
+        "id": "ticket-record",
+        "skill": "Ghi nhận trao đổi hỗ trợ",
+        "task": "Ghi lại tương tác với khách hàng cùng chi tiết liên quan trong phần mềm quản lý yêu cầu.",
+        "jd_quotes": [
+          "customer interactions with relevant details in ticketing software"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Bản ghi phản ánh tương tác và thông tin cần thiết trong tình huống, dưới dạng một ticket. Không khóa vào tên phần mềm, ngày đến hạn hoặc danh sách trường cứng."
+      },
+      {
+        "id": "support-mentorship",
+        "skill": "Đào tạo đồng nghiệp",
+        "task": "Đào tạo và cố vấn nhân viên về một chủ đề liên quan đến khắc phục sự cố, quy trình nghiệp vụ hoặc kiến thức sản phẩm.",
+        "jd_quotes": [
+          "Train and mentor employees on troubleshooting"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Thể hiện hoạt động hướng dẫn/cố vấn và tương tác phản hồi phù hợp. Chấp nhận chủ đề phù hợp. Không buộc tài liệu, bài thi hay chỉ số định lượng."
+      }
+    ]
+  },
+  {
+    "id": "amwell-frontend",
+    "split": "holdout",
+    "company": "Amwell",
+    "role": "Frontend Engineer",
+    "source": "https://job-boards.greenhouse.io/amwell/jobs/4488414009",
+    "requirements": [
+      {
+        "id": "accessible-responsive-ui",
+        "skill": "Thành phần giao diện tiếp cận được",
+        "task": "Thiết kế và triển khai một thành phần giao diện responsive, có khả năng tiếp cận.",
+        "jd_quotes": [
+          "Design and implement responsive, accessible frontend components"
+        ],
+        "depths": [
+          2,
+          3,
+          4
+        ],
+        "modes": [
+          "CODING",
+          "DESIGN",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Thể hiện lựa chọn thiết kế trên yêu cầu giao diện và sản phẩm thể hiện được responsive lẫn khả năng tiếp cận. Không bắt buộc công cụ kiểm thử, số cỡ màn hình hay loại ARIA cụ thể."
+      },
+      {
+        "id": "jest-tests",
+        "skill": "Kiểm thử frontend bằng Jest",
+        "task": "Viết kiểm thử đơn vị và kiểm thử tích hợp bằng Jest.",
+        "jd_quotes": [
+          "Write comprehensive unit and integration tests using Jest"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "CODING"
+        ],
+        "outcomes": "Có cả hai dạng kiểm thử và kỳ vọng kiểm chứng được, giữ yêu cầu Jest. Không bổ sung Cypress, ngưỡng coverage hoặc fixture cụ thể."
+      },
+      {
+        "id": "interop-exposure",
+        "skill": "Chuẩn liên thông y tế",
+        "task": "Có kinh nghiệm với chuẩn liên thông y tế như FHIR hoặc HL7 là lợi thế.",
+        "jd_quotes": [
+          "healthcare interoperability standards (FHIR, HL7) is a bonus"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Mô tả được vai trò hoặc kinh nghiệm áp dụng một chuẩn phù hợp. Không bắt buộc cả hai, xây dựng tích hợp hay triển khai thật.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  },
+  {
+    "id": "mercury-design",
+    "split": "holdout",
+    "company": "Mercury",
+    "role": "Senior Frontend Engineer - Design Systems",
+    "source": "https://job-boards.greenhouse.io/mercury/jobs/6252006004",
+    "requirements": [
+      {
+        "id": "component-lifecycle",
+        "skill": "Xây dựng và bảo trì thành phần",
+        "task": "Xây dựng và bảo trì thành phần dùng chung trong design system.",
+        "jd_quotes": [
+          "Build and maintain the components, patterns, and foundations"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "CODING",
+          "TECHNICAL_EXPLANATION",
+          "DESIGN"
+        ],
+        "outcomes": "Thể hiện được đầu ra xây dựng thành phần và cách cập nhật/bảo trì mà vẫn phù hợp người dùng hiện tại. Không buộc phiên bản framework, công cụ tài liệu hay quy trình phát hành cụ thể."
+      },
+      {
+        "id": "prototyping",
+        "skill": "Quy trình làm mẫu",
+        "task": "Cải thiện trải nghiệm làm nguyên mẫu để nhóm thiết kế có thể thử và lặp nhanh các ý tưởng về sản phẩm.",
+        "jd_quotes": [
+          "rapidly prototypes, iterates on the product, and explores new concepts"
+        ],
+        "depths": [
+          3,
+          4
+        ],
+        "modes": [
+          "DESIGN",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Đề xuất cải tiến có liên hệ với điểm vướng của luồng làm mẫu và giải thích tác dụng trong tình huống. Không bắt buộc Figma, AI hoặc chỉ số thời gian cố định."
+      },
+      {
+        "id": "technical-mentoring",
+        "skill": "Nâng năng lực nhóm",
+        "task": "Hướng dẫn đồng nghiệp để nâng tay nghề và cách áp dụng công cụ AI trong thiết kế hoặc phát triển.",
+        "jd_quotes": [
+          "Raise the craft and AI fluency",
+          "through mentorship and clear best practices"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Thể hiện hoạt động hướng dẫn có ví dụ hoặc phản hồi gắn với tay nghề và năng lực dùng AI. Không bắt buộc tên công cụ, tài liệu đào tạo hay thang điểm."
+      }
+    ]
+  },
+  {
+    "id": "checkr-frontend",
+    "split": "holdout",
+    "company": "Checkr",
+    "role": "Front End Engineer",
+    "source": "https://job-boards.greenhouse.io/chile/jobs/8415790",
+    "requirements": [
+      {
+        "id": "frontend-issue-investigation",
+        "skill": "Phân tích vấn đề giao diện",
+        "task": "Chủ động xác định vấn đề về hiệu năng, khả năng tiếp cận và trải nghiệm người dùng, rồi đề xuất giải pháp cụ thể.",
+        "jd_quotes": [
+          "identify performance, accessibility, and user experience issues",
+          "propose concrete solutions"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING",
+          "TECHNICAL_EXPLANATION",
+          "DESIGN"
+        ],
+        "outcomes": "Có bằng chứng cho việc xác định vấn đề trong ba mặt được nêu và giải pháp tương ứng. Không bắt buộc triển khai giải pháp, công cụ hay chuẩn điểm định lượng."
+      },
+      {
+        "id": "cross-team-collaboration",
+        "skill": "Phối hợp nhóm sản phẩm",
+        "task": "Phối hợp với các nhóm sản phẩm, thiết kế và kỹ thuật.",
+        "jd_quotes": [
+          "Collaborate with product, design, and engineering teams"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Nêu hành động phối hợp cụ thể và kết quả. Không thêm nhiệm vụ viết mã, kiến trúc hay lãnh đạo nhóm."
+      },
+      {
+        "id": "ssr-ssg-frameworks",
+        "skill": "Kinh nghiệm framework SSR hoặc SSG",
+        "task": "Có kinh nghiệm thực hành với framework SSR hoặc SSG như Next.js, Astro, Remix hoặc tương đương là lợi thế.",
+        "jd_quotes": [
+          "SSR/SSG frameworks (Next.js, Astro, Remix, or similar)"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Cho thấy cách áp dụng một framework phù hợp vào trường hợp SSR hoặc SSG. Không buộc cả SSR lẫn SSG, một framework cụ thể hay đo SEO.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  }
+]

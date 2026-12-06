@@ -6,6 +6,7 @@ import fit.iuh.modules.admin.users.service.AdminUsersService;
 import fit.iuh.modules.auth.dto.PasswordSetupDtos.Link;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
@@ -45,16 +47,18 @@ public class AdminUsersController {
     }
 
     @GetMapping(value = "/export", produces = "text/csv")
-    public ResponseEntity<byte[]> export(@AuthenticationPrincipal User actor,
-                                         @RequestParam(defaultValue = "") @Size(max = 200) String search,
-                                         @RequestParam(required = false) Role role,
-                                         @RequestParam(required = false) Status status) {
-        byte[] csv = service.export(actor.getId(), new UserCatalogFilter(search, role, status))
-                .getBytes(StandardCharsets.UTF_8);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"users.csv\"")
-                .body(csv);
+    public void export(@AuthenticationPrincipal User actor,
+                       @RequestParam(defaultValue = "") @Size(max = 200) String search,
+                       @RequestParam(required = false) Role role,
+                       @RequestParam(required = false) Status status,
+                       HttpServletResponse response) throws IOException {
+        var filter = new UserCatalogFilter(search, role, status);
+        service.recordExport(actor.getId(), filter);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType("text/csv; charset=UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"users.csv\"");
+        service.export(actor.getId(), filter, response.getOutputStream());
     }
 
     @PostMapping
@@ -68,6 +72,13 @@ public class AdminUsersController {
     public void changeStatus(@AuthenticationPrincipal User actor, @PathVariable UUID id,
                              @Valid @RequestBody ChangeStatus request) {
         service.changeStatus(actor.getId(), id, request);
+    }
+
+    @PatchMapping("/{id}/role")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeRole(@AuthenticationPrincipal User actor, @PathVariable UUID id,
+                           @Valid @RequestBody ChangeRole request) {
+        service.changeRole(actor.getId(), id, request);
     }
 
     @PostMapping("/{id}/password-setup")

@@ -9,10 +9,14 @@ import { useAiServiceHealth } from '@/hooks/useAiServiceHealth';
 import AdaptivePolicyForm from './AdaptivePolicyForm';
 import AiModelsForm from './AiModelsForm';
 import AiPolicyHeader from './AiPolicyHeader';
+import InterviewPresetsSection from './InterviewPresetsSection';
 import ServiceHealthGrid from './ServiceHealthGrid';
-import themeStyles from '../layout/admin-theme.module.css';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+type PolicySubTab = 'policy' | 'presets';
 
 export default function AiPolicyView() {
+  const [subTab, setSubTab] = useState<PolicySubTab>('policy');
   const [configuration, setConfiguration] = useState<AiConfiguration>();
   const [draft, setDraft] = useState<AiSettings>();
   const [credentials, setCredentials] = useState(unchangedCredentials);
@@ -68,31 +72,43 @@ export default function AiPolicyView() {
   }
 
   return (
-    <div className="flex w-full flex-col gap-8 pb-8">
+    <div className="flex w-full flex-col gap-6 pb-8">
       <AiPolicyHeader isMeasuring={health.pending === 'measure'} isRefreshing={health.pending === 'status'}
         disabled={health.pending !== null || busy} onMeasure={() => void health.run('measure')}
         onRefresh={() => void health.run('status')} />
-      <ServiceHealthGrid services={health.checks} isCheckingHealth={health.pending !== null} measuredAt={health.measuredAt} />
-      {health.error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{health.error}</p>}
-      {notice && <div role={notice.error ? 'alert' : 'status'}
-        className={notice.error ? 'text-sm text-red-700 dark:text-red-300' : 'text-sm text-green-800 dark:text-green-300'}>
-        {notice.text}
-        {notice.error && <button type="button" className="ml-3 underline" disabled={loading || busy}
-          onClick={() => { setNotice(undefined); void load(); }}>Tải lại cấu hình</button>}
-      </div>}
-      {loading && <p role="status" className="text-sm">Đang tải cấu hình…</p>}
-      {draft && configuration && <AdaptivePolicyForm config={draft.policy}
-        parameters={configuration.skillGapParameters}
-        isSaving={busy || loading}
-        models={<div className={themeStyles.surface}>
-          <AiModelsForm settings={configuration} models={draft.models} credentials={credentials}
-            onModels={(models) => setDraft({ ...draft, models })} onCredentials={setCredentials} />
-        </div>}
-        onUpdateField={(key, value) => setDraft({ ...draft, policy: { ...draft.policy, [key]: value } })}
-        onResetDefault={() => void update(true)}
-        onCancelChanges={() => { setDraft(configuration.settings); setCredentials(unchangedCredentials); setNotice(undefined); }}
-        onSavePolicy={() => void update(false)}
-      />}
+
+      <Tabs value={subTab} onValueChange={value => {
+        if (value === 'policy' || value === 'presets') setSubTab(value);
+      }} className="gap-6">
+        <TabsList aria-label="Phân mục cấu hình AI" className="max-w-full flex-wrap justify-start">
+          <TabsTrigger value="policy" className="whitespace-normal">Hạ tầng, Model & Chính sách AI</TabsTrigger>
+          <TabsTrigger value="presets" className="whitespace-normal">Mẫu vòng phỏng vấn</TabsTrigger>
+        </TabsList>
+        <TabsContent value="presets">
+          <InterviewPresetsSection refreshKey={configuration?.revision ?? 0} />
+        </TabsContent>
+        <TabsContent value="policy" className="flex flex-col gap-8">
+          <ServiceHealthGrid services={health.checks} isCheckingHealth={health.pending !== null} measuredAt={health.measuredAt} />
+          {health.error && <p role="alert" className="text-sm text-destructive">{health.error}</p>}
+          {notice && <div role={notice.error ? 'alert' : 'status'}
+            className={notice.error ? 'text-sm text-destructive' : 'text-sm text-emerald-soft-text'}>
+            {notice.text}
+            {notice.error && <button type="button" className="ml-3 underline" disabled={loading || busy}
+              onClick={() => { setNotice(undefined); void load(); }}>Tải lại cấu hình</button>}
+          </div>}
+          {loading && <p role="status" className="text-sm">Đang tải cấu hình…</p>}
+          {draft && configuration && <AdaptivePolicyForm config={draft.policy}
+            parameters={configuration.skillGapParameters}
+            isSaving={busy || loading}
+            models={<AiModelsForm settings={configuration} models={draft.models} credentials={credentials}
+                onModels={(models) => setDraft({ ...draft, models })} onCredentials={setCredentials} />}
+            onUpdateField={(key, value) => setDraft({ ...draft, policy: { ...draft.policy, [key]: value } })}
+            onResetDefault={() => void update(true)}
+            onCancelChanges={() => { setDraft(configuration.settings); setCredentials(unchangedCredentials); setNotice(undefined); }}
+            onSavePolicy={() => void update(false)}
+          />}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

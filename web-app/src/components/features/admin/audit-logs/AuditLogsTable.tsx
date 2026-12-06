@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/empty-state';
 import React from 'react';
 import { Copy, Eye } from 'lucide-react';
 import type { AuditBadgeVariant, AuditRow } from './types';
@@ -21,20 +22,20 @@ const ACTION_BADGE_STYLES: Record<
   { wrapper: string; dot: string }
 > = {
   primary: {
-    wrapper: 'bg-[#e0e8ff] dark:bg-secondary text-[#ad2c00] dark:text-orange-300',
-    dot: 'bg-[#ad2c00]',
+    wrapper: 'bg-recessed text-orange-soft-text',
+    dot: 'bg-orange-soft',
   },
   error: {
-    wrapper: 'bg-[#ffdad6] dark:bg-red-950 text-[#ba1a1a] dark:text-red-300',
-    dot: 'bg-[#ba1a1a]',
+    wrapper: 'bg-destructive-soft text-destructive',
+    dot: 'bg-destructive-soft',
   },
   secondary: {
-    wrapper: 'bg-[#cce5ff] dark:bg-sky-950 text-[#005581] dark:text-sky-300',
-    dot: 'bg-[#186392]',
+    wrapper: 'bg-status-info/10 text-status-info',
+    dot: 'bg-status-info/10',
   },
   neutral: {
-    wrapper: 'bg-[#e9edff] dark:bg-secondary text-[#141b2c] dark:text-foreground',
-    dot: 'bg-[#5c4039]',
+    wrapper: 'bg-recessed text-text-primary',
+    dot: 'bg-control-hover',
   },
 };
 
@@ -55,11 +56,11 @@ export default function AuditLogsTable({
     .filter((value) => value >= 1 && value <= last)
     .sort((a, b) => a - b);
   return (
-    <div className="overflow-hidden rounded-xl bg-white dark:bg-card shadow-xs">
+    <div className="overflow-hidden rounded-xl bg-surface shadow-card-nested">
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="bg-[#f1f3ff] dark:bg-muted text-[11px] font-semibold uppercase tracking-wider text-[#5c4039] dark:text-muted-foreground">
+            <tr className="bg-recessed text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
               <th className="px-4 py-3">Thời gian</th>
               <th className="px-4 py-3">Quản trị viên</th>
               <th className="px-4 py-3">Hành động</th>
@@ -69,11 +70,11 @@ export default function AuditLogsTable({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[#e9edff] text-xs text-[#141b2c] dark:text-foreground">
+          <tbody className="divide-y divide-border-strong text-xs text-text-primary">
             {logs.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-xs text-[#5c4039] dark:text-muted-foreground">
-                  Không tìm thấy bản ghi nhật ký khớp với bộ lọc hiện tại.
+                <td colSpan={6} className="p-4">
+                  <EmptyState>Không tìm thấy bản ghi nhật ký khớp với bộ lọc hiện tại.</EmptyState>
                 </td>
               </tr>
             ) : (
@@ -88,27 +89,27 @@ export default function AuditLogsTable({
                     onClick={() => onSelectLog(log.id)}
                     className={`cursor-pointer transition-colors duration-150 ${
                       isSelected
-                        ? 'bg-[#cce5ff]/30 dark:bg-sky-950/30 hover:bg-[#cce5ff]/40 dark:hover:bg-sky-950/40'
-                        : 'hover:bg-[#f1f3ff]/70 dark:hover:bg-muted/70'
+                        ? 'bg-status-info/10 hover:bg-status-info/10'
+                        : 'hover:bg-control-hover/70'
                     }`}
                   >
                     {/* Time */}
                     <td className="whitespace-nowrap px-4 py-3.5">
-                      <div className="font-mono text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                      <div className="font-mono text-xs font-semibold text-text-primary">
                         {display.time}
                       </div>
-                      <div className="text-[11px] text-[#5c4039] dark:text-muted-foreground">{display.date}</div>
+                      <div className="text-[11px] text-text-secondary">{display.date}</div>
                     </td>
 
                     {/* Admin */}
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex items-center gap-2.5">
                         <div
-                          className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white ${display.avatar}`}
+                          className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-text-primary ${display.avatar}`}
                         >
                           {display.initials}
                         </div>
-                        <span className="text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                        <span className="text-xs font-semibold text-text-primary">
                           {log.actorName}
                         </span>
                       </div>
@@ -117,10 +118,11 @@ export default function AuditLogsTable({
                     {/* Action Badge */}
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${badgeStyle.wrapper}`}
+                        title={log.action}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${badgeStyle.wrapper}`}
                       >
                         <span className={`size-1.5 rounded-full ${badgeStyle.dot}`} />
-                        {log.action}
+                        {display.actionLabel}
                       </span>
                     </td>
 
@@ -133,18 +135,18 @@ export default function AuditLogsTable({
                             e.stopPropagation();
                             onCopyCode(log.targetCode);
                           }}
-                          className="inline-flex items-center gap-1 rounded bg-[#cce5ff]/35 dark:bg-sky-950/35 px-2 py-0.5 font-mono text-xs text-[#186392] dark:text-sky-300 transition-colors hover:text-[#ad2c00] dark:hover:text-orange-300 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded bg-status-info/10 px-2 py-0.5 font-mono text-xs text-status-info transition-colors hover:text-orange-soft-text cursor-pointer"
                         >
                           <span className="max-w-28 truncate" title={log.targetCode}>{log.targetCode}</span>
                           <Copy className="size-3" />
                         </button>
-                        <span className="text-[11px] text-[#5c4039] dark:text-muted-foreground">{display.target}</span>
+                        <span className="text-[11px] text-text-secondary">{display.target}</span>
                       </div>
                     </td>
 
                     {/* Summary */}
                     <td className="max-w-md px-4 py-3.5">
-                      <div className="truncate text-xs text-[#141b2c] dark:text-foreground" title={log.summary}>
+                      <div className="truncate text-xs text-text-primary" title={log.summary}>
                         {log.summary}
                       </div>
                     </td>
@@ -158,7 +160,7 @@ export default function AuditLogsTable({
                           e.stopPropagation();
                           onSelectLog(log.id);
                         }}
-                        className="rounded-lg p-1.5 text-[#5c4039] dark:text-muted-foreground transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary hover:text-[#ad2c00] dark:hover:text-orange-300 cursor-pointer"
+                        className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-control-hover hover:text-orange-soft-text cursor-pointer"
                       >
                         <Eye className="size-4.5" />
                       </button>
@@ -171,25 +173,25 @@ export default function AuditLogsTable({
         </table>
       </div>
 
-      <div className="flex flex-col items-center justify-between gap-2 bg-[#f1f3ff] dark:bg-muted px-6 py-3.5 text-xs text-[#5c4039] dark:text-muted-foreground sm:flex-row">
+      <div className="flex flex-col items-center justify-between gap-2 bg-recessed px-6 py-3.5 text-xs text-text-secondary sm:flex-row">
         <p>
           Hiển thị <strong>{firstRow}–{lastRow}</strong> / <strong>{totalCount.toLocaleString('vi-VN')}</strong> bản ghi
         </p>
         {last > 1 && <nav aria-label="Phân trang nhật ký" className="flex items-center gap-1">
           <button type="button" disabled={page === 1} onClick={() => onPage(page - 1)}
-            className="rounded bg-[#e9edff] dark:bg-secondary px-2.5 py-1 disabled:opacity-50">Trước</button>
+            className="rounded bg-recessed px-2.5 py-1 disabled:opacity-50">Trước</button>
           {pages.map((value, index) => (
             <React.Fragment key={value}>
               {index > 0 && value - pages[index - 1] > 1 && <span aria-hidden="true" className="px-1">…</span>}
               <button type="button" aria-current={value === page ? 'page' : undefined}
                 aria-label={'Trang ' + value} onClick={() => onPage(value)}
-                className={value === page ? 'rounded bg-[#ad2c00] px-2.5 py-1 text-white' : 'rounded bg-[#e9edff] dark:bg-secondary px-2.5 py-1'}>
+                className={value === page ? 'rounded bg-accent px-2.5 py-1 font-semibold text-accent-foreground' : 'rounded bg-recessed px-2.5 py-1'}>
                 {value}
               </button>
             </React.Fragment>
           ))}
           <button type="button" disabled={page === last} onClick={() => onPage(page + 1)}
-            className="rounded bg-[#e9edff] dark:bg-secondary px-2.5 py-1 disabled:opacity-50">Sau</button>
+            className="rounded bg-recessed px-2.5 py-1 disabled:opacity-50">Sau</button>
         </nav>}
       </div>
     </div>

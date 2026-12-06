@@ -25,7 +25,9 @@ public class SkillGapWorker {
         try {
             var input = jobs.currentInput(job);
             if (input == null) return;
-            var result = ai.analyzeGap(job.session(), input.cv(), input.jd());
+            var refreshJobId = job.forceRefresh() ? job.id() : null;
+            var result = ai.analyzeGap(job.profile().toString(), input.cv(), input.jd(), refreshJobId,
+                    progress -> jobs.updateProgress(job, progress));
             jobs.complete(job, result);
         } catch (Exception ex) {
             log.warn("Analysis job {} failed on attempt {} ({})", job.id(), job.attempt(), ex.getClass().getSimpleName());

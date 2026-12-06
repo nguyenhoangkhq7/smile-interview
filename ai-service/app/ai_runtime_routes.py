@@ -7,6 +7,7 @@ from adaptive_questioning.evidence.policy_config import configured_policy
 from app.ai_quality import QualityReview, ReviewInput, review_quality
 from app.ai_runtime import TOKEN_HEADER, authorized, credential, model_value, policy_value
 from app.ai_runtime_probes import measure_runtime
+from app.provider_routing import interview_backup
 from matching_cv.app.core.config import settings as matching
 from matching_cv.app.core.model_loader import model_loader
 from skill_gap.adapters.config import load_config
@@ -23,6 +24,11 @@ def _configuration(request: Request) -> dict:
     policy = configured_policy()
     embedding = matching.STAGE3_MODEL_NAME
     revision = matching.STAGE3_MODEL_REVISION
+    code_runner_socket = os.getenv("CODE_RUNNER_SOCKET", "").strip()
+    code_runner_url = os.getenv("CODE_RUNNER_URL", "").strip()
+    code_runner_mode = (
+        "socket" if code_runner_socket else ("http" if code_runner_url else "local")
+    )
     return {
         "settings": {
             "models": {
@@ -57,7 +63,9 @@ def _configuration(request: Request) -> dict:
         "simliConfigured": bool(credential("simliKey", os.getenv("SIMLI_API_KEY", ""))),
         "embeddingDimension": matching.STAGE3_EMBEDDING_DIM,
         "embeddingLoaded": model_loader.loaded(embedding, revision),
-        "evidenceReady": bool(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", ""))),
+        "evidenceReady": bool(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", "")) or interview_backup()),
+        "codeRunnerConfigured": bool(code_runner_socket or code_runner_url),
+        "codeRunnerMode": code_runner_mode,
         "skillGapParameters": [
             {"key": "identity_threshold", "value": skill_gap.thresholds.identity_threshold},
             {"key": "floor_threshold", "value": skill_gap.thresholds.floor_threshold},

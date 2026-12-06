@@ -1,5 +1,5 @@
 // End-to-end browser smoke test for KLTN upgrades:
-// Practice mode + Clarify/Hint + CodeMirror 6 /run-code + Weighted Readiness/Badges/Coaching + Competency Progress Timeline.
+// Practice mode, clarify/hint, code preview, result details and competency progress.
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 
@@ -123,21 +123,26 @@ try {
       };
       return send(session);
     }
-    if (path.endsWith('/interview/run-code')) {
-      const payload = JSON.parse(request.postData());
+    if (path.endsWith('/interview/run-code/jobs')) {
+      const { execution: payload } = JSON.parse(request.postData());
       runCodeCalls.push(payload);
       return send({
-        language: payload.language || 'python',
-        passed: 2,
-        total: 2,
-        compile_error: '',
-        stdout: '',
-        results: [
-          { name: 'basic', passed: true, expected_output: "['a', 'b']", actual_output: "['a', 'b']", error: '', elapsed_ms: 8 },
-          { name: 'empty', passed: true, expected_output: '[]', actual_output: '[]', error: '', elapsed_ms: 6 },
-        ],
+        job_id: 'practice-preview',
+        status: 'completed',
+        result: {
+          language: payload.language || 'python',
+          passed: 2,
+          total: 2,
+          compile_error: '',
+          stdout: '',
+          results: [
+            { name: 'basic', passed: true, expected_output: "['a', 'b']", actual_output: "['a', 'b']", error: '', elapsed_ms: 8 },
+            { name: 'empty', passed: true, expected_output: '[]', actual_output: '[]', error: '', elapsed_ms: 6 },
+          ],
+        },
       });
     }
+    if (path.endsWith('/interview/candidate-intent')) return send({ intent: 'ANSWER' });
     if (path.endsWith('/interview/respond')) {
       const payload = JSON.parse(request.postData());
       respondCalls.push(payload);
@@ -300,7 +305,7 @@ try {
   assert.equal(clarifyCalls[1].kind, 'HINT');
   await waitText('Đã trả lời 0/10 câu');
 
-  // 4. Dry-run code against /run-code
+  // 4. Run the sample checks using the code preview fixture.
   await clickButton('Chạy thử');
   await waitText('2/2');
   assert.equal(runCodeCalls.length, 1);
@@ -309,30 +314,33 @@ try {
   // 5. Submit explanation + code
   await page.type('#interview-answer', 'Hàm dùng dict.fromkeys chạy O(n) và giữ đúng thứ tự.');
   await clickButton('Gửi câu trả lời');
-  await waitText('Chế độ Luyện tập');
+  await waitText('Lượt luyện tập · Không tính vào hồ sơ năng lực');
 
-  // 6. Verify result dashboard: Practice badge, weighted readiness (33%), Core/L3 badges, coaching & reference answer
+  // 6. Verify the practice result and open its assessment, skill and answer details.
   await page.goto(`${base}/interview/session/${sessionId}/result`, { waitUntil: 'networkidle0' });
-  await waitText('Chế độ Luyện tập');
+  await waitText('Lượt luyện tập · Không tính vào hồ sơ năng lực');
   await waitText('33%');
-  await waitText('Kỹ năng cốt lõi đạt: 0/1');
+  await page.click('#overview summary::-p-text(Chi tiết đánh giá)');
+  await waitText('Đạt 0/1 mục tiêu cốt lõi');
+  await page.click('#overview summary::-p-text(Nhận xét phần tự giới thiệu)');
   await waitText('Phần giới thiệu ngắn gọn');
+  await page.click('#skills summary::-p-text(Xem tiêu chí)');
   await waitText('L3 · Phân tích');
   await page.waitForSelector('#questions details > summary');
   await page.click('#questions details > summary');
   await waitText('Trình bày rõ độ phức tạp thời gian O(n)');
-  await page.waitForSelector('summary::-p-text(Gợi ý khung trả lời chuẩn)');
-  await page.click('summary::-p-text(Gợi ý khung trả lời chuẩn)');
-  await waitText('Dùng `dict.fromkeys` cho phần tử hashable');
+  await page.waitForSelector('summary::-p-text(Gợi ý trả lời)');
+  await page.click('summary::-p-text(Gợi ý trả lời)');
+  await waitText('Dùng dict.fromkeys cho phần tử hashable');
   assert.equal(respondCalls.length, 1);
   assert.match(respondCalls[0].submitted_code, /def deduplicate_events/);
 
   // 7. Verify application detail competency progress timeline & practiceAttempts counter
   await page.goto(`${base}/applications/${profileId}`, { waitUntil: 'networkidle0' });
-  await waitText('Tiến bộ mức độ sẵn sàng (có trọng số Core)');
+  const chartSelector = 'section[aria-label="Tiến bộ qua các lượt phỏng vấn"] svg[role="img"]';
+  await page.waitForSelector(chartSelector);
   await waitText('+40% so với lượt đầu');
   await waitText('1 lượt luyện tập');
-  const chartSelector = 'svg[aria-label="Biểu đồ tiến bộ sẵn sàng qua từng lượt"]';
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1365, 390]) {
     await page.setViewport({ width, height: 1000 });

@@ -6,21 +6,23 @@ from typing import Any
 import dspy
 from pydantic import BaseModel, Field
 
+from .answer_scope import accepts_scenario_instead_of_code, asks_only_for_benefit
 from .conversation import (
     ACKNOWLEDGMENT,
     INABILITY_ACKNOWLEDGMENT,
     MAX_FEEDBACK_LENGTH,
     MAX_PRACTICE_FEEDBACK_LENGTH,
-    fit_feedback_length,
+    format_candidate_feedback,
 )
 from .excerpts import source_excerpt, source_lines
-from .models import Judgment, Observation, Question
+from .models import Judgment, Observation, Question, RequirementCheck
 from .question_validation import required_framing
 
 _DEFAULT_DIAGNOSTIC_ACTIONS = {"CLARIFY", "ASK_EASIER"}
 _DEFAULT_FOLLOWUP_ACTIONS = {"FOLLOW_UP", "PROBE_DEEPER", "VERIFY_CONTRADICTION"}
 MAX_GENERATOR_HISTORY_ANSWER_CHARS = 4000
-_PROGRESS_PROMPT_SKIP_KEYS = frozenset({"turns_spent", "stagnant_turns", "observed_cases", "stop_reason"})
+_PROGRESS_PROMPT_SKIP_KEYS = frozenset({"turns_spent", "stagnant_turns", "observed_cases", "stop_reason",
+                                       "demonstrated_requirements"})
 
 
 class EvidenceAssessment(BaseModel):
@@ -426,7 +428,7 @@ def _compact_candidate_answer(turn: dict[str, Any], data: dict[str, Any]) -> dic
     transcript = turn.get("transcript")
     payload: dict[str, Any] = {}
     retry_quote = needs_indexed_assessment(data)
-    if isinstance(raw_lines, list) and raw_lines and (len(raw_lines) > 1 or retry_quote):
+    if isinstance(raw_lines, list) and raw_lines and (len(raw_lines) > 1 or retry_quote or data.get("assessment_requirements")):
         payload["answer_lines"] = "\n".join(
             f"{item['line']}: {item['text']}" if isinstance(item, dict) and "line" in item else str(item)
             for item in raw_lines
@@ -452,6 +454,13 @@ def needs_indexed_assessment(data: dict[str, Any]) -> bool:
     )
 
 
+def compact_prompt_criterion(criterion: dict[str, Any]) -> dict[str, Any]:
+    """Omit the duplicate target text from a prompt without altering the rubric."""
+    if "at_target" in criterion and criterion.get("expected_evidence") == criterion["at_target"]:
+        return {key: value for key, value in criterion.items() if key != "expected_evidence"}
+    return criterion
+
+
 def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
     """Split raw question JSON context into explicit typed inputs and action key."""
     data = _safe_json(context)
@@ -460,15 +469,26 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
     depth = contract.get("depth")
     depth_def = _resolve_depth_definition(data, depth)
     action = str(data.get("action") or "INITIAL")
+    criteria = [compact_prompt_criterion(item) for item in objective.get("criteria", [])]
 
     target_criterion = _dump(_compact({
         "skill_id": objective.get("skill_id", ""),
         "claim": objective.get("claim", ""),
         "target_depth": objective.get("target_depth"),
-        "extension_depth": objective.get("extension_depth"),
-        "criteria": objective.get("criteria", []),
+        "extension_depth": objective.get("extension_depth") if action == "PROBE_DEEPER" else None,
+        "criteria": [{key: value for key, value in item.items()
+                      if key != "above_target" or action == "PROBE_DEEPER"} for item in criteria],
     }))
     guidance = str(data.get("question_guidance") or "").strip()
+    if (data.get("verification_context") or {}).get("project") and not data.get("history"):
+        guidance += (" Name the verified project and use the quoted contribution as the setting of the "
+                     "actual task. Ask only for the criterion at the requested JD depth. If the technology "
+                     "changes, ask hypothetically and never attribute the new technology to the project. "
+                     "Preserve the candidate's exact responsibility: consuming a service is distinct from "
+                     "building it. For a JD accepting basic knowledge OR application, ask one foundation "
+                     "question or explicitly let the candidate choose the application path in the question itself.")
+    if any("at_target" in item and "expected_evidence" not in item for item in criteria):
+        guidance = f"{guidance} Use at_target as expected evidence when expected_evidence is omitted.".strip()
     jd_excerpt, use_cv = required_framing(data)
     framing = [source for source, present in (("JD", jd_excerpt), ("CV", use_cv)) if present]
     question_contract = _dump(_compact_nonempty({
@@ -480,6 +500,7 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "question_guidance": guidance or None,
         "required_source_framing": framing or None,
         "probe_instruction": data.get("probe_instruction"),
+        "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
     rejected_drafts = data.get("rejected_drafts")
     rejected_draft = None if rejected_drafts else data.get("rejected_draft")
@@ -487,9 +508,11 @@ def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
         "candidate_background": data.get("candidate_background"),
         "candidate_introduction": data.get("candidate_introduction"),
         "cv_evidence": data.get("cv_evidence"),
+        "cv_verification_points": data.get("cv_verification_points"),
         "verification_context": data.get("verification_context"),
         "criterion_progress": _compact_progress(data.get("criterion_progress")),
         "history": _compact_history(data.get("history", [])),
+        "clarification_focus": data.get("clarification_focus"),
         "case_notes": data.get("case_notes"),
         "source_questions": data.get("recheck_sources"),
         "prior_observations": _compact_prior_observations(data.get("prior_observations", [])),
@@ -512,27 +535,54 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
     data = _safe_json(context)
     objective = data.get("objective") or {}
     turn = data.get("turn") or {}
+    question = turn.get("question") or {}
+    question_text = question.get("text", "") if isinstance(question, dict) else str(question)
     q_depth = turn.get("question_depth")
     clarifications = data.get("turn_clarifications") or turn.get("clarifications") or None
+    requirements = data.get("assessment_requirements")
+    criteria = objective.get("criteria", [])
+    target_depth = objective.get("target_depth")
+    if requirements and q_depth and target_depth and q_depth < target_depth:
+        criteria = [{"criterion_id": item["criterion_id"], "description": "Evaluate the prerequisite asked now."}
+                    for item in criteria]
+        target_depth = q_depth
 
     rubric_criterion = _dump(_compact({
         "skill_id": objective.get("skill_id", ""),
         "claim": objective.get("claim", ""),
-        "target_depth": objective.get("target_depth"),
+        "target_depth": target_depth,
         "extension_depth": objective.get("extension_depth"),
-        "criteria": objective.get("criteria", []),
-        "secondary_criteria": data.get("secondary_criteria") or None,
+        "criteria": [compact_prompt_criterion(item) for item in criteria],
+        "secondary_criteria": [compact_prompt_criterion(item) for item in data.get("secondary_criteria") or []] or None,
     }))
     turn_context = _dump(_compact_nonempty({
         "interaction_mode": data.get("interaction_mode", "TEXT"),
         "session_purpose": data.get("session_purpose"),
+        "feedback_guidance": (
+            "For feedback write 1–2 natural, warm, conversational Vietnamese sentences acknowledging concrete "
+            "points explicitly stated by the candidate (for example, 'Cách bạn dùng transaction và khóa dòng "
+            "để tránh bán vượt tồn kho nghe rất rõ ràng.' or 'Hướng bạn tách cache theo tầng khá hợp lý trong "
+            "ngữ cảnh tải cao.'). Vary your wording naturally across turns and avoid stiff boilerplate like "
+            "'Cảm ơn bạn, mình đã ghi nhận câu trả lời.' or 'Mình ghi nhận bạn đã đề cập...'. "
+            "Keep scores, pass/fail, rubric jargon, and solution hints out of feedback. Do not ask a question "
+            "or tell the candidate what to explain next, even without a question mark. If there is no specific "
+            "detail to acknowledge, return an empty string. Put a follow-up question only in clarification_draft when requested."
+            if data.get("session_purpose") != "PRACTICE" else None
+        ),
         "action": turn.get("action", "INITIAL"),
         "question_depth": q_depth,
         "depth_definition": _resolve_depth_definition(data, q_depth),
         "mode_assessment_guidance": data.get("mode_assessment_guidance"),
         "question": _compact_question_for_judge(turn.get("question", {})),
+        "scope_rule": data.get("scope_rule"),
+        "benefit_only": True if asks_only_for_benefit(question_text) else None,
         "turn_clarifications": clarifications,
         "case_notes": data.get("case_notes"),
+        "required_answer_checks": None if data.get("assess_single_anchor") else requirements,
+        "active_anchor": requirements[0]["check"] if requirements and data.get("assess_single_anchor") else None,
+        "previously_demonstrated": data.get("prior_demonstrated_requirements"),
+        "clarification_requirement_id": turn.get("clarification_requirement_id"),
+        "answer_terms_to_withhold": data.get("answer_terms_to_withhold"),
     }))
     candidate_answer = _dump(_compact_candidate_answer(turn, data))
     prior_and_repair = _dump(_compact_nonempty({
@@ -697,7 +747,7 @@ class ReflectiveJudgeModule(dspy.Module):
         if assessment.feedback_contains_hint:
             return ACKNOWLEDGMENT, True
         return (
-            fit_feedback_length(
+            format_candidate_feedback(
                 assessment.feedback or "",
                 max_length=max_length,
                 allow_sentence_trim=allow_sentence_trim,
@@ -711,18 +761,32 @@ class ReflectiveJudgeModule(dspy.Module):
             repair = json.loads(inputs["prior_and_repair_context"])
             repair.pop("previous_invalid_judgment", None)
             inputs["prior_and_repair_context"] = _dump(repair)
-        stage1 = self.assess(**inputs)
+        data = _safe_json(context)
+        stage1 = self._assess_runtime(inputs, data)
         assessment = EvidenceAssessment.model_validate(stage1.assessment)
         if self.indexed and assessment.explicit_inability:
             span = stage1.assessment.inability_line_range
             if span is not None:
-                assessment.inability_excerpt = source_lines(span, _safe_json(context)["turn"]["answer"]) or ""
+                assessment.inability_excerpt = source_lines(span, data["turn"]["answer"]) or ""
         assessment = self._normalize_assessment(context, assessment)
-        is_practice = _safe_json(context).get("session_purpose") == "PRACTICE"
+        is_practice = data.get("session_purpose") == "PRACTICE"
         max_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
         feedback, contains_hint = self._sanitize_feedback(
             assessment, max_length=max_len, allow_sentence_trim=is_practice,
         )
+        draft = getattr(stage1, "clarification_draft", "") or ""
+        missing_id, separator, question = draft.partition("|")
+        checks = getattr(stage1, "requirement_checks", None)
+        if data.get("assess_single_anchor") and len(assessment.observations) == 1:
+            observation = assessment.observations[0]
+            status = {
+                ("SUPPORTS", "AT_TARGET"): "PRESENT", ("SUPPORTS", "ABOVE"): "PRESENT",
+                ("CONTRADICTS", "BELOW"): "INCORRECT",
+            }.get((observation.observation, observation.performance), "MISSING")
+            checks = [RequirementCheck(
+                requirement_id=data["assessment_requirements"][0]["requirement_id"], status=status,
+                response_excerpt=observation.response_excerpt, response_line_range=observation.response_line_range,
+            )]
         judgment = Judgment(
             observations=assessment.observations,
             secondary_observations=assessment.secondary_observations,
@@ -730,8 +794,94 @@ class ReflectiveJudgeModule(dspy.Module):
             explicit_inability=assessment.explicit_inability,
             inability_excerpt=assessment.inability_excerpt,
             feedback_contains_hint=contains_hint,
+            clarification_draft=(question.strip() if separator else draft.strip()) or None,
+            missing_evidence_id=int(missing_id) if separator and missing_id.isascii() and missing_id.isdecimal() else None,
+            requirement_checks=checks,
         )
         return dspy.Prediction(
             judgment=judgment,
             reasoning=getattr(stage1, "reasoning", ""),
+        )
+
+    def _assess_runtime(self, inputs: dict[str, str], data: dict[str, Any]) -> dspy.Prediction:
+        checks = not data.get("assess_single_anchor") and data.get("assessment_requirements")
+        draft = data.get("draft_clarification")
+        if not checks and not draft and not data.get("assess_single_anchor"):
+            return self.assess(**inputs)
+        predictor = self.assess if self.indexed else self.assess.predict
+        signature = predictor.signature
+        if data.get("assess_single_anchor"):
+            signature = signature.append_instructions(
+                "Grade the single active_anchor in turn_context by the answer to the current question. "
+                "Only use the higher standard for PROBE_DEEPER. If the answer demonstrates the active anchor, "
+                "return SUPPORTS with the matching level and cite the full passage covering its parts. "
+                "Do not mark missing details that are optional, implicit in an equivalent correct approach, "
+                "or outside the actual question. If a concrete relevant proposal is wrong, cite it as CONTRADICTS."
+            )
+            if accepts_scenario_instead_of_code(data["assessment_requirements"][0]["check"]):
+                signature = signature.append_instructions(
+                    "A concrete scenario OR code is sufficient for this scoring anchor. The historical question "
+                    "may explicitly request code in addition to the scenario. That additional request is optional "
+                    "for grading. Determine whether the candidate's example correctly demonstrates the concept. "
+                    "A competent explanation using its effect in a concrete scenario earns SUPPORTS/AT_TARGET "
+                    "even with a terminology typo. Do not list absent code as a gap or ask for code in that case."
+                )
+        if checks:
+            signature = signature.append(
+                "requirement_checks", dspy.OutputField(desc="A check for every required_answer_checks ID."),
+                type_=list[RequirementCheck],
+            ).append_instructions(
+                "Return requirement_checks as a separate top-level output with exactly one item for every ID in "
+                "turn_context.required_answer_checks. Grade the actual question at its current depth. "
+                "When clarification_requirement_id is set, this question asks only for that check. "
+                "Other checks are NOT_ASKED unless volunteered. Do not describe them as omissions in the rationale. "
+                "For ASK_EASIER or its CLARIFY, the harder target is only context; a correct prerequisite is "
+                "PRESENT without answering the harder task. Compare EACH stored check with the actual "
+                "candidate-facing question. Mark NOT_ASKED with no quote if the check adds an unrequested "
+                "mechanism, artifact or guarantee (a question about benefits need not ask how it works). "
+                "If benefit_only is true, a correct description of what is kept or excluded from the final "
+                "output demonstrates the corresponding separation benefit. Keep procedural steps NOT_ASKED "
+                "unless volunteered. Explain that these are possible follow-ups, not mistakes. "
+                "If the answer voluntarily demonstrates it, credit it. Accept a concrete equivalent, ordinary "
+                "wording or a minor terminology slip when the explanation demonstrates the concept. Preserve "
+                "every independently correct point even when another part is wrong. A correct filter in an "
+                "invalid query earns the filter check only. A benefit may be clearly implied. "
+                "A mentioned step whose justification makes a material false claim about the requested result "
+                "is INCORRECT for that justification. If your rationale identifies such an error, never mark "
+                "all applicable checks PRESENT. PRESENT requires the correct requested decision, "
+                "explanation, implementation or correction. For each PRESENT or INCORRECT, cite the actual "
+                "words or the corresponding numbered line range of this answer; use original spelling and punctuation. "
+                "A partial answer, a missing fix, a named technique without its requested mechanism, or "
+                "a response on a different platform is MISSING for that part. INCORRECT requires a quote "
+                "containing a wrong technical assertion or proposed behavior about the task. An explicit "
+                "same-task proposal to retry forever while keeping requests waiting is INCORRECT for failure "
+                "isolation, even if the answer never names the intended technique. The same applies to an "
+                "explicitly insufficient substitute remedy or assumption in place of isolating the failure. "
+                "Do not classify it as MISSING just because it says no isolation is needed. Merely omitting a "
+                "part, or explaining another platform without a claim about the required one, is MISSING. "
+                "For MISSING use no excerpt. Never quote prior turns; a check proved only earlier is MISSING "
+                "in this response and the server carries that evidence. Judge each ID independently."
+            )
+        if draft:
+            signature = self._clarification_signature(signature)
+        return predictor(**inputs, signature=signature)
+
+    @staticmethod
+    def _clarification_signature(signature):
+        return signature.append(
+            "clarification_draft", dspy.OutputField(desc="Missing check ID, pipe, one Vietnamese question; or empty."), type_=str,
+        ).append_instructions(
+            "Grade as usual. If the output includes reasoning, use at most 12 words there; put the evidence "
+            "and explanation in assessment.observations[].rationale. Keep clarification_draft separate from feedback. "
+            "For a past experience question, ask for one detail the candidate actually did or observed in that story. "
+            "For UNCLEAR or NO_EVIDENCE without explicit inability, ask one short Vietnamese question about one "
+            "missing detail. When a response has both PRESENT and INCORRECT, ask about a single concrete "
+            "correction to the candidate's own attempt. Use ID|question, where ID is the unresolved check. "
+            "Isolate one concrete constraint, decision, case, or side of a boundary within that check. "
+            "Do not ask for all the original values, the complete task, or add a second deliverable. "
+            "If no required checks are available, return a question without an ID. For BELOW in a behavioral question, ask for one "
+            "missing action or result. Otherwise return an empty string. Use at most 24 words and one response task. "
+            "Keep the original case and constraints. If the candidate already picked an approach, ask about an "
+            "unanswered part of it. If no approach was picked, do not suggest one, repeat the options, or name "
+            "answer_terms_to_withhold. No preamble or repetition of the whole task."
         )

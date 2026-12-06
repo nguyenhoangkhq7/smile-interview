@@ -3,10 +3,12 @@ package fit.iuh.modules.skillgap.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import fit.iuh.modules.matching.dto.MatchingDtos.ExtractedSkillDto;
 import fit.iuh.modules.matching.dto.EligibilityReportDto;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,6 +18,12 @@ import java.util.Map;
 public final class SkillGapDtos {
 
     private SkillGapDtos() {}
+
+    public enum Phase { MATCHING, SKILL_GAPS }
+
+    public record Progress(Phase phase, String step, JsonNode extraction) {
+        public Progress(Phase phase, String step) { this(phase, step, null); }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SkillGapResultDto(
@@ -31,9 +39,27 @@ public final class SkillGapDtos {
             @JsonProperty("importance_weight") double importanceWeight,
             @JsonInclude(JsonInclude.Include.NON_EMPTY)
             @JsonProperty("jd_evidence_spans") List<String> jdEvidenceSpans,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @JsonProperty("jd_task_coverage") String jdTaskCoverage,
             // Keep HTTP DTOs independent of Jackson 2/3 tree implementations.
             @JsonProperty("job_tasks") List<Map<String, Object>> jobTasks
-    ) {}
+    ) {
+        public SkillGapResultDto {
+            if (jobTasks != null) {
+                jobTasks = jobTasks.stream().map(SkillGapDtos::withoutLegacyDescription).toList();
+            }
+        }
+    }
+
+    private static Map<String, Object> withoutLegacyDescription(Map<String, Object> task) {
+        if (task == null || !task.containsKey("description")) return task;
+        var copy = new LinkedHashMap<>(task);
+        copy.remove("description");
+        return copy;
+    }
+
+    public record SourceCheck(String topic, @JsonProperty("jd_quote") String jdQuote,
+                              @JsonProperty("cv_quote") String cvQuote, String status) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SkillGapReportDto(
@@ -42,8 +68,16 @@ public final class SkillGapDtos {
             @JsonInclude(JsonInclude.Include.NON_NULL)
             @JsonProperty("cv_skills") List<ExtractedSkillDto> cvSkills,
             @JsonInclude(JsonInclude.Include.NON_NULL)
-            @JsonProperty("eligibility") EligibilityReportDto eligibility
-    ) {}
+            @JsonProperty("eligibility") EligibilityReportDto eligibility,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @JsonProperty("scoring") Map<String, Object> scoring,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("source_checks") List<SourceCheck> sourceChecks
+    ) {
+        public SkillGapReportDto(Double matchingScore, boolean degraded, List<ExtractedSkillDto> cvSkills,
+                                 EligibilityReportDto eligibility) {
+            this(matchingScore, degraded, cvSkills, eligibility, null, null);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record AnalyzeWithReportResponseDto(

@@ -6,11 +6,11 @@ from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 from skill_gap.adapters.config import AppConfig
 
 
-def test_module1_to_module2_pipeline_endpoint(fixed_matching_result):
+def test_module1_to_module2_pipeline_endpoint(fixed_matching_result, runtime_headers):
     config = AppConfig(reference_date="2024-06-01")
     mock_llm = SimulatedLatencyMockLLM(delay_sec=0.0)
     app = create_app(llm_client=mock_llm, config=config)
-    client = TestClient(app)
+    client = TestClient(app, headers=runtime_headers)
 
     cv_text = """
     Jane Smith - DevOps Engineer
@@ -44,7 +44,7 @@ def test_module1_to_module2_pipeline_endpoint(fixed_matching_result):
     pipe_data = pipe_res.json()
     assert pipe_data["analysis_id"] == "test-session-123"
     assert len(pipe_data["skills"]) == 2
-    assert set(pipe_data["report"]) == {"matching_score", "degraded", "cv_skills", "eligibility"}
+    assert set(pipe_data["report"]) == {"matching_score", "degraded", "cv_skills", "eligibility", "scoring"}
     assert pipe_data["report"]["eligibility"] == m1_data["eligibility"]
     assert pipe_data["report"]["cv_skills"] == m1_data["cv_skills"]
     assert any(s["skill_id"] == "kafka" and s["evidence_spans"] for s in pipe_data["report"]["cv_skills"])

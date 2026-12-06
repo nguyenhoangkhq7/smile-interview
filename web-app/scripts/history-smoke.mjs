@@ -11,7 +11,8 @@ let empty = false;
 const sessions = [
   { id: 'completed-fixture', roleTitle: 'Backend Developer', resumeFileName: 'Nguyen CV.pdf',
     applicationProfileId: 'profile-fixture', applicationProfileTitle: 'Java tại Smile', attemptNumber: 2,
-    status: 'Completed', overallScore: 85, startedAt: new Date().toISOString(), turns: [] },
+    status: 'Completed', overallScore: 0, weightedReadinessPercent: 0,
+    readinessObjectives: [{ skillId: 'oop', assessment: 'INSUFFICIENT_EVIDENCE', observedRisk: true }], startedAt: new Date().toISOString(), turns: [] },
   { id: 'active-fixture', roleTitle: 'Frontend Developer', resumeFileName: 'React CV.pdf',
     status: 'In progress', startedAt: new Date().toISOString(), turns: [] },
 ];
@@ -41,11 +42,14 @@ try {
   await page.waitForFunction(() => document.body.innerText.includes('Backend Developer'));
   assert.ok(requests.some(r => r.path === '/api/v1/sessions/user' && r.auth?.startsWith('Bearer ')));
   assert.ok(!requests.some(r => r.path === '/api/v1/sessions'));
-  assert.equal(await page.$eval('nav a[href="/history"]', el => el.textContent), 'Lịch sử phỏng vấn');
+  assert.equal(await page.$eval('h1', el => el.textContent), 'Lịch sử phỏng vấn');
+  const completed = await page.$eval('a[href="/interview/session/completed-fixture/result"]', el => el.closest('li').textContent);
+  assert.match(completed, /Chưa có điểm/);
+  assert.doesNotMatch(completed, /0%|Điểm 0\//);
   assert.ok(await page.$('a[href="/interview/session/completed-fixture/result"]'));
   assert.ok(await page.$('a[href="/interview/session/active-fixture"]'));
-  await page.type('input[type="text"]', 'Nguyen');
-  await page.waitForFunction(() => document.body.innerText.includes('Tổng cộng: 1'));
+  await page.type('input[type="search"]', 'Nguyen');
+  await page.waitForFunction(() => document.querySelector('h2 [aria-live]')?.textContent.trim() === '1 phiên');
   assert.ok(await page.$('a[href="/interview/session/completed-fixture/result"]'));
   assert.equal(await page.$('a[href="/interview/session/active-fixture"]'), null);
 
@@ -53,7 +57,7 @@ try {
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('[role="alert"] button');
   assert.ok((await page.$eval('[role="alert"]', el => el.textContent)).includes('Không thể tải lịch sử'));
-  assert.ok(!(await page.$eval('body', el => el.textContent)).includes('Không có phiên phỏng vấn nào'));
+  assert.ok(!(await page.$eval('body', el => el.textContent)).includes('Chưa có phiên phỏng vấn'));
   fail = false;
   await page.click('[role="alert"] button');
   await page.waitForFunction(() => document.body.innerText.includes('Backend Developer'));
@@ -61,7 +65,7 @@ try {
 
   empty = true;
   await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => document.body.innerText.includes('Không có phiên phỏng vấn nào'));
+  await page.waitForFunction(() => document.body.innerText.includes('Chưa có phiên phỏng vấn'));
   assert.equal(await page.$('[role="alert"]'), null);
   for (const width of [390, 1024, 1365]) {
     await page.setViewport({ width, height: 900 });

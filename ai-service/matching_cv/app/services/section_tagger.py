@@ -63,8 +63,18 @@ CV_SECTION_ALIASES = {
 }
 
 JD_SECTION_ALIASES = {
+    "giới thiệu vị trí": "about",
+    "thông tin tuyển dụng": "about",
+    "hồ sơ ứng tuyển": "application",
+    "how to apply": "application",
+    "yêu cầu kỹ thuật": "requirements",
+    "yêu cầu khác": "requirements",
+    "kiến thức nền tảng": "requirements",
+    "kiến thức chuyên môn": "requirements",
+    "framework và công nghệ ứng dụng": "requirements",
     # about the role/about us/overview/about the company -> "about"
     "about the role": "about",
+    "about the team": "about",
     "about us": "about",
     "overview": "about",
     "about the company": "about",
@@ -74,14 +84,21 @@ JD_SECTION_ALIASES = {
     "key responsibilities": "responsibilities",
     "responsibilities": "responsibilities",
     "what you will do": "responsibilities",
+    "what you'll do": "responsibilities",
+    "how you will make 10x impact": "responsibilities",
+    "how you will make impact": "responsibilities",
     "job description": "responsibilities",
     "mô tả công việc": "responsibilities",
     "trách nhiệm công việc": "responsibilities",
+    "trách nhiệm": "responsibilities",
     "trách nhiệm chính": "responsibilities",
     # requirements/qualifications/must have -> "requirements"
     "requirements": "requirements",
     "qualifications": "requirements",
     "must have": "requirements",
+    "what you should have": "requirements",
+    "what you bring": "requirements",
+    "what you'll need": "requirements",
     "job requirements": "requirements",
     "yêu cầu công việc": "requirements",
     "yêu cầu ứng viên": "requirements",
@@ -91,6 +108,9 @@ JD_SECTION_ALIASES = {
     "preferred": "nice_to_have",
     "bonus": "nice_to_have",
     "preferred qualifications": "nice_to_have",
+    "i'd be great if you also have these": "nice_to_have",
+    "it'd be great if you also have these": "nice_to_have",
+    "it would be great if you also have": "nice_to_have",
     "điểm cộng": "nice_to_have",
     "ưu tiên": "nice_to_have",
     # benefits/what we offer -> "benefits"
@@ -117,7 +137,8 @@ def normalize_line(line: str) -> str:
     Normalize a line for heading lookup:
     strip, remove a trailing ':', casefold, collapse whitespace.
     """
-    s = line.strip()
+    s = line.strip().strip("#* ").strip()
+    s = re.sub(r"^\d+(?:\.\d+)*[.)]\s+", "", s)
     if s.endswith(":"):
         s = s[:-1].strip()
     s = re.sub(r"\s+", " ", s)

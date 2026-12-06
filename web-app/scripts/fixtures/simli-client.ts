@@ -1,7 +1,10 @@
 // Local browser tests only, selected by next.config.ts in development.
 export const LogLevel = { CRITICAL: 3 };
 declare global {
-  interface Window { __simliMock?: { starts: number; stops: number; clears: number; bytes: number; packets: number }; }
+  interface Window {
+    __simliMock?: { starts: number; stops: number; clears: number; bytes: number; packets: number };
+    __simliDisconnect?: () => void;
+  }
 }
 export class SimliClient {
   private handlers = new Map<string, Array<() => void>>();
@@ -16,6 +19,8 @@ export class SimliClient {
   async start() {
     if (!this.token) throw new Error('Missing fixture token');
     window.__simliMock!.starts++;
+    window.__simliDisconnect = () => this.emit('error');
+    if (this.token === 'simli-fixture-unavailable') throw new Error('Simulated Simli startup failure');
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
     const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#edf2ef'; ctx.fillRect(0, 0, 512, 512);
     ctx.fillStyle = '#35564b'; ctx.textAlign = 'center'; ctx.font = '20px sans-serif';

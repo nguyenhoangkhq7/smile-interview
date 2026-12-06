@@ -1,37 +1,31 @@
-WITH analyses AS (
-    SELECT user_id, skill ->> 'jd_skill_id' AS skill_id,
-           nullif(btrim(skill ->> 'jd_skill_name'), '') AS title,
-           skill ->> 'semantic_alignment' AS alignment
-    FROM sessions
-    CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN pg_input_is_valid(skill_gap_json, 'jsonb') THEN
-            CASE WHEN jsonb_typeof(skill_gap_json::jsonb) = 'array' THEN skill_gap_json::jsonb END
-        END
-    ) AS skill
-    WHERE started_at >= :start AND started_at < :end AND attempt_number IS NULL
-      AND user_id IS NOT NULL
+WITH profile_skill_rows AS (
+    SELECT application_profile_owner(p.id) AS user_id, ps.skill_code AS skill_id,
+           nullif(btrim(ps.skill_name), '') AS title,
+           ps.semantic_alignment AS alignment
+    FROM application_profiles p
+    JOIN profile_skills ps ON ps.application_profile_id = p.id
+    WHERE coalesce(p.analysis_analyzed_at, p.created_at) >= :start
+      AND coalesce(p.analysis_analyzed_at, p.created_at) < :end AND p.deleted_at IS NULL
+), analyses AS (
+    SELECT * FROM profile_skill_rows
 ), skill_names AS (
-    SELECT skill_id, min(title) AS title FROM analyses WHERE skill_id IS NOT NULL GROUP BY skill_id
-), report_inputs AS (
-    SELECT s.user_id,
-           CASE WHEN pg_input_is_valid(r.public_json, 'jsonb') THEN r.public_json::jsonb -> 'report'
-                WHEN pg_input_is_valid(s.interview_report_json, 'jsonb') THEN s.interview_report_json::jsonb
-           END AS report
-    FROM sessions s
-    LEFT JOIN interview_runs r ON r.session_id = s.id
-    WHERE s.ended_at >= :start AND s.ended_at < :end AND s.user_id IS NOT NULL
-      AND s.status IN ('Completed', 'Stopped early', 'Cancelled')
+    SELECT skill_id, min(title) AS title
+    FROM analyses
+    WHERE skill_id IS NOT NULL
+    GROUP BY skill_id
 ), interview_evidence AS (
-    SELECT user_id, objective ->> 'skill_id' AS skill_id, objective ->> 'assessment' AS assessment
-    FROM report_inputs
-    CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(report -> 'objectives') = 'array' THEN report -> 'objectives' END
-    ) AS objective
+    SELECT coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) AS user_id,
+           a.skill_code AS skill_id, a.assessment
+    FROM interview_sessions s
+    JOIN interview_objective_assessments a ON a.session_id = s.id
+    WHERE s.ended_at >= :start AND s.ended_at < :end
+      AND s.status IN ('COMPLETED', 'STOPPED_EARLY', 'CANCELLED')
 ), candidates AS (
-    SELECT user_id FROM analyses WHERE alignment IN ('MATCH', 'PARTIAL', 'MISSING')
+    SELECT user_id FROM analyses WHERE user_id IS NOT NULL AND alignment IN ('MATCH', 'PARTIAL', 'MISSING')
     UNION
     SELECT user_id FROM interview_evidence
-    WHERE assessment IN ('DEMONSTRATED_ABOVE_TARGET', 'DEMONSTRATED_AT_TARGET',
+    WHERE user_id IS NOT NULL
+      AND assessment IN ('DEMONSTRATED_ABOVE_TARGET', 'DEMONSTRATED_AT_TARGET',
                          'DEMONSTRATED_BELOW_TARGET', 'NOT_DEMONSTRATED', 'INSUFFICIENT_EVIDENCE')
 ), gaps AS (
     SELECT user_id, coalesce(nullif(btrim(skill_id), ''), lower(title)) AS skill_key, title

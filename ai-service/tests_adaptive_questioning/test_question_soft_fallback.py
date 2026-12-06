@@ -6,10 +6,11 @@ import dspy
 import pytest
 
 from adaptive_questioning.evidence.errors import QuestionUnavailableError
+from adaptive_questioning.evidence.dspy_modules import build_question_inputs
 from adaptive_questioning.evidence.models import Action, JobTask, Mode, Question
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, _judge_reasoning_effort
 from adaptive_questioning.evidence.question_validation import (
-    VOICE_MAX_WORDS, VOICE_SOFT_MAX_WORDS, validate_question,
+    VOICE_MAX_WORDS, VOICE_SOFT_MAX_WORDS, single_question, validate_question,
 )
 from test_evidence_workflow import answer, setup, skill, start
 
@@ -33,7 +34,7 @@ def test_validate_question_splits_hard_and_soft_errors():
     assert hard_outcome.soft_errors == []
 
 
-def test_easier_soft_review_warning_falls_back_after_bounded_repair_without_503(setup, monkeypatch, caplog):
+def test_easier_wrong_depth_never_soft_falls_back(setup, monkeypatch, caplog):
     provider, engine, _ = setup
     first = start(engine)
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
@@ -44,32 +45,142 @@ def test_easier_soft_review_warning_falls_back_after_bounded_repair_without_503(
         return {"verdict": "WRONG_DEPTH", "reason": "Câu chẩn đoán hơi sát target."}
 
     monkeypatch.setattr(provider, "review_question", persistent_soft_warning)
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        second = answer(engine, first.snapshot)
-
-    assert second.snapshot.pending_turn is not None
-    assert second.snapshot.pending_turn.action == Action.EASIER
-    assert len(reviews) == 2
-    assert second.snapshot.pending_turn.question.text == reviews[-1]
-    assert "interview.question.soft_fallback" in caplog.text
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"), pytest.raises(QuestionUnavailableError):
+        answer(engine, first.snapshot)
+    assert len(reviews) == 3
+    assert "interview.question.soft_fallback" not in caplog.text
 
 
-def test_clarify_soft_review_warning_falls_back_without_503(setup, monkeypatch):
+def test_clarify_insufficient_evidence_requires_an_approved_replacement(setup, monkeypatch):
     provider, engine, _ = setup
     first = start(engine)
     provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
     reviews = []
 
-    def persistent_insufficient(context):
+    def review(context):
         reviews.append(json.loads(context)["question"])
-        return {"verdict": "INSUFFICIENT_EVIDENCE", "reason": "Câu hỏi làm rõ ngắn."}
+        if len(reviews) == 3:
+            return "ALIGNED"
+        return {"verdict": "INSUFFICIENT_EVIDENCE", "reason": "Lặp lại mục tiêu của câu trước."}
 
-    monkeypatch.setattr(provider, "review_question", persistent_insufficient)
+    monkeypatch.setattr(provider, "review_question", review)
     second = answer(engine, first.snapshot)
 
     assert second.snapshot.pending_turn is not None
     assert second.snapshot.pending_turn.action == Action.CLARIFY
-    assert len(reviews) == 2
+    assert len(reviews) == 3
+    assert second.snapshot.pending_turn.question.text == reviews[-1]
+
+
+@pytest.mark.parametrize("verdict", ["WRONG_DEPTH", "MULTIPLE_TASKS"])
+def test_followup_rejects_scope_violations_instead_of_using_soft_fallback(setup, monkeypatch, verdict):
+    provider, engine, _ = setup
+    provider.criterion_count = 2
+    first = start(engine)
+    reviews = []
+
+    def review(context):
+        reviews.append(json.loads(context))
+        return verdict
+
+    monkeypatch.setattr(provider, "review_question", review)
+    with pytest.raises(QuestionUnavailableError):
+        answer(engine, first.snapshot)
+    assert [item["action"] for item in reviews] == ["FOLLOW_UP"] * 3
+    assert all("above_target" not in item["criterion"] for item in reviews)
+
+
+def test_only_extension_generation_receives_the_higher_anchor():
+    objective = {"target_depth": 3, "extension_depth": 4, "criteria": [
+        {"criterion_id": "x:c1", "at_target": "mốc L3", "above_target": "đánh đổi L4"},
+    ]}
+    for action in (Action.FOLLOW_UP, Action.VERIFY, Action.DEEPER):
+        payload = {"action": action, "objective": objective}
+        _, fields = build_question_inputs(json.dumps(payload))
+        target = json.loads(fields["target_criterion"])
+        assert ("above_target" in target["criteria"][0]) == (action == Action.DEEPER)
+
+
+def test_result_and_query_change_are_separate_tasks():
+    assert not single_question("Hai nhóm NULL cho kết quả gì và bạn có đổi truy vấn không?")
+    assert single_question("Hai nhóm NULL cho kết quả gì và vì sao?")
+
+
+@pytest.mark.parametrize(("question_text", "valid"), [
+    ("Bạn sẽ cấp IAM role những quyền S3 và PostgreSQL cụ thể nào?", False),
+    ("Bạn sẽ cấp quyền PostgreSQL cụ thể nào cho job nạp dữ liệu?", False),
+    ("Job nạp dữ liệu từ S3 vào PostgreSQL. Bạn sẽ giới hạn quyền đọc theo prefix S3 như thế nào?", True),
+])
+def test_s3_access_questions_only_grade_the_scoped_resource(question_text, valid):
+    contract = {"mode": Mode.TECHNICAL_EXPLANATION, "depth": 2, "criterion_ids": ["s3:1"]}
+    ctx = {"required_question_contract": contract, "objective": {"skill_id": "s3", "criteria": [
+        {"description": "Explain how least privilege applies to the ingestion prefix."},
+    ]}}
+    question = Question(text=question_text, evidence_scope="ingestion", **contract)
+    assert (not validate_question(question, ctx).hard_errors) == valid
+
+
+@pytest.mark.parametrize("text", [
+    "So sánh kết quả khi dùng `WHERE` và `HAVING` cho tổng của từng nhóm.",
+    "Bạn chọn (A) lọc từng đơn, hay (B) lọc trên tổng của cả nhóm?",
+])
+def test_easier_probe_cannot_supply_the_method_or_labeled_answers(text):
+    contract = {"mode": Mode.TECHNICAL_EXPLANATION, "depth": 1, "criterion_ids": ["c1"]}
+    question = Question(text=text, criterion_ids=["c1"], mode=Mode.TECHNICAL_EXPLANATION,
+                        depth=1, evidence_scope="sales")
+    context = {"action": Action.EASIER, "required_question_contract": contract,
+               "answer_terms_to_withhold": ["having"]}
+    assert validate_question(question, context).hard_errors
+
+
+def test_native_ui_task_respects_the_selected_platform_when_jd_allows_both():
+    contract = {"mode": Mode.CODING, "depth": 2, "criterion_ids": ["c1"]}
+    context = {"required_question_contract": contract, "objective": {"criteria": [
+        {"description": "Hiển thị danh sách.", "expected_evidence": "Dùng SwiftUI hoặc UIKit."},
+    ]}}
+    question = Question(
+        text="JD chấp nhận iOS hoặc Android. Hãy viết Adapter cho RecyclerView hiển thị tên.",
+        criterion_ids=["c1"], mode=Mode.CODING, depth=2, evidence_scope="list-view",
+    )
+    assert validate_question(question, context).hard_errors
+    accepted = question.model_copy(update={"text": "JD chấp nhận iOS hoặc Android. "
+                                                  "Hãy viết một View SwiftUI hiển thị tên."})
+    assert not validate_question(accepted, context).hard_errors
+
+
+def test_exhausted_clarification_can_use_a_fresh_case_at_the_same_depth(setup, monkeypatch):
+    provider, engine, _ = setup
+    description = "Explain what a database transaction does"
+    task = JobTask(description=description, evidence_spans=[description], required_level=2)
+    first = start(engine, [skill(job_tasks=[task])])
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    reviews = []
+
+    def review(context):
+        data = json.loads(context)
+        reviews.append(data)
+        if data["action"] == "CLARIFY":
+            return "INSUFFICIENT_EVIDENCE"
+        assert data["source_questions"] == [first.snapshot.pending_turn.question.text]
+        return "ALIGNED"
+
+    original = provider.question
+
+    def draft(context):
+        question = original(context)
+        if json.loads(context)["action"] == "FOLLOW_UP":
+            question.evidence_scope = "fresh-scenario"
+            question.text = "Nếu lần ghi thứ hai thất bại, giao dịch có giữ bản ghi đầu tiên không?"
+        return question
+
+    monkeypatch.setattr(provider, "question", draft)
+    monkeypatch.setattr(provider, "review_question", review)
+    result = answer(engine, first.snapshot).snapshot
+    assert [item["action"] for item in reviews] == ["CLARIFY"] * 3 + ["FOLLOW_UP"]
+    assert result.pending_turn.action == Action.FOLLOW_UP
+    assert result.pending_turn.question_depth == first.snapshot.pending_turn.question_depth
+    assert result.pending_turn.question.criterion_ids == first.snapshot.pending_turn.question.criterion_ids
+    assert result.pending_turn.question.evidence_scope == "fresh-scenario"
 
 
 @pytest.mark.parametrize("verdict", ["GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL"])
@@ -107,6 +218,24 @@ def test_soft_validation_fallback_still_runs_safety_review(setup, monkeypatch):
     monkeypatch.setattr(provider, "review_question", lambda _: "GIVES_SOLUTION")
     with pytest.raises(QuestionUnavailableError):
         start(engine, interaction_mode="VOICE")
+
+
+@pytest.mark.parametrize("verdict", ["WRONG_DEPTH", "INSUFFICIENT_EVIDENCE"])
+def test_diagnostic_format_fallback_cannot_bypass_content_rejection(setup, monkeypatch, verdict):
+    provider, engine, _ = setup
+    first = start(engine, interaction_mode="VOICE")
+    provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
+    original = provider.question
+
+    def draft(context):
+        question = original(context)
+        question.text = " ".join(["Hệ", "thống"] * 47 + [question.text])
+        return question
+
+    monkeypatch.setattr(provider, "question", draft)
+    monkeypatch.setattr(provider, "review_question", lambda _: verdict)
+    with pytest.raises(QuestionUnavailableError):
+        answer(engine, first.snapshot)
 
 
 def test_judge_reasoning_effort_env_configuration(monkeypatch):
@@ -177,6 +306,35 @@ def test_deferred_respond_prewarms_next_question_without_duplicate_generation(se
     assert loaded.snapshot.pending_turn is not None
     assert loaded.snapshot.pending_turn.action == Action.CLARIFY
     assert calls == ["CLARIFY"]
+
+
+def test_prepared_easier_question_is_reused_only_for_the_matching_action(setup, monkeypatch):
+    from adaptive_questioning.evidence.workflow import EvidenceWorkflow
+
+    provider, _, _ = setup
+    engine = EvidenceWorkflow(provider, prewarm_q1=True)
+    description = "Write a Python function grouping IDs"
+    task = JobTask(description=description, evidence_spans=[description], required_level=2)
+    reviews = []
+    original = provider.question
+
+    def draft(context):
+        question = original(context)
+        if json.loads(context)["action"] == "ASK_EASIER":
+            question.text = "Trong Python, khóa của một dict có vai trò gì khi phân nhóm?"
+        return question
+
+    monkeypatch.setattr(provider, "question", draft)
+    monkeypatch.setattr(provider, "review_question", lambda ctx: (reviews.append(json.loads(ctx)), "ALIGNED")[1])
+    first = start(engine, [skill("python", job_tasks=[task])]).snapshot
+    key = (first.session_id, first.pending_turn.turn_id)
+    prepared = engine._prewarmed_easier[key][1].result(timeout=5)
+    assert prepared and [review["action"] for review in reviews] == ["INITIAL", "ASK_EASIER"]
+    second = answer(engine, first, "Em chưa từng làm phần này và chưa nghĩ ra cách trả lời.").snapshot
+    assert second.pending_turn.action == Action.EASIER
+    assert second.pending_turn.question.text == prepared.text
+    assert len(reviews) == 2
+    assert key not in engine._prewarmed_easier
 
 
 def test_prewarmed_next_failure_surfaces_once_and_allows_fresh_manual_retry(setup, monkeypatch):

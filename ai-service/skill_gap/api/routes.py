@@ -9,6 +9,8 @@ import uuid
 from threading import Lock
 
 from app.ai_runtime import active, credential, model_value
+from app.provider_routing import background_key
+from app.stage_checkpoint import StageCheckpointStore
 from fastapi import APIRouter, Request, status
 
 from skill_gap.adapters.config import load_config
@@ -23,6 +25,7 @@ router = APIRouter(prefix="/api/v1/skill-gap", tags=["Skill-Gap Detection V2.0"]
 
 
 _orchestrator_lock = Lock()
+_skill_gap_checkpoints = StageCheckpointStore()
 
 
 def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
@@ -35,9 +38,14 @@ def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
                 config.llm.model = model_value("skillGapModel", config.llm.model)
                 client = DSPyLLMClient(
                     model=config.llm.model,
-                    api_key=credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", "")),
+                    api_key=background_key(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", ""))),
                 )
-                entry = (revision, SkillGapOrchestrator(llm_client=client, config=config))
+                entry = (
+                    revision,
+                    SkillGapOrchestrator(
+                        llm_client=client, config=config, checkpoint_store=_skill_gap_checkpoints
+                    ),
+                )
                 request.app.state.configured_orchestrator = entry
             return entry[1]
     if not hasattr(request.app.state, "orchestrator"):
@@ -46,6 +54,7 @@ def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
         request.app.state.orchestrator = SkillGapOrchestrator(
             llm_client=llm_client,
             config=config,
+            checkpoint_store=_skill_gap_checkpoints,
         )
     return request.app.state.orchestrator
 

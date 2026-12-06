@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.UUID;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -16,13 +18,14 @@ class EvidenceControllerTest {
         var mapper = new ObjectMapper();
         var service = mock(EvidenceService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new EvidenceController(service)).build();
+        UUID sessionId = UUID.randomUUID();
         var session = mapper.createObjectNode().put("is_finished", false);
         session.set("report", mapper.readTree("""
             {"objectives":[{"strengths":[],"weaknesses":["missing index"],"study_recommendations":["use an index"],
             "evidence":[{"response_excerpt":"scan","rationale":"use an index"}]}]}
             """));
-        when(service.read(eq("saved"), any())).thenReturn(session);
-        String path = "/api/v2/sessions/saved/interview";
+        when(service.read(eq(sessionId), any())).thenReturn(session);
+        String path = "/api/v2/sessions/" + sessionId + "/interview";
         for (String route : new String[]{path, path + "/report"}) {
             String root = route.equals(path) ? "$.report" : "$";
             mvc.perform(get(route)).andExpect(status().isOk())

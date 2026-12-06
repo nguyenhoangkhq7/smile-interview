@@ -1,7 +1,9 @@
 export const auditActions = [
-  'CREATE_ADMIN', 'CHANGE_USER_ROLE', 'LOCK_USER', 'UNLOCK_USER', 'RESET_PASSWORD',
+  'CREATE_ADMIN', 'CHANGE_USER_ROLE', 'LOCK_USER', 'UNLOCK_USER', 'RESET_PASSWORD', 'EXPORT_USERS',
+  'FORCE_STOP_INTERVIEW', 'DOWNLOAD_INTERVIEW_DOCUMENT', 'EXPORT_AI_AUDIT_CSV',
   'RETRY_JOB', 'RETRY_FAILED_JOBS', 'RELEASE_JOB_LEASE', 'PRIORITIZE_JOB',
-  'UPDATE_POLICY', 'RESET_POLICY', 'REQUEST_STORAGE_CLEANUP', 'CLEANUP_STORAGE',
+  'UPDATE_POLICY', 'RESET_POLICY', 'REVEAL_API_KEY', 'MANAGE_INTERVIEW_PRESET', 'EXPORT_REPORTS',
+  'REQUEST_STORAGE_CLEANUP', 'CLEANUP_STORAGE',
 ] as const;
 
 export type AuditActionType = typeof auditActions[number];
@@ -24,10 +26,10 @@ export interface AuditStats { total: number; today: number; admins: number }
 export interface AuditRow {
   id: string;
   occurredAt: string;
-  actorId: string;
+  actorId: string | null;
   actorName: string;
   action: AuditActionType;
-  targetType: 'USER' | 'SKILL_GAP' | 'POLICY' | 'STORAGE';
+  targetType: 'USER' | 'INTERVIEW' | 'SKILL_GAP' | 'POLICY' | 'STORAGE';
   targetCode: string;
   summary: string;
 }

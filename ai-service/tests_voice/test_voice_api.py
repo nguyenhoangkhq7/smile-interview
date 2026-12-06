@@ -11,13 +11,14 @@ from fastapi.testclient import TestClient
 from voice import routes
 
 
-def recording():
+def recording(amplitude=1000):
     out = io.BytesIO()
     with wave.open(out, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(16000)
-        wav.writeframes(struct.pack("<h", 1000) * 8000)
+        period = struct.pack("<h", amplitude) * 20 + struct.pack("<h", -amplitude) * 20
+        wav.writeframes(period * 200)
     return base64.b64encode(out.getvalue()).decode()
 
 
@@ -85,6 +86,22 @@ def test_errors_are_actionable_and_do_not_leak_provider_body(client, monkeypatch
     assert "private-test-key" not in response.text
 
 
+def test_ack_warmup_yields_when_voice_slot_is_busy(client, monkeypatch):
+    from app.provider_routing import VOICE, _slots
+
+    provider(monkeypatch, lambda _: pytest.fail("Background ack warmup must yield when voice slot is occupied"))
+    slots = _slots(VOICE)
+    acquired = []
+    try:
+        while slots.acquire(blocking=False):
+            acquired.append(True)
+        response = client.post("/api/v2/voice/speech", json={"text": "Cảm ơn bạn đã chia sẻ.", "cache_ttl": "long"})
+        assert response.status_code == 503
+    finally:
+        for _ in acquired:
+            slots.release()
+
+
 @pytest.mark.parametrize("metadata,reason,detail", [
     ({"limit_source": "openrouter_credits"}, "openrouter_credits", "không đủ số dư"),
     ({"limit_source": "openrouter_key_limit"}, "openrouter_key_limit", "chạm hạn mức chi tiêu"),
@@ -113,10 +130,11 @@ def test_streaming_audio_and_markdown_question(client, monkeypatch):
         assert body["response_format"] == "pcm"
         assert "instructions" in body
         assert "```" not in body["input"] and "SELECT" not in body["input"]
+        assert "\n" not in body["input"] and "- " not in body["input"]
         return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x00\x01" * 64)
     monkeypatch.setenv("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-lite-tts")
     provider(monkeypatch, handle)
-    response = client.post("/api/v2/voice/speech", json={"text": "## Câu hỏi\nĐọc code:\n```sql\nSELECT 1;\n```\nGiải thích?"})
+    response = client.post("/api/v2/voice/speech", json={"text": "## Câu hỏi\n\n- Đọc code:\n```sql\nSELECT 1;\n```\nGiải thích?"})
     assert response.status_code == 200
     assert response.headers["x-audio-sample-rate"] == "24000"
     assert response.headers["cache-control"] == "no-store"
@@ -175,6 +193,21 @@ def test_heygen_rejects_incompatible_audio_config(client, monkeypatch, audio_for
     assert "44100" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("voice,sample_rate,expected_fragment", [
+    ("nadine", "24000", "HeyGen"),
+    ("Kore", "44100", "24000"),
+])
+def test_google_tts_rejects_heygen_voice_or_mismatched_sample_rate(client, monkeypatch, voice, sample_rate, expected_fragment):
+    monkeypatch.setenv("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-tts")
+    monkeypatch.setenv("OPENROUTER_TTS_VOICE", voice)
+    monkeypatch.setenv("OPENROUTER_TTS_FORMAT", "pcm")
+    monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", sample_rate)
+    provider(monkeypatch, lambda _: pytest.fail("Incompatible Google TTS config must not reach OpenRouter"))
+    response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
+    assert response.status_code == 503
+    assert expected_fragment in response.json()["detail"]
+
+
 def test_heygen_character_limit_keeps_provider_errors_actionable(client, monkeypatch):
     monkeypatch.setenv("OPENROUTER_TTS_MODEL", "heygen/heygen-voice-1-turbo:free")
     monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", "44100")
@@ -230,3 +263,187 @@ def test_simli_rejects_false_tokens_and_non_pcm_config(client, monkeypatch):
     monkeypatch.setenv('OPENROUTER_TTS_FORMAT', 'mp3')
     provider(monkeypatch, lambda _: pytest.fail('Invalid TTS config must not spend Simli credits'))
     assert client.post('/api/v2/voice/avatar-session', json={'max_session_length': 60}).status_code == 503
+
+
+def test_tts_cache_hits_and_invalidates_on_model_or_voice_change(client, monkeypatch):
+    calls = []
+
+    def handle(request):
+        calls.append(request.content)
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x01\x02" * 64)
+
+    provider(monkeypatch, handle)
+    first = client.post("/api/v2/voice/speech", json={"text": "Xin chào ứng viên", "cache_ttl": "long"})
+    assert first.status_code == 200
+    assert first.content == b"\x01\x02" * 64
+    assert len(calls) == 1
+
+    second = client.post("/api/v2/voice/speech", json={"text": "Xin chào ứng viên"})
+    assert second.status_code == 200
+    assert second.headers["x-audio-cached"] == "hit"
+    assert second.content == b"\x01\x02" * 64
+    assert len(calls) == 1
+
+    monkeypatch.setenv("OPENROUTER_TTS_VOICE", "Aoede")
+    third = client.post("/api/v2/voice/speech", json={"text": "Xin chào ứng viên"})
+    assert third.status_code == 200
+    assert len(calls) == 2
+
+
+def test_tts_single_flight_deduplicates_concurrent_requests(monkeypatch):
+    import asyncio
+    from voice.tts_cache import tts_cache
+
+    async def scenario():
+        tts_cache.bind_loop(asyncio.get_running_loop())
+        monkeypatch.setenv("OPENROUTER_API_KEY", "private-test-key")
+        monkeypatch.setenv("INTERVIEW_VOICE_ENABLED", "true")
+        monkeypatch.setenv("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-lite-tts")
+        monkeypatch.setenv("OPENROUTER_TTS_VOICE", "Kore")
+        monkeypatch.setenv("OPENROUTER_TTS_FORMAT", "pcm")
+        monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", "24000")
+
+        upstream_calls = 0
+        release = asyncio.Event()
+
+        class SlowStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"\x10\x20" * 16
+                await release.wait()
+                yield b"\x30\x40" * 16
+
+        def handle(request):
+            nonlocal upstream_calls
+            upstream_calls += 1
+            return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, stream=SlowStream())
+
+        provider(monkeypatch, handle)
+        try:
+            r1_task = asyncio.create_task(routes.speech(routes.Speech(text="Câu hỏi đồng thời")))
+            r2_task = asyncio.create_task(routes.speech(routes.Speech(text="Câu hỏi đồng thời")))
+            r1, r2 = await asyncio.gather(r1_task, r2_task)
+            release.set()
+            body1 = b"".join([chunk async for chunk in r1.body_iterator])
+            body2 = b"".join([chunk async for chunk in r2.body_iterator])
+            assert upstream_calls == 1
+            assert body1 == body2 == (b"\x10\x20" * 16 + b"\x30\x40" * 16)
+        finally:
+            await tts_cache.shutdown()
+            if routes._tts_client is not None:
+                await routes._tts_client.aclose()
+                routes._tts_client = None
+
+    asyncio.run(scenario())
+
+
+def test_tts_prewarm_failure_does_not_poison_foreground_speech(client, monkeypatch):
+    import time
+
+    attempts = 0
+
+    def handle(request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x05\x06" * 32)
+
+    provider(monkeypatch, handle)
+    assert routes.schedule_tts_prewarm("Câu hỏi cần đọc") is True
+    deadline = time.monotonic() + 2.0
+    while attempts == 0 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    response = client.post("/api/v2/voice/speech", json={"text": "Câu hỏi cần đọc"})
+    assert response.status_code == 200
+    assert response.content == b"\x05\x06" * 32
+    assert attempts == 2
+
+
+def test_preview_stt_yields_when_voice_slot_is_busy(client, monkeypatch):
+    from app.provider_routing import VOICE, _slots
+
+    provider(monkeypatch, lambda _: pytest.fail("Preview STT must yield immediately when voice slot is occupied"))
+    voice_slots = _slots(VOICE)
+    held = []
+    try:
+        while voice_slots.acquire(blocking=False):
+            held.append(True)
+        response = client.post("/api/v2/voice/transcribe", json={"audio": recording(), "phase": "preview"})
+        assert response.status_code == 503
+    finally:
+        for _ in held:
+            voice_slots.release()
+
+
+def test_live_voice_retries_openrouter_in_flight_budget(client, monkeypatch):
+    monkeypatch.setattr(routes, "_IN_FLIGHT_RETRY_DELAYS", (0.01, 0.01))
+    attempts = {"stt": 0, "tts": 0}
+
+    def handle(request):
+        if request.url.path.endswith("/transcriptions"):
+            attempts["stt"] += 1
+            if attempts["stt"] == 1:
+                return httpx.Response(402, json={"error": {"metadata": {"reason": "in_flight_budget_exhausted"}}})
+            return httpx.Response(200, json={"text": "Xin chào."})
+        attempts["tts"] += 1
+        if attempts["tts"] == 1:
+            return httpx.Response(402, json={"error": {"metadata": {"limit_source": "openrouter_in_flight_budget"}}})
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x01\x02" * 32)
+
+    provider(monkeypatch, handle)
+    stt_resp = client.post("/api/v2/voice/transcribe", json={"audio": recording(), "phase": "final"})
+    assert stt_resp.status_code == 200
+    assert stt_resp.json()["text"] == "Xin chào."
+    assert attempts["stt"] == 2
+
+    tts_resp = client.post("/api/v2/voice/speech", json={"text": "Câu hỏi thử in_flight_budget"})
+    assert tts_resp.status_code == 200
+    assert tts_resp.content == b"\x01\x02" * 32
+    assert attempts["tts"] == 2
+
+
+@pytest.mark.parametrize("model,voice,expected", [
+    ("qwen/qwen-audio-3.1-tts-flash", "Kore", "Qwen TTS"),
+    ("qwen/qwen-audio-3.1-tts-flash", "nadine", "Qwen TTS"),
+    ("google/gemini-3.8-flash-lite-tts", "qwen-audio-3.1-tts-flash-may_vi", "Qwen TTS"),
+    ("google/gemini-3.8-flash-lite-tts", "longanhuan_v3.1", "Qwen TTS"),
+])
+def test_cross_provider_tts_voice_mismatch_rejected_before_openrouter(client, monkeypatch, model, voice, expected):
+    monkeypatch.setenv("OPENROUTER_TTS_MODEL", model)
+    monkeypatch.setenv("OPENROUTER_TTS_VOICE", voice)
+    monkeypatch.setenv("OPENROUTER_TTS_FORMAT", "pcm")
+    monkeypatch.setenv("OPENROUTER_TTS_SAMPLE_RATE", "24000")
+    provider(monkeypatch, lambda _: pytest.fail("Mismatched provider voice must not reach OpenRouter"))
+    response = client.post("/api/v2/voice/speech", json={"text": "Xin chào"})
+    assert response.status_code == 503
+    assert expected in response.json()["detail"]
+
+
+def test_foreground_tts_retries_transient_429_once(client, monkeypatch):
+    attempts = 0
+
+    def handle(request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.1", "x-openrouter-error-origin": "provider"},
+                                  json={"error": {"message": "private-test-key rate limit"}})
+        return httpx.Response(200, headers={"Content-Type": "audio/pcm"}, content=b"\x07\x08" * 32)
+
+    provider(monkeypatch, handle)
+    response = client.post("/api/v2/voice/speech", json={"text": "Kiểm tra retry 429"})
+    assert response.status_code == 200
+    assert response.content == b"\x07\x08" * 32
+    assert attempts == 2
+
+
+def test_provider_400_logs_safe_diagnostic_reason_without_leaking_secrets(client, monkeypatch, caplog):
+    provider(monkeypatch, lambda _: httpx.Response(
+        400, headers={"x-openrouter-error-origin": "provider"},
+        json={"error": {"message": "InvalidParameter private-test-key"}},
+    ))
+    failed = client.post("/api/v2/voice/speech", json={"text": "Kiểm tra log lỗi 400"})
+    assert failed.status_code == 502
+    assert "reason=invalid_parameter" in caplog.text
+    assert "private-test-key" not in caplog.text
+    assert "private-test-key" not in failed.text

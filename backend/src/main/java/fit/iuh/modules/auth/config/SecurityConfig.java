@@ -100,7 +100,7 @@ public class SecurityConfig {
                             response.setStatus(HttpServletResponse.SC_FORBIDDEN)))
             .authorizeHttpRequests(auth -> auth
                     .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/password-setup").permitAll()
-                    .requestMatchers("/uploads/**").permitAll()
+                    .requestMatchers("/uploads/avatars/**").permitAll()
                     .requestMatchers("/actuator/health", "/api/internal/ai-runtime").permitAll()
                     .requestMatchers("/api/admin/**", "/api/v1/admin/**").hasRole("ADMIN")
                     .requestMatchers("/api/v1/**", "/api/v2/**").authenticated()

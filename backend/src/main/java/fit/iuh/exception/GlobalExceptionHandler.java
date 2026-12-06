@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -25,7 +26,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DocumentValidationException.class)
     public ResponseEntity<java.util.Map<String, String>> handleDocumentValidation(DocumentValidationException ex) {
-        return ResponseEntity.unprocessableEntity().body(java.util.Map.of(
+        return ResponseEntity.status(ex.getStatus()).body(java.util.Map.of(
                 "field", ex.getField(), "errorCode", ex.getErrorCode(), "message", ex.getMessage()));
     }
 
@@ -166,6 +167,20 @@ public class GlobalExceptionHandler {
                         .status(HttpStatus.NOT_FOUND.value())
                         .errorCode("USER_NOT_FOUND")
                         .message(ex.getMessage())
+                        .path(request.getRequestURI())
+                        .build());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(
+            AccessDeniedException ex, HttpServletRequest request) {
+
+        log.warn("[ACCESS_DENIED] path={} | {}", request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ErrorResponse.builder()
+                        .status(HttpStatus.FORBIDDEN.value())
+                        .errorCode("FORBIDDEN")
+                        .message("Bạn không có quyền thực hiện thao tác này.")
                         .path(request.getRequestURI())
                         .build());
     }

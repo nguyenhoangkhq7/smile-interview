@@ -32,7 +32,7 @@ flowchart LR
         CodeRunner["Code-Runner Sandbox (:8090)<br/>Python (Shims) / JS / SQLite<br/>384MB RAM · 0.5 CPU · read_only · cap_drop ALL"]
     end
 
-    RDS["PostgreSQL 17 (Amazon RDS :5432)<br/>18 Flyway Migrations · JSONB Snapshots"]
+    RDS["PostgreSQL 17 (Amazon RDS :5432)<br/>Flyway V1–V3 · Relational Payloads"]
     S3["Amazon S3<br/>CV/JD Files · GNN v4 Weights (.pt)"]
     OpenRouter["OpenRouter LLM & Voice APIs"]
 
@@ -67,7 +67,7 @@ flowchart LR
 - **Bảo mật ca kiểm thử:** Khi gửi câu hỏi về Frontend (`reporting.pending_turn`), trường `hidden_tests` được loại bỏ hoàn toàn; chỉ `sample_tests` được dùng cho nút **Chạy thử (`/run-code`)**. Khi ứng viên nộp bài (`/respond`), AI Service chạy toàn bộ `sample_tests + hidden_tests` để cung cấp bằng chứng khách quan cho bộ chấm điểm.
 
 ### 3.3. Cô lập dữ liệu Luyện tập và Tính toán Tiến bộ Đa phiên (P1.2 & P1.3)
-- Không phát sinh migration phá vỡ cấu trúc bảng (giữ nguyên 18 migration Flyway hiện tại); cấu hình `session_purpose` (`ASSESSMENT` | `PRACTICE`), `include_mastered_skills`, dữ liệu `clarifications`, `coding_spec`, `reference_answer`, `delivery_notes`, và `target_depth` / `importance_weight` / `is_core` đều tương thích ngược với các snapshot phiên cũ.
+- Cấu hình `session_purpose` (`ASSESSMENT` | `PRACTICE`), `include_mastered_skills`, dữ liệu `clarifications`, `coding_spec`, `reference_answer`, `delivery_notes`, và `target_depth` / `importance_weight` / `is_core` đều tương thích ngược với các snapshot phiên cũ.
 - Trong `CompetencyProjection.java`, các phiên có `session_purpose == "PRACTICE"` được tách sang biến đếm `practiceAttempts` và **không ghi đè** trạng thái năng lực chính thức hay điểm trên `timeline`.
 - Công thức **Mức độ sẵn sàng có trọng số Core** áp dụng nhất quán ở cả Backend (`CompetencyProjection.snapshotProgress`) và Frontend (`resultData.ts`):
   $$\text{WeightedReadiness} = \frac{\sum_{o \in O_{\text{assessed}}} w_o \cdot \mathbb{I}(\text{met}(o))}{\sum_{o \in O_{\text{assessed}}} w_o} \times 100\%, \quad w_o = \begin{cases} 2 & \text{nếu } \text{is\_core}(o) = \text{true} \\ 1 & \text{ngược lại} \end{cases}$$
@@ -86,7 +86,7 @@ python -B -m pytest test_server.py -v
 cd ../ai-service
 python -B -m pytest tests_adaptive_questioning tests_voice -q
 
-# 3. Backend Spring Boot + 18 Flyway migrations trên PostgreSQL 17 tạm thời
+# 3. Backend Spring Boot và Flyway trên PostgreSQL 17 tạm thời
 cd ..
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-evidence-backend.ps1
 

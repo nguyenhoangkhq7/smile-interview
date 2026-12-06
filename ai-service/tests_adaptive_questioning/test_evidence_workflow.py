@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, Blueprint, BlueprintDraft, CriterionDraft, InterviewConfig, InterviewSkill,
+    Action, Assessment, Blueprint, BlueprintDraft, BlueprintRequest, CriterionDraft, InterviewConfig, InterviewSkill,
     Judgment, Mode, ObjectiveDraft, Observation, Question, Snapshot, StartRequest,
     SuitableMode, TransitionRequest,
 )
@@ -314,14 +314,32 @@ def test_focused_mode_failure_and_budget_exclusions(setup):
     assert all(not objective.evidence for objective in result.public.report.objectives)
 
 
-def test_reserves_initial_opportunities_for_other_skills(setup):
+def test_reserves_a_follow_up_before_switching_to_another_skill(setup):
     provider, engine, _ = setup
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     initial = start(engine, [skill(), skill("java")], max_questions=2)
-    skills_by_objective = {o.objective_id: o.skill_id for o in initial.public.report.objectives}
-    first = skills_by_objective[initial.public.pending_turn.objective_id]
+    first = initial.snapshot.pending_turn
     result = answer(engine, initial.snapshot)
-    assert skills_by_objective[result.public.pending_turn.objective_id] != first
+    probe = result.snapshot.pending_turn
+    assert probe.objective_id == first.objective_id
+    assert probe.question.criterion_ids == first.question.criterion_ids
+    active = next(o for o in result.public.report.objectives if o.objective_id == first.objective_id)
+    assert active.criteria[0].follow_up_status == "AWAITING_ANSWER"
+    finished = answer(engine, result.snapshot)
+    assert finished.public.is_finished
+    assert finished.public.report.turn_reviews[0].follow_up_status == "ANSWERED"
+    other = next(o for o in finished.public.report.objectives if o.objective_id != first.objective_id)
+    assert other.assessment == Assessment.NOT_ASSESSED
+
+
+def test_question_limit_reports_no_follow_up_opportunity(setup):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
+    initial = start(engine, max_questions=1)
+    finished = answer(engine, initial.snapshot)
+    assert finished.public.is_finished
+    assert finished.public.report.turn_reviews[0].follow_up_status == "NOT_ASKED"
+    assert finished.public.report.objectives[0].criteria[0].follow_up_status == "NO_OPPORTUNITY"
 
 
 def test_two_tasks_for_one_skill_keep_distinct_states(setup):
@@ -587,22 +605,24 @@ def test_api_rejects_incompatible_schema_and_bad_config(setup):
         assert client.post('/api/v2/interview/stop', json=snapshot).status_code == 422
 
 
-def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown_fields(setup, monkeypatch):
+@pytest.mark.parametrize("migrated", [False, True], ids=["legacy", "after-json-cleanup"])
+def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown_fields(setup, monkeypatch, migrated):
     provider, engine, _ = setup
     initial = start(engine)
     legacy_blueprint = Blueprint(
         objectives=[state.objective for state in initial.snapshot.objectives.values()]
     ).model_dump(mode="json")
     for objective in legacy_blueprint["objectives"]:
-        objective.update(
-            required_proficiency=4.0,
-            extension_criterion_ids=[],
-            inferred=True,
-            rubric_version="evidence-2.0",
-            rubric_fingerprint="legacy-fingerprint",
-        )
-        for mode in objective["suitable_modes"]:
-            mode["rationale"] = "Legacy rationale"
+        objective["rubric_fingerprint"] = "legacy-fingerprint"
+        if not migrated:
+            objective.update(
+                required_proficiency=4.0,
+                extension_criterion_ids=[],
+                inferred=True,
+                rubric_version="evidence-2.0",
+            )
+            for mode in objective["suitable_modes"]:
+                mode["rationale"] = "Legacy rationale"
 
     monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("Reused blueprint must not regenerate"))
     app = FastAPI()
@@ -613,10 +633,50 @@ def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown
         payload["blueprint"] = legacy_blueprint
         ok = client.post('/api/v2/interview/start', json=payload)
         assert ok.status_code == 200
-        assert ok.json()["snapshot"]["session_id"] == "attempt-legacy"
+        result = ok.json()
+        assert result["snapshot"]["session_id"] == "attempt-legacy"
+        assert result["public"]["pending_turn"] is not None
+        for objective_id, state in initial.snapshot.objectives.items():
+            assert result["snapshot"]["objectives"][objective_id]["objective"] == state.objective.model_dump(mode="json")
 
         bad_payload = StartRequest(session_id="attempt-bad", skills=[skill()]).model_dump(mode="json")
         bad_payload["blueprint"] = {
             "objectives": [{**legacy_blueprint["objectives"][0], "unexpected_field": "invalid"}]
         }
         assert client.post('/api/v2/interview/start', json=bad_payload).status_code == 422
+
+
+@pytest.mark.parametrize("source_changed", [False, True])
+def test_api_start_reuses_saved_task_paraphrase_only_with_same_jd_quotes(setup, monkeypatch, source_changed):
+    provider, engine, _ = setup
+    jd_quote = "Troubleshoot payment timeouts using request logs."
+    legacy_claim = "Diagnose timeouts in the payment service."
+    interview_skill = skill("payments", job_tasks=[{
+        "task_id": "saved-task", "evidence_spans": [jd_quote], "required_level": 3,
+    }])
+    blueprint = engine.build_blueprint(BlueprintRequest(skills=[interview_skill]))
+    objective = blueprint.objectives[0]
+    objective.claim = legacy_claim
+    objective.depth_evidence_spans = [legacy_claim]
+    assert objective.depth_basis == "TASK_INTERPRETATION"
+
+    monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("Reused blueprint must not regenerate"))
+    app = FastAPI()
+    app.include_router(router)
+    app.state.evidence_workflow = engine
+    payload = StartRequest(session_id="saved-profile-attempt", skills=[interview_skill],
+                           blueprint=blueprint).model_dump(mode="json")
+    if source_changed:
+        payload["skills"][0]["job_tasks"][0]["evidence_spans"] = ["Investigate payment failures using traces."]
+
+    with TestClient(app) as client:
+        response = client.post("/api/v2/interview/start", json=payload)
+
+    if source_changed:
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Depth provenance must be grounded in the JD task"
+    else:
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["public"]["pending_turn"]["objective_id"] == objective.objective_id
+        assert result["snapshot"]["objectives"][objective.objective_id]["objective"] == objective.model_dump(mode="json")

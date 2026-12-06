@@ -18,6 +18,10 @@ export function finishedAttempt(attempt: InterviewAttempt) {
   return !['Not started', 'In progress'].includes(attempt.status);
 }
 
+export function isCvJdMatchingScore(score: unknown): score is number {
+  return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1;
+}
+
 export function searchText(value: string) {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 }
@@ -28,9 +32,9 @@ export function AttemptBadge({ attempt }: { attempt: InterviewAttempt }) {
   const endedWithoutAnswer = finishedAttempt(attempt) && attempt.answeredCount === 0;
   const neutral = 'bg-muted/70 text-muted-foreground ring-border';
   const color = endedWithoutAnswer ? neutral
-    : attempt.status === 'In progress' ? 'bg-orange-50 text-orange-800 ring-orange-200/70'
-      : attempt.status === 'Completed' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200/70'
-        : attempt.status === 'Stopped early' ? 'bg-amber-50 text-amber-800 ring-amber-200/70' : neutral;
+    : attempt.status === 'In progress' ? 'bg-orange-soft text-orange-soft-text ring-orange-soft-border'
+      : attempt.status === 'Completed' ? 'bg-emerald-soft text-emerald-soft-text ring-emerald-soft-border'
+        : attempt.status === 'Stopped early' ? 'bg-orange-soft text-orange-soft-text ring-orange-soft-border' : neutral;
   return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${color}`}>
     <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
     {endedWithoutAnswer ? 'Kết thúc trước khi trả lời' : attemptLabels[attempt.status]}

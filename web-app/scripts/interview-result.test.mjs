@@ -6,7 +6,13 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../src/components/features/interview/result/resultData.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-const sandbox = { exports: {} };
+const readinessSource = readFileSync(new URL('../src/lib/interviewReadiness.ts', import.meta.url), 'utf8');
+const readiness = { exports: {} };
+vm.runInNewContext(ts.transpileModule(readinessSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, readiness);
+const sandbox = { exports: {}, require: id => {
+  assert.equal(id, '@/lib/interviewReadiness');
+  return readiness.exports;
+} };
 vm.runInNewContext(compiled.outputText, sandbox);
 const { buildResult, percent, isBoilerplateClaim, cleanStudyRecommendation, looksLikeRawCode } = sandbox.exports;
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -313,4 +319,16 @@ test('shows the coached retry separately and credits a later independent transfe
   assert.equal(data.questions[2].badge.key, 'strong');
   assert.equal(data.weightedReadiness.hintedStrongCount, 0);
   assert.equal(data.skills[0].hinted, false);
+});
+
+test('six inconclusive answers in a 27-objective plan do not produce a numeric readiness', () => {
+  const objectives = Array.from({ length: 27 }, (_, i) => objective(String(i), 's' + i,
+    i < 6 ? 'INSUFFICIENT_EVIDENCE' : 'NOT_ASSESSED', { is_core: true, weaknesses: i < 6 ? ['Cần xác minh'] : [] }));
+  const turns = objectives.slice(0, 6).map((o, i) => turn('t' + i, o.objective_id));
+  const result = buildResult(session(objectives, turns));
+  assert.equal(result.plannedObjectives, 27);
+  assert.equal(result.weightedReadiness.interviewedTotal, 6);
+  assert.equal(result.weightedReadiness.conclusiveCount, 0);
+  assert.equal(result.readinessDisplay.showPercent, false);
+  assert.equal(result.readinessDisplay.candidatePercent, null);
 });

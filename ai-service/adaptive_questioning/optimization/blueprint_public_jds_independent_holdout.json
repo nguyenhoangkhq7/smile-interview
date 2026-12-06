@@ -1,0 +1,337 @@
+[
+  {
+    "id": "hunter-data",
+    "split": "holdout",
+    "company": "Hunter Douglas",
+    "role": "Data Engineering Intern",
+    "source": "https://job-boards.greenhouse.io/talentprograms/jobs/8160267003",
+    "requirements": [
+      {
+        "id": "data-quality-investigation",
+        "skill": "Chẩn đoán chất lượng dữ liệu",
+        "task": "Chẩn đoán vấn đề chất lượng dữ liệu thường gặp sau khi kiểm tra tính đầy đủ và độ chính xác của dữ liệu.",
+        "jd_quotes": [
+          "completeness and accuracy and investigate routine data-quality issues"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Xác định dữ kiện về tính đầy đủ và độ chính xác, liên hệ kết quả với một nguyên nhân có căn cứ."
+      },
+      {
+        "id": "handover-notes",
+        "skill": "Ghi chú bàn giao",
+        "task": "Duy trì tài liệu và ghi chú bàn giao rõ ràng về dữ liệu hoặc quy trình được giao.",
+        "jd_quotes": [
+          "Maintain clear documentation and handover notes"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Ghi lại thông tin thực tế cần để người tiếp nhận tiếp tục công việc. Không bắt buộc một công cụ hoặc mẫu trình bày."
+      },
+      {
+        "id": "cloud-exposure",
+        "skill": "Làm quen công cụ cloud",
+        "task": "Từng làm việc với BigQuery hoặc công cụ cloud khác là lợi thế.",
+        "jd_quotes": [
+          "BigQuery or other cloud tools is helpful, but not required"
+        ],
+        "depths": [
+          1,
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Nêu được một ví dụ dùng công cụ cloud phù hợp hoặc giải thích mục đích của công cụ đã dùng. Chấp nhận lựa chọn thay thế BigQuery.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  },
+  {
+    "id": "xebia-qa",
+    "split": "holdout",
+    "company": "Xebia",
+    "role": "QA Manual Engineer",
+    "source": "https://job-boards.greenhouse.io/xebiacee/jobs/6269952004",
+    "requirements": [
+      {
+        "id": "acceptance-review",
+        "skill": "Phân tích yêu cầu",
+        "task": "Phân tích user story và tiêu chí chấp nhận cùng nhóm nghiệp vụ để chỉ ra chỗ còn thiếu trước khi lập kế hoạch sprint.",
+        "jd_quotes": [
+          "Analyse user stories and acceptance criteria",
+          "point out gaps early"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION",
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Chỉ ra được điểm thiếu hoặc mơ hồ có căn cứ từ tài liệu đã cho và nêu cách đưa vấn đề đến người liên quan."
+      },
+      {
+        "id": "defect-lifecycle",
+        "skill": "Ghi nhận và theo dõi lỗi",
+        "task": "Ghi nhận và theo dõi lỗi, nêu bước tái hiện, bằng chứng và ảnh hưởng nghiệp vụ.",
+        "jd_quotes": [
+          "Report and track defects clearly, including steps to reproduce, evidence and business impact"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Ghi lỗi có bước làm lại, bằng chứng và ảnh hưởng. Đo việc theo dõi trạng thái như một đầu ra riêng."
+      },
+      {
+        "id": "integration-flow",
+        "skill": "Kiểm tra dữ liệu tích hợp",
+        "task": "Kiểm thử dòng dữ liệu giữa nền tảng lõi và hệ thống kết nối bằng cách đối chiếu dữ liệu quan sát được, ví dụ trên UI, phản hồi API hoặc bảng cơ sở dữ liệu.",
+        "jd_quotes": [
+          "Test data flows between the core platform and connected systems"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Đối chiếu dữ liệu trên dòng tích hợp của tình huống, chỉ ra kỳ vọng, kết quả quan sát và kết luận. Chọn điểm kiểm tra phù hợp, không bắt buộc đủ ba bề mặt."
+      }
+    ]
+  },
+  {
+    "id": "point72-qa",
+    "split": "holdout",
+    "company": "Point72",
+    "role": "QA Engineer",
+    "source": "https://job-boards.greenhouse.io/point72/jobs/8551296002",
+    "requirements": [
+      {
+        "id": "manual-case",
+        "skill": "Kiểm thử thủ công",
+        "task": "Soạn và thực thi ca kiểm thử thủ công dựa trên đặc tả.",
+        "jd_quotes": [
+          "Create and execute automated and manual test cases"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Tạo ca kiểm thử phù hợp, sau đó cho thấy thao tác thực thi, kết quả quan sát và đối chiếu với kỳ vọng. Có hai đầu ra có thể chấm riêng."
+      },
+      {
+        "id": "acceptance-consensus",
+        "skill": "Đồng thuận về tiêu chí chấp nhận",
+        "task": "Giúp các bên liên quan và nhà phát triển thống nhất tiêu chí chấp nhận rõ ràng và có thể kiểm thử.",
+        "jd_quotes": [
+          "Build consensus between stakeholders and developers",
+          "clear and testable acceptance criteria"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Cho thấy cách đưa hai nhóm tới thống nhất và tiêu chí cuối có điều kiện kiểm tra được, trong phạm vi tình huống."
+      },
+      {
+        "id": "process-documentation",
+        "skill": "Tài liệu quy trình QA",
+        "task": "Ghi lại quy trình đảm bảo chất lượng đang sử dụng và quy trình đề xuất.",
+        "jd_quotes": [
+          "Document quality assurance and process flows"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Tài liệu mô tả rõ luồng hiện tại và luồng đề xuất dựa trên thông tin được giao. Không đòi một sơ đồ hoặc công cụ cụ thể."
+      }
+    ]
+  },
+  {
+    "id": "chime-platform",
+    "split": "holdout",
+    "company": "Chime",
+    "role": "Senior Software Engineer, Data Platform",
+    "source": "https://job-boards.greenhouse.io/Chime/jobs/8840193002",
+    "requirements": [
+      {
+        "id": "platform-architecture",
+        "skill": "Thiết kế nền tảng ETL/ELT",
+        "task": "Thiết kế nền tảng ETL/ELT tự phục vụ cho cả tải theo lô và tải dạng luồng, cân nhắc độ tin cậy, chất lượng dữ liệu và thay đổi lược đồ.",
+        "jd_quotes": [
+          "self-serve ETL/ELT frameworks supporting both batch and streaming workloads"
+        ],
+        "depths": [
+          4
+        ],
+        "modes": [
+          "DESIGN"
+        ],
+        "outcomes": "Thiết kế xử lý được cả hai loại tải, giải thích ít nhất một đánh đổi theo ràng buộc cung cấp và bao phủ độ tin cậy, chất lượng và tiến hóa lược đồ."
+      },
+      {
+        "id": "incident-resolution",
+        "skill": "Giải quyết sự cố dữ liệu",
+        "task": "Chẩn đoán và xử lý sự cố trên nền tảng dữ liệu.",
+        "jd_quotes": [
+          "debug, and resolve incidents across the data platform"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Nối quan sát với nguyên nhân hoặc khoanh vùng có căn cứ, rồi đưa ra cách xử lý tương ứng. Không buộc phát triển tính năng phòng ngừa mới."
+      },
+      {
+        "id": "mentorship",
+        "skill": "Hướng dẫn kỹ sư",
+        "task": "Trực tiếp hướng dẫn kỹ sư junior hoặc mid-level để nâng chất lượng kỹ thuật của nhóm.",
+        "jd_quotes": [
+          "hands-on mentorship of junior and mid-level engineers"
+        ],
+        "depths": [
+          2,
+          3
+        ],
+        "modes": [
+          "BEHAVIORAL"
+        ],
+        "outcomes": "Cho thấy hành động hỗ trợ phù hợp với nhu cầu người học và dấu hiệu cho thấy hướng dẫn có tác dụng."
+      }
+    ]
+  },
+  {
+    "id": "appian-software",
+    "split": "holdout",
+    "company": "Appian",
+    "role": "Software Engineering Intern",
+    "source": "https://job-boards.greenhouse.io/appian/jobs/8041237",
+    "requirements": [
+      {
+        "id": "applied-fundamentals",
+        "skill": "Vận dụng kiến thức lập trình",
+        "task": "Vận dụng cấu trúc dữ liệu, thuật toán và lập trình hướng đối tượng khi đóng góp vào một thành phần phần mềm.",
+        "jd_quotes": [
+          "Apply your knowledge of data structures, algorithms, and object-oriented programming"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "CODING",
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Thể hiện việc áp dụng cả ba nhóm kiến thức trong bài hữu hạn, với hành vi hoặc kết quả kiểm chứng được. Có thể đo riêng từng nhóm nếu bài yêu cầu."
+      },
+      {
+        "id": "guided-troubleshooting",
+        "skill": "Điều tra và sửa lỗi có hỗ trợ",
+        "task": "Hỗ trợ điều tra nguyên nhân gốc và đóng góp vào việc sửa lỗi dưới hướng dẫn của kỹ sư có kinh nghiệm.",
+        "jd_quotes": [
+          "identify root causes, and contribute to fixing software defects"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DEBUGGING"
+        ],
+        "outcomes": "Từ dữ kiện khoanh vùng nguyên nhân và đề xuất hoặc thử một sửa đổi có liên hệ. Giữ ở phạm vi đóng góp dưới hướng dẫn."
+      },
+      {
+        "id": "design-participation",
+        "skill": "Tham gia thảo luận thiết kế",
+        "task": "Tham gia thảo luận thiết kế và chuyển yêu cầu thành đề xuất kỹ thuật xác định được.",
+        "jd_quotes": [
+          "Participate in design discussions",
+          "translate requirements into well-defined technical solutions"
+        ],
+        "depths": [
+          3
+        ],
+        "modes": [
+          "DESIGN"
+        ],
+        "outcomes": "Đưa ra đề xuất hữu hạn gắn với yêu cầu được giao và giải thích một lựa chọn có ảnh hưởng. Không đòi tự thiết kế toàn hệ thống."
+      }
+    ]
+  },
+  {
+    "id": "addepar-data",
+    "split": "holdout",
+    "company": "Addepar",
+    "role": "Data Engineering Intern",
+    "source": "https://job-boards.greenhouse.io/addepar1/jobs/8910327002",
+    "requirements": [
+      {
+        "id": "pipeline-code",
+        "skill": "Mã luồng dữ liệu",
+        "task": "Viết mã cho pipeline dữ liệu và kiểm thử mã đã viết.",
+        "jd_quotes": [
+          "Write well-tested data pipeline code"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "CODING"
+        ],
+        "outcomes": "Mã thực hiện bước xử lý trên dữ liệu giả lập và có kiểm thử xác nhận được kết quả phù hợp. Không khóa vào framework hoặc dịch vụ cụ thể."
+      },
+      {
+        "id": "reconciliation",
+        "skill": "Đối soát dữ liệu",
+        "task": "Hỗ trợ bảo trì nguồn dữ liệu và luồng đối soát danh mục hằng ngày.",
+        "jd_quotes": [
+          "maintenance of portfolio data feeds and reconciliation workflows"
+        ],
+        "depths": [
+          2
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Áp dụng thao tác hỗ trợ nguồn dữ liệu và đối soát trên tình huống hữu hạn, chỉ ra kết quả hay chênh lệch quan sát được trong phạm vi được giao."
+      },
+      {
+        "id": "etl-foundation",
+        "skill": "Làm quen công cụ dữ liệu",
+        "task": "Quen thuộc với một công cụ hoặc khái niệm kỹ thuật dữ liệu, chẳng hạn ETL, kho dữ liệu hoặc Databricks, là lợi thế.",
+        "jd_quotes": [
+          "such as ETL pipelines, data warehousing, or Databricks is a plus"
+        ],
+        "depths": [
+          1
+        ],
+        "modes": [
+          "TECHNICAL_EXPLANATION"
+        ],
+        "outcomes": "Giải thích đúng vai trò của một lựa chọn phù hợp. Không bắt buộc biết Databricks hoặc liệt kê toàn bộ ví dụ.",
+        "kind": "OPTIONAL"
+      }
+    ]
+  }
+]

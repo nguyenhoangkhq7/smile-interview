@@ -1,7 +1,10 @@
 package fit.iuh.modules.evidence;
 
+import fit.iuh.config.AiClientConfig;
 import fit.iuh.config.AppProperties;
+import fit.iuh.modules.admin.aipolicy.service.AiRuntimeKey;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,10 +23,17 @@ public class VoiceAiClient {
     private final HttpClient client;
     private final String baseUrl;
     private final EvidenceJson json;
+    private final AiRuntimeKey runtimeKey;
 
     public VoiceAiClient(AppProperties properties, EvidenceJson json) {
+        this(properties, json, null);
+    }
+
+    @Autowired
+    public VoiceAiClient(AppProperties properties, EvidenceJson json, AiRuntimeKey runtimeKey) {
         this.baseUrl = properties.getAi().getFastapi().getBaseUrl().replaceAll("/+$", "") + "/api/v2/voice/";
         this.json = json;
+        this.runtimeKey = runtimeKey;
         // Uvicorn serves HTTP/1.1. JDK's default h2c upgrade can leave it with an
         // unread POST body (422), followed by invalid HTTP/2 frames on keep-alive.
         this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
@@ -37,6 +47,10 @@ public class VoiceAiClient {
     private HttpRequest build(String operation, Object payload) {
         var builder = HttpRequest.newBuilder(URI.create(baseUrl + operation))
                 .timeout(Duration.ofSeconds(operation.equals("transcribe") ? 110 : 65));
+        if (runtimeKey != null) {
+            runtimeKey.provision();
+            builder.header(AiClientConfig.RUNTIME_TOKEN_HEADER, runtimeKey.token());
+        }
         return payload == null ? builder.GET().build() : builder.header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.tree(payload).toString(), StandardCharsets.UTF_8)).build();
     }
@@ -64,9 +78,10 @@ public class VoiceAiClient {
                 output.setContentType(type);
                 output.setHeader("Cache-Control", "no-store");
                 output.setHeader("X-Accel-Buffering", "no");
-                output.setHeader("Access-Control-Expose-Headers", "X-Audio-Sample-Rate, X-Audio-Format");
+                output.setHeader("Access-Control-Expose-Headers", "X-Audio-Sample-Rate, X-Audio-Format, X-Audio-Cached");
                 output.setHeader("X-Audio-Sample-Rate", response.headers().firstValue("X-Audio-Sample-Rate").orElse("24000"));
                 output.setHeader("X-Audio-Format", response.headers().firstValue("X-Audio-Format").orElse("pcm"));
+                response.headers().firstValue("X-Audio-Cached").ifPresent(value -> output.setHeader("X-Audio-Cached", value));
                 byte[] buffer = new byte[8192];
                 int size;
                 while ((size = input.read(buffer)) != -1) {

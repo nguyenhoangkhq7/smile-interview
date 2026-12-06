@@ -5,6 +5,5 @@ package fit.iuh.modules.auth.entity;
  */
 public enum Role {
     ADMIN,
-    CANDIDATE,
     USER
 }

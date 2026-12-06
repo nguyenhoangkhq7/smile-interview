@@ -12,7 +12,6 @@ export interface InterviewSummary {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
-  userRating: number | null;
 }
 
 export interface InterviewPage {
@@ -100,7 +99,6 @@ export interface InterviewDocument {
 }
 
 export interface InterviewMatchingTask {
-  description: string;
   requirement: string | null;
   requiredLevel: number | null;
   evidence: string[];

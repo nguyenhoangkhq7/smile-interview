@@ -1,6 +1,6 @@
 import axiosClient from '@/lib/axiosClient';
 import type {
-  AdminUserDetail, AdminUserPage, AdminUserStatus, PasswordSetupLink, UserCatalogFilter,
+  AdminUserDetail, AdminUserPage, AdminUserRole, AdminUserStatus, PasswordSetupLink, UserCatalogFilter,
 } from '@/components/features/admin/users/types';
 
 const baseURL = '/';
@@ -21,11 +21,14 @@ export const adminUsers = {
   async detail(id: string, signal: AbortSignal) {
     return (await axiosClient.get<AdminUserDetail>(path + '/' + id, { baseURL, signal })).data;
   },
-  async create(input: { fullName: string; email: string }) {
+  async create(input: { fullName: string; email: string; role?: 'ADMIN' }) {
     return (await axiosClient.post<PasswordSetupLink>(path, input, { baseURL })).data;
   },
   async changeStatus(id: string, status: AdminUserStatus, reason?: string) {
     await axiosClient.patch(path + '/' + id + '/status', { status, reason }, { baseURL });
+  },
+  async changeRole(id: string, role: AdminUserRole) {
+    await axiosClient.patch(path + '/' + id + '/role', { role }, { baseURL });
   },
   async resetPassword(id: string) {
     return (await axiosClient.post<PasswordSetupLink>(path + '/' + id + '/password-setup', undefined, { baseURL })).data;

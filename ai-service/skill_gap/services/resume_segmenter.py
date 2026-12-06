@@ -1,6 +1,8 @@
 import re
+from matching_cv.app.services.section_tagger import find_section_spans
 from typing import List, Optional, Tuple
 from pydantic import BaseModel
+from app.provider_routing import ProviderUnavailable
 from skill_gap.domain.models import JobBlock, SpanMapping, SegmenterOutput, ExtractedCVSkill, UNASSIGNED_JOB_ID
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
@@ -17,6 +19,23 @@ class JobBlockExtraction(BaseModel):
 
 class SpanMappingExtraction(BaseModel):
     span_mappings: List[SpanMapping]
+
+
+def project_source_blocks(cv: str):
+    """Yield project headings and their verbatim bodies from the original CV."""
+    for section in find_section_spans(cv):
+        if section.name != "projects":
+            continue
+        body = cv[section.start:section.end]
+        headings = list(re.finditer(r"(?m)^([^\s•*\-][^\r\n|]{1,90}?)[ \t]+[–—|\-][ \t]+[^\n]+", body))
+        for index, heading in enumerate(headings):
+            end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
+            yield heading.group(1).strip(), body[heading.start():end]
+
+
+def named_project_passages(cv: str) -> dict[str, str]:
+    """Keep source-grounded project context separate from employment duration."""
+    return {name: " ".join(block.casefold().split()) for name, block in project_source_blocks(cv)}
 
 
 class ResumeSegmenter:
@@ -116,6 +135,8 @@ CV Text:
 """
         try:
             extracted_jobs = self.llm_client.complete(extraction_prompt, JobBlockExtraction)
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             return SegmenterOutput(
                 job_blocks=[],
@@ -239,6 +260,8 @@ Return the mapping for ALL provided spans exactly.
                     mappings.append(llm_map[s])
                 else:
                     mappings.append(SpanMapping(span=s, job_id=UNASSIGNED_JOB_ID))
+        except ProviderUnavailable:
+            raise
         except Exception as e:
             flags.append(f"llm_span_mapping_failed:{str(e)}")
             degraded = True

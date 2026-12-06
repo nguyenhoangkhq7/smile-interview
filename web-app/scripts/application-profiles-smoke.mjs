@@ -9,11 +9,14 @@ let profile = null;
 let creationPayload;
 let analysisCalls = 0;
 let jobReady = false;
+let jobStatus = 'PENDING';
+let jobPhase = null;
+let jobStep = null;
 let subscribedJob;
 const states = new Map();
 const skills = [{ jd_skill_id: 'postgresql', semantic_alignment: 'MATCH',
   required_proficiency: 4, priority: 0, importance_weight: 0.9,
-  cv_evidence_spans: ['SQL'], job_tasks: [] }];
+  cv_evidence_spans: ['SQL'], jd_evidence_spans: ['Tối ưu truy vấn SQL'], job_tasks: [] }];
 const analysis = { matching_score: 0.8, degraded: false };
 const emptyReport = { termination_reason: null,
   objectives: [{ objective_id: 'objective', skill_id: 'postgresql', claim: 'Chẩn đoán truy vấn SQL chậm',
@@ -56,17 +59,18 @@ try {
       subscribedJob = JSON.parse(request.postData()).jobId;
       return send({});
     }
-    if (path.endsWith('/analyze-gap')) {
+    if (path.endsWith('/analysis')) {
       if (url.searchParams.get('forceRefresh') !== 'true')
         return send({ analysis_id: 'prepared', skills, report: analysis });
       analysisCalls++;
       return send({ job_id: 'fixture-job', status: 'PENDING', result: null }, 202);
     }
-    if (path.endsWith('/analyze-gap/fixture-job')) return send({
-      job_id: 'fixture-job', status: jobReady ? 'SUCCEEDED' : 'RUNNING',
+    if (path.endsWith('/analysis/fixture-job')) return send({
+      job_id: 'fixture-job', status: jobReady ? 'SUCCEEDED' : jobStatus, phase: jobPhase, step: jobStep,
       result: jobReady ? { analysis_id: 'prepared', skills, report: analysis } : null,
     });
-    if (path === '/api/v1/application-profiles' && request.method() === 'POST') {
+    if (path === '/api/v1/application-profiles/drafts') return send([]);
+    if (path.endsWith('/activate') && request.method() === 'POST') {
       creationPayload = JSON.parse(request.postData());
       profile = { id: profileId, title: creationPayload.title, company: creationPayload.company,
         roleTitle: 'Backend Developer', cvFilename: 'Backend CV.pdf', jdTitle: 'Backend Developer',
@@ -102,6 +106,7 @@ try {
           turns: [], pending_turn: { turn_id: `${id}-turn`, objective_id: 'objective', mode: 'DEBUGGING',
             question: 'Bạn sẽ chẩn đoán một truy vấn SQL chậm như thế nào?' }, report: { ...emptyReport } };
       }
+      if (operation === 'candidate-intent') return send({ intent: 'ANSWER' });
       if (operation === 'respond') {
         const payload = JSON.parse(request.postData());
         state.turns.push({ turn_id: state.pending_turn.turn_id, objective_id: state.pending_turn.objective_id,
@@ -128,12 +133,35 @@ try {
   };
   const historyTab = () => page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].find(e => e.textContent.includes('Lịch sử phỏng vấn')).click());
   await visit('/applications'); await text('Bạn đang chuẩn bị ứng tuyển ở đâu?');
-  await visit('/interview/new?sessionId=prepared'); await text('Đặt tên hồ sơ ứng tuyển');
+  await visit('/interview/new?profileId=prepared'); await text('Đặt tên hồ sơ ứng tuyển');
   await click('Phân tích lại');
   await text('Đã nhận hồ sơ');
   await text('Nhận thông báo khi phân tích xong?');
   await click('Bỏ qua');
+  await text('Đang chờ xử lý');
+  assert.equal(await page.$('li[aria-current="step"]'), null);
+  jobStatus = 'RUNNING';
+  await text('Đang xử lý hồ sơ');
+  jobPhase = 'MATCHING';
+  jobStep = 'RETRIEVE_SKILLS';
+  await text('Đang đối sánh CV và JD');
+  assert.match(await page.$eval('li[aria-current="step"]', node => node.textContent), /SBERT/);
+  assert.match(await page.$eval('section[aria-label="Đối sánh CV và JD"] li', node => node.textContent), /Đã hoàn tất/);
+  jobStep = 'BUILD_GRAPH';
+  await page.waitForFunction(() => document.querySelector('li[aria-current="step"]')?.textContent.includes('Dựng và kiểm tra đồ thị'));
+  jobPhase = 'SKILL_GAPS';
+  jobStep = 'PREPARE_EVIDENCE';
+  await text('Đang đánh giá khoảng trống kỹ năng');
+  assert.match(await page.$eval('li[aria-current="step"]', node => node.textContent), /Tách CV thành các đoạn bằng chứng/);
+  assert.equal(await page.$$eval('section[aria-label="Đánh giá khoảng trống kỹ năng"] li', rows => rows.filter(row => row.textContent.includes('Đang xử lý')).length), 2);
+  jobStep = 'ESTIMATE_PROFICIENCY';
+  await page.waitForFunction(() => document.querySelector('li[aria-current="step"]')?.textContent.includes('Ước tính năng lực'));
+  await page.setViewport({ width: 390, height: 844 });
+  assert.ok(await page.$eval('[aria-labelledby="analysis-workflow-title"]', panel => panel.scrollWidth <= panel.clientWidth));
+  await page.setViewport({ width: 1365, height: 1000 });
   await page.reload({ waitUntil: 'networkidle0' });
+  await text('Đang đánh giá khoảng trống kỹ năng');
+  assert.match(await page.$eval('li[aria-current="step"]', node => node.textContent), /Ước tính năng lực/);
   await text('Đã nhận hồ sơ');
   await text('Báo cho tôi khi phân tích xong');
   assert.equal(await page.$('[role="dialog"]'), null, 'Dismissed prompt stays hidden while the job runs');
@@ -153,6 +181,14 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('jobId'), 'fixture-job');
   jobReady = true;
   await text('Đặt tên hồ sơ ứng tuyển');
+  await page.$$eval('summary', summaries => summaries.find(summary => summary.textContent.includes('Xem các bước phân tích')).click());
+  assert.equal(await page.$$eval('details[open] section li', rows => rows.filter(row => row.textContent.includes('Đã hoàn tất')).length), 11);
+  await page.$$eval('summary', summaries => summaries.find(summary => summary.textContent.includes('Thuật toán tính điểm')).click());
+  await text('Mạng nơ-ron đồ thị (GNN)');
+  await page.$eval('[data-cv-skill="postgresql"]', row => row.click());
+  await text('Tối ưu truy vấn SQL');
+  await text('Mức JD yêu cầu 4/5');
+  await page.keyboard.press('Escape');
   await page.type('input[placeholder="Ví dụ: Công ty A"]', 'Công ty A');
   await click('Lưu hồ sơ ứng tuyển'); await text('Năng lực hiện tại theo JD');
   assert.equal(creationPayload.title, 'Backend Developer');
@@ -190,5 +226,5 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Mobile must not overflow horizontally');
   assert.equal(analysisCalls, 1, 'Reload and repeat interviews must reuse the submitted analysis');
   assert.deepEqual(errors, []);
-  console.log('PASS: empty state, save profile, start, confirmed cancellation, repeat, reload, early stop, restart, mobile layout.');
+  console.log('PASS: analysis phases, score explanation, document evidence, profile lifecycle, reload and mobile layout.');
 } finally { await browser.close(); }

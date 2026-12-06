@@ -3,19 +3,19 @@ import { Brain, Briefcase } from 'lucide-react';
 import type { KnowledgeGapItem, PopularRoleItem } from '../types';
 
 const numbers = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
-const gapColors = ['#ad2c00', '#d83900', '#186392', '#5088b7', '#68728a'];
+const gapColors = ['var(--chart-series-secondary)', 'var(--chart-series-primary)', 'var(--chart-series-info)', 'var(--text-primary)', 'var(--chart-series-muted)'];
 
 function InsightsCard({ title, subtitle, icon, className, children }: {
   title: string; subtitle: string; icon: ReactNode; className: string; children: ReactNode;
 }) {
   return (
-    <section className={'rounded-xl bg-white dark:bg-card p-6 shadow-xs ' + className}>
+    <section className={'rounded-xl bg-surface p-6 shadow-card-nested ' + className}>
       <div className="flex items-start justify-between gap-2 pb-4">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-[#141b2c] dark:text-foreground">{title}</h2>
-          <p className="text-xs text-[#5c4039] dark:text-muted-foreground">{subtitle}</p>
+          <h2 className="text-lg font-semibold tracking-tight text-text-primary">{title}</h2>
+          <p className="text-xs text-text-secondary">{subtitle}</p>
         </div>
-        <span className="rounded-lg bg-[#f1f3ff] dark:bg-muted p-2">{icon}</span>
+        <span className="rounded-lg bg-recessed p-2">{icon}</span>
       </div>
       {children}
     </section>
@@ -23,7 +23,7 @@ function InsightsCard({ title, subtitle, icon, className, children }: {
 }
 
 function KnowledgeGaps({ gaps }: { gaps: KnowledgeGapItem[] }) {
-  if (!gaps.length) return <p className="text-sm text-[#5c4039] dark:text-muted-foreground">Chưa ghi nhận lỗ hổng trong kỳ này.</p>;
+  if (!gaps.length) return <p className="text-sm text-text-secondary">Chưa ghi nhận lỗ hổng trong kỳ này.</p>;
   return (
     <ol className="space-y-3.5">
       {gaps.map((gap, index) => {
@@ -39,7 +39,7 @@ function KnowledgeGaps({ gaps }: { gaps: KnowledgeGapItem[] }) {
                 <strong>{numbers.format(gap.percentage)}%</strong> ({numbers.format(gap.candidates)})
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-[#e9edff] dark:bg-secondary" aria-hidden="true">
+            <div className="h-2 overflow-hidden rounded-full bg-recessed" aria-hidden="true">
               <div className="h-full rounded-full" style={{ width: gap.percentage + '%', backgroundColor: color }} />
             </div>
           </li>
@@ -50,21 +50,21 @@ function KnowledgeGaps({ gaps }: { gaps: KnowledgeGapItem[] }) {
 }
 
 function PopularRoles({ roles }: { roles: PopularRoleItem[] }) {
-  if (!roles.length) return <p className="text-sm text-[#5c4039] dark:text-muted-foreground">Chưa có vị trí phỏng vấn trong kỳ này.</p>;
+  if (!roles.length) return <p className="text-sm text-text-secondary">Chưa có vị trí phỏng vấn trong kỳ này.</p>;
   return (
     <ul className="space-y-1.5">
       {roles.map((role) => (
         <li key={role.title} className="flex items-center justify-between gap-2 rounded-lg p-2">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e0e8ff] dark:bg-secondary font-mono text-xs font-bold text-[#186392] dark:text-sky-300" aria-hidden="true">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-recessed font-mono text-xs font-bold text-status-info" aria-hidden="true">
               {role.title.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase()}
             </span>
-            <span className="break-words text-sm font-semibold text-[#141b2c] dark:text-foreground">{role.title}</span>
+            <span className="break-words text-sm font-semibold text-text-primary">{role.title}</span>
           </div>
           <div className="shrink-0 text-right text-sm">
             <strong>{numbers.format(role.interviews)}</strong>
             {role.growth !== null && (
-              <div className={role.growth < 0 ? 'text-[11px] text-[#ad2c00] dark:text-orange-300' : 'text-[11px] text-[#006b2f] dark:text-emerald-300'} title="So với kỳ trước">
+              <div className={role.growth < 0 ? 'text-[11px] text-orange-soft-text' : 'text-[11px] text-emerald-soft-text'} title="So với kỳ trước">
                 {role.growth > 0 ? '+' : ''}{numbers.format(role.growth)}%
               </div>
             )}
@@ -82,11 +82,11 @@ export default function SkillGapInsightsSection({ knowledgeGaps, popularRoles }:
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <InsightsCard title="Top 5 lỗ hổng kiến thức phổ biến"
         subtitle="Tỷ lệ ứng viên có lỗ hổng trong kết quả đối sánh CV–JD hoặc phỏng vấn"
-        icon={<Brain className="size-4.5 text-[#ad2c00] dark:text-orange-300" />} className="lg:col-span-7">
+        icon={<Brain className="size-4.5 text-orange-soft-text" />} className="lg:col-span-7">
         <KnowledgeGaps gaps={knowledgeGaps} />
       </InsightsCard>
       <InsightsCard title="Vị trí phỏng vấn phổ biến" subtitle="Xếp theo số phiên của từng vị trí"
-        icon={<Briefcase className="size-4.5 text-[#186392] dark:text-sky-300" />} className="lg:col-span-5">
+        icon={<Briefcase className="size-4.5 text-status-info" />} className="lg:col-span-5">
         <PopularRoles roles={popularRoles} />
       </InsightsCard>
     </div>

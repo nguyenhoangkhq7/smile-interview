@@ -66,6 +66,7 @@ def promote(deployment_id):
 def candidate():
     sha = ENV["GITHUB_SHA"]
     release = f"{sha}-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}"
+    checkpoint_file = Path("deploy/gnn-v5.sha256")
     url = vercel("deploy", "--prebuilt", "--prod", "--skip-domain", "--yes")
     host = urlsplit(url).hostname
     if not host or not host.endswith(".vercel.app"):
@@ -76,11 +77,11 @@ def candidate():
     manifest = dict(sha=sha, release=release, web=deployment["id"], backend=ENV["BACKEND_IMAGE"],
                     ai=ENV["AI_IMAGE"], code_runner=ENV["CODE_RUNNER_IMAGE"],
                     code_runner_controller=ENV["CODE_RUNNER_CONTROLLER_IMAGE"],
-                    checkpoint=Path("deploy/gnn-v4.sha256").read_text().split()[0])
+                    checkpoint=checkpoint_file.read_text().split()[0])
     Path("manifest.json").write_text(json.dumps(manifest))
     bundle = "release.tar.gz"
     subprocess.run(["tar", "-czf", bundle, "manifest.json", "deploy/docker-compose.staging.yml",
-                    "deploy/nginx/staging.conf", "deploy/gnn-v4.sha256", "deploy/production/compose.yml",
+                    "deploy/nginx/staging.conf", checkpoint_file.as_posix(), "deploy/production/compose.yml",
                     "deploy/production/host.sh", "deploy/production/smoke-gnn.py",
                     "scripts/check-local-isolated-sandbox.py"], check=True)
     manifest["bundle_sha256"] = output("sha256sum", bundle).split()[0]

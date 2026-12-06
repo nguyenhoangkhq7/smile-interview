@@ -35,13 +35,30 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "what you need",
         "what you'll need",
         "what you will need",
+        "what you should have",
+        "what you bring",
+        "what you'll bring",
+        "what you will bring",
+        "what you have",
+        "what it takes",
         "what we are looking for",
         "what we're looking for",
+        "what we look for",
         "who you are",
         "skills and experience",
         "required experience",
         "candidate profile",
         "profile requirements",
+        "yêu cầu công việc",
+        "yêu cầu ứng viên",
+        "yêu cầu chuyên môn",
+        "yêu cầu tuyển dụng",
+        "yêu cầu bắt buộc",
+        "yêu cầu kỹ năng",
+        "kỹ năng yêu cầu",
+        "tiêu chí tuyển dụng",
+        "trình độ chuyên môn",
+        "yêu cầu",
     ],
     "responsibilities": [
         "responsibilities",
@@ -58,6 +75,12 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "the role",
         "your mission",
         "your impact",
+        "how you will make impact",
+        "how you'll make impact",
+        "how you will make 10x impact",
+        "what you'll build",
+        "what you will build",
+        "in this role",
         "duties",
         "key duties",
         "primary duties",
@@ -65,6 +88,12 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "duties & responsibilities",
         "duties and responsibilities",
         "day to day",
+        "mô tả công việc",
+        "trách nhiệm công việc",
+        "nhiệm vụ chính",
+        "công việc chính",
+        "nhiệm vụ và trách nhiệm",
+        "trách nhiệm chính",
     ],
     "nice_to_have": [
         "nice to have",
@@ -85,6 +114,21 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "plus",
         "pluses",
         "good to have",
+        "it would be great if you also have",
+        "it'd be great if you also have",
+        "it'd be great if you also have these",
+        "i'd be great if you also have these",
+        "great if you also have",
+        "bonus if you have",
+        "even better if",
+        "extra credit",
+        "ưu tiên",
+        "yêu cầu ưu tiên",
+        "kỹ năng ưu tiên",
+        "điểm cộng",
+        "lợi thế",
+        "kỹ năng cộng thêm",
+        "ưu tiên ứng viên",
     ],
     "about": [
         "about the role",
@@ -106,6 +150,11 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "the opportunity",
         "company description",
         "life at",
+        "về chúng tôi",
+        "giới thiệu công ty",
+        "thông tin công ty",
+        "tổng quan công việc",
+        "giới thiệu dự án",
     ],
     "benefits": [
         "benefits",
@@ -120,6 +169,14 @@ SECTION_PATTERNS: Dict[SectionType, List[str]] = {
         "compensation & benefits",
         "compensation and benefits",
         "our offer",
+        "quyền lợi",
+        "quyền lợi ứng viên",
+        "quyền lợi được hưởng",
+        "phúc lợi",
+        "chế độ đãi ngộ",
+        "đãi ngộ",
+        "thu nhập và phúc lợi",
+        "thu nhập",
     ],
 }
 
@@ -206,6 +263,14 @@ class JDSectionParser:
             if norm_no_colon in self._phrase_index:
                 sec_type, _ = self._phrase_index[norm_no_colon]
                 return sec_type, 0.90, "colon_pattern"
+
+        # 3b. Creative colloquial heading templates (Big-Tech / startup JD conventions)
+        if re.search(r"\bhow\s+you(?:\s+ll|\s+will)\s+make\b.*\bimpact\b", norm_line):
+            return "responsibilities", 0.85, "pattern_colloquial"
+        if re.search(r"\bgreat\s+if\s+you(?:\s+also)?\s+have\b", norm_line):
+            return "nice_to_have", 0.85, "pattern_colloquial"
+        if re.search(r"\bwhat\s+you(?:\s+ll|\s+will|\s+should)\s+(?:have|bring|need)\b", norm_line):
+            return "requirements", 0.85, "pattern_colloquial"
 
         # 4. ALL-CAPS Unknown Heading (e.g. 'OTHER REQUIREMENTS', 'BACKGROUND CHECK')
         if ALL_CAPS_UNKNOWN_REGEX.fullmatch(stripped_no_prefix) and len(words) <= 6:

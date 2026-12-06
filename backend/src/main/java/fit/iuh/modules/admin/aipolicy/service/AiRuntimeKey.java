@@ -65,6 +65,9 @@ public class AiRuntimeKey {
 
     public String open(String value, String purpose) {
         byte[] message = Base64.getUrlDecoder().decode(value);
+        if (message.length <= NONCE) {
+            throw new IllegalStateException("Invalid protected AI runtime payload");
+        }
         return new String(cipher(Cipher.DECRYPT_MODE, Arrays.copyOf(message, NONCE),
                 Arrays.copyOfRange(message, NONCE, message.length), purpose), StandardCharsets.UTF_8);
     }

@@ -112,6 +112,11 @@ class AiPolicyHttpTest {
 
         String credential = "example-policy-test-key";
         String body = json.writeValueAsString(new Save(0L, input, new Credentials(credential, null, false, false)));
+        var badEmbeddingModels = new Models("provider/interview", "", "provider/matching", "", "provider/gap",
+                "untrusted/random-model", "", "provider/stt", "provider/tts", "test", "pcm", 24000, "");
+        String badBody = json.writeValueAsString(new Save(0L, new Settings(badEmbeddingModels, policy), null));
+        mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(badBody))
+                .andExpect(status().isBadRequest());
         mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(body))
                 .andExpect(status().isNoContent());
         mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(body))
