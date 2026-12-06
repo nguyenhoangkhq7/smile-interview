@@ -1,6 +1,9 @@
-import axiosClient from '@/lib/axiosClient';
-import { API_BASE_URL } from '@/lib/axiosClient';
-import { expireSession, getTokenExpiresAt } from '@/lib/authSession';
+import axiosClient, { API_BASE_URL } from '@/lib/axiosClient';
+import {
+  ensureValidAccessToken,
+  expireSession,
+  refreshAccessToken,
+} from '@/lib/authSession';
 import { useAuthStore } from '@/store/authStore';
 import type { InputNotice } from '@/services/evidenceInterview';
 
@@ -17,6 +20,40 @@ export interface RecognitionResult {
   review_required: boolean; verification: 'not_requested' | 'agreed' | 'disagreed' | 'unavailable';
 }
 const path = (id: string) => `/api/v2/sessions/${encodeURIComponent(id)}/interview/voice`;
+
+async function authorizedVoiceFetch(
+  url: string,
+  payload: unknown,
+  signal: AbortSignal,
+  expireOnFailure = true
+): Promise<Response> {
+  const initialToken = useAuthStore.getState().token;
+  const activeToken = await ensureValidAccessToken();
+  if (!activeToken) {
+    if (expireOnFailure && initialToken) expireSession(initialToken);
+    throw new Error('Phiên đăng nhập đã hết hạn.');
+  }
+
+  const send = (token: string) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+      signal,
+      cache: 'no-store',
+    });
+
+  let response = await send(activeToken);
+  if (response.status === 401) {
+    const refreshedToken = await refreshAccessToken();
+    if (refreshedToken) {
+      response = await send(refreshedToken);
+    } else if (expireOnFailure) {
+      expireSession(activeToken);
+    }
+  }
+  return response;
+}
 
 export const interviewVoice = {
   async config(id: string): Promise<VoiceConfig> {
@@ -37,17 +74,8 @@ export const interviewVoice = {
     return data.session_token;
   },
   async speech(id: string, turn: VoiceSpeechTurn, signal: AbortSignal, skipFeedback = false): Promise<Response> {
-    const token = useAuthStore.getState().token;
-    if (!token || (getTokenExpiresAt(token) ?? 0) <= Date.now()) {
-      if (token) expireSession(token);
-      throw new Error('Phiên đăng nhập đã hết hạn.');
-    }
     const payload = skipFeedback ? { ...turn, skip_feedback: true } : turn;
-    const response = await fetch(`${API_BASE_URL}${path(id)}/speech`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload), signal, cache: 'no-store',
-    });
-    if (response.status === 401) expireSession(token);
+    const response = await authorizedVoiceFetch(`${API_BASE_URL}${path(id)}/speech`, payload, signal, true);
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.message || error.detail || 'Không thể phát câu hỏi. Hãy thử lại.');
@@ -55,16 +83,7 @@ export const interviewVoice = {
     return response;
   },
   async feedbackSpeech(id: string, turnId: string, signal: AbortSignal): Promise<Response> {
-    const token = useAuthStore.getState().token;
-    if (!token || (getTokenExpiresAt(token) ?? 0) <= Date.now()) {
-      if (token) expireSession(token);
-      throw new Error('Phiên đăng nhập đã hết hạn.');
-    }
-    const response = await fetch(`${API_BASE_URL}${path(id)}/feedback-speech`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ turn_id: turnId }), signal, cache: 'no-store',
-    });
-    if (response.status === 401) expireSession(token);
+    const response = await authorizedVoiceFetch(`${API_BASE_URL}${path(id)}/feedback-speech`, { turn_id: turnId }, signal, true);
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.message || error.detail || 'Không thể phát nhận xét.');
@@ -72,14 +91,7 @@ export const interviewVoice = {
     return response;
   },
   async ack(id: string, kind: VoiceAckKind, signal: AbortSignal): Promise<Response> {
-    const token = useAuthStore.getState().token;
-    if (!token || (getTokenExpiresAt(token) ?? 0) <= Date.now()) {
-      throw new Error('Phiên đăng nhập đã hết hạn.');
-    }
-    const response = await fetch(`${API_BASE_URL}${path(id)}/ack`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ kind }), signal, cache: 'no-store',
-    });
+    const response = await authorizedVoiceFetch(`${API_BASE_URL}${path(id)}/ack`, { kind }, signal, false);
     if (!response.ok || response.headers.get('X-Audio-Format') !== 'pcm') {
       throw new Error('Không thể tải câu đệm phản hồi.');
     }

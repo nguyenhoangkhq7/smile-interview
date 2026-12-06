@@ -54,7 +54,7 @@ export function filterSessions(items: SessionHistoryItem[], criteria: HistoryCri
 }
 
 export function useHistoryFilter() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const [criteria, setCriteria] = useState(initialCriteria);
   const [page, setPage] = useState(1);
   const [historyData, setHistoryData] = useState<SessionHistoryItem[]>([]);
@@ -63,7 +63,7 @@ export function useHistoryFilter() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     let active = true;
     historyService.getHistory()
       .then((items) => { if (active) setHistoryData(items); })
@@ -72,7 +72,7 @@ export function useHistoryFilter() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [token, reloadKey]);
+  }, [isAuthenticated, reloadKey]);
 
   function retry() {
     setError(null);

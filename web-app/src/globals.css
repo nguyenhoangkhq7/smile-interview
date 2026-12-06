@@ -25,8 +25,8 @@
 
 /* ── Material 3 color roles exposed through the shared UI tokens ── */
 @theme inline {
-  --font-sans: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
-  --font-heading: var(--font-plus-jakarta-sans), var(--font-inter), system-ui, sans-serif;
+  --font-sans: var(--font-atlassian-sans), 'Atlassian Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-sans);
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Unified Dual-Theme Semantic Tokens */
@@ -375,7 +375,6 @@
 
   html {
     @apply font-sans;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

@@ -2,13 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  adminAiPolicy, aiPolicyError, unchangedCredentials,
-  type AiConfiguration, type AiSettings,
+  adminAiPolicy,
+  aiPolicyError,
+  changedCredentialLabel,
+  hasCredentialChanges,
+  isPasskeyError,
+  unchangedCredentials,
+  type AiConfiguration,
+  type AiSettings,
 } from '@/services/adminAiPolicy';
 import { useAiServiceHealth } from '@/hooks/useAiServiceHealth';
 import AdaptivePolicyForm from './AdaptivePolicyForm';
 import AiModelsForm from './AiModelsForm';
 import AiPolicyHeader from './AiPolicyHeader';
+import ApiKeyPasskeyModal from './ApiKeyPasskeyModal';
 import InterviewPresetsSection from './InterviewPresetsSection';
 import ServiceHealthGrid from './ServiceHealthGrid';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -24,6 +31,7 @@ export default function AiPolicyView() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [passkeyModalOpen, setPasskeyModalOpen] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -47,28 +55,54 @@ export default function AiPolicyView() {
     return () => request.abort();
   }, [load]);
 
-  async function update(reset: boolean) {
+  async function performSave(reset: boolean, passkey?: string) {
     if (!configuration || !draft) return;
-    if (reset && !window.confirm('Khôi phục model và chính sách mặc định của môi trường?')) return;
     setBusy(true);
     setNotice(undefined);
     try {
+      const updatingKeys = !reset && hasCredentialChanges(credentials);
       if (reset) await adminAiPolicy.reset(configuration.revision);
-      else await adminAiPolicy.save(configuration.revision, draft, credentials);
+      else await adminAiPolicy.save(configuration.revision, draft, credentials, passkey);
+      setPasskeyModalOpen(false);
       setCredentials(unchangedCredentials);
       const refreshed = await load();
       if (refreshed) {
-        setNotice({ text: reset ? 'Đã khôi phục model và chính sách mặc định.' : 'Đã lưu cấu hình AI.' });
+        setNotice({
+          text: reset
+            ? 'Đã khôi phục model và chính sách mặc định.'
+            : updatingKeys
+              ? 'Đã lưu cấu hình AI và cập nhật API key.'
+              : 'Đã lưu cấu hình AI.',
+        });
       } else {
         setConfiguration(undefined);
         setNotice({ text: 'Đã lưu cấu hình. Tải lại để xem phiên bản mới.', error: true });
       }
       void health.run('status');
     } catch (error) {
+      if (passkey !== undefined && isPasskeyError(error)) {
+        throw error;
+      }
+      setPasskeyModalOpen(false);
       setNotice({ text: aiPolicyError(error), error: true });
     } finally {
       setBusy(false);
     }
+  }
+
+  async function update(reset: boolean) {
+    if (!configuration || !draft) return;
+    if (reset) {
+      if (!window.confirm('Khôi phục model và chính sách mặc định của môi trường?')) return;
+      await performSave(true);
+      return;
+    }
+    if (hasCredentialChanges(credentials)) {
+      setNotice(undefined);
+      setPasskeyModalOpen(true);
+      return;
+    }
+    await performSave(false);
   }
 
   return (
@@ -101,7 +135,9 @@ export default function AiPolicyView() {
             parameters={configuration.skillGapParameters}
             isSaving={busy || loading}
             models={<AiModelsForm settings={configuration} models={draft.models} credentials={credentials}
-                onModels={(models) => setDraft({ ...draft, models })} onCredentials={setCredentials} />}
+                isSaving={busy || loading}
+                onModels={(models) => setDraft({ ...draft, models })} onCredentials={setCredentials}
+                onRequestSaveCredentials={() => void update(false)} />}
             onUpdateField={(key, value) => setDraft({ ...draft, policy: { ...draft.policy, [key]: value } })}
             onResetDefault={() => void update(true)}
             onCancelChanges={() => { setDraft(configuration.settings); setCredentials(unchangedCredentials); setNotice(undefined); }}
@@ -109,6 +145,14 @@ export default function AiPolicyView() {
           />}
         </TabsContent>
       </Tabs>
+
+      {passkeyModalOpen && (
+        <ApiKeyPasskeyModal
+          targetLabel={changedCredentialLabel(credentials)}
+          onClose={() => setPasskeyModalOpen(false)}
+          onConfirm={(passkey) => performSave(false, passkey)}
+        />
+      )}
     </div>
   );
 }

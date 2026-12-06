@@ -62,19 +62,26 @@ public class AuthService {
     private final S3StorageService s3StorageService;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
     private final AuthenticationManager authenticationManager;
     private final DocumentContentValidator documentValidator;
 
+    public record AuthSession(AuthResponse response, String refreshToken) {}
+
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.email())) {
+    public AuthSession register(RegisterRequest request) {
+        String normalizedEmail = request.email().trim();
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new IllegalArgumentException(
-                    "Email address is already registered: " + request.email());
+                    "Email address is already registered: " + normalizedEmail);
+        }
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu vượt quá 72 byte.");
         }
 
         User user = User.builder()
-                .username(request.username())
-                .email(request.email())
+                .username(request.username().trim())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(request.password()))
                 .role(Role.USER)
                 .build();
@@ -82,11 +89,11 @@ public class AuthService {
         User saved = userRepository.save(user);
         log.info("New user registered: {} ({})", saved.getDisplayUsername(), saved.getEmail());
 
-        String token = jwtService.generateToken(saved);
-        return toAuthResponse(token, saved);
+        return issueSession(saved);
     }
 
-    public AuthResponse login(LoginRequest request) {
+    @Transactional
+    public AuthSession login(LoginRequest request) {
         Authentication auth;
         try {
             auth = authenticationManager.authenticate(
@@ -98,12 +105,31 @@ public class AuthService {
         User user = (User) auth.getPrincipal();
         log.info("User logged in: {} ({})", user.getDisplayUsername(), user.getEmail());
 
-        String token = jwtService.generateToken(user);
-        return toAuthResponse(token, user);
+        return issueSession(user);
+    }
+
+    public AuthSession refresh(String rawRefreshToken) {
+        RefreshTokenService.RotatedToken rotated = refreshTokenService.rotate(rawRefreshToken);
+        String accessToken = jwtService.generateAccessToken(rotated.user());
+        return new AuthSession(toAuthResponse(accessToken, rotated.user()), rotated.rawRefreshToken());
+    }
+
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
     }
 
     @Transactional
-    public void changePassword(User user, ChangePasswordRequest request) {
+    public void logoutAll(User user) {
+        User managed = userRepository.findById(user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        managed.setTokenVersion(managed.getTokenVersion() + 1);
+        userRepository.save(managed);
+        refreshTokenService.revokeAllForUser(managed.getId());
+        log.info("Revoked all sessions for user: {}", managed.getEmail());
+    }
+
+    @Transactional
+    public AuthSession changePassword(User user, ChangePasswordRequest request) {
         if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
         }
@@ -114,9 +140,20 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu vượt quá 72 byte.");
         }
 
-        user.setPassword(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
-        log.info("Password changed successfully for user: {}", user.getEmail());
+        User managed = userRepository.findById(user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        managed.setPassword(passwordEncoder.encode(request.newPassword()));
+        managed.setTokenVersion(managed.getTokenVersion() + 1);
+        User saved = userRepository.saveAndFlush(managed);
+        refreshTokenService.revokeAllForUser(saved.getId());
+        log.info("Password changed successfully for user: {}", saved.getEmail());
+        return issueSession(saved);
+    }
+
+    private AuthSession issueSession(User user) {
+        String accessToken = jwtService.generateAccessToken(user);
+        String refreshToken = refreshTokenService.issue(user);
+        return new AuthSession(toAuthResponse(accessToken, user), refreshToken);
     }
 
     @Transactional
@@ -243,13 +280,16 @@ public class AuthService {
         return saved;
     }
 
-    public AuthResponse toAuthResponse(String token, User user) {
+    public AuthResponse toAuthResponse(String accessToken, User user) {
         String defaultResumeId = user.getId() == null ? null : resumeRepository
                 .findFirstByUserIdAndIsDefaultTrue(user.getId())
                 .map(r -> r.getId().toString())
                 .orElse(null);
+        Long expiresIn = accessToken != null ? jwtService.getAccessExpirationSeconds() : null;
         return new AuthResponse(
-                token,
+                accessToken,
+                accessToken,
+                expiresIn,
                 user.getId(),
                 user.getDisplayUsername(),
                 user.getEmail(),

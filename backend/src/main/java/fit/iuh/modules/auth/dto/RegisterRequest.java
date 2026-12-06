@@ -22,6 +22,6 @@ public record RegisterRequest(
         String email,
 
         @NotBlank(message = "Password must not be blank")
-        @Size(min = 6, message = "Password must be at least 6 characters")
+        @Size(min = 8, message = "Mật khẩu phải có ít nhất 8 ký tự.")
         String password
 ) {}

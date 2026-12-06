@@ -1,6 +1,6 @@
 import axiosClient, { API_BASE_URL } from '@/lib/axiosClient';
 import { documentUploadError } from '@/services/cvJdMatching';
-import type { User } from '@/store/authStore';
+import { useAuthStore, type User } from '@/store/authStore';
 
 export interface SavedResume {
   id: string;
@@ -128,6 +128,10 @@ export const profileService = {
   },
 
   async changePassword(payload: ChangePasswordPayload): Promise<void> {
-    await axiosClient.post('/api/auth/change-password', payload);
+    const { data } = await axiosClient.post<{ accessToken?: string; token?: string }>('/api/auth/change-password', payload);
+    const nextToken = data?.accessToken ?? data?.token;
+    if (nextToken) {
+      useAuthStore.getState().setAccessToken(nextToken);
+    }
   },
 };
