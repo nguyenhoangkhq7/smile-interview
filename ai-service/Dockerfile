@@ -7,7 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/app/.cache/huggingface
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      libssl3t64 libzstd1 openssl openssl-provider-legacy \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 1001 appgroup \
  && useradd --system --uid 1001 --gid appgroup --create-home appuser \

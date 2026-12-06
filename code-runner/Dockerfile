@@ -1,7 +1,8 @@
 FROM python:3.12-slim-trixie AS base
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libssl3t64 libzstd1 openssl openssl-provider-legacy \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system sandbox \
