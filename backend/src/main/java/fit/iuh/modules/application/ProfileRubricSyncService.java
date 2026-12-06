@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Synchronizes normalized 3NF analysis and unified rubric/blueprint tables from CV-JD skill-gap
@@ -199,7 +200,22 @@ public class ProfileRubricSyncService {
     @Transactional(readOnly = true)
     public ArrayNode reconstructSkillsNode(List<ProfileSkill> rows) {
         ArrayNode array = JsonNodeFactory.instance.arrayNode();
-        if (rows == null || rows.isEmpty()) return array;
+        reconstructSkills(rows, (row, node) -> array.add(node));
+        return array;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, ArrayNode> reconstructSkillsByProfile(Collection<UUID> profileIds) {
+        if (profileIds.isEmpty()) return Map.of();
+        var byProfile = new HashMap<UUID, ArrayNode>();
+        var rows = skills.findByApplicationProfileIdInOrderBySortOrderAscIdAsc(profileIds);
+        reconstructSkills(rows, (row, node) -> byProfile.computeIfAbsent(
+                row.getApplicationProfileId(), id -> JsonNodeFactory.instance.arrayNode()).add(node));
+        return byProfile;
+    }
+
+    private void reconstructSkills(List<ProfileSkill> rows, BiConsumer<ProfileSkill, ObjectNode> append) {
+        if (rows == null || rows.isEmpty()) return;
 
         List<UUID> skillIds = rows.stream().map(ProfileSkill::getId).toList();
         List<UUID> matchedCvSkillIds = rows.stream()
@@ -350,9 +366,8 @@ public class ProfileRubricSyncService {
                 tasksArray.add(taskNode);
             }
             node.set("job_tasks", tasksArray);
-            array.add(node);
+            append.accept(row, node);
         }
-        return array;
     }
 
     @Transactional

@@ -21,7 +21,7 @@ export function StudyRecheckSelection({ queue, item, disabled, showLabel = true 
       !showLabel && 'size-8 shrink-0 justify-center')}>
       <input type="checkbox" aria-label={`Chọn kiểm chứng ${item.title}`} checked={active || selected}
         disabled={disabled || queue.starting || active} onChange={() => queue.toggle(item)} className="size-4 shrink-0 accent-primary" />
-      {showLabel && (active ? 'Đang kiểm chứng' : 'Chọn vào hàng đợi')}
+      {showLabel && 'Chọn để kiểm chứng'}
     </label>
   );
 }
@@ -63,18 +63,39 @@ function StudyRecheckQueueList({ queue, disabled, onOpen }: StudyRecheckQueuePro
   );
 }
 
-function StudyRecheckQueueActions({ queue, disabled }: {
+function StudyRecheckStartButton({ queue, disabled, size }: {
   queue: StudyQueue;
   disabled: boolean;
+  size?: 'lg';
+}) {
+  return <Button type="button" size={size} disabled={disabled || queue.starting || (!queue.active && !queue.waiting.length)}
+    onClick={() => void queue.start()}>
+    {queue.active ? 'Tiếp tục phiên đang mở' : 'Chuẩn bị kiểm chứng'}
+  </Button>;
+}
+
+export function StudyRecheckColumnActions({ queue, disabled, selecting, listId, hiddenSelectedCount, onToggleSelection }: {
+  queue: StudyQueue;
+  disabled: boolean;
+  selecting: boolean;
+  listId: string;
+  hiddenSelectedCount: number;
+  onToggleSelection: () => void;
 }) {
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-recessed/60 px-4 py-3">
-      <span role="status" className="text-sm tabular-nums text-text-secondary">Đã chọn {queue.waiting.length} thẻ</span>
-      <Button type="button" size="lg" disabled={disabled || queue.starting || (!queue.active && !queue.waiting.length)}
-        onClick={() => void queue.start()}>
-        {queue.starting ? 'Đang mở phiên…' : queue.active ? 'Tiếp tục phiên đang mở' : 'Kiểm chứng lần lượt'}
-      </Button>
-    </footer>
+    <div className="grid shrink-0 gap-2 px-1">
+      {selecting && <p role="status" className="text-xs tabular-nums text-text-secondary">
+        Đã chọn {queue.waiting.length} thẻ{hiddenSelectedCount > 0 && ` (${hiddenSelectedCount} thẻ ngoài kết quả lọc)`}
+      </p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant={selecting ? 'outline' : 'tertiary'} aria-expanded={selecting} aria-controls={listId}
+          disabled={disabled || queue.starting} onClick={onToggleSelection}>
+          {!selecting && <ListChecks aria-hidden="true" />}
+          {selecting ? 'Hủy chọn' : 'Kiểm chứng'}
+        </Button>
+        {(selecting || queue.active) && <StudyRecheckStartButton queue={queue} disabled={disabled} />}
+      </div>
+    </div>
   );
 }
 
@@ -82,7 +103,7 @@ export function StudyRecheckQueue({ queue, disabled, onOpen }: StudyRecheckQueue
   if (!queue.eligible.length && !queue.active) return null;
   const selectedCount = queue.waiting.length;
   const triggerLabel = [
-    'Hàng đợi kiểm chứng',
+    'Kiểm chứng',
     queue.active && 'có phiên đang mở',
     selectedCount > 0 && `${selectedCount} thẻ đã chọn`,
   ].filter(Boolean).join(', ');
@@ -91,28 +112,29 @@ export function StudyRecheckQueue({ queue, disabled, onOpen }: StudyRecheckQueue
     <Dialog>
       <DialogTrigger aria-label={triggerLabel} render={<Button type="button" size="lg" variant="outline" />}>
         {queue.active ? <Clock3 className="text-orange-soft-text" aria-hidden="true" /> : <ListChecks aria-hidden="true" />}
-        Hàng đợi
+        Kiểm chứng
         {selectedCount > 0 && <span className="rounded-md bg-emerald-soft px-1.5 text-xs font-semibold tabular-nums text-emerald-soft-text">{selectedCount}</span>}
       </DialogTrigger>
       <DialogContent showCloseButton={false} className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 border-b border-border-subtle px-4 py-4 pr-12">
-          <DialogTitle className="text-lg font-semibold">Hàng đợi kiểm chứng</DialogTitle>
+          <DialogTitle className="text-lg font-semibold">Kiểm chứng</DialogTitle>
           {queue.eligible.length > 0 && <DialogDescription>
             Chọn các thẻ đã ôn để kiểm chứng theo thứ tự chọn.
           </DialogDescription>}
         </DialogHeader>
-        <DialogClose aria-label="Đóng hàng đợi kiểm chứng" render={<Button type="button" variant="ghost" size="icon-sm" className="absolute top-2.5 right-2.5" />}>
+        <DialogClose aria-label="Đóng kiểm chứng" render={<Button type="button" variant="ghost" size="icon-sm" className="absolute top-2.5 right-2.5" />}>
           <X aria-hidden="true" />
         </DialogClose>
         <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
           {queue.active && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-orange-soft-border bg-orange-soft px-3 py-2 text-sm text-orange-soft-text">
             <span className="flex items-center gap-2"><Clock3 size={15} aria-hidden="true" /> Đang có phiên kiểm chứng chưa kết thúc.</span>
-            {queue.discardPrepared && <Button type="button" size="sm" variant="ghost" disabled={disabled || queue.starting}
-              onClick={queue.discardPrepared}>Bỏ lượt chưa bắt đầu</Button>}
           </div>}
           {queue.eligible.length > 0 && <StudyRecheckQueueList queue={queue} disabled={disabled} onOpen={onOpen} />}
         </div>
-        <StudyRecheckQueueActions queue={queue} disabled={disabled} />
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-recessed/60 px-4 py-3">
+          <span role="status" className="text-sm tabular-nums text-text-secondary">Đã chọn {selectedCount} thẻ</span>
+          <StudyRecheckStartButton queue={queue} disabled={disabled} size="lg" />
+        </footer>
       </DialogContent>
     </Dialog>
   );

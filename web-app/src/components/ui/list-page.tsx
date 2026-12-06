@@ -9,7 +9,7 @@ export function ListPageLayout({ children }: { children: ReactNode }) {
 interface ListPageHeaderProps {
   title: string;
   description: string;
-  actions: ReactNode;
+  actions?: ReactNode;
 }
 
 export function ListPageHeader({ title, description, actions }: ListPageHeaderProps) {
@@ -19,7 +19,7 @@ export function ListPageHeader({ title, description, actions }: ListPageHeaderPr
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         <p className="max-w-xl text-sm leading-6 text-muted-foreground lg:min-h-12">{description}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }

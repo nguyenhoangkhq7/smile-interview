@@ -11,6 +11,7 @@ import InterviewEvaluation from './InterviewEvaluation';
 import InterviewInputs from './InterviewInputs';
 import InterviewMatching from './InterviewMatching';
 import InterviewTranscript from './InterviewTranscript';
+import SessionAuditExport from './SessionAuditExport';
 import { printInterviewReport } from './printInterviewReport';
 import { dateLabel, durationLabel, modeLabel, statusLabels, statusStyle } from './sessionDisplay';
 import type { InterviewDetail } from './types';
@@ -117,6 +118,7 @@ export default function AdminInterviewDetail({ detail, onRefresh }: { detail: In
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <SessionAuditExport sessionId={session.id} />
           {canForceStop && (
             <button
               type="button"

@@ -1,14 +1,17 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { StudyTask } from '@/components/features/practice/studyPlan';
-import { canRecheck, recheckSessionHref, type RecheckRef } from '@/lib/studyRecheck';
-import { applicationProfiles, type InterviewAttempt } from '@/services/applicationProfiles';
-import { interviewError } from '@/services/evidenceInterview';
+import { canRecheck, recheckSessionHref, recheckSetupHref, type RecheckRef } from '@/lib/studyRecheck';
+import type { InterviewAttempt } from '@/services/applicationProfiles';
 
-type Queue = { targets: RecheckRef[]; active?: { target: RecheckRef; sessionId: string } };
+type QueuedRecheck = RecheckRef & { afterAttempt: number };
+type Queue = {
+  targets: (RecheckRef & { afterAttempt?: number })[];
+  active?: { target: RecheckRef; sessionId: string };
+};
 const emptyQueue: Queue = { targets: [] };
 
 function readQueue(key: string): Queue {
@@ -24,23 +27,35 @@ function readQueue(key: string): Queue {
 export function useStudyRecheckQueue(profileId: string, tasks: readonly StudyTask[], attempts: readonly InterviewAttempt[]) {
   const key = `study-recheck:${profileId}`;
   const router = useRouter();
-  const [queue, setQueue] = useState(() => readQueue(key));
-  const [starting, setStarting] = useState(false);
-  const locked = useRef(false);
-  const activeAttempt = attempts.find(attempt => attempt.id === queue.active?.sessionId);
-  const returnedSession = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('recheck');
-  const returned = Boolean(returnedSession && returnedSession === queue.active?.sessionId);
-  const finished = activeAttempt && activeAttempt.status !== 'Not started' && activeAttempt.status !== 'In progress';
-  const active = returned || finished ? undefined : queue.active;
+  const [starting, navigate] = useTransition();
+  const latestByItem = new Map<number, number>();
+  for (const attempt of attempts) {
+    if (!attempt.recheck || attempt.status === 'Not started') continue;
+    const itemId = attempt.recheck.checklistItemId;
+    latestByItem.set(itemId, Math.max(latestByItem.get(itemId) ?? 0, attempt.number));
+  }
+  const activeAttempt = attempts.find(attempt => attempt.status === 'In progress' && attempt.recheck);
+  const active = activeAttempt?.recheck && { sessionId: activeAttempt.id, target: activeAttempt.recheck };
+  const [targets, setTargets] = useState<QueuedRecheck[]>(() => {
+    const saved = readQueue(key);
+    const prepared = saved.active;
+    const restorePrepared = prepared && attempts.some(attempt => attempt.id === prepared.sessionId && attempt.status === 'Not started');
+    const selected: Queue['targets'] = restorePrepared && !saved.targets.some(target => target.checklistItemId === prepared.target.checklistItemId)
+      ? [prepared.target, ...saved.targets] : saved.targets;
+    return selected.map(({ taskId, checklistItemId, afterAttempt }) => ({ taskId, checklistItemId,
+      afterAttempt: afterAttempt ?? latestByItem.get(checklistItemId) ?? 0 }));
+  });
   const eligible = tasks.flatMap(task => task.status === 'DONE' ? [] : task.checklist.filter(canRecheck).map(item => ({
     taskId: task.id, checklistItemId: item.id, title: task.title, followUp: item.recheckState === 'FOLLOW_UP',
   })));
-  const waiting = queue.targets.filter(target => eligible.some(item => item.checklistItemId === target.checklistItemId));
+  const waiting = targets.filter(target => target.checklistItemId !== active?.target.checklistItemId
+    && (latestByItem.get(target.checklistItemId) ?? 0) <= target.afterAttempt
+    && eligible.some(item => item.checklistItemId === target.checklistItemId));
 
-  function saveQueue(next: Queue) {
-    setQueue(next);
+  function saveQueue(next: QueuedRecheck[]) {
+    setTargets(next);
     try {
-      window.sessionStorage.setItem(key, JSON.stringify(next));
+      window.sessionStorage.setItem(key, JSON.stringify({ targets: next }));
     } catch {
       toast.error('Trình duyệt không lưu được hàng đợi kiểm chứng khi chuyển trang.');
     }
@@ -48,34 +63,20 @@ export function useStudyRecheckQueue(profileId: string, tasks: readonly StudyTas
 
   function toggle(target: RecheckRef) {
     const selected = waiting.some(item => item.checklistItemId === target.checklistItemId);
-    saveQueue({ active, targets: selected ? waiting.filter(item => item.checklistItemId !== target.checklistItemId) : [...waiting, target] });
+    saveQueue(selected ? waiting.filter(item => item.checklistItemId !== target.checklistItemId)
+      : [...waiting, { taskId: target.taskId, checklistItemId: target.checklistItemId,
+        afterAttempt: latestByItem.get(target.checklistItemId) ?? 0 }]);
   }
 
-  async function start(target = active?.target ?? waiting[0]) {
-    if (!target || locked.current) return;
-    if (active) {
-      if (target.checklistItemId !== active.target.checklistItemId) {
-        toast.error('Hãy tiếp tục phiên đang mở trước khi kiểm chứng thẻ khác.');
-        return;
-      }
-      router.push(recheckSessionHref(active.sessionId, active.target));
+  function start(target = active?.target ?? waiting[0]) {
+    if (!target || starting) return;
+    if (active && target.checklistItemId !== active.target.checklistItemId) {
+      toast.error('Hãy tiếp tục phiên đang mở trước khi kiểm chứng thẻ khác.');
       return;
     }
-    locked.current = true;
-    setStarting(true);
-    try {
-      const attempt = await applicationProfiles.newAttempt(profileId);
-      saveQueue({ active: { sessionId: attempt.id, target }, targets: waiting.filter(item => item.checklistItemId !== target.checklistItemId) });
-      router.push(recheckSessionHref(attempt.id, target));
-    } catch (error) {
-      toast.error(interviewError(error));
-    } finally {
-      locked.current = false;
-      setStarting(false);
-    }
+    saveQueue(waiting);
+    navigate(() => router.push(active ? recheckSessionHref(active.sessionId, active.target) : recheckSetupHref(profileId, target)));
   }
 
-  const discardPrepared = active && activeAttempt?.status === 'Not started'
-    ? () => saveQueue({ targets: waiting }) : undefined;
-  return { active, eligible, waiting, starting, toggle, start, discardPrepared };
+  return { active, eligible, waiting, starting, toggle, start, clearWaiting: () => saveQueue([]) };
 }

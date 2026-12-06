@@ -92,9 +92,6 @@ export const studyPlans = {
   async getPracticeProfile(profileId: string, signal: AbortSignal) {
     return (await axiosClient.get<PracticeProfile>(`${practicePlansPath}/${encodeURIComponent(profileId)}`, { signal })).data;
   },
-  async createFromJd(input: { title: string; jdText: string }) {
-    return (await axiosClient.post<{ id: string }>(practicePlansPath, input)).data;
-  },
   async recheckPreview(profileId: string, taskId: number, itemId: number, signal?: AbortSignal) {
     return (await axiosClient.get<{ description: string; before: CriterionAttempt | null; goal?: string | null }>(
       `${taskPath(profileId, taskId)}/checklist/${itemId}/recheck`, { signal })).data;
@@ -113,9 +110,6 @@ export const studyPlans = {
   },
   async gaps(profileId: string, signal: AbortSignal) {
     return (await axiosClient.get<KnowledgeGaps>(`${planPath(profileId)}/knowledge-gaps`, { signal })).data;
-  },
-  async updatePlan(profileId: string, input: StudyPlanDetails) {
-    return toPlanView((await axiosClient.put<PlanResponse>(planPath(profileId), input)).data);
   },
   async createTask(profileId: string, { checklist, checklistOrigins, referenceUrl, gapOrigin, ...task }: NewStudyTask) {
     return (await axiosClient.post<TaskRecord>(`${planPath(profileId)}/tasks`, {

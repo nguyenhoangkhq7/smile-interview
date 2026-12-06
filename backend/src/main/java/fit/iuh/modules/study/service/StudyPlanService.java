@@ -89,17 +89,7 @@ public class StudyPlanService {
                 }).toList(),
                 result.skills().stream().filter(skill -> "NOT_ASSESSED".equals(skill.assessment()))
                         .map(CompetencyProjection.Skill::skillId).toList(),
-                studySuggestions(profile, result, attempts));
-    }
-
-    private List<ObjectiveSuggestion> studySuggestions(ApplicationProfile profile, CompetencyProjection.View current,
-                                                        List<Session> attempts) {
-        var live = suggestions.project(profile, current, attempts);
-        var reference = repository.findActive(profile.getId()).map(StudyPlan::sourceSessionId).orElse(null);
-        if (reference == null) return live;
-        var baseline = attempts.stream().filter(attempt -> reference.equals(attempt.getId())).toList();
-        var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId());
-        return suggestions.withReference(live, suggestions.project(profile, projection.project(profile, skills, baseline), baseline));
+                suggestions.project(profile, result, attempts));
     }
 
     public record RecheckTurn(String question, String answer, String code, String transcript) {}
@@ -371,8 +361,8 @@ public class StudyPlanService {
         if (criterionCount == 1 && "DONE".equals(input.status())) throw incompleteCriteria();
         if (input.resource() != null) validateUrl(input.resource().url());
         var plan = input.parentTaskId() == null ? ensurePlan(profile) : requirePlan(profileId);
-        if (input.parentTaskId() != null && !repository.hasTask(plan.id(), input.parentTaskId())) {
-            throw notFound("Parent study task not found");
+        if (input.parentTaskId() != null) {
+            validateTaskParent(plan.id(), input.parentTaskId(), gapOrigin != null || criterionCount > 0);
         }
         var checklistSources = new ArrayList<UUID>();
         for (int i = 0; i < resolvedCriteria.size(); i++) {
@@ -435,17 +425,19 @@ public class StudyPlanService {
         requireArchiveStatus(planId, taskId, status);
         if ("DONE".equals(status)) requireTaskReady(planId, tasks, taskId);
         if (parentTaskId != null) {
-            var byId = tasks.stream().collect(Collectors.toMap(StudyTask::id, task -> task));
-            if (!byId.containsKey(parentTaskId)) throw notFound("Parent study task not found");
-            long ancestor = parentTaskId;
-            while (true) {
-                if (ancestor == taskId) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A task cannot be nested inside itself or its descendants");
-                var parent = byId.get(ancestor);
-                if (parent == null || parent.parentTaskId() == null) break;
-                ancestor = parent.parentTaskId();
+            validateTaskParent(planId, parentTaskId, repository.isInterviewTask(taskId));
+            if (repository.wouldCreateTaskCycle(taskId, parentTaskId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A task cannot be nested inside itself or its descendants");
             }
         }
         repository.updateTaskParent(planId, taskId, parentTaskId, status);
+    }
+
+    private void validateTaskParent(long planId, long parentTaskId, boolean interviewTask) {
+        if (!repository.hasTask(planId, parentTaskId)) throw notFound("Parent study task not found");
+        if (interviewTask || repository.isInterviewTask(parentTaskId)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Chỉ thẻ tự ôn mới có thể lồng nhau.");
+        }
     }
 
     public void moveTask(UUID profileId, long taskId, User user, TaskPositionInput input) {

@@ -72,11 +72,9 @@ interface CreateStudyTaskProps {
   objectives?: readonly ObjectiveSuggestion[];
   triggerVariant?: 'default' | 'outline';
   parent?: { id: number; title: string; skillId?: string | null };
-  branch?: { title: string; skillId?: string | null };
-  connector?: { color: string; filled?: boolean };
 }
 
-function StudyTaskForm({ skillIds, onCreate, disabled, parent, branch, objectives = [] }: CreateStudyTaskProps) {
+function StudyTaskForm({ skillIds, onCreate, disabled, parent, objectives = [] }: CreateStudyTaskProps) {
   const id = useId();
   const [error, setError] = useState<{ field: 'title' | 'criterion' | 'reference' | 'checklist'; message: string }>();
   const [saveFailed, setSaveFailed] = useState(false);
@@ -86,7 +84,6 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, branch, objective
   const objective = objectives.find(item => item.objectiveId === objectiveId);
   const criterion = objective?.criteria.find(item => item.criterionId === criterionId);
   const criterionRequired = objectives.length > 0;
-  const canChooseSkill = branch?.skillId === undefined && !criterionRequired;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -117,7 +114,7 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, branch, objective
       title,
       status: 'TODO',
       parentTaskId: parent?.id,
-      skillId: branch?.skillId === undefined ? value('skill') || undefined : branch.skillId,
+      skillId: value('skill') || undefined,
       notes: value('notes') || undefined,
       checklist: [...(criterion ? [criterion.description.slice(0, 500)] : []), ...activities],
       referenceUrl: referenceUrl ?? undefined,
@@ -139,36 +136,33 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, branch, objective
               aria-invalid={error?.field === 'title'} aria-describedby={error?.field === 'title' ? `${id}-title-error` : undefined} />
             {error?.field === 'title' && <p id={`${id}-title-error`} role="alert" className="text-xs text-destructive">{error.message}</p>}
           </div>
-          {(criterionRequired || canChooseSkill) && (
-            <div className="grid gap-2 rounded-lg bg-muted/45 p-2.5 min-[380px]:grid-cols-2 [&>*:only-child]:col-span-full">
-              {criterionRequired && (
-                <div className="grid min-w-0 gap-1">
-                  <label htmlFor={`${id}-criterion`} className="text-xs font-medium">Tiêu chí kiểm chứng</label>
-                  <select id={`${id}-criterion`} name="criterion" required value={criterionKey} onChange={event => setCriterionKey(event.target.value)}
-                    className={selectClassName} aria-invalid={error?.field === 'criterion'}
-                    aria-describedby={error?.field === 'criterion' ? `${id}-criterion-error` : undefined}>
-                    <option value="" disabled>Chọn tiêu chí</option>
-                    {objectives.map(item => <optgroup key={item.objectiveId} label={`${skillLabel(item.skillId)} · ${item.claim}`}>
-                      {item.criteria.map(option => <option key={option.criterionId} value={JSON.stringify([item.objectiveId, option.criterionId])}>
-                        {option.description}
-                      </option>)}
-                    </optgroup>)}
-                  </select>
-                  {error?.field === 'criterion' && <p id={`${id}-criterion-error`} role="alert" className="text-xs text-destructive">{error.message}</p>}
-                </div>
-              )}
-              {canChooseSkill && (
-                <div className="grid min-w-0 gap-1">
-                  <label htmlFor={`${id}-skill`} className="text-xs font-medium">Kỹ năng</label>
-                  <select id={`${id}-skill`} name="skill" defaultValue={inheritedSkill} className={selectClassName}>
-                    <option value="">Chưa chọn</option>
-                    {inheritedSkill && !skillIds.includes(inheritedSkill) && <option value={inheritedSkill}>{skillLabel(inheritedSkill)}</option>}
-                    {skillIds.map((skill) => <option key={skill} value={skill}>{skillLabel(skill)}</option>)}
-                  </select>
-                </div>
-              )}
-            </div>
-          )}
+          <div className="rounded-lg bg-muted/45 p-2.5">
+            {criterionRequired ? (
+              <div className="grid min-w-0 gap-1">
+                <label htmlFor={`${id}-criterion`} className="text-xs font-medium">Tiêu chí kiểm chứng</label>
+                <select id={`${id}-criterion`} name="criterion" required value={criterionKey} onChange={event => setCriterionKey(event.target.value)}
+                  className={selectClassName} aria-invalid={error?.field === 'criterion'}
+                  aria-describedby={error?.field === 'criterion' ? `${id}-criterion-error` : undefined}>
+                  <option value="" disabled>Chọn tiêu chí</option>
+                  {objectives.map(item => <optgroup key={item.objectiveId} label={`${skillLabel(item.skillId)} · ${item.claim}`}>
+                    {item.criteria.map(option => <option key={option.criterionId} value={JSON.stringify([item.objectiveId, option.criterionId])}>
+                      {option.description}
+                    </option>)}
+                  </optgroup>)}
+                </select>
+                {error?.field === 'criterion' && <p id={`${id}-criterion-error`} role="alert" className="text-xs text-destructive">{error.message}</p>}
+              </div>
+            ) : (
+              <div className="grid min-w-0 gap-1">
+                <label htmlFor={`${id}-skill`} className="text-xs font-medium">Kỹ năng</label>
+                <select id={`${id}-skill`} name="skill" defaultValue={inheritedSkill} className={selectClassName}>
+                  <option value="">Chưa chọn</option>
+                  {inheritedSkill && !skillIds.includes(inheritedSkill) && <option value={inheritedSkill}>{skillLabel(inheritedSkill)}</option>}
+                  {skillIds.map((skill) => <option key={skill} value={skill}>{skillLabel(skill)}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
           <div className="grid gap-1.5">
             <label htmlFor={`${id}-notes`} className={detailLabelClassName}>
               <FileText size={15} className="text-muted-foreground" aria-hidden="true" /> Ghi chú
@@ -198,12 +192,12 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, branch, objective
   );
 }
 
-export function StudyTaskCreateDialog({ skillIds, onCreate, disabled, parent, branch, connector, objectives,
+export function StudyTaskCreateDialog({ skillIds, onCreate, disabled, parent, objectives,
   triggerVariant = 'default' }: CreateStudyTaskProps) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const criterionRequired = Boolean(objectives?.length);
-  const title = parent ? 'Tạo thẻ con' : branch ? 'Tạo thẻ' : criterionRequired ? 'Tạo thẻ theo tiêu chí' : 'Tạo thẻ tự ôn';
+  const title = parent ? 'Tạo thẻ con' : criterionRequired ? 'Tạo thẻ theo tiêu chí' : 'Tạo thẻ tự ôn';
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => {
@@ -211,32 +205,16 @@ export function StudyTaskCreateDialog({ skillIds, onCreate, disabled, parent, br
       if (nextOpen) setFormKey((current) => current + 1);
       setOpen(nextOpen);
     }}>
-      {parent || branch ? (
-        <DialogTrigger render={<button type="button" disabled={disabled}
-          aria-label={parent ? `Thêm đầu việc con cho ${parent.title}` : `Thêm đầu việc vào ${branch?.title}`}
-          title={parent ? 'Thêm đầu việc con' : 'Thêm đầu việc'}
-          style={connector?.filled ? { backgroundColor: connector.color, color: 'var(--primary-foreground)', borderColor: 'var(--card)' }
-            : connector ? { color: connector.color, borderColor: connector.color } : undefined}
-          className="absolute top-1/2 right-0 z-10 grid size-5 translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-(--practice-blue-strong) bg-card text-(--practice-primary) shadow-xs hover:border-(--practice-primary) hover:bg-(--practice-orange) hover:shadow-sm focus-visible:outline-2 disabled:opacity-50" />}>
-          <Plus size={12} aria-hidden="true" />
-        </DialogTrigger>
-      ) : (
-        <DialogTrigger render={<Button type="button" variant={triggerVariant} size="lg"
-          disabled={disabled} />}>
-          <Plus size={16} aria-hidden="true" /> {criterionRequired ? 'Chọn tiêu chí khác' : 'Tạo thẻ tự ôn'}
-        </DialogTrigger>
-      )}
+      <DialogTrigger render={<Button type="button" variant={triggerVariant} size={parent ? 'sm' : 'lg'} disabled={disabled} />}>
+        <Plus size={16} aria-hidden="true" /> {parent ? 'Thêm thẻ con' : criterionRequired ? 'Chọn tiêu chí khác' : title}
+      </DialogTrigger>
       <DialogContent showCloseButton={false} overlayClassName="z-60"
         className={cn(styles.taskDialog, 'z-60 flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-clip bg-card p-0 text-card-foreground shadow-lg sm:max-w-md')}>
         <DialogHeader className="shrink-0 gap-0.5 border-b px-4 py-3 sm:px-5">
           <DialogTitle className="text-base leading-tight font-semibold">{title}</DialogTitle>
-          {(parent || branch) && (
-            <DialogDescription className="line-clamp-2 text-xs wrap-anywhere">
-              {parent ? `Thẻ cha: ${parent.title}` : `Nhánh: ${branch?.title}`}
-            </DialogDescription>
-          )}
+          {parent && <DialogDescription className="line-clamp-2 text-xs wrap-anywhere">Thuộc thẻ {parent.title}</DialogDescription>}
         </DialogHeader>
-        <StudyTaskForm key={formKey} skillIds={skillIds} objectives={objectives} disabled={disabled} parent={parent} branch={branch} onCreate={async (task) => {
+        <StudyTaskForm key={formKey} skillIds={skillIds} objectives={objectives} disabled={disabled} parent={parent} onCreate={async (task) => {
           const saved = await onCreate(task);
           if (saved) setOpen(false);
           return saved;

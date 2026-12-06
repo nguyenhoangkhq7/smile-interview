@@ -16,7 +16,7 @@ import { useStudyRecheckQueue } from '@/hooks/useStudyRecheckQueue';
 import { cn } from '@/lib/utils';
 import { isRecheckHistory } from '@/lib/studyRecheck';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type PracticeProfile, type StudyPlanDetails, type StudyPlanView } from '@/services/studyPlans';
+import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type PracticeProfile, type StudyPlanView } from '@/services/studyPlans';
 import {
   hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, studyTrackForTask,
   type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate, type StudyTrack,
@@ -25,7 +25,6 @@ import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
 import { PracticeMindMap } from './PracticeMindMap';
 import type { MindMapPositions } from './useMindMapPosition';
 import { PracticeTaskInspector } from './PracticeTaskInspector';
-import { StudyPlanSettings } from './StudyPlanSettings';
 import { StudyPlanOverview } from './StudyPlanOverview';
 import { StudyKanban } from './StudyKanban';
 import { StudyGapCard, type StudyGap, type StudyGapActions } from './StudyGapCard';
@@ -54,7 +53,7 @@ const planViews = [
   { value: 'mind-map', label: 'Mind Map', Icon: Network },
 ] as const;
 
-const kanbanTracks = [
+const studyTracks = [
   { value: 'interview', label: 'Theo kết quả phỏng vấn' },
   { value: 'self-study', label: 'Tự ôn' },
 ] as const;
@@ -143,7 +142,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   const [attentionTaskIds, setAttentionTaskIds] = useState<ReadonlySet<number>>(() => new Set());
   const [focusRequest, setFocusRequest] = useState<{ taskId: number; seq: number } | null>(null);
   const attentionTimerRef = useRef<number | null>(null);
-  const [mindMapPositions, setMindMapPositions] = useState<MindMapPositions>({});
+  const [mindMapPositions, setMindMapPositions] = useState<Record<StudyTrack, MindMapPositions>>({ interview: {}, 'self-study': {} });
   const [taskFilters, setTaskFilters] = useState(emptyTaskFilters);
   const { data, pending, error, needsRefresh, save, reload } = useStudyPlan(profile.id, initialPlan);
   const gaps = usePracticeKnowledgeGaps(profile.id);
@@ -164,10 +163,11 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     ...(knowledgeGapData?.needsVerification.map(({ skillId }) => skillId) ?? []),
     ...recommendedObjectives.map(objective => objective.skillId),
   ]);
-  const latestAssessmentAttemptNumber = plan.sourceSessionId
-    ? profile.attempts.find((attempt) => attempt.id === plan.sourceSessionId && attempt.status === 'Completed')?.number ?? 0
-    : profile.attempts.filter((attempt) => attempt.status === 'Completed').reduce((latest, attempt) => Math.max(latest, attempt.number), 0);
+  const latestAssessmentAttemptNumber = profile.attempts
+    .filter((attempt) => attempt.status === 'Completed')
+    .reduce((latest, attempt) => Math.max(latest, attempt.number), 0);
   const notAssessedSkillIds = new Set(knowledgeGapData?.notAssessedSkillIds ?? []);
+  const notAssessedCount = skillIds.filter(id => notAssessedSkillIds.has(id)).length;
   const allStudyGaps = buildStudyGaps(knowledgeGapData?.objectiveSuggestions ?? [], storedTasks);
   const studyGaps = allStudyGaps.filter(gap => gap.recommended.length > 0);
   const otherObjectives = allStudyGaps.map(({ objective, coveredIds }) => ({
@@ -197,8 +197,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     )),
   }));
   const selectedTask = tasks.find(task => task.id === selectedTaskId);
-  const viewTasks = isMindMap ? tasks.filter(task => !isRecheckHistory(task)) : tasks.filter(task =>
-    studyTrackForTask(task) === track && (track === 'self-study' || task.status !== 'DONE' || isRecheckHistory(task)));
+  const viewTasks = tasks.filter(task => studyTrackForTask(task) === track
+    && (track === 'self-study' || task.status !== 'DONE' || (!isMindMap && isRecheckHistory(task))));
   const query = normalizeTaskSearch(taskFilters.query);
   const skillOptions = [...new Set(viewTasks.flatMap((task) => task.skillId ? [task.skillId] : []))]
     .sort((a, b) => skillLabel(a).localeCompare(skillLabel(b), 'vi'));
@@ -309,7 +309,10 @@ export function PracticePlanBoard({ profile, initialPlan }: {
 
   function selectTrack(next: StudyTrack) {
     setPreferredTrack(next);
-    if (next !== track) setTaskFilters(emptyTaskFilters);
+    if (next !== track) {
+      setTaskFilters(emptyTaskFilters);
+      setFocusRequest(null);
+    }
   }
 
   async function createTask(task: NewStudyTask) {
@@ -317,6 +320,10 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     if (result) {
       selectTrack(task.gapOrigin || task.checklistOrigins?.some(item => item.sourceCriterionId) ? 'interview' : 'self-study');
       setSelectedTaskId(null);
+      if (isMindMap) {
+        setTaskFilters(emptyTaskFilters);
+        setFocusRequest({ taskId: result.value.id, seq: Date.now() });
+      }
     }
     return Boolean(result);
   }
@@ -396,14 +403,9 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     return Boolean(result);
   }
 
-  async function updatePlan(input: StudyPlanDetails) {
-    const result = await save(() => studyPlans.updatePlan(profile.id, input));
-    if (result && input.sourceSessionId !== plan.sourceSessionId) gaps.refresh();
-    return Boolean(result);
-  }
-
   const inspector = selectedTask && <PracticeTaskInspector key={selectedTask.id} task={selectedTask} profileId={profile.id}
     disabled={disabled || queue.starting} skillIds={skillIds} onUpdate={(update) => updateTask(selectedTask, update)}
+    onCreateSubtask={createTask}
     onDelete={() => deleteTask(selectedTask)}
     hasOpenSubtasks={findIncompleteDescendants(storedTasks, selectedTask.id).length > 0}
     nextRecheck={!isSelfStudyTask(selectedTask) && queue.waiting.length > 0 && !queue.active ? () => void queue.start() : undefined}
@@ -413,6 +415,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       remove: (item) => save(() => studyPlans.deleteChecklist(profile.id, selectedTask.id, item.id)),
     }}
     criterionActions={{
+      activeItemId: queue.active?.target.checklistItemId,
       ready: async (item, ready) => Boolean(await save(() => studyPlans.updateChecklist(profile.id, selectedTask.id, item, ready))),
       start: (item) => queue.start({ taskId: selectedTask.id, checklistItemId: item.id }),
       confirm: async (itemId, sessionId) => {
@@ -433,7 +436,6 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     }}
     onClose={() => setSelectedTaskId(null)} />;
 
-  const referenceAttempt = profile.attempts.find(attempt => attempt.id === plan.sourceSessionId);
   const scopeDialog = (
     <Dialog open={scopeOpen} onOpenChange={open => {
       if (open && hasAssessment && !isMindMap) selectTrack('interview');
@@ -461,8 +463,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           ) : (
             <>
               {hasAssessment && (
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-sm">
-                  {referenceAttempt && <span className="text-(--practice-muted)">Lượt làm mốc · Lượt {referenceAttempt.number}</span>}
+                <div className="mb-3 border-b pb-2 text-sm">
                   <Link href={`/applications/${profile.id}#competency`} className="font-medium text-(--practice-accent-text) hover:underline">
                     Xem đánh giá năng lực
                   </Link>
@@ -497,6 +498,33 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     </div>
   );
 
+  const currentView = isMindMap ? (
+    <section aria-label="Mind Map" className={styles.mindMapWorkspace}>
+      <PracticeMindMap
+        key={track}
+        title={plan.title}
+        subtitle={profile.jdOnly ? '' : profile.roleTitle}
+        tasks={viewTasks}
+        track={track}
+        positions={mindMapPositions[track]}
+        onPosition={(id, point) => setMindMapPositions(current => ({ ...current, [track]: { ...current[track], [id]: point } }))}
+        onResetPositions={() => setMindMapPositions(current => ({ ...current, [track]: {} }))}
+        gaps={track === 'interview' ? knowledgeGapData ?? undefined : undefined}
+        selectedTaskId={selectedTaskId}
+        onSelect={openTask}
+        disabled={disabled}
+        filterTaskIds={visibleTaskIds}
+        matchingTaskIds={matchingTaskIds}
+        hasTaskFilters={hasActiveTaskFilters}
+        onMove={moveTask}
+        onChangeParent={changeTaskParent}
+        completedTaskId={completedTaskId}
+        attentionTaskIds={attentionTaskIds}
+        focusTaskRequest={focusRequest}
+      />
+    </section>
+  ) : kanban;
+
   return (
     <div className="space-y-3">
       {(error || needsRefresh) && (
@@ -514,14 +542,11 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-xl">{plan.title}</h1>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {scopeDialog}
-          <StudyTaskCreateDialog skillIds={skillIds} onCreate={createTask} disabled={disabled}
-            triggerVariant={hasAssessment ? 'outline' : 'default'} />
+          {(track === 'interview' || !hasAssessment) && scopeDialog}
+          {track === 'self-study' && <StudyTaskCreateDialog skillIds={skillIds} onCreate={createTask} disabled={disabled} />}
           <StudyPlanOverview tasks={storedTasks} description={plan.description}
             interviewContext={profile.jdOnly ? undefined : describeInterviewTrack(gaps, criterionCounts)}
             application={profile.jdOnly ? undefined : { href: `/applications/${profile.id}`, label: profile.roleTitle || 'Xem hồ sơ ứng tuyển' }} />
-          <StudyPlanSettings plan={plan} attempts={profile.attempts} showAssessmentSource={!profile.jdOnly}
-            disabled={disabled} pending={pending} error={error} onSave={updatePlan} />
         </div>
       </header>
 
@@ -537,7 +562,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                   key={value}
                   type="button"
                   aria-pressed={view === value}
-                  onClick={() => setView(value)}
+                  onClick={() => { setView(value); setFocusRequest(null); }}
                   className={cn(toolbarButton, styles.segmentedOption, 'h-8 rounded-md border border-transparent px-2.5')}
                 >
                   <Icon size={15} aria-hidden="true" />
@@ -546,9 +571,9 @@ export function PracticePlanBoard({ profile, initialPlan }: {
               ))}
             </div>
           </div>
-          {!isMindMap && !profile.jdOnly && (
+          {!profile.jdOnly && (
             <TabsList aria-label="Luồng ôn luyện" className={cn(styles.segmentedControl, 'group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start rounded-lg border sm:w-fit')}>
-              {kanbanTracks.map(({ value, label }) => (
+              {studyTracks.map(({ value, label }) => (
                 <TabsTrigger key={value} value={value} className={cn(styles.segmentedOption, 'min-h-8 rounded-md px-3 whitespace-normal data-active:border-transparent data-active:bg-segmented-active data-active:font-medium data-active:text-text-primary data-active:shadow-xs sm:flex-none sm:whitespace-nowrap')}>{label}</TabsTrigger>
               ))}
             </TabsList>
@@ -587,7 +612,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                     </select>
                   </div>
                   <div className="grid gap-2">
-                    {!profile.jdOnly && (isMindMap || track === 'interview') && (
+                    {!profile.jdOnly && track === 'interview' && (
                       <label className="flex min-h-7 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed has-disabled:opacity-60">
                         <input
                           type="checkbox"
@@ -612,7 +637,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                 </div>
               </details>
             </div>
-            {(isMindMap || track === 'interview') && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
+            {isMindMap && track === 'interview' && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
           </div>
         </div>
         {hasActiveTaskFilters && (
@@ -623,36 +648,33 @@ export function PracticePlanBoard({ profile, initialPlan }: {
             </Button>
           </div>
         )}
-        {isMindMap ? (
-          <section aria-label="Mind Map" className={styles.mindMapWorkspace}>
-            <PracticeMindMap
-              title={plan.title}
-              subtitle={profile.jdOnly ? '' : profile.roleTitle}
-              tasks={viewTasks}
-              skillIds={skillIds}
-              onCreate={createTask}
-              positions={mindMapPositions}
-              onPosition={(id, point) => setMindMapPositions((current) => ({ ...current, [id]: point }))}
-              onResetPositions={() => setMindMapPositions({})}
-              gaps={gaps.state.status === 'ready' ? gaps.state.data : undefined}
-              selectedTaskId={selectedTaskId}
-              onSelect={openTask}
-              disabled={disabled}
-              filterTaskIds={visibleTaskIds}
-              matchingTaskIds={matchingTaskIds}
-              hasTaskFilters={hasActiveTaskFilters}
-              onMove={moveTask}
-              onChangeParent={(task, parentTaskId) => changeTaskParent(task, parentTaskId)}
-              completedTaskId={completedTaskId}
-              attentionTaskIds={attentionTaskIds}
-              focusTaskRequest={focusRequest}
-            />
-          </section>
-        ) : profile.jdOnly ? kanban : kanbanTracks.map(({ value }) => (
-          <TabsContent key={value} value={value}>{track === value && kanban}</TabsContent>
+        {profile.jdOnly ? currentView : studyTracks.map(({ value }) => (
+          <TabsContent key={value} value={value} className="space-y-3">
+            {track === value && value === 'interview' && knowledgeGapData && skillIds.length > 0 && (
+              <section aria-label="Phạm vi đánh giá" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm">
+                <p className="text-text-secondary">
+                  Đã kiểm tra <strong className="text-text-primary tabular-nums">{skillIds.length - notAssessedCount}/{skillIds.length}</strong> kỹ năng
+                </p>
+                {notAssessedCount > 0 && (
+                  <Link
+                    href={`/applications/${profile.id}?skillFilter=unassessed#competency`}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-sm font-medium text-(--practice-accent-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    Xem {notAssessedCount} kỹ năng chưa đánh giá <ArrowRight size={14} aria-hidden="true" />
+                  </Link>
+                )}
+              </section>
+            )}
+            {track === value && currentView}
+          </TabsContent>
         ))}
       </Tabs>
-      {isMindMap && <StudyTaskHistory title="Lịch sử kiểm chứng đạt" tasks={history} profileId={profile.id} onOpen={openTask} />}
+      {isMindMap && track === 'interview' && (
+        <div className="space-y-3">
+          <StudyTaskHistory title="Lịch sử kiểm chứng đạt" tasks={history} profileId={profile.id} onOpen={openTask} />
+          <StudyTaskHistory title="Thẻ cũ đã đóng" tasks={legacyHistory} profileId={profile.id} onOpen={openTask} />
+        </div>
+      )}
       {inspector}
     </div>
   );

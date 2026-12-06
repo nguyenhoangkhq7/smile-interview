@@ -3,7 +3,7 @@ import { proxyBackend } from '@/lib/server/proxyBackend';
 
 type Context = { params: Promise<{ path?: string[] }> };
 const base = '/api/v1/admin/interview-sessions';
-const resources = new Set(['detail', 'quality', 'matching', 'document', 'document-file']);
+const resources = new Set(['detail', 'quality', 'matching', 'document', 'document-file', 'export-audit']);
 
 export async function GET(request: NextRequest, { params }: Context) {
   const { path = [] } = await params;

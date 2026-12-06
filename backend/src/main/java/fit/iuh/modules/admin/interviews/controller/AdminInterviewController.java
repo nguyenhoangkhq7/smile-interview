@@ -7,11 +7,14 @@ import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.ForceStopRequest;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.MatchingDetail;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.Page;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.QualityReview;
+import fit.iuh.modules.admin.interviews.model.InterviewAuditRequest;
 import fit.iuh.modules.admin.interviews.model.InterviewStatus;
 import fit.iuh.modules.admin.interviews.service.AdminAiQualityService;
+import fit.iuh.modules.admin.interviews.service.AdminInterviewAuditExportService;
 import fit.iuh.modules.admin.interviews.service.AdminInterviewDocuments;
 import fit.iuh.modules.admin.interviews.service.AdminInterviewService;
 import fit.iuh.modules.auth.entity.User;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +44,7 @@ public class AdminInterviewController {
     private final AdminInterviewService interviews;
     private final AdminAiQualityService quality;
     private final AdminInterviewDocuments documents;
+    private final AdminInterviewAuditExportService auditExport;
 
     @GetMapping
     public ResponseEntity<Page> list(@RequestParam(defaultValue = "") @Size(max = 200) String search,
@@ -52,6 +57,18 @@ public class AdminInterviewController {
     @GetMapping("/detail")
     public ResponseEntity<Detail> detail(@RequestParam UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(interviews.detail(id));
+    }
+
+    @GetMapping(value = "/export-audit", produces = "text/csv")
+    public void exportAudit(@Valid @ModelAttribute InterviewAuditRequest request,
+                            @AuthenticationPrincipal User actor, HttpServletResponse response) throws IOException {
+        auditExport.export(request, actor.getId(), () -> {
+            response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+            response.setContentType("text/csv; charset=UTF-8");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                    ContentDisposition.attachment().filename(request.filename()).build().toString());
+            return response.getOutputStream();
+        });
     }
 
     @GetMapping("/quality")

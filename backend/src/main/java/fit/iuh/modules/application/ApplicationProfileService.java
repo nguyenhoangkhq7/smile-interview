@@ -63,7 +63,7 @@ public class ApplicationProfileService {
     public record Draft(UUID id, String title, String roleTitle, String cvFilename, String jdTitle,
                         Instant createdAt, boolean analyzed) {}
     public record Attempt(UUID id, int number, String status, Instant startedAt,
-                          Instant endedAt, int answeredCount, String terminationReason) {}
+                          Instant endedAt, int answeredCount, String terminationReason, EvidenceDtos.ChecklistRef recheck) {}
     public record View(UUID id, String title, String company, String roleTitle, String cvFilename,
                        String jdTitle, String jdFilename, Instant createdAt, JsonNode skills, JsonNode analysis,
                        List<Attempt> attempts) {}
@@ -302,8 +302,15 @@ public class ApplicationProfileService {
         String termination = session.getTerminationReason() != null
                 ? session.getTerminationReason()
                 : visible == null ? null : visible.path("report").path("termination_reason").asText(null);
+        EvidenceDtos.ChecklistRef recheck = null;
+        if (session.hasStartedInterview() && session.getConfigJson() != null) {
+            JsonNode target = json.read(session.getConfigJson()).path("recheck");
+            long taskId = target.path("taskId").asLong();
+            long itemId = target.path("checklistItemId").asLong();
+            if (taskId > 0 && itemId > 0) recheck = new EvidenceDtos.ChecklistRef(taskId, itemId);
+        }
         return new Attempt(session.getId(), session.getAttemptNumber(), session.getStatus().apiLabel(), started,
-                session.getEndedAt(), visible == null ? 0 : visible.path("turns").size(), termination);
+                session.getEndedAt(), visible == null ? 0 : visible.path("turns").size(), termination, recheck);
     }
 
     private void requireOwner(UUID owner, User user) {

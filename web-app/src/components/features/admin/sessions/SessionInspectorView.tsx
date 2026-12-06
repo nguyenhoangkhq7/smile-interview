@@ -21,7 +21,7 @@ export default function SessionInspectorView() {
   return (
     <div className={`flex w-full flex-col gap-5 pb-8 ${themeStyles.surface}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <SessionsHeader />
+        <SessionsHeader showExport={!selected} />
         {!selected && <button type="button" onClick={reload} disabled={!catalog}
           className="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-status-info disabled:opacity-50">
           <RefreshCw className="size-4" /> Làm mới

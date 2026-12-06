@@ -6,13 +6,14 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import styles from './practice.module.css';
-import { hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, type StudyTask, type StudyTaskUpdate } from './studyPlan';
+import { hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, type NewStudyTask, type StudyTask, type StudyTaskUpdate } from './studyPlan';
 import { StudyTaskChecklist, type StudyTaskChecklistActions } from './StudyTaskChecklist';
 import { StudyCriterionFooterActions, StudyTaskCriteria, type StudyTaskCriterionActions } from './StudyTaskCriteria';
 import { StudyTaskResources, type StudyTaskResourceActions } from './StudyTaskResources';
 import { TaskModalHeader } from './TaskModalHeader';
 import { TaskNotesSection } from './TaskNotesSection';
 import { DeleteStudyTaskDialog } from './DeleteStudyTaskDialog';
+import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
 
 interface PracticeTaskInspectorProps {
   profileId: string;
@@ -21,6 +22,7 @@ interface PracticeTaskInspectorProps {
   disabled: boolean;
   skillIds: readonly string[];
   onUpdate: (update: StudyTaskUpdate) => Promise<boolean>;
+  onCreateSubtask: (task: NewStudyTask) => Promise<boolean>;
   onDelete: () => Promise<boolean>;
   checklist: StudyTaskChecklistActions;
   criterionActions: StudyTaskCriterionActions;
@@ -31,7 +33,7 @@ interface PracticeTaskInspectorProps {
 }
 
 export function PracticeTaskInspector({
-  task, profileId, className, disabled, skillIds, onUpdate, onDelete, checklist, criterionActions, hasOpenSubtasks, resources, onClose, nextRecheck,
+  task, profileId, className, disabled, skillIds, onUpdate, onCreateSubtask, onDelete, checklist, criterionActions, hasOpenSubtasks, resources, onClose, nextRecheck,
 }: PracticeTaskInspectorProps) {
   const criteria = task.checklist.filter(isStudyCriterion);
   const activities = task.checklist.filter(item => !isStudyCriterion(item));
@@ -80,16 +82,19 @@ export function PracticeTaskInspector({
                 <StudyTaskResources items={task.resources} actions={resources} disabled={disabled} />
               </div>
               {selfStudy && (
-                <label className="flex items-center gap-3 py-3.5">
-                  <span className="shrink-0 text-sm font-medium">Kỹ năng</span>
-                  <select value={task.skillId ?? ''} disabled={disabled}
-                    onChange={(event) => void onUpdate({ skillId: event.target.value || null })}
-                    className="h-9 w-full min-w-0 max-w-56 rounded-lg border border-border-strong bg-input-bg px-2.5 text-base text-text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60 md:text-sm">
-                    <option value="">Chưa gắn kỹ năng</option>
-                    {task.skillId && !skillIds.includes(task.skillId) && <option value={task.skillId}>{skillLabel(task.skillId)}</option>}
-                    {skillIds.map((id) => <option key={id} value={id}>{skillLabel(id)}</option>)}
-                  </select>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                  <label className="flex min-w-0 items-center gap-3">
+                    <span className="shrink-0 text-sm font-medium">Kỹ năng</span>
+                    <select value={task.skillId ?? ''} disabled={disabled}
+                      onChange={(event) => void onUpdate({ skillId: event.target.value || null })}
+                      className="h-9 w-full min-w-0 max-w-56 rounded-lg border border-border-strong bg-input-bg px-2.5 text-base text-text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60 md:text-sm">
+                      <option value="">Chưa gắn kỹ năng</option>
+                      {task.skillId && !skillIds.includes(task.skillId) && <option value={task.skillId}>{skillLabel(task.skillId)}</option>}
+                      {skillIds.map((id) => <option key={id} value={id}>{skillLabel(id)}</option>)}
+                    </select>
+                  </label>
+                  <StudyTaskCreateDialog parent={task} skillIds={skillIds} disabled={disabled} onCreate={onCreateSubtask} triggerVariant="outline" />
+                </div>
               )}
             </div>
             <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 sm:px-5">

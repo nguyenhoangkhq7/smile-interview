@@ -10,8 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { KnowledgeGaps } from '@/services/studyPlans';
-import { formatStudyPercent, studyTaskStatuses, studyTaskTones, type NewStudyTask, type StudyTask, type StudyTaskStatus } from './studyPlan';
-import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
+import { formatStudyPercent, studyTaskStatuses, studyTaskTones, type StudyTask, type StudyTaskStatus, type StudyTrack } from './studyPlan';
 import { useStudyTaskDrag } from './useStudyTaskDrag';
 import { useMindMapPosition, type MindMapNodeId, type MindMapPoint, type MindMapPositions } from './useMindMapPosition';
 import { exportMindMapToPng } from './exportMindMapPng';
@@ -171,8 +170,7 @@ interface PracticeMindMapProps {
   title: string;
   subtitle: string;
   tasks: readonly StudyTask[];
-  skillIds: readonly string[];
-  onCreate: (task: NewStudyTask) => Promise<boolean>;
+  track: StudyTrack;
   gaps?: KnowledgeGaps;
   selectedTaskId: number | null;
   positions: MindMapPositions;
@@ -194,8 +192,7 @@ export function PracticeMindMap({
   title,
   subtitle,
   tasks,
-  skillIds,
-  onCreate,
+  track,
   gaps,
   selectedTaskId,
   positions,
@@ -215,6 +212,7 @@ export function PracticeMindMap({
   const map = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const handledFocusRequest = useRef<PracticeMindMapProps['focusTaskRequest']>(null);
 
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [animateCamera, setAnimateCamera] = useState(false);
@@ -260,6 +258,8 @@ export function PracticeMindMap({
   );
 
   const isHandActive = toolMode === 'hand' || spacePressed;
+  const canNest = track === 'self-study' && !disabled && !isHandActive;
+  const availableStatuses = track === 'self-study' ? studyTaskStatuses : studyTaskStatuses.filter(({ value }) => value !== 'DONE');
 
   let placedWidth = layoutWidth;
   let placedHeight = layoutHeight;
@@ -477,13 +477,15 @@ export function PracticeMindMap({
     }
   }, [selectedTaskId, tasks, defaultPoints, positions, scheduleCameraAnimation]);
 
-  // Focus & pan camera to an incomplete child task when requested
+  // Focus a newly created task or an incomplete child.
   useEffect(() => {
-    if (!focusTaskRequest) return;
+    if (!focusTaskRequest || handledFocusRequest.current === focusTaskRequest) return;
     const view = viewport.current;
     const fallback = defaultPoints.get(focusTaskRequest.taskId);
     if (!view || !fallback) return;
+    handledFocusRequest.current = focusTaskRequest;
     const pt = positions[taskNodeId(focusTaskRequest.taskId)] ?? fallback;
+    setFilterStatus(null);
     scheduleCameraAnimation();
     setCamera((prev) => ({
       ...prev,
@@ -680,7 +682,7 @@ export function PracticeMindMap({
 
   async function nestTaskOnDrop(event: DragEvent<HTMLButtonElement>, target: StudyTask) {
     const source = tasks.find((task) => task.id === drag.draggingId);
-    if (!source) return;
+    if (!canNest || !source || event.dataTransfer.getData('text/plain') !== String(source.id)) return;
     event.preventDefault();
     event.stopPropagation();
     setNestTargetId(null);
@@ -700,7 +702,7 @@ export function PracticeMindMap({
 
   async function detachDroppedTask(event: DragEvent<HTMLDivElement>) {
     const source = tasks.find((task) => task.id === drag.draggingId);
-    if (!source || source.parentTaskId == null) return;
+    if (!canNest || !source || source.parentTaskId == null || event.dataTransfer.getData('text/plain') !== String(source.id)) return;
     event.preventDefault();
     event.stopPropagation();
     setNestTargetId(null);
@@ -779,8 +781,8 @@ export function PracticeMindMap({
           aria-label="Lọc theo trạng thái hoặc thả để đổi trạng thái"
           className="shrink-0 border-b border-(--practice-blue-strong) bg-card px-2 py-2.5 sm:px-3"
         >
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-            {studyTaskStatuses.map(({ value, label }) => {
+          <div className={cn('grid gap-1.5 sm:gap-2', track === 'self-study' ? 'grid-cols-3' : 'grid-cols-2')}>
+            {availableStatuses.map(({ value, label }) => {
               const saving = drag.savingStatus === value;
               const highlighted = saving || (!disabled && drag.dropStatus === value);
               const StatusIcon = taskIcons[value];
@@ -858,7 +860,8 @@ export function PracticeMindMap({
             transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`,
           }}
           onDragOver={(event) => {
-            if (drag.draggingId != null) {
+            const source = tasks.find(task => task.id === drag.draggingId);
+            if (canNest && source?.parentTaskId != null) {
               event.preventDefault();
               event.dataTransfer.dropEffect = 'move';
             }
@@ -986,13 +989,6 @@ export function PracticeMindMap({
               <NodeProgress percent={percent} color="var(--practice-primary)" className="h-1.5" />
             </div>
             <NodeHandle id="root" title="Gốc kế hoạch" point={rootPoint} position={position} />
-            <StudyTaskCreateDialog
-              branch={{ title: 'Gốc kế hoạch' }}
-              connector={{ color: 'var(--practice-primary)', filled: true }}
-              skillIds={skillIds}
-              onCreate={onCreate}
-              disabled={disabled}
-            />
           </div>
 
           {/* Skill Branches & Task Nodes */}
@@ -1034,13 +1030,6 @@ export function PracticeMindMap({
                     <NodeProgress percent={branchProgress} color={color} className="w-16 shrink-0" />
                   </div>
                   <NodeHandle id={branchId} title={branchTitle} point={branchPoint} position={position} />
-                  <StudyTaskCreateDialog
-                    branch={{ title: branchTitle, skillId }}
-                    connector={{ color: lineColor }}
-                    skillIds={skillIds}
-                    onCreate={onCreate}
-                    disabled={disabled}
-                  />
                 </div>
 
                 {nodes.map(({ task, point: defaultPoint }) => {
@@ -1075,7 +1064,10 @@ export function PracticeMindMap({
                       <button
                         type="button"
                         aria-pressed={task.id === selectedTaskId}
-                        onClick={() => onSelect(task.id)}
+                        onClick={async () => {
+                          if (isFullscreen) await toggleFullscreen();
+                          onSelect(task.id);
+                        }}
                         data-completed={task.id === completedTaskId || undefined}
                         data-attention={attentionTaskIds?.has(task.id) ? 'true' : undefined}
                         data-filter-match={filterActive ? filterMatch : undefined}
@@ -1092,10 +1084,10 @@ export function PracticeMindMap({
                           drag.finishDrag();
                         }}
                         onDragOver={(event) => {
-                          if (disabled || drag.draggingId == null) return;
+                          if (!canNest || drag.draggingId == null || drag.draggingId === task.id) return;
                           event.preventDefault();
                           event.dataTransfer.dropEffect = 'move';
-                          if (drag.draggingId !== task.id) setNestTargetId(task.id);
+                          setNestTargetId(task.id);
                         }}
                         onDragLeave={(event) => {
                           if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
@@ -1137,7 +1129,6 @@ export function PracticeMindMap({
                       {!isHandActive && (
                         <NodeHandle id={id} title={task.title} point={point} position={position} className="top-1/2 -translate-y-1/2 right-1.5" />
                       )}
-                      <StudyTaskCreateDialog parent={task} skillIds={skillIds} onCreate={onCreate} disabled={disabled} />
                     </div>
                   );
                 })}

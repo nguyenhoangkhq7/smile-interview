@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Clock3, FileText, History, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Clock3, FileText, History, Play, RotateCcw, Trash2 } from 'lucide-react';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import { ApplicationProfile, applicationProfiles } from '@/services/applicationProfiles';
 import { evidenceInterview, interviewError } from '@/services/evidenceInterview';
 import { ApplicationDocumentsPanel } from '@/components/features/applications/ApplicationDocumentsPanel';
@@ -36,6 +37,7 @@ function InterviewHistory({ profile }: { profile: ApplicationProfile }) {
 
 function ProfileDetail({ id }: { id: string }) {
   const router = useRouter();
+  const initialSkillFilter = useSearchParams().get('skillFilter') === 'unassessed' ? 'unassessed' : undefined;
   const [profile, setProfile] = useState<ApplicationProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -112,20 +114,30 @@ function ProfileDetail({ id }: { id: string }) {
     {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={loading} onClick={() => void load()}>Tải lại hồ sơ</Button></div>}
     {profile && <>
       <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-6">
-        <div className="flex min-w-0 flex-1 items-start gap-4"><span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span><div className="min-w-0 space-y-2"><h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">{profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}<span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span><span>{profile.skills.length} kỹ năng theo JD</span></p></div></div>
-        <div className={tab === 'competency' ? 'flex shrink-0 self-start sm:self-auto' : 'flex w-full flex-col gap-2 sm:w-auto sm:flex-row'}>
+        <div className="flex min-w-0 flex-1 basis-full items-start gap-4 sm:basis-56"><span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span><div className="min-w-0 space-y-2"><h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">{profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}<span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span><span>{profile.skills.length} kỹ năng theo JD</span></p></div></div>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
           {tab !== 'competency' && interviewAction}
+          <Link
+            href={`/practice/${id}`}
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'lg' }),
+              'min-h-11 flex-1 gap-2 border-emerald-soft-border bg-emerald-soft px-3 font-semibold text-emerald-soft-text hover:border-emerald-soft-text/40 hover:bg-emerald-soft/80 active:border-emerald-soft-border active:bg-emerald-soft/60 sm:min-h-0 sm:flex-none',
+            )}
+          >
+            <BookOpen aria-hidden="true" />
+            Kế hoạch ôn tập
+            <ArrowRight aria-hidden="true" className="ml-1 opacity-75" />
+          </Link>
           <Button
             type="button"
-            variant={tab === 'competency' ? 'ghost' : 'outline'}
-            className={tab === 'competency'
-              ? 'min-h-11 min-w-11 shrink-0 text-muted-foreground hover:text-destructive sm:min-h-0 sm:min-w-0'
-              : 'w-full shrink-0 text-destructive hover:bg-destructive/5 hover:text-destructive dark:hover:bg-destructive/10 sm:w-auto'}
+            variant="ghostDestructive"
+            size="lg"
+            className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
             disabled={deleting}
             onClick={() => setConfirmDelete(true)}
           >
             <Trash2 size={15} aria-hidden="true" />
-            <span className={tab === 'competency' ? 'sr-only sm:not-sr-only' : undefined}>Xóa hồ sơ</span>
+            <span className="sr-only sm:not-sr-only">Xóa hồ sơ</span>
           </Button>
         </div>
       </header>
@@ -136,8 +148,10 @@ function ProfileDetail({ id }: { id: string }) {
         <div className="border-b"><TabsList variant="line" aria-label="Nội dung hồ sơ ứng tuyển" className="h-12 w-full gap-2 p-0 sm:w-fit sm:gap-5"><TabsTrigger value="competency" className={tabClass}><ChartNoAxesCombined size={16} /><span className="sm:hidden">Năng lực</span><span className="hidden sm:inline">Năng lực hiện tại</span></TabsTrigger><TabsTrigger value="history" className={tabClass}><History size={16} /><span className="sm:hidden">Lịch sử</span><span className="hidden sm:inline">Lịch sử phỏng vấn</span><span className="hidden rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums sm:inline">{profile.attempts.length}</span></TabsTrigger><TabsTrigger value="documents" className={tabClass}><FileText size={16} />CV & JD</TabsTrigger></TabsList></div>
         <TabsContent value="competency">
           <CurrentCompetencyPanel
+            key={initialSkillFilter ?? 'default'}
             profileId={id}
             baselineSkills={profile.skills}
+            initialFilter={initialSkillFilter}
             refreshKey={profile.attempts.map(attempt => `${attempt.id}:${attempt.status}:${attempt.answeredCount}`).join('|')}
             nextHint={nextHint}
             nextAction={<div className="flex flex-wrap items-center gap-2 pt-1">{interviewAction}{restartAction}</div>}
@@ -154,5 +168,5 @@ function ProfileDetail({ id }: { id: string }) {
 
 export default function ApplicationProfilePage() {
   const { id } = useParams<{ id: string }>();
-  return <ProtectedRoute><ProfileDetail id={id} key={id} /></ProtectedRoute>;
+  return <ProtectedRoute><Suspense><ProfileDetail id={id} key={id} /></Suspense></ProtectedRoute>;
 }

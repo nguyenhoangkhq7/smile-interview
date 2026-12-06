@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { InterviewLimits, InterviewStartConfig, QuestionMode, SessionPurpose, defaultConfig, evidenceInterview, questionModes } from '@/services/evidenceInterview';
 import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
-import { recheckChecklistHref } from '@/lib/studyRecheck';
+import { recheckChecklistHref, type RecheckRef } from '@/lib/studyRecheck';
 import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
 import { modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
@@ -40,11 +40,12 @@ const interactionOptions = [
 const selectClass =
   'h-10 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-9 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
 
-interface Props { busy: boolean; profileId?: string | null; onStart: (config: InterviewStartConfig) => void }
+interface Props { busy: boolean; profileId?: string | null; target?: RecheckRef; onStart: (config: InterviewStartConfig) => void }
 
-export function EvidenceSetup({ busy, profileId, onStart }: Props) {
+export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const [query] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search));
-  const taskId = Number(query.get('task')), checklistItemId = Number(query.get('item'));
+  const taskId = target?.taskId ?? Number(query.get('task'));
+  const checklistItemId = target?.checklistItemId ?? Number(query.get('item'));
   const recheck = taskId > 0 && checklistItemId > 0;
   const [config, setConfig] = useState<InterviewStartConfig>(() => recheck ? {
     ...defaultConfig, max_questions: 3, max_questions_per_objective: 3, duration_seconds: 300,

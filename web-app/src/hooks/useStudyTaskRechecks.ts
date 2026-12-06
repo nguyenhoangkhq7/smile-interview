@@ -1,41 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import axios from 'axios';
 import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
-import { recheckSessionHref } from '@/lib/studyRecheck';
-import { applicationProfiles } from '@/services/applicationProfiles';
-import { interviewError } from '@/services/evidenceInterview';
 import { studyPlans } from '@/services/studyPlans';
 
-type RecheckError = { itemId: number; message: string; activeSession?: string };
-
-function useLegacyRecheckStart(profileId: string, taskId: number, setError: (error?: RecheckError) => void) {
-  const router = useRouter();
-  const [starting, setStarting] = useState<number>();
-  const startingRef = useRef(false);
-
-  async function start(itemId: number) {
-    if (startingRef.current) return;
-    startingRef.current = true;
-    setStarting(itemId);
-    setError(undefined);
-    try {
-      const attempt = await applicationProfiles.newAttempt(profileId);
-      router.push(recheckSessionHref(attempt.id, { taskId, checklistItemId: itemId }));
-    } catch (cause) {
-      if (axios.isAxiosError(cause) && cause.response?.status === 409) {
-        const profile = await applicationProfiles.get(profileId).catch(() => null);
-        setError({ itemId, message: 'Hồ sơ đang có một lượt phỏng vấn chưa kết thúc.',
-          activeSession: profile?.attempts.find(attempt => attempt.status === 'In progress')?.id });
-      } else setError({ itemId, message: interviewError(cause) });
-    } finally {
-      startingRef.current = false;
-      setStarting(undefined);
-    }
-  }
-
-  return { start, starting };
-}
+type RecheckError = { itemId: number; message: string };
 
 export function useStudyTaskRechecks(profileId: string, taskId: number, confirmResult: (itemId: number, sessionId: string) => Promise<boolean>) {
   const [returnTarget] = useState(() => typeof window === 'undefined' ? null : {
@@ -43,7 +10,6 @@ export function useStudyTaskRechecks(profileId: string, taskId: number, confirmR
     sessionId: new URLSearchParams(window.location.search).get('recheck'),
   });
   const [error, setError] = useState<RecheckError>();
-  const legacy = useLegacyRecheckStart(profileId, taskId, setError);
   const load = useCallback((signal: AbortSignal) => studyPlans.rechecks(profileId, taskId, signal), [profileId, taskId]);
   const request = usePracticeRequest(load);
   const status = request.state.status;
@@ -68,5 +34,5 @@ export function useStudyTaskRechecks(profileId: string, taskId: number, confirmR
     request.retry();
   }
 
-  return { ...legacy, confirm, error, returnTarget, request };
+  return { confirm, error, returnTarget, request };
 }

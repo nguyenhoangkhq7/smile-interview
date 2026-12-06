@@ -3,9 +3,16 @@ import { hasVerifiedStudyCriteria, type StudyChecklistItem, type StudyTask } fro
 
 export type RecheckRef = { taskId: number; checklistItemId: number };
 
+function recheckParams({ taskId, checklistItemId }: RecheckRef) {
+  return new URLSearchParams({ task: String(taskId), item: String(checklistItemId) });
+}
+
+export function recheckSetupHref(profileId: string, target: RecheckRef) {
+  return `/interview/recheck/${encodeURIComponent(profileId)}?${recheckParams(target)}`;
+}
+
 export function recheckSessionHref(sessionId: string, target: RecheckRef) {
-  const params = new URLSearchParams({ task: String(target.taskId), item: String(target.checklistItemId) });
-  return `/interview/session/${encodeURIComponent(sessionId)}?${params}`;
+  return `/interview/session/${encodeURIComponent(sessionId)}?${recheckParams(target)}`;
 }
 
 export function canRecheck(item: StudyChecklistItem) {

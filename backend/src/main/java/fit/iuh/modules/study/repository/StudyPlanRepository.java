@@ -30,11 +30,22 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StudyPlanRepository {
     private static final String RESOURCE_FIELDS = "id, task_id, title, url, file_name, created_at";
+    private static final String INTERVIEW_TASK = """
+            (related.source_profile_skill_id IS NOT NULL OR related.source_profile_objective_id IS NOT NULL
+             OR related.source_session_id IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM study_task_checklist_items item WHERE item.task_id = related.id
+                     AND (item.source_profile_criterion_id IS NOT NULL OR item.recheck_state IS NOT NULL)
+             ))
+            """;
     private static final String TASK_SELECT = """
             SELECT t.id, t.plan_id,
                    COALESCE(t.skill_code, ps.skill_code) AS skill_id,
                    t.title, t.notes, t.status, t.sort_order,
-                   t.completed_at, t.created_at, t.updated_at, t.parent_task_id,
+                   t.completed_at, t.created_at, t.updated_at,
+                   CASE WHEN t.parent_task_id IS NOT NULL AND NOT EXISTS (
+                       SELECT 1 FROM study_tasks related
+                       WHERE related.id IN (t.id, t.parent_task_id) AND %s
+                   ) THEN t.parent_task_id END AS parent_task_id,
                    ps.skill_code AS gap_source_skill_id,
                    t.source_session_id::text AS gap_source_session_id,
                    s.attempt_number AS gap_source_attempt_number,
@@ -43,7 +54,7 @@ public class StudyPlanRepository {
             LEFT JOIN profile_skills ps ON ps.id = t.source_profile_skill_id
             LEFT JOIN profile_objectives po ON po.id = t.source_profile_objective_id
             LEFT JOIN interview_sessions s ON s.id = t.source_session_id
-            """;
+            """.formatted(INTERVIEW_TASK);
     private static final String CHECKLIST_SELECT = """
             SELECT c.id, c.task_id, c.content, (c.completed_at IS NOT NULL) AS is_completed, c.sort_order,
                    c.completed_at, c.created_at, c.updated_at, c.recheck_state,
@@ -174,6 +185,24 @@ public class StudyPlanRepository {
     public boolean hasTask(long planId, long taskId) {
         return jdbc.sql("SELECT EXISTS(SELECT 1 FROM study_tasks WHERE plan_id = :plan AND id = :task)")
                 .param("plan", planId).param("task", taskId).query(Boolean.class).single();
+    }
+
+    public boolean isInterviewTask(long taskId) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM study_tasks related WHERE related.id = :task AND %s)
+                """.formatted(INTERVIEW_TASK)).param("task", taskId).query(Boolean.class).single();
+    }
+
+    public boolean wouldCreateTaskCycle(long taskId, long parentTaskId) {
+        return jdbc.sql("""
+                WITH RECURSIVE ancestors(id) AS (
+                    SELECT CAST(:parent AS bigint)
+                    UNION
+                    SELECT t.parent_task_id FROM study_tasks t JOIN ancestors a ON a.id = t.id
+                    WHERE t.parent_task_id IS NOT NULL
+                )
+                SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = :task)
+                """).param("parent", parentTaskId).param("task", taskId).query(Boolean.class).single();
     }
 
     public StudyTask createTask(long planId, TaskInput input, Long parentTaskId,

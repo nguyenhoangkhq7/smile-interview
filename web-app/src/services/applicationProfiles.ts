@@ -1,6 +1,6 @@
 import axiosClient from '@/lib/axiosClient';
 import type { SkillGapResult, SkillGapReport } from './cvJdMatching';
-import type { Assessment } from './evidenceInterview';
+import type { Assessment, InterviewStartConfig } from './evidenceInterview';
 
 export type CompetencyStatus = Assessment | 'NEEDS_VERIFICATION' | 'PARTIALLY_ASSESSED';
 export interface CompetencySource { sessionId: string; attemptNumber: number; assessedAt: string | null }
@@ -76,6 +76,7 @@ export type AttemptStatus = 'Not started' | 'In progress' | 'Completed' | 'Stopp
 export interface InterviewAttempt {
   id: string; number: number; status: AttemptStatus; startedAt: string;
   endedAt: string | null; answeredCount: number; terminationReason: string | null;
+  recheck?: InterviewStartConfig['recheck'] | null;
 }
 export interface ApplicationProfile {
   id: string; title: string; company: string | null; roleTitle: string;

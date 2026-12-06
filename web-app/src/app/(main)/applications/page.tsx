@@ -10,13 +10,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApplicationProfile, applicationProfiles } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
-import { activeAttempt, finishedAttempt, searchText } from '@/components/features/applications/applicationUi';
+import { activeAttempt, searchText } from '@/components/features/applications/applicationUi';
 import { ApplicationFolderCard } from '@/components/features/applications/ApplicationFolderCard';
 
-type Filter = 'all' | 'active' | 'ready' | 'results';
+type Filter = 'all' | 'active';
 const filters: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'Tất cả' }, { value: 'active', label: 'Đang phỏng vấn' },
-  { value: 'ready', label: 'Chưa bắt đầu' }, { value: 'results', label: 'Đã có kết quả' },
+  { value: 'all', label: 'Tất cả' },
+  { value: 'active', label: 'Đang phỏng vấn' },
 ];
 
 function Profiles() {
@@ -33,10 +33,7 @@ function Profiles() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   const filtered = profiles.filter(profile => {
-    const active = activeAttempt(profile.attempts);
-    const matches = filter === 'all' || (filter === 'active' && active?.status === 'In progress')
-      || (filter === 'ready' && active?.status === 'Not started')
-      || (filter === 'results' && profile.attempts.some(a => finishedAttempt(a) && a.answeredCount > 0));
+    const matches = filter === 'all' || activeAttempt(profile.attempts)?.status === 'In progress';
     return matches && searchText([profile.title, profile.company, profile.roleTitle].filter(Boolean).join(' ')).includes(searchText(query.trim()));
   });
 

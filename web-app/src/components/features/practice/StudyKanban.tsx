@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { BookOpen, Check, ChevronDown, Circle, CircleCheck, Clock3, ListChecks, Plus, X } from 'lucide-react';
 import { formatProfileDate, skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { isSelfStudyTask, isStudyCriterion, recheckStateLabels, studyTaskTones, type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTrack } from './studyPlan';
 import styles from './practice.module.css';
 import { useStudyTaskDrag } from './useStudyTaskDrag';
-import { StudyRecheckSelection, type StudyQueue } from './StudyRecheckQueue';
+import { StudyRecheckColumnActions, StudyRecheckSelection, type StudyQueue } from './StudyRecheckQueue';
 
 type BoardStage = StudyTaskStatus | 'READY';
 const stageIcons = { TODO: Circle, IN_PROGRESS: Circle, READY: Clock3, DONE: CircleCheck };
@@ -56,7 +56,7 @@ interface StudyTaskCardProps {
   selectedTaskId: number | null;
   draggingId: number | null;
   draggable: boolean;
-  recheck?: { queue: StudyQueue; disabled: boolean };
+  recheck?: { queue: StudyQueue; disabled: boolean; selecting: boolean };
   completedTaskId: number | null;
   attentionTaskIds?: ReadonlySet<number>;
   nestTargetId: number | null;
@@ -77,7 +77,9 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
   const completed = activities.filter(item => item.isCompleted).length;
   const criterion = task.checklist.find(isStudyCriterion);
   const state = task.checklist.find(item => item.recheckState)?.recheckState;
-  const stateLabel = state && state !== 'STUDYING' ? recheckStateLabels[state] : null;
+  const activeTarget = recheck?.queue.active?.target;
+  const activelyRechecking = activeTarget?.taskId === task.id;
+  const stateLabel = activelyRechecking ? 'Đang kiểm chứng' : state && state !== 'STUDYING' ? recheckStateLabels[state] : null;
   const verifiedAt = state === 'VERIFIED' ? criterion?.completedAt : null;
   const selfStudy = isSelfStudyTask(task);
   const checklistLabel = `${completed}/${activities.length} mục checklist hoàn thành`;
@@ -87,14 +89,14 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
       data-selected={selectedTaskId === task.id || undefined}
       data-attention={attentionTaskIds?.has(task.id) ? 'true' : undefined}
       onDragOver={(event) => {
-        if (!draggable || draggingId == null) return;
+        if (!selfStudy || !draggable || draggingId == null) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = 'move';
         if (draggingId !== task.id) onDropOnTask(event, task, 'preview');
       }}
-      onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onDropOnTask(event, task, 'leave'); }}
-      onDrop={draggable ? event => onDropOnTask(event, task) : undefined}
+      onDragLeave={selfStudy ? (event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onDropOnTask(event, task, 'leave'); } : undefined}
+      onDrop={selfStudy && draggable ? event => onDropOnTask(event, task) : undefined}
       className={cn(styles.kanbanTaskCard, 'group/card relative rounded-lg border', nestTargetId === task.id && styles.kanbanNestingTarget, nestingTaskId === task.id && styles.kanbanNestedArrival)}>
       {task.status === 'DONE' ? (
         <CircleCheck size={16} className="pointer-events-none absolute top-3 right-3 text-(--practice-green)" aria-hidden="true" />
@@ -154,14 +156,14 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
             {task.skillId && <span className="wrap-anywhere text-text-muted">{skillLabel(task.skillId)}</span>}
             {verifiedAt && <span className="text-emerald-soft-text">Đạt ngày {formatProfileDate(verifiedAt)}</span>}
             {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded border border-emerald-soft-border bg-emerald-soft px-1.5 py-0.5 text-[11px] font-medium text-emerald-soft-text">Đã cải thiện</span>}
-            {stateLabel && <span className={cn(styles.recheckBadge, 'rounded px-1.5 py-0.5 text-xs font-medium')} data-recheck-state={state}>
+            {stateLabel && <span className={cn(styles.recheckBadge, 'rounded px-1.5 py-0.5 text-xs font-medium')} data-recheck-state={activelyRechecking ? undefined : state}>
               {stateLabel}
             </span>}
           </span>
         )}
         {nestTargetId === task.id && <span aria-hidden="true" className={cn(styles.kanbanNestPlaceholder, 'mt-2 grid min-h-9 place-items-center rounded-md border border-dashed px-2 text-center text-xs font-medium text-emerald-soft-text')}>Thả để lồng thành đầu việc con</span>}
       </button>
-      {recheck && recheck.queue.eligible.filter(item => item.taskId === task.id).map(item => (
+      {recheck?.selecting && recheck.queue.eligible.filter(item => item.taskId === task.id && item.checklistItemId !== activeTarget?.checklistItemId).map(item => (
         <div key={item.checklistItemId} className="border-t px-3 py-2">
           <StudyRecheckSelection queue={recheck.queue} item={item} disabled={recheck.disabled} />
         </div>
@@ -231,12 +233,14 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
   const suppressSelectTimer = useRef<number | null>(null);
   const [addingStatus, setAddingStatus] = useState<StudyTaskStatus | null>(null);
   const [newTitle, setNewTitle] = useState('');
+  const [selectingRecheck, setSelectingRecheck] = useState(false);
+  const recheckListId = useId();
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const childrenById = new Map<number, StudyTask[]>();
   const nestedIds = new Set<number>();
   for (const task of tasks) {
     const parent = task.parentTaskId == null ? undefined : taskById.get(task.parentTaskId);
-    if (!parent || (track === 'interview' && stageForTask(parent, track) !== stageForTask(task, track))) continue;
+    if (track !== 'self-study' || !parent) continue;
     const children = childrenById.get(parent.id) ?? [];
     children.push(task);
     childrenById.set(parent.id, children);
@@ -258,6 +262,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
   }, []);
 
   function nestOnDrop(event: DragEvent<HTMLElement>, target: StudyTask, action?: 'preview' | 'leave') {
+    if (track !== 'self-study' || disabled) return;
     if (action === 'preview') {
       if (draggingId != null && draggingId !== target.id) setNestTargetId(target.id);
       return;
@@ -317,7 +322,9 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
         const columnTasks = tasks.filter(task => stageForTask(task, track) === stage && !nestedIds.has(task.id));
         const countNested = (task: StudyTask): number => 1 + (childrenById.get(task.id) ?? []).reduce((count, child) => count + countNested(child), 0);
         const visibleCardCount = columnTasks.reduce((count, task) => count + countNested(task), 0);
+        const recheck = stage === 'READY' ? { queue, disabled, selecting: selectingRecheck } : undefined;
         const canDrop = movable && !disabled;
+        const canDetach = canDrop && draggingId != null && nestedIds.has(draggingId);
         const isTarget = Boolean(status && canDrop && dropStatus === status);
         const isSaving = Boolean(status && savingStatus === status);
         return (
@@ -357,10 +364,10 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
             }}
             className={cn(styles.kanbanColumn, 'flex min-w-0 flex-col gap-2.5 rounded-xl border p-3')}>
             <div className="flex shrink-0 items-center justify-between gap-2 border-b px-1 pb-2"
-              title={canDrop && draggingId != null ? 'Thả vào tiêu đề cột để tách đầu việc khỏi thẻ cha' : undefined}
-              onDragOver={(event) => { if (canDrop && draggingId != null) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
+              title={canDetach ? 'Thả vào tiêu đề cột để tách đầu việc khỏi thẻ cha' : undefined}
+              onDragOver={(event) => { if (canDetach) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
               onDrop={(event) => {
-                if (!status || !canDrop) return;
+                if (!status || !canDetach) return;
                 const draggedTask = draggingId == null ? undefined : taskById.get(draggingId);
                 if (!draggedTask) return;
                 event.preventDefault();
@@ -376,8 +383,16 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
               </h2>
               <span className="text-xs font-medium tabular-nums text-(--practice-muted)">{visibleCardCount} thẻ</span>
             </div>
+            {recheck && (columnTasks.length > 0 || queue.active || queue.waiting.length > 0 || selectingRecheck) && (
+              <StudyRecheckColumnActions queue={queue} disabled={disabled} selecting={selectingRecheck} listId={recheckListId}
+                hiddenSelectedCount={queue.waiting.filter(({ taskId }) => !taskById.has(taskId)).length}
+                onToggleSelection={() => {
+                  if (selectingRecheck && queue.waiting.length) queue.clearWaiting();
+                  setSelectingRecheck(!selectingRecheck);
+                }} />
+            )}
             {columnTasks.length ? (
-              <ul tabIndex={0} aria-label={`Đầu việc: ${label}`}
+              <ul id={recheck ? recheckListId : undefined} tabIndex={0} aria-label={`Đầu việc: ${label}`}
                 className={cn(styles.kanbanList, 'space-y-2 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2')}>
                 {columnTasks.map((task) => (
                   <li key={task.id}
@@ -392,7 +407,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
                     }}>
                     <StudyTaskCard task={task} children={childrenById.get(task.id) ?? []} childrenById={childrenById}
                       selectedTaskId={selectedTaskId} draggingId={draggingId} draggable={canDrop} completedTaskId={completedTaskId}
-                      recheck={stage === 'READY' ? { queue, disabled } : undefined}
+                      recheck={recheck}
                       attentionTaskIds={attentionTaskIds} nestTargetId={nestTargetId} nestingTaskId={nestingTaskId}
                       onSelect={(selectedTask) => {
                         if (suppressSelectRef.current || draggingId !== null) return;
@@ -417,7 +432,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
                   data-insert-before={isTarget && insertion?.status === status && insertion.beforeId === null || undefined} />
               </ul>
             ) : (
-              <p className="rounded-lg border border-dashed border-border-dropzone px-3 py-5 text-center text-xs text-text-muted">
+              <p id={recheck ? recheckListId : undefined} className="rounded-lg border border-dashed border-border-dropzone px-3 py-5 text-center text-xs text-text-muted">
                 {isSaving ? 'Đang chuyển…' : isTarget ? 'Thả vào đây' : hasActiveFilters ? 'Không có đầu việc phù hợp'
                   : stage === 'READY' ? 'Đánh dấu sẵn sàng trong thẻ sau khi ôn xong.'
                     : track === 'interview' && stage === 'DONE' ? 'Thẻ đạt sẽ xuất hiện ở đây.' : 'Chưa có đầu việc'}

@@ -240,10 +240,16 @@ class StudyPlanHttpTest {
         assertThat(body(send("PUT", "", owner, plan), 200).at("/plan/sourceSessionId").asText()).isEqualTo(sessionId.toString());
         body(send("PUT", "", owner, Map.of("title", "SQL plan", "targetCompletionPercent", 80,
                 "sourceSessionId", UUID.randomUUID().toString())), 400);
+
+        var laterSessionId = applicationService.newAttempt(profileId, owner).id();
+        saveInterview(laterSessionId, true);
+        var suggestion = body(send("GET", path, owner, null), 200).at("/objectiveSuggestions/0");
+        assertThat(suggestion.at("/source/sessionId").asText()).isEqualTo(laterSessionId.toString());
+        assertThat(suggestion.at("/criteria/0/source/sessionId").asText()).isEqualTo(laterSessionId.toString());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ready", "checklist item remaining", "child task remaining"})
+    @ValueSource(strings = {"ready", "checklist item remaining", "legacy child task remaining"})
     void confirmsCriterionAndClosesOnlyReadyStudyTask(String scenario) throws Exception {
         saveInterview(true);
         var gaps = body(send("GET", "/knowledge-gaps", owner, null), 200);
@@ -269,9 +275,15 @@ class StudyPlanHttpTest {
         var taskPath = "/tasks/" + task.path("id").asLong();
         if ("checklist item remaining".equals(scenario)) {
             body(send("POST", taskPath + "/checklist", owner, Map.of("content", "Ôn lại ví dụ", "sortOrder", 1)), 201);
-        } else if ("child task remaining".equals(scenario)) {
+        } else if ("legacy child task remaining".equals(scenario)) {
             body(send("POST", "/tasks", owner, Map.of("title", "Đầu việc con", "status", "TODO",
-                    "parentTaskId", task.path("id").asLong(), "sortOrder", 1)), 201);
+                    "parentTaskId", task.path("id").asLong(), "sortOrder", 1)), 422);
+            var child = body(send("POST", "/tasks", owner, Map.of("title", "Tự ôn", "status", "TODO", "sortOrder", 1)), 201);
+            long childId = child.path("id").asLong();
+            body(send("PUT", "/tasks/" + childId + "/parent", owner, Map.of("parentTaskId", task.path("id").asLong())), 422);
+            body(send("PUT", taskPath + "/parent", owner, Map.of("parentTaskId", childId)), 422);
+            jdbc.sql("UPDATE study_tasks SET parent_task_id = ? WHERE id = ?").param(task.path("id").asLong()).param(childId).update();
+            assertThat(body(send("GET", "", owner, null), 200).at("/tasks/1/task/parentTaskId").isNull()).isTrue();
         }
         body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "DONE")), 422);
         body(send("POST", confirmPath, owner, Map.of("sessionId", sessionId.toString())), 409);
@@ -282,6 +294,7 @@ class StudyPlanHttpTest {
         assertThat(send("GET", path + "/recheck", stranger, null).statusCode()).isEqualTo(403);
         body(send("PUT", "", owner, Map.of("title", "Plan", "targetCompletionPercent", 80, "sourceSessionId", sessionId.toString())), 200);
         var later = applicationService.newAttempt(profileId, owner);
+        assertThat(later.recheck()).isNull();
         var recheck = sessions.findById(later.id()).orElseThrow();
         recheck.setStateVersion(2L);
         recheck.setStatus(SessionStatus.COMPLETED);
@@ -297,6 +310,10 @@ class StudyPlanHttpTest {
                         "assessment", "DEMONSTRATED_AT_TARGET"))))))).toString();
         sessions.storePayloads(recheck.getId(), snapshot.toString(), passingReport);
         sessions.save(recheck);
+        var practice = body(sendApi("GET", "/api/v1/practice/plans/" + profileId, owner, null), 200);
+        assertThat(practice.at("/attempts/0/id").asText()).isEqualTo(later.id().toString());
+        assertThat(practice.at("/attempts/0/recheck/taskId").asLong()).isEqualTo(task.path("id").asLong());
+        assertThat(practice.at("/attempts/0/recheck/checklistItemId").asLong()).isEqualTo(item.path("id").asLong());
         String resultsPath = "/tasks/" + task.path("id").asLong() + "/rechecks";
         var comparison = body(send("GET", resultsPath, owner, null), 200);
         assertThat(comparison.at("/0/before/turns/0/answer").asText()).isEqualTo("I do not know");
@@ -314,7 +331,7 @@ class StudyPlanHttpTest {
         assertThat(confirmed.path("content").asText()).isEqualTo("Nội dung đã sửa");
         assertThat(confirmed.path("isCompleted").asBoolean()).isTrue();
         var confirmedPlan = body(send("GET", "", owner, null), 200);
-        boolean ready = "ready".equals(scenario);
+        boolean ready = !"checklist item remaining".equals(scenario);
         assertThat(confirmedPlan.at("/tasks/0/task/status").asText()).isEqualTo(ready ? "DONE" : "TODO");
         assertThat(confirmedPlan.at("/tasks/0/task/completedAt").isTextual()).isEqualTo(ready);
         assertThat(confirmedPlan.at("/progress/done").asInt()).isEqualTo(ready ? 1 : 0);
@@ -493,6 +510,8 @@ class StudyPlanHttpTest {
         input.put("parentTaskId", parentId);
         var child = body(send("POST", "/tasks", owner, input), 201);
         assertThat(child.path("parentTaskId").asLong()).isEqualTo(parentId);
+        body(send("PUT", "/tasks/" + parentId + "/parent", owner, Map.of("parentTaskId", child.path("id").asLong())), 400);
+        body(send("PUT", "/tasks/" + parentId, owner, task("sql", "DONE")), 400);
         String childPath = "/tasks/" + child.path("id").asLong();
         assertThat(body(send("PUT", childPath, owner, task("sql", "DONE")), 200)
                 .path("parentTaskId").asLong()).isEqualTo(parentId);

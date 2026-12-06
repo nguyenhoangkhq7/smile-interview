@@ -84,25 +84,6 @@ public class StudySuggestionProjection {
         return suggestions;
     }
 
-    public List<ObjectiveSuggestion> withReference(List<ObjectiveSuggestion> live, List<ObjectiveSuggestion> baseline) {
-        var references = new HashMap<String, ObjectiveSuggestion>();
-        baseline.forEach(objective -> references.put(objective.objectiveId(), objective));
-        return live.stream().map(objective -> {
-            var reference = references.get(objective.objectiveId());
-            return reference == null ? objective : useReference(objective, reference);
-        }).toList();
-    }
-
-    private static ObjectiveSuggestion useReference(ObjectiveSuggestion objective, ObjectiveSuggestion reference) {
-        var sources = new HashMap<String, CompetencyProjection.Source>();
-        reference.criteria().forEach(criterion -> {
-            if (criterion.source() != null) sources.put(criterion.criterionId(), criterion.source());
-        });
-        var criteria = objective.criteria().stream().map(item -> new CriterionSuggestion(item.criterionId(), item.description(),
-                item.assessment(), item.kind(), item.goal(), sources.getOrDefault(item.criterionId(), item.source()), item.lastAssessment())).toList();
-        return new ObjectiveSuggestion(objective.skillId(), objective.objectiveId(), objective.claim(), reference.source(), criteria);
-    }
-
     private static boolean contains(JsonNode array, String value) {
         for (var item : array) if (value.equals(item.asText())) return true;
         return false;

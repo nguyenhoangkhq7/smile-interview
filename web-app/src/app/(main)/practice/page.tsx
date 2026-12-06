@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { PracticeProfilesContent } from '@/components/features/practice/PracticeProfileContent';
-import { PracticePlanCreateDialog } from '@/components/features/practice/PracticePlanCreateDialog';
 import { ListPageHeader, ListPageLayout } from '@/components/ui/list-page';
 import styles from '@/components/features/practice/practice.module.css';
 
@@ -16,8 +15,7 @@ export default function PracticePage() {
         <ListPageLayout>
           <ListPageHeader
             title="Kế hoạch ôn tập"
-            description="Tạo kế hoạch ôn các kỹ năng trong mô tả công việc (JD)."
-            actions={<PracticePlanCreateDialog />}
+            description="Theo dõi tiến độ và tiếp tục ôn tập theo từng kế hoạch."
           />
           <PracticeProfilesContent />
         </ListPageLayout>
