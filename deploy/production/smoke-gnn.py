@@ -20,6 +20,6 @@ if not report.is_valid:
     raise RuntimeError("Smoke fixture produced an invalid graph")
 data, _, _ = paper_aligned_graph_builder.export_to_pyg(graph)
 result = gnn_inference_service.predict_graph(data)
-if result.model_version != "semantic-importance-dependency-gnn-v4" or not math.isfinite(result.matching_score):
-    raise RuntimeError("GNN v4 inference failed")
-print("GNN v4 inference passed")
+if result.model_version != "dependency-metric-gnn-v5" or not math.isfinite(result.matching_score):
+    raise RuntimeError(f"GNN v5 inference failed: model={result.model_version}, score={result.matching_score}")
+print("GNN v5 inference passed")

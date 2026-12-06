@@ -11,8 +11,8 @@ BACKEND_IMAGE=$(jq -er .backend manifest.json)
 AI_IMAGE=$(jq -er .ai manifest.json)
 CODE_RUNNER_IMAGE=$(jq -er .code_runner manifest.json)
 CODE_RUNNER_CONTROLLER_IMAGE=$(jq -er .code_runner_controller manifest.json)
-checksum=$(awk '{print $1}' deploy/gnn-v4.sha256)
-filename=$(awk '{print $2}' deploy/gnn-v4.sha256)
+checkpoint_file="$PWD/deploy/gnn-v5.sha256"
+read -r checksum filename < "$checkpoint_file"
 [[ $checksum == "$(jq -er .checkpoint manifest.json)" ]]
 [[ $API_HOST =~ ^[a-z0-9.-]+$ && $APP_CORS_ALLOWED_ORIGINS =~ ^https://[A-Za-z0-9.-]+$ ]]
 GNN_CHECKPOINT_DIR="/var/lib/smile/models/$checksum"
@@ -35,7 +35,7 @@ prepare)
         chmod 644 "$GNN_CHECKPOINT_DIR/download"
         mv "$GNN_CHECKPOINT_DIR/download" "$GNN_CHECKPOINT_DIR/$filename"
     fi
-    (cd "$GNN_CHECKPOINT_DIR"; sha256sum -c "$OLDPWD/deploy/gnn-v4.sha256")
+    (cd "$GNN_CHECKPOINT_DIR"; sha256sum -c "$checkpoint_file")
     chmod 755 "$GNN_CHECKPOINT_DIR"
     sed -i "s/api-staging\.example\.com/$API_HOST/g" deploy/nginx/staging.conf
     chmod 644 deploy/nginx/staging.conf
@@ -44,6 +44,7 @@ prepare)
     "${compose[@]}" config --quiet
     "${compose[@]}" pull
     "${compose[@]}" run --rm --no-deps -T --entrypoint python ai-service -m app.provider_routing
+    "${compose[@]}" run --rm --no-deps -T --entrypoint python ai-service - < deploy/production/smoke-gnn.py
     docker pull "$CODE_RUNNER_IMAGE"
     "${compose[@]}" run --rm --no-deps -T --entrypoint python code-runner -c \
         'from server import ExecuteRequest, _execute; result = _execute(ExecuteRequest(language="python", code="print(7)")); assert result.stdout.strip() == "7", result.compile_error'
