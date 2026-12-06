@@ -108,6 +108,9 @@ app:
     async: ${APP_MAIL_ASYNC:true}
     from-email: ${APP_MAIL_FROM:no-reply@smile-interview.local}
     from-name: ${APP_MAIL_FROM_NAME:Smile Interview}
+    resend:
+      api-key: ${APP_MAIL_RESEND_API_KEY:}
+      api-url: ${APP_MAIL_RESEND_API_URL:https://api.resend.com/emails}
     brevo:
       api-key: ${APP_MAIL_BREVO_API_KEY:}
       api-url: ${APP_MAIL_BREVO_API_URL:https://api.brevo.com/v3/smtp/email}
