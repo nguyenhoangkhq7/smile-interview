@@ -23,9 +23,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Default {@link EmailService} supporting three providers configured via {@code app.mail.provider}:
+ * Default {@link EmailService} supporting four providers configured via {@code app.mail.provider}:
  * <ul>
  *   <li>{@code console} — logs OTPs to application logs for local development</li>
+ *   <li>{@code resend}  — sends via Resend HTTPS API (port 443, AWS EC2 friendly)</li>
  *   <li>{@code brevo}   — sends via Brevo Transactional Email HTTPS API (port 443, AWS EC2 friendly)</li>
  *   <li>{@code smtp}    — fallback using Spring {@link JavaMailSender}</li>
  * </ul>
@@ -52,6 +53,12 @@ public class DefaultEmailService implements EmailService {
     @Value("${app.mail.from-name:Smile Interview}")
     private String fromName;
 
+    @Value("${app.mail.resend.api-key:}")
+    private String resendApiKey;
+
+    @Value("${app.mail.resend.api-url:https://api.resend.com/emails}")
+    private String resendApiUrl;
+
     @Value("${app.mail.brevo.api-key:}")
     private String brevoApiKey;
 
@@ -73,9 +80,66 @@ public class DefaultEmailService implements EmailService {
                     "[MAIL][CONSOLE] Password reset OTP for {} is {} (expires in {} minutes)",
                     toEmail, otpCode, expiresInMinutes
             );
+            case "resend" -> sendViaResend(toEmail, SUBJECT_PASSWORD_RESET, htmlContent, textContent);
             case "brevo" -> sendViaBrevo(toEmail, safeName, SUBJECT_PASSWORD_RESET, htmlContent, textContent);
             case "smtp" -> sendViaSmtp(toEmail, SUBJECT_PASSWORD_RESET, htmlContent, textContent);
             default -> throw new IllegalStateException("Unsupported app.mail.provider: " + provider);
+        }
+    }
+
+    private void sendViaResend(
+            String toEmail,
+            String subject,
+            String htmlContent,
+            String textContent) {
+
+        if (resendApiKey == null || resendApiKey.isBlank()) {
+            throw new IllegalStateException("APP_MAIL_RESEND_API_KEY is required when APP_MAIL_PROVIDER=resend");
+        }
+        if (fromEmail == null || fromEmail.isBlank()) {
+            throw new IllegalStateException("APP_MAIL_FROM is required when APP_MAIL_PROVIDER=resend");
+        }
+
+        String trimmedFrom = fromEmail.trim();
+        String displayName = (fromName == null || fromName.isBlank()) ? "Smile Interview" : fromName.trim();
+        String formattedFrom = (trimmedFrom.contains("<") && trimmedFrom.contains(">"))
+                ? trimmedFrom
+                : displayName + " <" + trimmedFrom + ">";
+
+        try {
+            Map<String, Object> payload = Map.of(
+                    "from", formattedFrom,
+                    "to", List.of(toEmail),
+                    "subject", subject,
+                    "html", htmlContent,
+                    "text", textContent
+            );
+
+            String body = objectMapper.writeValueAsString(payload);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(resendApiUrl.trim()))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("accept", "application/json")
+                    .header("content-type", "application/json")
+                    .header("user-agent", "smile-interview-backend/1.0")
+                    .header("authorization", "Bearer " + resendApiKey.trim())
+                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.error("[MAIL][RESEND] Failed to send email to {} | status={} body={}",
+                        toEmail, response.statusCode(), response.body());
+                throw new IllegalStateException("Resend API returned HTTP " + response.statusCode());
+            }
+            log.info("[MAIL][RESEND] Password reset OTP sent to {}", toEmail);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while sending email via Resend", ex);
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to send email via Resend", ex);
         }
     }
 
