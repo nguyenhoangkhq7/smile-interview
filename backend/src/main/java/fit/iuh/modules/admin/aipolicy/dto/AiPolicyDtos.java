@@ -45,7 +45,22 @@ public final class AiPolicyDtos {
     public record Credentials(String openRouterKey, String simliKey, boolean resetOpenRouterKey, boolean resetSimliKey) {
         @Override public String toString() { return "Credentials[redacted]"; }
     }
-    public record Save(@NotNull @Min(0) Long revision, @NotNull @Valid Settings settings, Credentials credentials) {}
+    public record Save(
+            @NotNull @Min(0) Long revision,
+            @NotNull @Valid Settings settings,
+            Credentials credentials,
+            @Size(max = 256) String passkey
+    ) {
+        public Save(Long revision, Settings settings, Credentials credentials) {
+            this(revision, settings, credentials, null);
+        }
+
+        @Override
+        public String toString() {
+            return "Save[revision=" + revision + ", settings=" + settings
+                    + ", credentials=" + credentials + ", passkey=" + (passkey == null ? "null" : "redacted") + "]";
+        }
+    }
     public record Reset(@NotNull @Min(0) Long revision) {}
     public record Parameter(String key, double value) {}
     public record Defaults(Settings settings, boolean openRouterConfigured, boolean simliConfigured,
@@ -69,10 +84,7 @@ public final class AiPolicyDtos {
     public record SealedRuntime(String payload) {}
 
     public record RevealKeyRequest(
-            @NotBlank @Pattern(regexp = "openRouterKey|simliKey") String field,
-            @NotBlank @Size(max = 256) String passkey) {
-        @Override public String toString() { return "RevealKeyRequest[field=" + field + ", passkey=redacted]"; }
-    }
+            @NotBlank @Pattern(regexp = "openRouterKey|simliKey") String field) {}
 
     public record RevealKeyResponse(String field, String source, String value) {
         @Override public String toString() { return "RevealKeyResponse[field=" + field + ", source=" + source + ", value=redacted]"; }

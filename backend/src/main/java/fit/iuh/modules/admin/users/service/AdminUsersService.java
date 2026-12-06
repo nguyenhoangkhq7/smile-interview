@@ -10,6 +10,7 @@ import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.auth.service.PasswordSetupService;
+import fit.iuh.modules.auth.service.RefreshTokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -43,6 +44,7 @@ public class AdminUsersService {
     private final JdbcTemplate jdbc;
     private final PasswordEncoder encoder;
     private final PasswordSetupService passwordSetup;
+    private final RefreshTokenService refreshTokenService;
     private final AdminAuditService audit;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -166,6 +168,7 @@ public class AdminUsersService {
 
     private void revokeCredentials(User target) {
         target.setTokenVersion(target.getTokenVersion() + 1);
+        refreshTokenService.revokeAllForUser(target.getId());
         jdbc.update("""
                 UPDATE users SET password_setup_digest = NULL, password_setup_expires_at = NULL WHERE id = ?
                 """, target.getId());

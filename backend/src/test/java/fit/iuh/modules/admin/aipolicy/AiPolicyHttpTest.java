@@ -51,9 +51,12 @@ class AiPolicyHttpTest {
     @MockitoBean S3Client storage;
     @TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) static Path temp;
 
+    private static final String TEST_PASSKEY = "TestAdminPasskey#2026";
+
     @DynamicPropertySource
     static void runtimeKeyPath(DynamicPropertyRegistry properties) {
         properties.add("AI_RUNTIME_KEY_FILE", () -> temp.resolve("runtime.key").toString());
+        properties.add("app.security.api-key-passkey", () -> TEST_PASSKEY);
     }
 
     @AfterAll
@@ -111,17 +114,42 @@ class AiPolicyHttpTest {
                 .andExpect(jsonPath("$.revision").value(0)).andExpect(jsonPath("$.embeddingDimension").value(768));
 
         String credential = "example-policy-test-key";
-        String body = json.writeValueAsString(new Save(0L, input, new Credentials(credential, null, false, false)));
+        String bodyWithoutPasskey = json.writeValueAsString(new Save(0L, input, new Credentials(credential, null, false, false)));
+        String bodyWithWrongPasskey = json.writeValueAsString(new Save(0L, input, new Credentials(credential, null, false, false), "wrong-passkey"));
+        String body = json.writeValueAsString(new Save(0L, input, new Credentials(credential, null, false, false), TEST_PASSKEY));
         var badEmbeddingModels = new Models("provider/interview", "", "provider/matching", "", "provider/gap",
                 "untrusted/random-model", "", "provider/stt", "provider/tts", "test", "pcm", 24000, "");
         String badBody = json.writeValueAsString(new Save(0L, new Settings(badEmbeddingModels, policy), null));
         mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(badBody))
                 .andExpect(status().isBadRequest());
+        // Updating API keys requires a valid passkey
+        mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(bodyWithoutPasskey))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_PASSKEY"));
+        mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(bodyWithWrongPasskey))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_PASSKEY"));
         mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(body))
                 .andExpect(status().isNoContent());
+        // Admin can reveal saved key anytime without passkey; non-admin is forbidden
+        mvc.perform(post(ADMIN + "/reveal-key").header("Authorization", candidate)
+                        .contentType("application/json").content("{\"field\":\"openRouterKey\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ADMIN + "/reveal-key").header("Authorization", admin)
+                        .contentType("application/json").content("{\"field\":\"openRouterKey\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("ADMIN"))
+                .andExpect(jsonPath("$.value").value(credential));
         mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(body))
                 .andExpect(status().isConflict());
+        // Saving settings without changing credentials does not require a passkey
+        var updatedPolicy = new Policy(0.8, 2, 0.2, 3, true, 14, 1200, 3, false, false, 2);
+        String settingsOnlyBody = json.writeValueAsString(new Save(1L, new Settings(models, updatedPolicy),
+                new Credentials("", "", false, false)));
+        mvc.perform(put(ADMIN).header("Authorization", admin).contentType("application/json").content(settingsOnlyBody))
+                .andExpect(status().isNoContent());
         mvc.perform(get(ADMIN).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(2))
                 .andExpect(jsonPath("$.openRouterOverridden").value(true))
                 .andExpect(jsonPath("$.settings.models.matchingModel").value(models.matchingModel()))
                 .andExpect(content().string(not(containsString(credential))));
@@ -129,8 +157,8 @@ class AiPolicyHttpTest {
                 .isNotBlank().doesNotContain(credential);
         var log = mvc.perform(get("/api/v1/admin/audit-logs").param("action", "UPDATE_POLICY")
                         .header("Authorization", admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andReturn();
-        var logId = json.readTree(log.getResponse().getContentAsString()).path("rows").get(0).path("id").asText();
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2)).andReturn();
+        var logId = json.readTree(log.getResponse().getContentAsString()).path("rows").get(1).path("id").asText();
         mvc.perform(get("/api/v1/admin/audit-logs/" + logId).header("Authorization", admin))
                 .andExpect(status().isOk()).andExpect(content().string(not(containsString(credential))))
                 .andExpect(jsonPath("$.details.openRouterKeyChange").value("REPLACED"));
@@ -144,12 +172,12 @@ class AiPolicyHttpTest {
         assertThat(runtime.path("settings").path("policy").path("dailyQuota").asInt()).isEqualTo(2);
 
         mvc.perform(get("/api/v2/interview/limits").header("Authorization", candidate))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.maxQuestions").value(12))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.maxQuestions").value(14))
                 .andExpect(jsonPath("$.voiceEnabled").value(false));
         mvc.perform(post(ADMIN + "/reset").header("Authorization", admin)
-                .contentType("application/json").content("{\"revision\":1}")).andExpect(status().isNoContent());
+                .contentType("application/json").content("{\"revision\":2}")).andExpect(status().isNoContent());
         mvc.perform(get(ADMIN).header("Authorization", admin)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value(2)).andExpect(jsonPath("$.overridden").value(false))
+                .andExpect(jsonPath("$.revision").value(3)).andExpect(jsonPath("$.overridden").value(false))
                 .andExpect(jsonPath("$.openRouterOverridden").value(true));
     }
 

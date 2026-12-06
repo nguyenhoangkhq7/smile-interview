@@ -1,52 +1,101 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../store/authStore';
-import { expireSession, getTokenExpiresAt } from './authSession';
+import {
+  API_BASE_URL,
+  expireSession,
+  isAccessTokenFresh,
+  refreshAccessToken,
+} from './authSession';
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8081';
+export { API_BASE_URL };
+
+interface RetriableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+const PUBLIC_AUTH_PATHS = [
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/password-setup',
+  '/api/auth/forgot-password',
+];
+
+function isPublicAuthPath(url?: string): boolean {
+  if (!url) return false;
+  return PUBLIC_AUTH_PATHS.some((path) => url.includes(path));
+}
 
 const axiosClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 180000, // 180s (3 minutes) timeout for long-running AI / Skill-Gap / Interview pipelines
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Request interceptor to add the auth token header to requests
+// Request interceptor: attach a fresh access token, refreshing silently via HttpOnly cookie when needed
 axiosClient.interceptors.request.use(
-  (config) => {
-    const token = useAuthStore.getState().token;
-    if (token && config.headers) {
-      const expiresAt = getTokenExpiresAt(token);
-      if (expiresAt === null || expiresAt <= Date.now()) {
-        expireSession(token);
+  async (config) => {
+    if (isPublicAuthPath(config.url)) {
+      return config;
+    }
+
+    const storedToken = useAuthStore.getState().token;
+    if (!storedToken) {
+      return config;
+    }
+
+    let activeToken: string | null = storedToken;
+    if (!isAccessTokenFresh(storedToken)) {
+      activeToken = await refreshAccessToken();
+      if (!activeToken) {
+        expireSession(storedToken, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
         return Promise.reject(new axios.CanceledError('Session expired'));
       }
-      config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    if (config.headers) {
+      config.headers.Authorization = `Bearer ${activeToken}`;
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
+// Response interceptor: on 401, attempt a single refresh-and-retry before expiring the session.
 // A 403 means insufficient permissions and must not log the user out.
 axiosClient.interceptors.response.use(
-  (response) => {
-    return response;
-  },
-  (error) => {
-    if (error.response?.status === 401) {
-      const authorization = error.config?.headers?.Authorization;
-      if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
-        expireSession(
-          authorization.slice(7),
-          'Tài khoản của bạn đã bị khóa hoặc phiên đăng nhập đã hết hiệu lực.'
-        );
+  (response) => response,
+  async (error) => {
+    const originalConfig = error.config as RetriableRequestConfig | undefined;
+    const authorization = originalConfig?.headers?.Authorization;
+    const sentBearer = typeof authorization === 'string' && authorization.startsWith('Bearer ');
+
+    if (
+      error.response?.status === 401 &&
+      originalConfig &&
+      sentBearer &&
+      !originalConfig._retry &&
+      !isPublicAuthPath(originalConfig.url)
+    ) {
+      originalConfig._retry = true;
+      const previousToken = authorization.slice(7);
+      const refreshedToken = await refreshAccessToken();
+
+      if (refreshedToken) {
+        originalConfig.headers.Authorization = `Bearer ${refreshedToken}`;
+        return axiosClient(originalConfig);
       }
+
+      expireSession(
+        previousToken,
+        'Tài khoản của bạn đã bị khóa hoặc phiên đăng nhập đã hết hiệu lực.'
+      );
     }
+
     return Promise.reject(error);
   }
 );

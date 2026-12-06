@@ -1,6 +1,25 @@
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, type User } from '../store/authStore';
 
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8081';
+
+export const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
+const MIN_REQUEST_TTL_MS = 30_000;
 const SESSION_EXPIRED_NOTICE_KEY = 'smile_session_expired_notice';
+
+interface RefreshAuthPayload {
+  accessToken?: string;
+  token?: string;
+  id: string;
+  username: string;
+  email: string;
+  role: string;
+  phoneNumber?: string | null;
+  avatarUrl?: string | null;
+  defaultResumeId?: string | null;
+}
+
+let inFlightRefresh: Promise<string | null> | null = null;
 
 export function consumeSessionExpiredNotice(): string | null {
   if (typeof window === 'undefined') return null;
@@ -25,6 +44,83 @@ export function getTokenExpiresAt(token: string): number | null {
     return Number.isFinite(expiresAt) ? expiresAt : null;
   } catch {
     return null;
+  }
+}
+
+export function isAccessTokenFresh(token: string, minTtlMs = MIN_REQUEST_TTL_MS): boolean {
+  const expiresAt = getTokenExpiresAt(token);
+  return expiresAt !== null && expiresAt - Date.now() > minTtlMs;
+}
+
+/**
+ * Single-flight refresh call using the HttpOnly refresh token cookie.
+ * Concurrent callers share the same in-flight request to avoid rotation races.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (inFlightRefresh) {
+    return inFlightRefresh;
+  }
+
+  inFlightRefresh = (async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        return null;
+      }
+
+      const data = (await response.json()) as RefreshAuthPayload;
+      const nextToken = data.accessToken ?? data.token ?? null;
+      if (!nextToken) {
+        return null;
+      }
+
+      const user: User = {
+        id: data.id,
+        username: data.username,
+        email: data.email,
+        role: data.role,
+        phoneNumber: data.phoneNumber ?? null,
+        avatarUrl: data.avatarUrl ?? null,
+        defaultResumeId: data.defaultResumeId ?? null,
+      };
+      useAuthStore.getState().login(user, nextToken);
+      return nextToken;
+    } catch {
+      return null;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
+export async function ensureValidAccessToken(minTtlMs = MIN_REQUEST_TTL_MS): Promise<string | null> {
+  const currentToken = useAuthStore.getState().token;
+  if (!currentToken) {
+    return null;
+  }
+  if (isAccessTokenFresh(currentToken, minTtlMs)) {
+    return currentToken;
+  }
+  return refreshAccessToken();
+}
+
+export async function performLogout(): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  } catch {
+    // Always clear client auth state even if network is unreachable.
+  } finally {
+    useAuthStore.getState().logout();
   }
 }
 

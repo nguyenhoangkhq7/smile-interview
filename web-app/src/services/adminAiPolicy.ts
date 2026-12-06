@@ -33,6 +33,27 @@ export interface AiCredentials {
   resetSimliKey: boolean;
 }
 
+export function hasCredentialChanges(credentials: AiCredentials): boolean {
+  return Boolean(
+    credentials.openRouterKey.length > 0 ||
+    credentials.simliKey.length > 0 ||
+    credentials.resetOpenRouterKey ||
+    credentials.resetSimliKey
+  );
+}
+
+export function changedCredentialLabel(credentials: AiCredentials): string {
+  const parts: string[] = [];
+  if (credentials.openRouterKey.length > 0 || credentials.resetOpenRouterKey) {
+    parts.push('OpenRouter');
+  }
+  if (credentials.simliKey.length > 0 || credentials.resetSimliKey) {
+    parts.push('Simli');
+  }
+  if (parts.length === 0) return 'API key';
+  return `API key ${parts.join(' & ')}`;
+}
+
 export const unchangedCredentials: AiCredentials = {
   openRouterKey: '', simliKey: '', resetOpenRouterKey: false, resetSimliKey: false,
 };
@@ -94,8 +115,12 @@ export const adminAiPolicy = {
   async measureHealth(signal?: AbortSignal) {
     return (await axiosClient.post<AiServiceCheck[]>(path + '/health', undefined, { ...config, signal })).data;
   },
-  async save(revision: number, settings: AiSettings, credentials: AiCredentials) {
-    await axiosClient.put(path, { revision, settings, credentials }, config);
+  async save(revision: number, settings: AiSettings, credentials: AiCredentials, passkey?: string) {
+    await axiosClient.put(
+      path,
+      { revision, settings, credentials, ...(passkey !== undefined ? { passkey } : {}) },
+      config
+    );
   },
   async reset(revision: number) {
     await axiosClient.post(path + '/reset', { revision }, config);
@@ -103,10 +128,16 @@ export const adminAiPolicy = {
   async passkeyStatus(signal?: AbortSignal) {
     return (await axiosClient.get<PasskeyStatus>(path + '/reveal-key/status', { ...config, signal })).data;
   },
-  async revealKey(field: ApiKeyField, passkey: string) {
-    return (await axiosClient.post<RevealKeyResponse>(path + '/reveal-key', { field, passkey }, config)).data;
+  async revealKey(field: ApiKeyField) {
+    return (await axiosClient.post<RevealKeyResponse>(path + '/reveal-key', { field }, config)).data;
   },
 };
+
+export function isPasskeyError(error: unknown): boolean {
+  if (!axios.isAxiosError<PasskeyErrorPayload>(error)) return false;
+  const code = error.response?.data?.code;
+  return code === 'INVALID_PASSKEY' || code === 'PASSKEY_LOCKED' || code === 'PASSKEY_NOT_CONFIGURED';
+}
 
 export function parsePasskeyError(error: unknown): {
   message: string;

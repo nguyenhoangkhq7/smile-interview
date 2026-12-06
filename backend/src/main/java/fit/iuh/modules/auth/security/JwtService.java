@@ -34,11 +34,13 @@ public class JwtService {
     private static final String PUBLIC_DEVELOPMENT_KEY_SHA256 =
             "0e170e0d88b06b1128197f6344b9f560928711d0f86d02db19f6aae9fa2de91e";
 
+    private static final String ACCESS_TOKEN_TYPE = "access";
+
     @Value("${app.jwt.secret}")
     private String jwtSecret;
 
-    @Value("${app.jwt.expiration-ms:86400000}")
-    private long jwtExpirationMs;
+    @Value("${app.jwt.access-expiration-ms:3600000}")
+    private long accessExpirationMs;
 
     @PostConstruct
     void validateSecret() {
@@ -68,27 +70,36 @@ public class JwtService {
     // ----------------------------------------------------------------
 
     /**
-     * Generates a signed JWT for the given {@link User}.
-     * <p>Claims included: {@code id}, {@code email}, {@code username}, {@code role}.
+     * Generates a signed access JWT for the given {@link User}.
+     * <p>Claims included: {@code typ}, {@code id}, {@code email}, {@code username}, {@code role}, {@code ver}.
      */
-    public String generateToken(User user) {
+    public String generateAccessToken(User user) {
         Map<String, Object> extraClaims = new HashMap<>();
+        extraClaims.put("typ",      ACCESS_TOKEN_TYPE);
         extraClaims.put("id",       user.getId().toString());
         extraClaims.put("email",    user.getEmail());
         extraClaims.put("username", user.getDisplayUsername());
         extraClaims.put("role",     user.getRole() != null ? user.getRole().name() : "USER");
-
-        extraClaims.put("ver", user.getTokenVersion());
-        return buildToken(extraClaims, user.getEmail());
+        extraClaims.put("ver",      user.getTokenVersion());
+        return buildToken(extraClaims, user.getEmail(), accessExpirationMs);
     }
 
-    private String buildToken(Map<String, Object> extraClaims, String subject) {
+    /** Alias for {@link #generateAccessToken(User)} kept for compatibility. */
+    public String generateToken(User user) {
+        return generateAccessToken(user);
+    }
+
+    public long getAccessExpirationSeconds() {
+        return Math.max(1L, accessExpirationMs / 1000L);
+    }
+
+    private String buildToken(Map<String, Object> extraClaims, String subject, long expirationMs) {
         long now = System.currentTimeMillis();
         return Jwts.builder()
                 .setClaims(extraClaims)
                 .setSubject(subject)
                 .setIssuedAt(new Date(now))
-                .setExpiration(new Date(now + jwtExpirationMs))
+                .setExpiration(new Date(now + expirationMs))
                 .signWith(getSigningKey(), SignatureAlgorithm.HS256)
                 .compact();
     }
@@ -149,7 +160,8 @@ public class JwtService {
     public boolean isTokenValid(String token, org.springframework.security.core.userdetails.UserDetails userDetails) {
         try {
             Claims claims = extractAllClaims(token);
-            return userDetails.getUsername().equals(claims.getSubject())
+            return isAccessTokenType(claims)
+                    && userDetails.getUsername().equals(claims.getSubject())
                     && userDetails.isAccountNonLocked() && userDetails.isEnabled()
                     && claims.getExpiration() != null && !claims.getExpiration().before(new Date())
                     && (!(userDetails instanceof User user) || matchesVersion(claims, user));
@@ -157,6 +169,11 @@ public class JwtService {
             log.warn("JWT validation failed: {}", ex.getMessage());
             return false;
         }
+    }
+
+    private boolean isAccessTokenType(Claims claims) {
+        Object type = claims.get("typ");
+        return type == null || ACCESS_TOKEN_TYPE.equals(type);
     }
 
     private boolean matchesVersion(Claims claims, User user) {

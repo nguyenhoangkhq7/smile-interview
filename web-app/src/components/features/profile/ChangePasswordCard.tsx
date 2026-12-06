@@ -80,12 +80,15 @@ export function ChangePasswordCard() {
         <PasswordField
           label="Mật khẩu mới" value={fields.newPassword}
           onChange={(value) => updateField('newPassword', value)}
-          placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" minLength={6} disabled={busy}
+          placeholder="Tối thiểu 8 ký tự" autoComplete="new-password" minLength={8} disabled={busy}
         />
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Mật khẩu mới phải có tối thiểu 8 ký tự (tối đa 72 byte).
+        </p>
         <PasswordField
           label="Xác nhận mật khẩu mới" value={fields.confirmPassword}
           onChange={(value) => updateField('confirmPassword', value)}
-          placeholder="Nhập lại mật khẩu mới" autoComplete="new-password" minLength={6} disabled={busy}
+          placeholder="Nhập lại mật khẩu mới" autoComplete="new-password" minLength={8} disabled={busy}
         />
 
         {error && (

@@ -6,8 +6,13 @@ import fit.iuh.modules.auth.dto.LoginRequest;
 import fit.iuh.modules.auth.dto.RegisterRequest;
 import fit.iuh.modules.auth.dto.UpdateProfileRequest;
 import fit.iuh.modules.auth.entity.User;
+import fit.iuh.modules.auth.security.InvalidRefreshTokenException;
+import fit.iuh.modules.auth.security.RefreshTokenCookieManager;
 import fit.iuh.modules.auth.service.AuthService;
+import fit.iuh.modules.auth.service.AuthService.AuthSession;
 import fit.iuh.modules.session.entity.Resume;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,10 +29,13 @@ import java.util.Map;
  * REST controller exposing authentication endpoints under {@code /api/auth}.
  *
  * <ul>
- *   <li>{@code POST /api/auth/register}         — register a new user</li>
- *   <li>{@code POST /api/auth/login}             — authenticate and receive a JWT</li>
+ *   <li>{@code POST /api/auth/register}         — register a new user and issue tokens</li>
+ *   <li>{@code POST /api/auth/login}             — authenticate and issue access JWT + HttpOnly refresh cookie</li>
+ *   <li>{@code POST /api/auth/refresh}           — rotate refresh cookie and issue a fresh access JWT</li>
+ *   <li>{@code POST /api/auth/logout}            — revoke current refresh token family and clear cookie</li>
+ *   <li>{@code POST /api/auth/logout-all}        — revoke all sessions for the authenticated user</li>
  *   <li>{@code GET  /api/auth/me}                — return the currently authenticated user profile</li>
- *   <li>{@code POST /api/auth/change-password}   — change password for authenticated user</li>
+ *   <li>{@code POST /api/auth/change-password}   — change password, revoke old sessions, and issue fresh tokens</li>
  *   <li>{@code PUT  /api/auth/profile}           — update user profile details</li>
  *   <li>{@code POST /api/auth/avatar}            — upload a new profile avatar</li>
  *   <li>{@code POST /api/auth/default-resume}    — upload and set a new default CV</li>
@@ -39,21 +47,63 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final RefreshTokenCookieManager refreshCookieManager;
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(
-            @Valid @RequestBody RegisterRequest request) {
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletResponse httpResponse) {
 
-        AuthResponse response = authService.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        AuthSession session = authService.register(request);
+        refreshCookieManager.addRefreshCookie(httpResponse, session.refreshToken());
+        return ResponseEntity.status(HttpStatus.CREATED).body(session.response());
     }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
-            @Valid @RequestBody LoginRequest request) {
+            @Valid @RequestBody LoginRequest request,
+            HttpServletResponse httpResponse) {
 
-        AuthResponse response = authService.login(request);
-        return ResponseEntity.ok(response);
+        AuthSession session = authService.login(request);
+        refreshCookieManager.addRefreshCookie(httpResponse, session.refreshToken());
+        return ResponseEntity.ok(session.response());
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+
+        String rawRefreshToken = refreshCookieManager.extractRefreshToken(httpRequest).orElse(null);
+        try {
+            AuthSession session = authService.refresh(rawRefreshToken);
+            refreshCookieManager.addRefreshCookie(httpResponse, session.refreshToken());
+            return ResponseEntity.ok(session.response());
+        } catch (InvalidRefreshTokenException ex) {
+            refreshCookieManager.clearRefreshCookie(httpResponse);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        }
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Map<String, String>> logout(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+
+        refreshCookieManager.extractRefreshToken(httpRequest)
+                .ifPresent(authService::logout);
+        refreshCookieManager.clearRefreshCookie(httpResponse);
+        return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công."));
+    }
+
+    @PostMapping("/logout-all")
+    public ResponseEntity<Map<String, String>> logoutAll(
+            @AuthenticationPrincipal User user,
+            HttpServletResponse httpResponse) {
+
+        authService.logoutAll(requireUser(user));
+        refreshCookieManager.clearRefreshCookie(httpResponse);
+        return ResponseEntity.ok(Map.of("message", "Đã đăng xuất khỏi tất cả thiết bị."));
     }
 
     @GetMapping("/me")
@@ -62,12 +112,14 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<Map<String, String>> changePassword(
+    public ResponseEntity<AuthResponse> changePassword(
             @AuthenticationPrincipal User user,
-            @Valid @RequestBody ChangePasswordRequest request) {
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletResponse httpResponse) {
 
-        authService.changePassword(requireUser(user), request);
-        return ResponseEntity.ok(Map.of("message", "Đổi mật khẩu thành công."));
+        AuthSession session = authService.changePassword(requireUser(user), request);
+        refreshCookieManager.addRefreshCookie(httpResponse, session.refreshToken());
+        return ResponseEntity.ok(session.response());
     }
 
     @PutMapping("/profile")

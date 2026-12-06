@@ -22,6 +22,7 @@ interface AuthState {
 
   // Actions
   login: (user: User, token: string) => void;
+  setAccessToken: (token: string) => void;
   updateUser: (partial: Partial<User>) => void;
   logout: () => void;
 }
@@ -43,6 +44,9 @@ export const useAuthStore = create<AuthState>()(
        */
       login: (user: User, token: string) =>
         set({ user, token, isAuthenticated: true }),
+
+      setAccessToken: (token: string) =>
+        set((state) => ({ token, isAuthenticated: Boolean(state.user && token) })),
 
       /**
        * Partially updates the stored user profile (e.g. after a profile edit).
