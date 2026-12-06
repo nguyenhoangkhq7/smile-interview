@@ -388,11 +388,11 @@ class StudyPlanHttpTest {
         assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
         body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
 
-        finishPassingRecheck(ref, "query-b");
+        finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
         assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("FOLLOW_UP");
-        finishPassingRecheck(ref, "query-b");
+        finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
         assertThat(body(send("GET", "", owner, null), 200).at("/progress/done").asInt()).isZero();
-        finishPassingRecheck(ref, "query-c");
+        finishRecheck(ref, "query-c", "DEMONSTRATED_AT_TARGET");
         var archived = body(send("GET", "", owner, null), 200);
         assertThat(archived.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("VERIFIED");
         assertThat(archived.at("/tasks/0/task/status").asText()).isEqualTo("DONE");
@@ -422,24 +422,47 @@ class StudyPlanHttpTest {
         assertThat(body(send("GET", "/tasks/" + reopened.path("id").asLong() + "/rechecks", owner, null), 200)).isEmpty();
     }
 
-    private void finishPassingRecheck(ChecklistRef ref, String scope) {
+    @Test void failedRecheckReturnsCriterionCardToTodo() throws Exception {
+        saveInterview(true);
+        var criterion = Map.of("content", "Đọc execution plan", "sourceCriterionId", "sql-c1",
+                "sourceSessionId", sessionId.toString());
+        var origin = Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId.toString());
+        var task = body(send("POST", "/tasks", owner, Map.of("title", "SQL", "skillId", "sql", "status", "TODO",
+                "gapOrigin", origin, "checklist", List.of(criterion))), 201);
+        var item = body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0");
+        var ref = new ChecklistRef(task.path("id").asLong(), item.path("id").asLong());
+        var itemPath = "/tasks/" + ref.taskId() + "/checklist/" + ref.checklistItemId();
+        body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
+        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
+
+        finishRecheck(ref, "query-b", "DEMONSTRATED_BELOW_TARGET");
+
+        var plan = body(send("GET", "", owner, null), 200);
+        assertThat(plan.at("/tasks/0/task/status").asText()).isEqualTo("TODO");
+        assertThat(plan.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("STUDYING");
+        var results = body(send("GET", "/tasks/" + ref.taskId() + "/rechecks", owner, null), 200);
+        assertThat(results.at("/0/after/assessment").asText()).isEqualTo("DEMONSTRATED_BELOW_TARGET");
+    }
+
+    private void finishRecheck(ChecklistRef ref, String scope, String assessment) {
+        boolean passed = "DEMONSTRATED_AT_TARGET".equals(assessment);
         var run = sessions.findById(applicationService.newAttempt(profileId, owner).id()).orElseThrow();
         var baseline = sessions.findById(sessionId).orElseThrow();
         var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(baseline.getSnapshotJson());
         snapshot.putObject("recheck_target").put("source_session_id", sessionId.toString())
                 .put("objective_id", "sql-task").put("criterion_id", "sql-c1");
         var turn = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/turns/0");
-        turn.put("answer", "Inspect the sequential scan");
+        turn.put("answer", passed ? "Inspect the sequential scan" : "I do not know");
         ((com.fasterxml.jackson.databind.node.ObjectNode) turn.path("question")).put("evidence_scope", scope);
         var objective = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/objectives/sql-task");
-        objective.put("assessment", "DEMONSTRATED_AT_TARGET");
+        objective.put("assessment", assessment);
         ((com.fasterxml.jackson.databind.node.ObjectNode) objective.at("/evidence_history/0"))
-                .put("evidence_scope", scope).put("observation", "SUPPORTS")
-                .put("performance", "AT_TARGET").put("response_excerpt", "sequential scan");
+                .put("evidence_scope", scope).put("observation", passed ? "SUPPORTS" : "CONTRADICTS")
+                .put("performance", passed ? "AT_TARGET" : "BELOW").put("response_excerpt", turn.path("answer").asText());
         String report = """
                 {"is_finished":true,"report":{"objectives":[{"objective_id":"sql-task","criteria":[
-                {"criterion_id":"sql-c1","assessment":"DEMONSTRATED_AT_TARGET"}]}]}}
-                """;
+                {"criterion_id":"sql-c1","assessment":"%s"}]}]}}
+                """.formatted(assessment);
         var config = json.tree(Map.of("recheck", ref));
         sessions.storeConfiguration(run.getId(), config.toString());
         sessions.storePayloads(run.getId(), "{\"is_finished\":false}", "{\"is_finished\":false}");

@@ -243,7 +243,7 @@ public class StudyPlanService {
         else if ("NEEDS_VERIFICATION".equals(criterion.assessment())) repository.setRecheckState(ref.taskId(), ref.checklistItemId(), RecheckState.FOLLOW_UP);
         else if (Set.of("DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED").contains(criterion.assessment())) {
             repository.setRecheckState(ref.taskId(), ref.checklistItemId(), RecheckState.STUDYING);
-            startStudyIfNeeded(planId, repository.tasks(planId), ref.taskId());
+            moveToEnd(planId, repository.tasks(planId), ref.taskId(), "TODO");
         }
     }
 

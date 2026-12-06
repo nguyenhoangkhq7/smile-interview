@@ -17,7 +17,11 @@ export function useStudyTaskRechecks(profileId: string, taskId: number, confirmR
 
   useEffect(() => {
     if (!returnTarget?.anchor.startsWith('checklist-') || status === 'loading' || focused.current) return;
-    const element = document.getElementById(returnTarget.anchor);
+    const criterion = document.getElementById(returnTarget.anchor);
+    const requestedResult = returnTarget.sessionId && criterion?.querySelector<HTMLElement>(
+      `[data-recheck-result="${CSS.escape(returnTarget.sessionId)}"]`,
+    );
+    const element = requestedResult || criterion?.querySelector<HTMLElement>('[data-recheck-result]') || criterion;
     if (!element) return;
     const frame = window.requestAnimationFrame(() => {
       focused.current = true;

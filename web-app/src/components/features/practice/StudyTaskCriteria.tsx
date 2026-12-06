@@ -49,10 +49,8 @@ function StudyCriterion({ item, rechecks, actions, disabled }: {
   const returned = returnTarget?.anchor === anchor;
   const itemResults = request.state.status === 'ready'
     ? request.state.data.filter(result => result.checklistItemId === item.id) : [];
-  const latest = itemResults[0];
+  const [latest, ...previous] = itemResults;
   const returnedResult = returned && itemResults.find(result => result.after.sessionId === returnTarget.sessionId);
-  const displayed = returnedResult || latest;
-  const previous = itemResults.filter(result => result !== displayed);
   const legacy = !item.recheckState && Boolean(item.sourceCriterionId);
 
   return (
@@ -74,10 +72,10 @@ function StudyCriterion({ item, rechecks, actions, disabled }: {
         {item.sourceAttemptNumber ? `Nguồn · Lượt ${item.sourceAttemptNumber}` : 'Xem phỏng vấn nguồn'}
         <ArrowUpRight size={12} aria-hidden="true" />
       </Link>}
-      {displayed && <ChecklistRecheckResult result={displayed} expanded={returned} completed={item.isCompleted}
+      {latest && <ChecklistRecheckResult key={latest.after.sessionId} result={latest} latest completed={item.isCompleted}
         disabled={disabled}
-        onConfirm={legacy && displayed === latest ? () => void rechecks.confirm(item.id, displayed.after.sessionId) : undefined} />}
-      {previous.length > 0 && <details className="text-xs">
+        onConfirm={legacy ? () => void rechecks.confirm(item.id, latest.after.sessionId) : undefined} />}
+      {previous.length > 0 && <details open={Boolean(returnedResult && returnedResult !== latest)} className="text-xs">
         <summary className="w-fit cursor-pointer font-medium">Lịch sử kiểm chứng ({previous.length})</summary>
         <div className="mt-2 space-y-2">{previous.map(result => <ChecklistRecheckResult key={result.after.sessionId} result={result} />)}</div>
       </details>}

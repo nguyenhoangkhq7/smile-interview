@@ -170,14 +170,17 @@ try {
       const failed = current.task.id === 2 && item.recheckState === 'FOLLOW_UP';
       const assessment = failed ? 'DEMONSTRATED_BELOW_TARGET' : 'DEMONSTRATED_AT_TARGET';
       item.recheckState = failed ? 'STUDYING' : current.task.id === 1 ? 'VERIFIED' : 'FOLLOW_UP';
+      if (failed) current.task.status = 'TODO';
       item.isCompleted = item.recheckState === 'VERIFIED';
       if (item.isCompleted) {
         current.task.status = 'DONE';
         item.completedAt = '2026-11-13T10:00:00Z';
       }
       attempt.status = 'Completed';
-      results.set(current.task.id, [{ checklistItemId: item.id, before: null, after: { sessionId, assessment,
-        turns: [{ question: 'Tình huống mới', answer: 'Bằng chứng đạt' }] } }]);
+      const before = current.task.id === 2 ? { sessionId: 'baseline', assessment: 'DEMONSTRATED_BELOW_TARGET',
+        turns: [{ question: 'Tình huống ban đầu', answer: 'Tạo chỉ mục cho cột lọc' }] } : null;
+      results.set(current.task.id, [{ checklistItemId: item.id, before, after: { sessionId, assessment,
+        turns: [{ question: 'Tình huống mới', answer: 'Bằng chứng đạt', code: 'SELECT 1;' }] } }, ...(results.get(current.task.id) ?? [])]);
       const finished = { session_id: sessionId, schema_version: 2, state_version: run ? 2 : 1, is_finished: true, config,
         turns: [], report: { objectives: [], recheck_criterion: { assessment }, termination_reason: 'SUFFICIENT_EVIDENCE' } };
       runs.set(sessionId, finished);
@@ -270,6 +273,7 @@ try {
   await page.goto(`${base}/practice/${profileId}?task=1`);
   const inspector = '[data-task-inspector]';
   const criterion = `${inspector} section[aria-label="Tiêu chí cần đạt"]`;
+  const recheckResult = `${criterion} [aria-label="Kết quả kiểm chứng gần nhất"]`;
   const checklist = `${inspector} section[aria-label="Checklist"]`;
   const markReady = `${inspector} footer button::-p-text(Đã ôn, sẵn sàng kiểm chứng)`;
   await page.waitForSelector(criterion);
@@ -298,6 +302,7 @@ try {
   await page.locator(`${checklist} label::-p-text(Đọc tài liệu execution plan)`).click();
   await page.locator(markReady).click();
   await page.waitForSelector(`${inspector} footer button::-p-text(Phỏng vấn kiểm chứng)`, { visible: true });
+  assert.equal(await page.$(`${criterion} [data-recheck-result]`), null, 'A card waiting for its first check has no result');
   await page.locator(`${inspector} footer button::-p-text(Phỏng vấn kiểm chứng)`).click();
   await waitForSetup(1, 10);
   assert.equal(attempts.length, 0, 'Opening a card preview does not create an attempt');
@@ -384,15 +389,36 @@ try {
   await clickText('Gửi câu trả lời');
   await page.waitForFunction(() => location.search.includes('recheck=recheck-1'));
   assert.equal(attempts.length, 1, 'Resuming uses the existing attempt');
-  await page.waitForFunction(() => document.activeElement?.id === 'checklist-10');
-  assert.equal(await page.$eval(`${criterion} details`, details => details.open), true);
+  const resultDetails = `${recheckResult} > details`;
+  const beforeTab = `${resultDetails} [role="tab"]::-p-text(Trước khi ôn)`;
+  const afterTab = `${resultDetails} [role="tab"]::-p-text(Sau khi ôn)`;
+  await page.waitForFunction(() => document.activeElement?.matches('#checklist-10 [data-recheck-result]'));
+  assert.equal(await page.$eval(resultDetails, details => details.open), false);
+  assert.equal(await page.$eval(`${recheckResult} h4`, heading => heading.textContent), 'Kết quả kiểm chứng gần nhất');
+  assert.match(await page.$eval(recheckResult, section => section.firstElementChild.textContent), /Trước khi ôn\s*Chưa có kết quả.*Sau khi ôn\s*Đạt yêu cầu/s);
   await clickText('Kiểm chứng thẻ tiếp theo');
   await waitForSetup(2, 20);
   assert.equal(attempts.length, 1);
   await clickText('Bắt đầu kiểm chứng');
   await page.waitForFunction(() => location.search.includes('recheck=recheck-2'));
   await page.waitForSelector(`${inspector} footer button::-p-text(Kiểm chứng thêm)`, { visible: true });
+  await page.waitForSelector(resultDetails);
+  assert.match(await page.$eval(recheckResult, section => section.firstElementChild.textContent), /Trước khi ôn\s*Dưới yêu cầu.*Sau khi ôn\s*Đạt yêu cầu/s);
+  await page.setViewport({ width: 320, height: 844 });
+  await page.locator(`${resultDetails} > summary`).click();
+  assert.equal(await page.$eval(afterTab, tab => tab.getAttribute('aria-selected')), 'true');
+  const turnDetails = `${resultDetails} [role="tabpanel"] ol details`;
+  assert.equal(await page.$eval(turnDetails, details => details.open), false);
+  await page.locator(`${turnDetails} > summary`).click();
+  assert.match(await page.$eval(turnDetails, details => details.innerText), /Tình huống mới.*SELECT 1;.*Bằng chứng đạt/s);
+  assert.ok(await page.$(`${resultDetails} a[href="/interview/session/recheck-2/result"]`));
+  await page.locator(beforeTab).click();
+  assert.equal(await page.$eval(beforeTab, tab => tab.getAttribute('aria-selected')), 'true');
+  assert.match(await page.$eval(`${turnDetails} > summary`, summary => summary.textContent), /Tình huống ban đầu/);
+  assert.ok(await page.$(`${resultDetails} a[href="/interview/session/baseline/result"]`));
+  assert.equal(await page.$eval(recheckResult, element => element.scrollWidth <= element.clientWidth), true);
   await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
+  await page.setViewport({ width: 1365, height: 900 });
   await assertProgress('1/2', '1/3');
   await page.waitForSelector(boardCard('Đã kiểm chứng đạt', 1));
   assert.match(await page.$eval(boardCard('Chờ kiểm chứng', 2), card => card.textContent), /Cần xác nhận thêm/);
@@ -524,10 +550,17 @@ try {
   await waitForSetup(2, 20);
   await clickText('Bắt đầu kiểm chứng');
   await page.waitForFunction(() => location.search.includes('recheck=recheck-3'));
+  await page.waitForSelector(`${recheckResult}[data-recheck-result="recheck-3"]`);
+  await page.goto(`${base}/practice/${profileId}?task=2&recheck=recheck-2#checklist-20`);
+  await page.waitForFunction(() => document.activeElement?.matches('[data-recheck-result="recheck-2"]'));
+  assert.equal(await page.$eval(recheckResult, section => section.dataset.recheckResult), 'recheck-3');
+  assert.equal(await page.$eval('[data-recheck-result="recheck-2"]', section => section.closest('details')?.open), true);
+  await page.waitForSelector(`${inspector} footer button::-p-text(Bắt đầu ôn)`, { visible: true });
   await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
-  await page.waitForSelector(boardCard('Đang ôn', 2));
+  await page.waitForSelector(boardCard('Cần ôn', 2));
+  assert.equal(await page.$(boardCard('Chờ kiểm chứng', 2)), null);
   assert.equal(await page.$(boardCard('Đã kiểm chứng đạt', 2)), null);
-  const acceptsDrop = await acceptsCardDrop(`${boardCard('Đang ôn', 2)} button[draggable="true"]`, `${board} section[aria-label="Đã kiểm chứng đạt"]`);
+  const acceptsDrop = await acceptsCardDrop(`${boardCard('Cần ôn', 2)} button[draggable="true"]`, `${board} section[aria-label="Đã kiểm chứng đạt"]`);
   assert.equal(acceptsDrop, false, 'A card cannot be dragged into the verified column');
   assert.deepEqual(statusWrites, [{ taskId: 1, status: 'IN_PROGRESS' }, { taskId: 3, status: 'DONE' }]);
   await page.locator('summary::-p-text(Thẻ cũ đã đóng)').click();
