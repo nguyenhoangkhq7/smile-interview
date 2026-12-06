@@ -2,16 +2,14 @@
 
 ## Database
 
-Flyway initializes an empty PostgreSQL 17 database with
-[`B19__consolidated_schema.sql`](src/main/resources/db/migration/B19__consolidated_schema.sql).
-This baseline creates the 35 application tables and seeds the development ADMIN
-account and the AI runtime configuration.
+Flyway initializes an empty PostgreSQL 17 database with three migrations.
 
-Databases with Flyway history continue from their recorded version using the
-original scripts in [`legacy/`](src/main/resources/db/migration/legacy/).
-Add future migrations alongside the baseline, starting at `V20__*.sql`.
-Use a clean build after switching from an older revision to clear stale
-migration resources from the build output.
+- [V1](src/main/resources/db/migration/V1__identity_documents_and_profiles.sql) creates accounts, documents, application profiles, CV/JD analysis, and rubrics. It seeds the development admin.
+- [V2](src/main/resources/db/migration/V2__interviews_and_study_plans.sql) creates interviews, presets, evidence, and study plans.
+- [V3](src/main/resources/db/migration/V3__analysis_jobs_and_operations.sql) creates analysis jobs, notifications, runtime configuration, audit logs, and relational payloads. It seeds the AI runtime configuration.
+
+Add future migrations starting at `V4__*.sql`. Use a clean build and an empty
+database when switching to this migration history.
 
 CV and JD text is stored only in `raw_text`. Upload endpoints also accept the
 legacy input names `parsed_content` and `extracted_text`, and store their values

@@ -64,14 +64,14 @@ class StartupSecurityGuardTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void defaultAdminGuardFailsFastOrRotatesWhenHardened(boolean useBaselineSeed) throws IOException {
+    void defaultAdminGuardFailsFastOrRotatesWhenHardened(boolean useV1Seed) throws IOException {
         PasswordEncoder encoder = new BCryptPasswordEncoder();
         UserRepository repo = mock(UserRepository.class);
         User admin = User.builder()
                 .id(UUID.randomUUID())
                 .username("System Admin")
                 .email("admin@smile.com")
-                .password(useBaselineSeed ? readBaselineAdminPasswordHash() : encoder.encode("password"))
+                .password(useV1Seed ? readV1AdminPasswordHash() : encoder.encode("password"))
                 .role(Role.ADMIN)
                 .build();
         when(repo.findByEmail("admin@smile.com")).thenReturn(Optional.of(admin));
@@ -94,11 +94,11 @@ class StartupSecurityGuardTest {
         assertThat(encoder.matches("password", admin.getPassword())).isFalse();
     }
 
-    private static String readBaselineAdminPasswordHash() throws IOException {
-        String migration = new ClassPathResource("db/migration/B19__consolidated_schema.sql")
+    private static String readV1AdminPasswordHash() throws IOException {
+        String migration = new ClassPathResource("db/migration/V1__identity_documents_and_profiles.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
         var matcher = Pattern.compile("'admin@smile\\.com',\\s*'([^']+)'").matcher(migration);
-        assertThat(matcher.find()).as("baseline admin seed hash").isTrue();
+        assertThat(matcher.find()).as("V1 admin seed hash").isTrue();
         return matcher.group(1);
     }
 

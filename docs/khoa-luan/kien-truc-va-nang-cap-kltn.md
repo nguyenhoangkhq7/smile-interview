@@ -32,7 +32,7 @@ flowchart LR
         CodeRunner["Code-Runner Sandbox (:8090)<br/>Python (Shims) / JS / SQLite<br/>384MB RAM · 0.5 CPU · read_only · cap_drop ALL"]
     end
 
-    RDS["PostgreSQL 17 (Amazon RDS :5432)<br/>Flyway B19 · Relational Payloads"]
+    RDS["PostgreSQL 17 (Amazon RDS :5432)<br/>Flyway V1–V3 · Relational Payloads"]
     S3["Amazon S3<br/>CV/JD Files · GNN v4 Weights (.pt)"]
     OpenRouter["OpenRouter LLM & Voice APIs"]
 

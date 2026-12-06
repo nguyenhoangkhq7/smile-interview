@@ -1,8 +1,8 @@
 # Thiết kế và chuẩn hóa cơ sở dữ liệu Smile Interview
 
-## 1. Lược đồ hiện tại sau V17
+## 1. Lược đồ hiện tại sau V1–V3
 
-Lược đồ PostgreSQL 17 ở mốc Flyway `B19` có **35 bảng ứng dụng, 60 khóa ngoại và 0 cột `JSON` hoặc `JSONB` trong các bảng ứng dụng**. Flyway quản lý bảng hệ thống `flyway_schema_history`. View `interview_configuration_payloads` dựng cấu hình `JSONB` khi truy vấn. [Baseline B19](../../backend/src/main/resources/db/migration/B19__consolidated_schema.sql) · [Kiểm tra lược đồ](../../backend/src/test/resources/consolidated-3nf-schema-assertions.sql) · [Script xác minh trên PostgreSQL 17](../../scripts/verify-evidence-migration.ps1)
+Lược đồ PostgreSQL 17 sau khi chạy Flyway từ `V1` đến `V3` có **35 bảng ứng dụng, 60 khóa ngoại và 0 cột `JSON` hoặc `JSONB` trong các bảng ứng dụng**. Flyway quản lý bảng hệ thống `flyway_schema_history`. View `interview_configuration_payloads` dựng cấu hình `JSONB` khi truy vấn. [Các migration](../../backend/src/main/resources/db/migration/) · [Kiểm tra lược đồ](../../backend/src/test/resources/consolidated-3nf-schema-assertions.sql) · [Script xác minh trên PostgreSQL 17](../../scripts/verify-evidence-migration.ps1)
 
 | Miền dữ liệu | Số bảng |
 | --- | ---: |
@@ -356,7 +356,7 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `job_descriptions` | `id` | `user_id → users(id)` · `CASCADE` | Mô tả công việc thuộc một người dùng, gồm tiêu đề, văn bản trích xuất và đường dẫn tệp nếu có. |
 | `managed_cv_objects` | `id` | — | Đăng ký đối tượng lưu trữ do hệ thống quản lý. Bucket, ETag và mốc thu hồi hoặc xóa phục vụ việc dọn tệp. |
 
-[V1](../../backend/src/main/resources/db/migration/legacy/V1__identity_and_documents.sql)
+[Tài khoản và tài liệu trong V1](../../backend/src/main/resources/db/migration/V1__identity_documents_and_profiles.sql)
 
 ### 3.2. Hồ sơ, phân tích CV–JD và rubric
 
@@ -375,7 +375,7 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `profile_blueprint_mode_criteria` | `(profile_objective_id, mode_index, criterion_index)` | `(profile_objective_id, mode_index) → profile_blueprint_modes(profile_objective_id, mode_index)` · `CASCADE`<br>`(profile_objective_id, criterion_index) → profile_criteria(profile_objective_id, sort_order)` · `CASCADE` | Ánh xạ dạng câu hỏi với tiêu chí và thứ tự xuất hiện. Hai FK ghép buộc dạng câu hỏi và tiêu chí thuộc cùng mục tiêu. |
 | `profile_evidence_texts` | `id` | `profile_skill_id → profile_skills(id)` · `CASCADE`<br>`cv_skill_id → profile_cv_skills(id)` · `CASCADE`<br>`eligibility_condition_id → profile_eligibility_conditions(id)` · `CASCADE`<br>`skill_task_id → profile_skill_tasks(id)` · `CASCADE`<br>`profile_objective_id → profile_objectives(id)` · `CASCADE` | Đoạn trích hoặc mô tả bằng chứng cho đúng một kỹ năng JD, kỹ năng CV, điều kiện, công việc hoặc mục tiêu. `kind` xác định loại nội dung và cột cha tương ứng. |
 
-[V2](../../backend/src/main/resources/db/migration/legacy/V2__application_profiles_and_rubrics.sql) · [V7](../../backend/src/main/resources/db/migration/legacy/V7__profile_source_checks.sql) · [V8](../../backend/src/main/resources/db/migration/legacy/V8__version_profile_interview_blueprints.sql) · [V10](../../backend/src/main/resources/db/migration/legacy/V10__jd_only_practice_plans.sql) · [V15](../../backend/src/main/resources/db/migration/legacy/V15__normalize_task_cv_review.sql)
+[Hồ sơ và rubric trong V1](../../backend/src/main/resources/db/migration/V1__identity_documents_and_profiles.sql#L118)
 
 ### 3.3. Phiên, cấu hình và bằng chứng phỏng vấn
 
@@ -389,7 +389,7 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `interview_evidences` | `id` | `turn_id → interview_turns(id)` · `CASCADE` †<br>`profile_criterion_id → profile_criteria(id)` · `SET NULL` † | Bằng chứng chấm một tiêu chí từ một lượt trả lời. Lưu đoạn trích, quan sát, mức thể hiện và lý do. |
 | `interview_commands` | `id` | `session_id → interview_sessions(id)` · `CASCADE`<br>`(session_id, response_payload_id) → relational_payloads(public_session_id, id)` · `NO ACTION` | Biên nhận theo `(session_id, request_id)` để phát lại đúng bản phản hồi đã trả khi client gửi lại cùng yêu cầu. |
 
-[V3](../../backend/src/main/resources/db/migration/legacy/V3__interview_sessions_and_evidence.sql) · [V6](../../backend/src/main/resources/db/migration/legacy/V6__restore_interview_evidence_and_readiness.sql) · [V16](../../backend/src/main/resources/db/migration/legacy/V16__hr_stage_reviews_and_custom_presets.sql)
+[Phiên phỏng vấn trong V2](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql)
 
 ### 3.4. Kế hoạch ôn tập và đánh giá lại
 
@@ -400,7 +400,7 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `study_task_checklist_items` | `id` | `task_id → study_tasks(id)` · `CASCADE` †<br>`source_profile_criterion_id → profile_criteria(id)` · `SET NULL` †<br>`source_session_id → interview_sessions(id)` · `SET NULL` † | Mục kiểm tra thuộc đầu việc. Có thể dẫn về tiêu chí và phiên nguồn, đồng thời giữ thời điểm hoàn tất và trạng thái đánh giá lại. |
 | `study_task_resources` | `id` | `task_id → study_tasks(id)` · `CASCADE` | Tài liệu học đính kèm đầu việc. Mỗi dòng giữ một URL hoặc một tệp `BYTEA` có tên. |
 
-[V4](../../backend/src/main/resources/db/migration/legacy/V4__study_plans_and_drills.sql) · [V11](../../backend/src/main/resources/db/migration/legacy/V11__study_criterion_recheck_state.sql) · [V12](../../backend/src/main/resources/db/migration/legacy/V12__backfill_study_criterion_recheck_state.sql)
+[Kế hoạch ôn tập trong V2](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L324)
 
 ### 3.5. Tác vụ nền, thông báo, quản trị và payload
 
@@ -415,15 +415,15 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `relational_payloads` | `id` | `snapshot_session_id → interview_sessions(id)` · `CASCADE`<br>`public_session_id → interview_sessions(id)` · `CASCADE`<br>`audit_id → admin_audit_log(id)` · `CASCADE`<br>`analysis_job_id → skill_gap_jobs(id)` · `CASCADE` | Định danh snapshot nội bộ, phiên bản công khai của phiên, chi tiết audit hoặc dữ liệu trích xuất/kết quả của job. Mỗi payload có đúng một chủ sở hữu. |
 | `relational_payload_nodes` | `(payload_id, node_no)` | `payload_id → relational_payloads(id)` · `CASCADE`<br>`(payload_id, parent_no) → relational_payload_nodes(payload_id, node_no)` · `NO ACTION` | Các nút có kiểu của payload. Khóa cha ghép giữ nút cha và nút con trong cùng cây. |
 
-[V5](../../backend/src/main/resources/db/migration/legacy/V5__jobs_notifications_admin_and_payloads.sql)
+[Tác vụ nền và payload trong V3](../../backend/src/main/resources/db/migration/V3__analysis_jobs_and_operations.sql)
 
 ## 4. Chuẩn hóa và toàn vẹn dữ liệu
 
 ### 4.1. Quyền sở hữu và dữ liệu nguồn
 
-- Chủ hồ sơ được suy ra từ `job_descriptions.user_id`. Trigger kiểm tra CV và JD cùng chủ nếu hồ sơ có CV, chặn đổi chủ hồ sơ và xử lý xóa hồ sơ khi xóa tài khoản. FK `application_profiles.resume_id` và `jd_id` tham chiếu khóa đơn của tài liệu. [Quy tắc sở hữu trong V10](../../backend/src/main/resources/db/migration/legacy/V10__jd_only_practice_plans.sql)
-- Phiên độc lập có `standalone_user_id`. FK ghép giữ CV và JD trực tiếp trong phạm vi người này. Phiên thuộc hồ sơ có `application_profile_id` và `attempt_number`, sử dụng tài liệu của hồ sơ. Kế hoạch ôn tập dùng FK ghép để giới hạn phiên nguồn trong cùng hồ sơ. Đầu việc con dùng FK ghép để giới hạn đầu việc cha trong cùng kế hoạch. [Ràng buộc phiên](../../backend/src/main/resources/db/migration/legacy/V3__interview_sessions_and_evidence.sql#L33) · [Ràng buộc kế hoạch](../../backend/src/main/resources/db/migration/legacy/V4__study_plans_and_drills.sql#L3)
-- `profile_criteria` và `profile_blueprint_mode_criteria` dùng các khóa ghép theo mục tiêu để giữ đúng phạm vi rubric. `profile_objectives.skill_code` là mã nghiệp vụ. `blueprint_revision` là số phiên bản lưu trên hồ sơ, mục tiêu và phiên. Các bảng chấm phỏng vấn tham chiếu `profile_objectives.id` qua `profile_objective_id`. [Rubric trong V2](../../backend/src/main/resources/db/migration/legacy/V2__application_profiles_and_rubrics.sql#L235) · [Phiên bản blueprint trong V8](../../backend/src/main/resources/db/migration/legacy/V8__version_profile_interview_blueprints.sql)
+- Chủ hồ sơ được suy ra từ `job_descriptions.user_id`. Trigger kiểm tra CV và JD cùng chủ nếu hồ sơ có CV, chặn đổi chủ hồ sơ và xử lý xóa hồ sơ khi xóa tài khoản. FK `application_profiles.resume_id` và `jd_id` tham chiếu khóa đơn của tài liệu. [Quy tắc sở hữu trong V1](../../backend/src/main/resources/db/migration/V1__identity_documents_and_profiles.sql#L190)
+- Phiên độc lập có `standalone_user_id`. FK ghép giữ CV và JD trực tiếp trong phạm vi người này. Phiên thuộc hồ sơ có `application_profile_id` và `attempt_number`, sử dụng tài liệu của hồ sơ. Kế hoạch ôn tập dùng FK ghép để giới hạn phiên nguồn trong cùng hồ sơ. Đầu việc con dùng FK ghép để giới hạn đầu việc cha trong cùng kế hoạch. [Ràng buộc phiên](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L38) · [Ràng buộc kế hoạch](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L326)
+- `profile_criteria` và `profile_blueprint_mode_criteria` dùng các khóa ghép theo mục tiêu để giữ đúng phạm vi rubric. `profile_objectives.skill_code` là mã nghiệp vụ. `blueprint_revision` là số phiên bản lưu trên hồ sơ, mục tiêu và phiên. Các bảng chấm phỏng vấn tham chiếu `profile_objectives.id` qua `profile_objective_id`. [Rubric và phiên bản blueprint trong V1](../../backend/src/main/resources/db/migration/V1__identity_documents_and_profiles.sql#L379)
 
 ### 4.2. Tách dữ liệu theo khóa và mục đích sử dụng
 
@@ -433,13 +433,13 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 
 ### 4.3. Ràng buộc vòng đời và tính duy nhất
 
-- Chỉ mục duy nhất có điều kiện giới hạn mỗi người dùng một CV mặc định, mỗi hồ sơ một phiên đang mở và một kế hoạch `ACTIVE`. Khóa `skill_gap_active_input` giới hạn một job đang chờ hoặc chạy theo cặp hồ sơ và đầu vào. [CV mặc định](../../backend/src/main/resources/db/migration/legacy/V1__identity_and_documents.sql#L86) · [Phiên đang mở](../../backend/src/main/resources/db/migration/legacy/V3__interview_sessions_and_evidence.sql#L55) · [Kế hoạch đang dùng](../../backend/src/main/resources/db/migration/legacy/V4__study_plans_and_drills.sql#L21) · [Job đang xử lý](../../backend/src/main/resources/db/migration/legacy/V5__jobs_notifications_admin_and_payloads.sql#L36)
-- `ck_study_tasks_done_timestamp` buộc đầu việc `DONE` có thời điểm hoàn tất và ngược lại. Checklist giữ `completed_at`. Mỗi mục cần xác minh còn có `recheck_state` gồm `STUDYING`, `READY`, `FOLLOW_UP` và `VERIFIED`. [Ràng buộc đầu việc](../../backend/src/main/resources/db/migration/legacy/V4__study_plans_and_drills.sql#L42) · [Trạng thái đánh giá lại](../../backend/src/main/resources/db/migration/legacy/V11__study_criterion_recheck_state.sql)
+- Chỉ mục duy nhất có điều kiện giới hạn mỗi người dùng một CV mặc định, mỗi hồ sơ một phiên đang mở và một kế hoạch `ACTIVE`. Khóa `skill_gap_active_input` giới hạn một job đang chờ hoặc chạy theo cặp hồ sơ và đầu vào. [CV mặc định](../../backend/src/main/resources/db/migration/V1__identity_documents_and_profiles.sql#L86) · [Phiên đang mở](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L56) · [Kế hoạch đang dùng](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L344) · [Job đang xử lý](../../backend/src/main/resources/db/migration/V3__analysis_jobs_and_operations.sql#L37)
+- `ck_study_tasks_done_timestamp` buộc đầu việc `DONE` có thời điểm hoàn tất và ngược lại. Checklist giữ `completed_at`. Mỗi mục cần xác minh còn có `recheck_state` gồm `STUDYING`, `READY`, `FOLLOW_UP` và `VERIFIED`. [Ràng buộc đầu việc](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L365) · [Trạng thái đánh giá lại](../../backend/src/main/resources/db/migration/V2__interviews_and_study_plans.sql#L388)
 - `interview_configurations` có đúng một trong `session_id` hoặc `system_preset_key`. `profile_evidence_texts` chọn đúng một khóa cha theo `kind`. `relational_payloads` chọn đúng một trong bốn cột chủ sở hữu. Các FK có vòng giữa phiên và payload, cùng các FK tự tham chiếu trên đầu việc và nút payload, được thể hiện trong ERD.
-- Snapshot và dữ liệu công khai được lưu bằng hàng tiêu đề và cây nút có kiểu. Backend dựng JSON để trao đổi với AI và client. `EvidenceStore.commit` cập nhật phiên, dữ liệu hỏi–đáp dùng cho truy vấn, payload và biên nhận trong cùng giao dịch. [Lưu phiên phỏng vấn](../../backend/src/main/java/fit/iuh/modules/evidence/EvidenceStore.java#L196) · [Lưu cây payload](../../backend/src/main/resources/db/migration/legacy/V5__jobs_notifications_admin_and_payloads.sql#L206)
+- Snapshot và dữ liệu công khai được lưu bằng hàng tiêu đề và cây nút có kiểu. Backend dựng JSON để trao đổi với AI và client. `EvidenceStore.commit` cập nhật phiên, dữ liệu hỏi–đáp dùng cho truy vấn, payload và biên nhận trong cùng giao dịch. [Lưu phiên phỏng vấn](../../backend/src/main/java/fit/iuh/modules/evidence/EvidenceStore.java#L196) · [Lưu cây payload](../../backend/src/main/resources/db/migration/V3__analysis_jobs_and_operations.sql#L206)
 
 ## 5. Lịch sử chuẩn hóa
 
-Tài liệu thiết kế trước đợt gộp migration ghi nhận 53 bảng ở mốc V27 cũ và 50 bảng ở mốc V29 cũ. Đợt gộp đưa lược đồ nền về 39 bảng trong `V1`–`V5` của chuỗi migration tương thích. Các thay đổi chính gồm gộp phiên phỏng vấn với lần chạy, hợp nhất rubric và blueprint, chuẩn hóa các đoạn trích và đưa payload động vào cây quan hệ.
+Tài liệu thiết kế trước đợt gộp migration ghi nhận 53 bảng ở mốc V27 cũ và 50 bảng ở mốc V29 cũ. Đợt gộp đầu tiên đưa lược đồ nền về 39 bảng. Các thay đổi chính gồm gộp phiên phỏng vấn với lần chạy, hợp nhất rubric và blueprint, chuẩn hóa các đoạn trích và đưa payload động vào cây quan hệ.
 
-Sau khi gộp, `V7` thêm bảng đối chiếu nguồn, `V15` tách nhận định theo công việc khỏi cột `JSONB` và `V16` bổ sung một bảng trước khi `V17` xóa bảy bảng đã ngừng sử dụng. Chuỗi `V1`–`V19` đưa lược đồ từ 39 bảng tại V5 qua 42 bảng tại V16 đến 35 bảng tại V17. Baseline `B19` tạo trực tiếp 35 bảng cho database mới. Số phiên bản trong đoạn lịch sử cũ thuộc chuỗi migration trước đợt gộp. [Đối chiếu nguồn ở V7](../../backend/src/main/resources/db/migration/legacy/V7__profile_source_checks.sql) · [Chuẩn hóa nhận định ở V15](../../backend/src/main/resources/db/migration/legacy/V15__normalize_task_cv_review.sql) · [Thay đổi ở V17](../../backend/src/main/resources/db/migration/legacy/V17__remove_hr_and_study_drills.sql)
+Các phiên bản sau bổ sung đối chiếu nguồn, chuyển nhận định theo công việc từ cột `JSONB` sang bảng riêng và bỏ các bảng HR và Study Drills đã ngừng sử dụng. Ba migration hiện hành tạo trực tiếp lược đồ 35 bảng cho database mới.

@@ -1,4 +1,4 @@
--- V5: Background Queue, Push Notifications, AI Runtime Policy, Admin Audit, and Relational Payloads (8 tables)
+-- Analysis jobs, notifications, audit, and relational payloads
 
 CREATE FUNCTION skill_gap_step_phase(current_step TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
@@ -28,6 +28,7 @@ CREATE TABLE skill_gap_jobs (
     matching_score NUMERIC(5,4) CHECK (matching_score IS NULL OR matching_score BETWEEN 0 AND 1),
     degraded BOOLEAN,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    force_refresh BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT ck_skill_gap_jobs_phase_override CHECK (
         phase_override IS NULL OR phase_override IS DISTINCT FROM skill_gap_step_phase(step)
     )
@@ -109,8 +110,6 @@ CREATE TABLE ai_runtime_configuration (
         ) = 0
     )
 );
-
-INSERT INTO ai_runtime_configuration(id) VALUES (1);
 
 CREATE FUNCTION read_ai_runtime_overrides(target SMALLINT)
 RETURNS JSONB LANGUAGE sql STABLE AS $$
@@ -528,3 +527,5 @@ CREATE TRIGGER reject_payload_header_update
 CREATE TRIGGER reject_payload_node_change
     BEFORE UPDATE OR DELETE ON relational_payload_nodes
     FOR EACH ROW EXECUTE FUNCTION reject_payload_node_change();
+
+INSERT INTO ai_runtime_configuration (id) VALUES (1);

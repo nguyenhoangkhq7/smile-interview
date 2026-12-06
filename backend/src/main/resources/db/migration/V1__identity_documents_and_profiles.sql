@@ -1,13 +1,130 @@
--- V2: Application Profiles, CV-JD Analysis, Unified Rubrics/Blueprints, and HR Rules (11 tables)
+-- Identity, documents, and managed storage
+
+CREATE TABLE managed_cv_objects (
+    id UUID PRIMARY KEY,
+    bucket TEXT NOT NULL,
+    etag TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    retired_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE INDEX idx_managed_cv_pending
+    ON managed_cv_objects(bucket, created_at)
+    WHERE etag IS NOT NULL AND deleted_at IS NULL;
+
+CREATE FUNCTION managed_cv_id(locator TEXT)
+RETURNS UUID LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $$
+DECLARE
+    normalized TEXT := lower(locator);
+BEGIN
+    IF strpos(normalized, '%') > 0 THEN
+        SELECT string_agg(
+            CASE WHEN token ~ '^%[0-9a-f]{2}$' THEN
+                CASE WHEN get_byte(decode(substring(token FROM 2), 'hex'), 0) BETWEEN 32 AND 126
+                     THEN lower(chr(get_byte(decode(substring(token FROM 2), 'hex'), 0)))
+                     ELSE token END
+            ELSE token END, '' ORDER BY pos)
+        INTO normalized
+        FROM regexp_matches(normalized, '(%[0-9a-f]{2}|[^%]+|%)', 'g') WITH ORDINALITY AS pieces(value, pos)
+        CROSS JOIN LATERAL (SELECT value[1] AS token) part;
+    END IF;
+    RETURN substring(normalized FROM 'resumes/managed/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#/]|$)')::uuid;
+END;
+$$;
+
+CREATE FUNCTION guard_managed_cv_reference()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    target UUID := managed_cv_id(to_jsonb(NEW)->>TG_ARGV[0]);
+    retired TIMESTAMPTZ;
+BEGIN
+    IF target IS NOT NULL THEN
+        SELECT retired_at INTO retired FROM managed_cv_objects WHERE id = target FOR UPDATE;
+        IF retired IS NOT NULL THEN
+            RAISE EXCEPTION 'Managed CV is no longer available' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY,
+    username VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(32) NOT NULL CHECK (role IN ('USER', 'ADMIN')),
+    phone_number VARCHAR(50),
+    avatar_url VARCHAR(500),
+    locked_at TIMESTAMPTZ,
+    lock_reason VARCHAR(500),
+    token_version BIGINT NOT NULL DEFAULT 0,
+    row_version BIGINT NOT NULL DEFAULT 0,
+    password_setup_digest VARCHAR(64),
+    password_setup_expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_users_password_setup_pair CHECK ((password_setup_digest IS NULL) = (password_setup_expires_at IS NULL))
+);
+
+CREATE INDEX idx_avatar_managed_cv ON users(managed_cv_id(avatar_url));
+CREATE UNIQUE INDEX uq_user_password_setup_digest
+    ON users(password_setup_digest)
+    WHERE password_setup_digest IS NOT NULL;
+
+CREATE TABLE resumes (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    file_name VARCHAR(255) NOT NULL,
+    raw_text TEXT NOT NULL,
+    file_url VARCHAR(500),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT uq_resumes_user_and_id UNIQUE (user_id, id)
+);
+
+CREATE UNIQUE INDEX uq_resumes_user_default ON resumes(user_id) WHERE is_default = TRUE;
+CREATE INDEX idx_resumes_user_created ON resumes(user_id, created_at DESC);
+CREATE INDEX idx_resume_managed_cv ON resumes(managed_cv_id(file_url));
+
+CREATE FUNCTION resume_owner(target UUID)
+RETURNS UUID LANGUAGE sql STABLE STRICT AS $$
+    SELECT user_id FROM resumes WHERE id = target;
+$$;
+
+CREATE TABLE job_descriptions (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    raw_text TEXT NOT NULL,
+    file_url VARCHAR(500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT uq_jds_user_and_id UNIQUE (user_id, id)
+);
+
+CREATE INDEX idx_jds_user_created ON job_descriptions(user_id, created_at DESC);
+CREATE INDEX idx_jd_managed_cv ON job_descriptions(managed_cv_id(file_url));
+
+CREATE TRIGGER guard_avatar_managed_cv
+    BEFORE INSERT OR UPDATE OF avatar_url ON users
+    FOR EACH ROW EXECUTE FUNCTION guard_managed_cv_reference('avatar_url');
+CREATE TRIGGER guard_resume_managed_cv
+    BEFORE INSERT OR UPDATE OF file_url ON resumes
+    FOR EACH ROW EXECUTE FUNCTION guard_managed_cv_reference('file_url');
+CREATE TRIGGER guard_jd_managed_cv
+    BEFORE INSERT OR UPDATE OF file_url ON job_descriptions
+    FOR EACH ROW EXECUTE FUNCTION guard_managed_cv_reference('file_url');
+
+-- Application profiles, CV/JD analysis, and rubrics
 
 CREATE TABLE application_profiles (
     id UUID PRIMARY KEY,
-    resume_id UUID NOT NULL REFERENCES resumes(id),
+    resume_id UUID REFERENCES resumes(id),
     jd_id UUID NOT NULL REFERENCES job_descriptions(id),
     title VARCHAR(200) NOT NULL,
     company VARCHAR(200),
     role_title VARCHAR(255) NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('DRAFT', 'ACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('DRAFT', 'ACTIVE', 'PRACTICE')),
     blueprint_has_objectives BOOLEAN,
     analysis_matching_score NUMERIC(5,4) CHECK (analysis_matching_score BETWEEN 0 AND 1),
     analysis_degraded BOOLEAN,
@@ -18,19 +135,11 @@ CREATE TABLE application_profiles (
     analysis_input_key VARCHAR(64),
     analysis_runtime_revision BIGINT,
     analysis_analyzed_at TIMESTAMPTZ,
-    hr_shared_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    hr_withdrawn_at TIMESTAMPTZ,
-    hr_assignee_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    hr_assigned_by UUID REFERENCES users(id) ON DELETE SET NULL,
-    hr_assigned_at TIMESTAMPTZ,
-    hr_decision VARCHAR(24) CHECK (hr_decision IN ('NEXT_ROUND', 'MORE_ASSESSMENT', 'STOP')),
-    hr_decision_reason TEXT,
-    hr_decided_by UUID REFERENCES users(id) ON DELETE SET NULL,
-    hr_decided_at TIMESTAMPTZ,
-    hr_criteria_revision INTEGER NOT NULL DEFAULT 0,
-    hr_applied_version INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     deleted_at TIMESTAMPTZ,
+    blueprint_revision INTEGER NOT NULL DEFAULT 0 CHECK (blueprint_revision >= 0),
+    activated_at TIMESTAMPTZ,
+    CONSTRAINT ck_application_profile_resume CHECK ((resume_id IS NULL) = (status = 'PRACTICE')),
     CONSTRAINT ck_application_profile_analysis_header CHECK (
         (analysis_analyzed_at IS NULL AND num_nonnulls(
             analysis_matching_score, analysis_degraded, analysis_scoring_method,
@@ -47,12 +156,35 @@ CREATE INDEX idx_application_profiles_resume_status ON application_profiles(resu
 CREATE INDEX idx_application_profiles_deleted_at ON application_profiles(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX idx_application_profiles_analysis_analyzed_at
     ON application_profiles(analysis_analyzed_at) WHERE analysis_analyzed_at IS NOT NULL;
-CREATE INDEX idx_application_profiles_hr_queue
-    ON application_profiles(hr_shared_at DESC, id) WHERE hr_withdrawn_at IS NULL AND deleted_at IS NULL;
+CREATE FUNCTION record_application_profile_activation()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status = 'ACTIVE' AND NEW.activated_at IS NULL THEN
+        IF TG_OP = 'INSERT' THEN
+            NEW.activated_at := NEW.created_at;
+        ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
+            NEW.activated_at := clock_timestamp();
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER application_profile_activation
+    BEFORE INSERT OR UPDATE OF status ON application_profiles
+    FOR EACH ROW EXECUTE FUNCTION record_application_profile_activation();
+
+CREATE INDEX idx_application_profiles_activated_at ON application_profiles(activated_at)
+    WHERE status = 'ACTIVE' AND deleted_at IS NULL AND activated_at IS NOT NULL;
+
+CREATE FUNCTION job_description_owner(target UUID)
+RETURNS UUID LANGUAGE sql STABLE STRICT AS $$
+    SELECT user_id FROM job_descriptions WHERE id = target;
+$$;
 
 CREATE FUNCTION application_profile_owner(target UUID)
 RETURNS UUID LANGUAGE sql STABLE STRICT AS $$
-    SELECT r.user_id FROM application_profiles p JOIN resumes r ON r.id = p.resume_id WHERE p.id = target;
+    SELECT job_description_owner(jd_id) FROM application_profiles WHERE id = target;
 $$;
 
 CREATE FUNCTION guard_application_profile_document_owners()
@@ -61,13 +193,15 @@ DECLARE
     cv_owner UUID;
     jd_owner UUID;
 BEGIN
-    SELECT user_id INTO cv_owner FROM resumes WHERE id = NEW.resume_id FOR SHARE;
     SELECT user_id INTO jd_owner FROM job_descriptions WHERE id = NEW.jd_id FOR SHARE;
-    IF cv_owner IS NULL OR jd_owner IS NULL OR cv_owner <> jd_owner THEN
-        RAISE EXCEPTION 'The CV and job description must belong to the same user'
+    IF NEW.resume_id IS NOT NULL THEN
+        SELECT user_id INTO cv_owner FROM resumes WHERE id = NEW.resume_id FOR SHARE;
+    END IF;
+    IF jd_owner IS NULL OR (NEW.resume_id IS NOT NULL AND cv_owner IS DISTINCT FROM jd_owner) THEN
+        RAISE EXCEPTION 'The application profile documents must belong to the same user'
             USING ERRCODE = 'foreign_key_violation';
     END IF;
-    IF TG_OP = 'UPDATE' AND cv_owner IS DISTINCT FROM resume_owner(OLD.resume_id) THEN
+    IF TG_OP = 'UPDATE' AND jd_owner IS DISTINCT FROM job_description_owner(OLD.jd_id) THEN
         RAISE EXCEPTION 'The owner of an application profile cannot be changed'
             USING ERRCODE = 'foreign_key_violation';
     END IF;
@@ -92,7 +226,7 @@ $$;
 CREATE FUNCTION delete_owned_profiles_with_user()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
-    DELETE FROM application_profiles p USING resumes r WHERE r.id = p.resume_id AND r.user_id = OLD.id;
+    DELETE FROM application_profiles p USING job_descriptions j WHERE j.id = p.jd_id AND j.user_id = OLD.id;
     RETURN OLD;
 END;
 $$;
@@ -158,17 +292,10 @@ CREATE TABLE profile_skills (
     transfer_score NUMERIC(6,4),
     gap_magnitude NUMERIC(6,4),
     coverage_score NUMERIC(6,4),
-    hr_finding VARCHAR(28) CHECK (hr_finding IN ('SUFFICIENT', 'VERIFY', 'REANALYZE')),
-    hr_reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
-    hr_reviewed_at TIMESTAMPTZ,
     CONSTRAINT uq_profile_skills_profile_code UNIQUE (application_profile_id, skill_code),
     CONSTRAINT fk_profile_skills_matched_cv_profile
         FOREIGN KEY (application_profile_id, matched_cv_skill_id)
-        REFERENCES profile_cv_skills(application_profile_id, id) ON DELETE SET NULL (matched_cv_skill_id),
-    CONSTRAINT ck_profile_skills_hr_review CHECK (
-        (hr_finding IS NULL) = (hr_reviewed_at IS NULL)
-        AND (hr_reviewed_by IS NULL OR hr_finding IS NOT NULL)
-    )
+        REFERENCES profile_cv_skills(application_profile_id, id) ON DELETE SET NULL (matched_cv_skill_id)
 );
 
 CREATE INDEX idx_profile_skills_profile_order ON profile_skills(application_profile_id, sort_order, id);
@@ -186,16 +313,33 @@ CREATE TABLE profile_skill_tasks (
     level_basis VARCHAR(32) NOT NULL DEFAULT 'INFERRED'
         CHECK (level_basis IN ('EXPLICIT', 'INFERRED', 'FALLBACK')),
     source_start INTEGER CHECK (source_start IS NULL OR source_start >= 0),
-    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0)
+    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+    cv_review_status VARCHAR(32) CHECK (cv_review_status IS NULL OR cv_review_status IN (
+        'SUPPORTED', 'PARTIAL', 'NEEDS_VERIFICATION', 'UNAVAILABLE'
+    ))
 );
 
 CREATE INDEX idx_profile_skill_tasks_skill_order ON profile_skill_tasks(profile_skill_id, sort_order, id);
+
+CREATE TABLE profile_skill_task_cv_findings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    skill_task_id UUID NOT NULL REFERENCES profile_skill_tasks(id) ON DELETE CASCADE,
+    finding_kind VARCHAR(16) NOT NULL CHECK (finding_kind IN ('DEMONSTRATED', 'LIMITATION')),
+    statement TEXT NOT NULL,
+    cv_quote TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0)
+);
+
+CREATE INDEX idx_profile_skill_task_cv_findings_task
+    ON profile_skill_task_cv_findings(skill_task_id, sort_order, id);
 
 CREATE FUNCTION require_profile_analysis_header()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     PERFORM 1 FROM application_profiles
-    WHERE id = NEW.application_profile_id AND analysis_analyzed_at IS NOT NULL FOR SHARE;
+    WHERE id = NEW.application_profile_id AND (
+        analysis_analyzed_at IS NOT NULL OR (status = 'PRACTICE' AND TG_TABLE_NAME = 'profile_skills')
+    ) FOR SHARE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Analysis entries require a report on the profile'
             USING ERRCODE = 'foreign_key_violation';
@@ -231,7 +375,7 @@ CREATE TRIGGER guard_profile_analysis_header_removal
     FOR EACH ROW WHEN (OLD.analysis_analyzed_at IS NOT NULL AND NEW.analysis_analyzed_at IS NULL)
     EXECUTE FUNCTION guard_profile_analysis_header_removal();
 
--- Unified Rubric & Blueprint Objectives (replaces profile_objectives + profile_blueprint_objectives).
+-- Versioned rubric and blueprint objectives.
 CREATE TABLE profile_objectives (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     application_profile_id UUID NOT NULL REFERENCES application_profiles(id) ON DELETE CASCADE,
@@ -251,8 +395,9 @@ CREATE TABLE profile_objectives (
     modes_present BOOLEAN NOT NULL DEFAULT FALSE,
     depth_spans_present BOOLEAN NOT NULL DEFAULT FALSE,
     jd_spans_present BOOLEAN NOT NULL DEFAULT FALSE,
-    CONSTRAINT uq_profile_objectives_profile_order UNIQUE (application_profile_id, sort_order),
-    CONSTRAINT uq_profile_objectives_profile_code UNIQUE (application_profile_id, objective_code)
+    blueprint_revision INTEGER NOT NULL DEFAULT 0 CHECK (blueprint_revision >= 0),
+    UNIQUE (application_profile_id, blueprint_revision, sort_order),
+    UNIQUE (application_profile_id, blueprint_revision, objective_code)
 );
 
 CREATE INDEX idx_profile_objectives_profile_order ON profile_objectives(application_profile_id, sort_order, id);
@@ -290,7 +435,7 @@ CREATE TRIGGER guard_blueprint_header_removal
     FOR EACH ROW WHEN (OLD.blueprint_has_objectives IS TRUE AND NEW.blueprint_has_objectives IS NOT TRUE)
     EXECUTE FUNCTION guard_blueprint_header_removal();
 
--- Unified Rubric & Blueprint Criteria (replaces profile_criteria + profile_blueprint_criteria).
+-- Rubric and blueprint criteria.
 CREATE TABLE profile_criteria (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     profile_objective_id UUID NOT NULL REFERENCES profile_objectives(id) ON DELETE CASCADE,
@@ -342,7 +487,7 @@ CREATE TABLE profile_evidence_texts (
     profile_objective_id UUID REFERENCES profile_objectives(id) ON DELETE CASCADE,
     kind VARCHAR(16) NOT NULL CHECK (kind IN (
         'SKILL_JD', 'CV_SKILL', 'ELIGIBILITY_CV',
-        'TASK_EVIDENCE', 'TASK_OUTCOME',
+        'TASK_EVIDENCE', 'TASK_OUTCOME', 'TASK_VERIFY',
         'OBJECTIVE_DEPTH', 'OBJECTIVE_JD'
     )),
     content TEXT NOT NULL,
@@ -354,7 +499,7 @@ CREATE TABLE profile_evidence_texts (
         (kind = 'SKILL_JD' AND profile_skill_id IS NOT NULL)
         OR (kind = 'CV_SKILL' AND cv_skill_id IS NOT NULL)
         OR (kind = 'ELIGIBILITY_CV' AND eligibility_condition_id IS NOT NULL)
-        OR (kind IN ('TASK_EVIDENCE', 'TASK_OUTCOME') AND skill_task_id IS NOT NULL)
+        OR (kind IN ('TASK_EVIDENCE', 'TASK_OUTCOME', 'TASK_VERIFY') AND skill_task_id IS NOT NULL)
         OR (kind IN ('OBJECTIVE_DEPTH', 'OBJECTIVE_JD') AND profile_objective_id IS NOT NULL)
     )
 );
@@ -370,22 +515,25 @@ CREATE INDEX idx_profile_evidence_texts_task
 CREATE INDEX idx_profile_evidence_texts_objective
     ON profile_evidence_texts(profile_objective_id, kind, sort_order, id) WHERE profile_objective_id IS NOT NULL;
 
-CREATE FUNCTION store_profile_blueprint_if_absent(target UUID, payload JSONB)
-RETURNS INTEGER LANGUAGE plpgsql AS $$
-BEGIN
-    UPDATE application_profiles
-    SET blueprint_has_objectives = jsonb_typeof(payload->'objectives') IS NOT DISTINCT FROM 'array'
-    WHERE id = target AND blueprint_has_objectives IS NULL;
-    IF NOT FOUND THEN
-        RETURN 0;
-    END IF;
+CREATE TABLE profile_source_checks (
+    application_profile_id UUID NOT NULL REFERENCES application_profiles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    topic TEXT NOT NULL,
+    jd_quote TEXT NOT NULL,
+    cv_quote TEXT,
+    status TEXT NOT NULL CHECK (status IN ('CV_EVIDENCE','TRANSFERABLE','NEEDS_VERIFICATION')),
+    PRIMARY KEY (application_profile_id, position)
+);
 
+CREATE FUNCTION insert_profile_blueprint_revision(target UUID, revision INTEGER, payload JSONB)
+RETURNS VOID LANGUAGE plpgsql AS $$
+BEGIN
     INSERT INTO profile_objectives (
-        id, application_profile_id, sort_order, objective_code, requirement_code, skill_code, claim,
+        id, application_profile_id, blueprint_revision, sort_order, objective_code, requirement_code, skill_code, claim,
         requirement_kind, target_depth, depth_basis, depth_rationale, extension_depth, estimated_seconds,
         rubric_fingerprint, criteria_present, modes_present, depth_spans_present, jd_spans_present
     )
-    SELECT gen_random_uuid(), target, (pos - 1)::integer, obj->>'objective_id', obj->>'requirement_id',
+    SELECT gen_random_uuid(), target, revision, (pos - 1)::integer, obj->>'objective_id', obj->>'requirement_id',
         obj->>'skill_id', obj->>'claim', obj->>'requirement_kind', (obj->>'target_depth')::smallint,
         obj->>'depth_basis', obj->>'depth_rationale', (obj->>'extension_depth')::smallint,
         (obj->>'estimated_seconds')::integer, obj->>'rubric_fingerprint',
@@ -403,36 +551,47 @@ BEGIN
         (crit->>'essential')::boolean, crit->>'below_target', crit->>'at_target', crit->>'above_target',
         NULLIF(crit->>'expected_evidence', crit->>'at_target')
     FROM jsonb_array_elements(NULLIF(payload->'objectives', 'null'::jsonb)) WITH ORDINALITY AS o(obj, pos)
-    JOIN profile_objectives po ON po.application_profile_id = target AND po.sort_order = (o.pos - 1)::integer
+    JOIN profile_objectives po ON po.application_profile_id = target AND po.blueprint_revision = revision AND po.sort_order = (o.pos - 1)::integer
     CROSS JOIN LATERAL jsonb_array_elements(NULLIF(obj->'criteria', 'null'::jsonb)) WITH ORDINALITY AS c(crit, pos);
 
     INSERT INTO profile_blueprint_modes (profile_objective_id, mode_index, mode, criterion_indices_present)
     SELECT po.id, (m.pos - 1)::integer, mode_data->>'mode',
         jsonb_typeof(mode_data->'criterion_indices') IS NOT DISTINCT FROM 'array'
     FROM jsonb_array_elements(NULLIF(payload->'objectives', 'null'::jsonb)) WITH ORDINALITY AS o(obj, pos)
-    JOIN profile_objectives po ON po.application_profile_id = target AND po.sort_order = (o.pos - 1)::integer
+    JOIN profile_objectives po ON po.application_profile_id = target AND po.blueprint_revision = revision AND po.sort_order = (o.pos - 1)::integer
     CROSS JOIN LATERAL jsonb_array_elements(NULLIF(obj->'suitable_modes', 'null'::jsonb)) WITH ORDINALITY AS m(mode_data, pos);
 
     INSERT INTO profile_blueprint_mode_criteria (profile_objective_id, mode_index, criterion_index, position)
     SELECT po.id, (m.pos - 1)::integer, criterion_index::integer, c.pos::integer
     FROM jsonb_array_elements(NULLIF(payload->'objectives', 'null'::jsonb)) WITH ORDINALITY AS o(obj, pos)
-    JOIN profile_objectives po ON po.application_profile_id = target AND po.sort_order = (o.pos - 1)::integer
+    JOIN profile_objectives po ON po.application_profile_id = target AND po.blueprint_revision = revision AND po.sort_order = (o.pos - 1)::integer
     CROSS JOIN LATERAL jsonb_array_elements(NULLIF(obj->'suitable_modes', 'null'::jsonb)) WITH ORDINALITY AS m(mode_data, pos)
     CROSS JOIN LATERAL jsonb_array_elements_text(NULLIF(mode_data->'criterion_indices', 'null'::jsonb)) WITH ORDINALITY AS c(criterion_index, pos);
 
     INSERT INTO profile_evidence_texts (id, profile_objective_id, kind, content, sort_order)
     SELECT gen_random_uuid(), po.id, span.kind, s.content, (s.pos - 1)::integer
     FROM jsonb_array_elements(NULLIF(payload->'objectives', 'null'::jsonb)) WITH ORDINALITY AS o(obj, pos)
-    JOIN profile_objectives po ON po.application_profile_id = target AND po.sort_order = (o.pos - 1)::integer
+    JOIN profile_objectives po ON po.application_profile_id = target AND po.blueprint_revision = revision AND po.sort_order = (o.pos - 1)::integer
     CROSS JOIN LATERAL (VALUES ('OBJECTIVE_DEPTH', obj->'depth_evidence_spans'), ('OBJECTIVE_JD', obj->'jd_evidence_spans'))
         AS span(kind, values_json)
     CROSS JOIN LATERAL jsonb_array_elements_text(NULLIF(span.values_json, 'null'::jsonb)) WITH ORDINALITY AS s(content, pos);
+END;
+$$;
 
+CREATE FUNCTION store_profile_blueprint_if_absent(target UUID, payload JSONB)
+RETURNS INTEGER LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE application_profiles
+    SET blueprint_has_objectives = jsonb_typeof(payload->'objectives') IS NOT DISTINCT FROM 'array',
+        blueprint_revision = 1
+    WHERE id = target AND blueprint_has_objectives IS NULL;
+    IF NOT FOUND THEN RETURN 0; END IF;
+    PERFORM insert_profile_blueprint_revision(target, 1, payload);
     RETURN 1;
 END;
 $$;
 
-CREATE FUNCTION read_profile_blueprint(target UUID)
+CREATE FUNCTION read_profile_blueprint_revision(target UUID, revision INTEGER)
 RETURNS JSONB LANGUAGE sql STABLE AS $$
     SELECT CASE WHEN b.blueprint_has_objectives THEN jsonb_build_object('objectives', COALESCE((
         SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
@@ -484,54 +643,79 @@ RETURNS JSONB LANGUAGE sql STABLE AS $$
                 WHERE s.profile_objective_id = o.id AND s.kind = 'OBJECTIVE_JD'
             ), '[]'::jsonb) END
         )) ORDER BY o.sort_order)
-        FROM profile_objectives o WHERE o.application_profile_id = b.id
+        FROM profile_objectives o WHERE o.application_profile_id = b.id AND o.blueprint_revision = revision
     ), '[]'::jsonb)) ELSE '{}'::jsonb END
     FROM application_profiles b WHERE b.id = target AND b.blueprint_has_objectives IS NOT NULL;
 $$;
 
-CREATE TABLE hr_submission_rules (
-    profile_id UUID NOT NULL REFERENCES application_profiles(id) ON DELETE CASCADE,
-    rule_set TEXT NOT NULL CHECK (rule_set IN ('DRAFT', 'APPLIED')),
-    skill_id TEXT NOT NULL,
-    position INTEGER NOT NULL CHECK (position > 0),
-    required NUMERIC NOT NULL CHECK (required BETWEEN 1 AND 5),
-    weight NUMERIC NOT NULL CHECK (weight BETWEEN 0 AND 1),
-    when_missing TEXT NOT NULL CHECK (when_missing IN ('VERIFY', 'NONE')),
-    PRIMARY KEY (profile_id, rule_set, skill_id),
-    UNIQUE (profile_id, rule_set, position)
-);
-
-CREATE FUNCTION replace_hr_submission_rules(target UUID, selected_set TEXT, payload JSONB)
-RETURNS VOID LANGUAGE plpgsql AS $$
-BEGIN
-    DELETE FROM hr_submission_rules WHERE profile_id = target AND rule_set = selected_set;
-    INSERT INTO hr_submission_rules (profile_id, rule_set, skill_id, position, required, weight, when_missing)
-    SELECT target, selected_set, rule->>'skillId', pos, (rule->>'required')::numeric,
-           (rule->>'weight')::numeric, rule->>'whenMissing'
-    FROM jsonb_array_elements(payload) WITH ORDINALITY AS rows(rule, pos);
-END;
-$$;
-
-CREATE FUNCTION read_hr_submission_rules(target UUID, selected_set TEXT)
+CREATE FUNCTION read_profile_blueprint(target UUID)
 RETURNS JSONB LANGUAGE sql STABLE AS $$
-    SELECT COALESCE(jsonb_agg(jsonb_build_object(
-        'skillId', skill_id, 'required', required, 'weight', weight, 'whenMissing', when_missing
-    ) ORDER BY position), '[]'::jsonb)
-    FROM hr_submission_rules WHERE profile_id = target AND rule_set = selected_set;
+    SELECT read_profile_blueprint_revision(id, blueprint_revision)
+    FROM application_profiles WHERE id = target;
 $$;
 
-CREATE FUNCTION save_hr_submission_rules(target UUID, payload JSONB, publish BOOLEAN)
-RETURNS VOID LANGUAGE plpgsql AS $$
+-- Compare grading definitions independently of session queue order and omitted redundant evidence text.
+CREATE FUNCTION blueprint_scoring_definition(obj JSONB) RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
+    SELECT jsonb_build_array(obj->'objective_id', obj->'skill_id', obj->'requirement_id', obj->'target_depth',
+        (SELECT jsonb_agg(c || jsonb_build_object('expected_evidence', coalesce(c->>'expected_evidence', c->>'at_target')) ORDER BY pos)
+         FROM jsonb_array_elements(obj->'criteria') WITH ORDINALITY t(c,pos)));
+$$;
+
+CREATE FUNCTION bind_interview_blueprint(profile UUID, snapshot JSONB) RETURNS INTEGER LANGUAGE plpgsql AS $$
+DECLARE
+    current_revision INTEGER;
+    stored JSONB;
+    candidate JSONB;
+    different BOOLEAN;
+    partial_run BOOLEAN := jsonb_typeof(snapshot->'recheck_target') = 'object';
 BEGIN
-    UPDATE application_profiles
-    SET hr_criteria_revision = hr_criteria_revision + 1,
-        hr_applied_version = hr_applied_version + CASE WHEN publish THEN 1 ELSE 0 END
-    WHERE id = target;
-    IF FOUND THEN
-        PERFORM replace_hr_submission_rules(target, 'DRAFT', payload);
-        IF publish THEN
-            PERFORM replace_hr_submission_rules(target, 'APPLIED', payload);
-        END IF;
+    SELECT blueprint_revision INTO STRICT current_revision FROM application_profiles WHERE id=profile FOR UPDATE;
+    stored := read_profile_blueprint(profile);
+    WITH objectives AS (
+        SELECT s.value->'objective' obj, b.position
+        FROM jsonb_each(snapshot->'objectives') s
+        LEFT JOIN jsonb_array_elements(stored->'objectives') WITH ORDINALITY b(def,position)
+            ON b.def->>'objective_id'=s.key
+        WHERE s.value#>>'{objective,skill_id}' <> 'behavioral_competency'
+    )
+    SELECT jsonb_build_object('objectives',jsonb_agg(obj ORDER BY position, obj->>'objective_id'))
+        INTO candidate FROM objectives;
+    IF jsonb_typeof(candidate->'objectives') IS DISTINCT FROM 'array' THEN RETURN -1; END IF;
+    IF stored IS NULL THEN
+        IF partial_run IS TRUE THEN RETURN -1; END IF;
+        PERFORM store_profile_blueprint_if_absent(profile,candidate);
+        RETURN 1;
     END IF;
+    -- Only a complete blueprint for the same profile requirements may become the active version.
+    IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(candidate->'objectives') a
+        FULL JOIN jsonb_array_elements(stored->'objectives') b ON a->>'objective_id'=b->>'objective_id'
+        WHERE (a IS NULL AND partial_run IS NOT TRUE) OR b IS NULL OR
+              (a IS NOT NULL AND (a->'requirement_id' IS DISTINCT FROM b->'requirement_id'
+                                OR a->'skill_id' IS DISTINCT FROM b->'skill_id'))
+    ) THEN RETURN -1; END IF;
+    SELECT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(candidate->'objectives') a
+        JOIN jsonb_array_elements(stored->'objectives') b ON a->>'objective_id'=b->>'objective_id'
+        WHERE blueprint_scoring_definition(a) IS DISTINCT FROM blueprint_scoring_definition(b)
+    ) INTO different;
+    IF current_revision > 0 OR partial_run IS TRUE OR snapshot#>>'{config,session_purpose}'='PRACTICE' THEN
+        RETURN CASE WHEN different THEN -1 ELSE current_revision END;
+    END IF;
+    UPDATE application_profiles SET blueprint_revision=1 WHERE id=profile;
+    PERFORM insert_profile_blueprint_revision(profile,1,candidate);
+    RETURN 1;
 END;
 $$;
+
+-- Seed default development ADMIN account.
+INSERT INTO users (id, username, email, password_hash, role, created_at)
+VALUES (
+    'a1111111-1111-1111-1111-111111111111',
+    'System Admin',
+    'admin@smile.com',
+    '$2a$10$8.UnVuG9HHgffUDAlk8qfOUVGkqRzgVymGe07xd00DMxs.AQubh4a',
+    'ADMIN',
+    clock_timestamp()
+)
+ON CONFLICT (email) DO NOTHING;
