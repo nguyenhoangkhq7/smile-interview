@@ -1,4 +1,4 @@
--- End-to-end assertions for the consolidated 35-table, 0-JSONB, 3NF schema (V1-V17).
+-- End-to-end assertions for the consolidated 35-table, 0-JSONB, 3NF schema.
 
 DO $$
 DECLARE
@@ -49,7 +49,8 @@ BEGIN
     -- 1. Verify exact table count (35) and zero JSON/JSONB columns in base tables.
     SELECT count(*) INTO table_count
     FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_type = 'BASE TABLE';
+    WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+        AND table_name <> 'flyway_schema_history';
     IF table_count <> 35 THEN
         RAISE EXCEPTION 'Expected 35 business tables, got %', table_count;
     END IF;

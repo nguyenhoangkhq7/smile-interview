@@ -14,26 +14,29 @@ Ensures:
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.analysis_progress import Phase, Step, report_async_step
+from app.stage_checkpoint import StageCheckpointStore
 from main import create_app
-from matching_cv.app.api.v1.endpoints.unified import clear_matching_checkpoints
+from matching_cv.app.api.v1.endpoints import unified
 from matching_cv.app.container import MatchedDocuments
 from matching_cv.app.core.config import settings as matching_settings
 from matching_cv.app.schemas.module1 import Module1Output
 from matching_cv.research.paper_aligned_gnn.graph_builder import PaperAlignedGraphBuilder
 from skill_gap.adapters.config import AppConfig
-from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, MatchResult
+from skill_gap.domain.models import ExtractedCVSkill, ExtractedJDSkill, JDParserOutput, MatchResult, SegmenterOutput
 from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 
 
 @pytest.mark.parametrize("score_mode", ["skill_gap_readiness", "gnn"])
 @pytest.mark.parametrize("stream", [False, True])
 def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, runtime_headers, score_mode, stream):
-    clear_matching_checkpoints()
+    unified.clear_matching_checkpoints()
     captured: dict[str, object] = {}
 
     def fail_if_backward_injection_called(*args, **kwargs):
@@ -143,3 +146,35 @@ def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, ru
         assert captured.get("include_compatibility_score") is False
         assert 0.0 < body["report"]["matching_score"] <= round(0.85 / (0.85 + 0.60), 4)
         assert body["report"]["matching_score"] == round(scoring["weighted_coverage"] / scoring["weight_total"], 4)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_refresh_job_recomputes_analysis_and_only_reuses_its_own_checkpoints(
+    monkeypatch, runtime_headers, fixed_matching_result, stream,
+):
+    unified.clear_matching_checkpoints()
+    matching = AsyncMock(wraps=unified.match_documents)
+    monkeypatch.setattr(unified, "match_documents", matching)
+    app = create_app(llm_client=SimulatedLatencyMockLLM(delay_sec=0.0), config=AppConfig())
+    workflow = app.state.orchestrator.workflow
+    workflow.checkpoint_store = StageCheckpointStore()
+    segment = Mock(return_value=SegmenterOutput(job_blocks=[], span_mappings=[], degraded=False))
+    parse = Mock(return_value=JDParserOutput(requirements=[]))
+    monkeypatch.setattr(workflow.segmenter, "segment", segment)
+    monkeypatch.setattr(workflow.jd_parser, "parse", parse)
+    client = TestClient(app, headers=runtime_headers)
+
+    first_refresh, second_refresh = str(uuid4()), str(uuid4())
+    for job, expected in [(None, 1), (None, 1), (first_refresh, 2), (first_refresh, 2), (second_refresh, 3), (None, 3)]:
+        headers = {"Accept": "application/x-ndjson"} if stream else {}
+        if job is not None:
+            headers["X-Analysis-Refresh-Job"] = job
+        response = client.post("/api/v1/pipeline/analyze", headers=headers, json={
+            "analysis_id": "draft-profile",
+            "cv_text": "Kinh nghiệm vận hành Kubernetes",
+            "jd_text": "Yêu cầu vận hành Kubernetes và RabbitMQ",
+        })
+        assert response.status_code == 200
+        result = json.loads(response.text.splitlines()[-1]) if stream else response.json()
+        assert result["analysis_id"] == "draft-profile"
+        assert (matching.await_count, segment.call_count, parse.call_count) == (expected, expected, expected)

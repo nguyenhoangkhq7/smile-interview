@@ -25,6 +25,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -35,6 +36,7 @@ import java.util.function.Consumer;
 public class SkillGapClient {
 
     private static final MediaType PROGRESS_MEDIA_TYPE = MediaType.parseMediaType("application/x-ndjson");
+    private static final String REFRESH_JOB_HEADER = "X-Analysis-Refresh-Job";
     private final RestClient restClient;
     private final ObjectMapper json = new ObjectMapper();
 
@@ -107,10 +109,17 @@ public class SkillGapClient {
     }
 
     public AnalyzeWithReportResponseDto analyzeGap(String sessionId, String cvText, String jdText, Consumer<Progress> onProgress) {
+        return analyzeGap(sessionId, cvText, jdText, null, onProgress);
+    }
+
+    public AnalyzeWithReportResponseDto analyzeGap(String sessionId, String cvText, String jdText, UUID refreshJobId,
+                                                  Consumer<Progress> onProgress) {
         Exception lastError = null;
         for (int attempt = 1; attempt <= MAX_PIPELINE_ATTEMPTS; attempt++) {
             try {
-                return analysisRequest(sessionId, cvText, jdText).accept(PROGRESS_MEDIA_TYPE).exchange((request, response) -> {
+                var pipeline = analysisRequest(sessionId, cvText, jdText).accept(PROGRESS_MEDIA_TYPE);
+                if (refreshJobId != null) pipeline.header(REFRESH_JOB_HEADER, refreshJobId.toString());
+                return pipeline.exchange((request, response) -> {
                     int status = response.getStatusCode().value();
                     if (!response.getStatusCode().is2xxSuccessful()) {
                         String errorCode = response.getHeaders().getFirst("X-AI-Error-Code");

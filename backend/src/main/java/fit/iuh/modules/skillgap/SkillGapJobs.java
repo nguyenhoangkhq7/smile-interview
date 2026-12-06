@@ -46,7 +46,8 @@ public class SkillGapJobs {
                  String cachedKey, long cachedRevision, boolean fixed) {}
     public record Status(UUID job_id, String status, JsonNode result, Phase phase, String step) {}
     public record Submission(JsonNode cached, Status job) {}
-    record Claim(UUID id, UUID profile, UUID owner, String key, int attempt, UUID token, long runtimeRevision) {}
+    record Claim(UUID id, UUID profile, UUID owner, String key, int attempt, UUID token, long runtimeRevision,
+                 boolean forceRefresh) {}
 
     private Input input(UUID profile, UUID owner) {
         return db.query("""
@@ -102,7 +103,14 @@ public class SkillGapJobs {
             FROM skill_gap_jobs
             WHERE application_profile_id = ? AND input_key = ? AND status IN ('PENDING', 'RUNNING')
             """, this::statusRow, profile, key);
-        if (!existing.isEmpty()) return new Submission(null, existing.getFirst());
+        if (!existing.isEmpty()) {
+            Status job = existing.getFirst();
+            if (refresh && "PENDING".equals(job.status())) {
+                db.update("UPDATE skill_gap_jobs SET force_refresh = TRUE WHERE id = ? AND status = 'PENDING'",
+                        job.job_id());
+            }
+            return new Submission(null, job);
+        }
         if (!refresh && in.skills() != null && in.report() != null &&
                 (in.fixed() || revision == in.cachedRevision() && (in.cachedKey() == null || key.equals(in.cachedKey())))) {
             var cached = json.createObjectNode().put("analysis_id", profile.toString());
@@ -115,8 +123,8 @@ public class SkillGapJobs {
         }
         if (in.fixed()) throw new IllegalStateException("Invalid fixed profile analysis");
         UUID id = UUID.randomUUID();
-        db.update("INSERT INTO skill_gap_jobs(id, application_profile_id, input_key, status) VALUES (?, ?, ?, 'PENDING')",
-                id, profile, key);
+        db.update("INSERT INTO skill_gap_jobs(id, application_profile_id, input_key, status, force_refresh) "
+                        + "VALUES (?, ?, ?, 'PENDING', ?)", id, profile, key, refresh);
         return new Submission(null, new Status(id, "PENDING", null, null, null));
     }
 
@@ -171,9 +179,9 @@ public class SkillGapJobs {
             FROM candidate c WHERE j.id = c.id
             RETURNING j.id, j.application_profile_id, application_profile_owner(j.application_profile_id),
                       j.input_key, j.attempts, j.claim_token,
-                      (SELECT revision FROM ai_runtime_configuration WHERE id = 1)
+                      (SELECT revision FROM ai_runtime_configuration WHERE id = 1), j.force_refresh
             """, (rs, n) -> new Claim(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
-                rs.getString(4), rs.getInt(5), rs.getObject(6, UUID.class), rs.getLong(7)),
+                rs.getString(4), rs.getInt(5), rs.getObject(6, UUID.class), rs.getLong(7), rs.getBoolean(8)),
                 MAX_ATTEMPTS, UUID.randomUUID(), leaseSeconds).stream().findFirst().orElse(null);
     }
 

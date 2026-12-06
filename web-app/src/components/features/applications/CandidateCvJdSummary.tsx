@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, Search, Sparkles } from 'lucide-react';
-import { searchText, skillLabel } from './applicationUi';
+import { isCvJdMatchingScore, searchText, skillLabel } from './applicationUi';
 import { getTaskPreparation } from './taskPreparation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -251,7 +251,7 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
   const currentPage = Math.min(page, Math.max(0, totalPages - 1));
   const offset = currentPage * pageSize;
   const score = report?.matching_score;
-  const hasScore = typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1;
+  const hasScore = isCvJdMatchingScore(score);
   const emptyMessage = profileView ? 'Chưa có kết quả đối chiếu kỹ năng.' : 'Chưa có kết quả đối chiếu kỹ năng. Hãy kiểm tra tài liệu rồi phân tích lại.';
   const filters: { value: Filter; label: string; count: number }[] = [
     { value: 'all', label: 'Tất cả', count: skills.length },

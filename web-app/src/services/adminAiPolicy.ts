@@ -110,7 +110,7 @@ export const adminAiPolicy = {
 
 export function parsePasskeyError(error: unknown): {
   message: string;
-  status?: Partial<PasskeyStatus>;
+  status?: PasskeyStatus;
   locked?: boolean;
   notConfigured?: boolean;
 } {
@@ -123,15 +123,16 @@ export function parsePasskeyError(error: unknown): {
         locked: data.code === 'PASSKEY_LOCKED' || statusCode === 429,
         notConfigured: data.code === 'PASSKEY_NOT_CONFIGURED' || statusCode === 503,
         status:
-          typeof data.maxAttempts === 'number'
+          typeof data.maxAttempts === 'number' && typeof data.failedAttempts === 'number'
+            && typeof data.remainingAttempts === 'number' && typeof data.retryAfterSeconds === 'number'
             ? {
                 configured: data.code !== 'PASSKEY_NOT_CONFIGURED',
                 locked: data.code === 'PASSKEY_LOCKED' || statusCode === 429,
-                failedAttempts: data.failedAttempts ?? 0,
+                failedAttempts: data.failedAttempts,
                 maxAttempts: data.maxAttempts,
-                remainingAttempts: data.remainingAttempts ?? 0,
+                remainingAttempts: data.remainingAttempts,
                 lockedUntil: data.lockedUntil ?? null,
-                retryAfterSeconds: data.retryAfterSeconds ?? 0,
+                retryAfterSeconds: data.retryAfterSeconds,
               }
             : undefined,
       };

@@ -262,13 +262,13 @@ public class AdminInterviewService {
             started = row.createdAt();
         }
         return new Summary(row.id(), row.candidateName(), row.roleTitle(), row.status(), mode, row.createdAt(),
-                started, row.endedAt(), row.userRating());
+                started, row.endedAt());
     }
 
     private static String interactionMode(JsonNode config, String fallback) {
         String mode = fallback != null && !fallback.isBlank()
                 ? fallback
-                : config.isObject() ? config.path("interaction_mode").asText("TEXT") : null;
+                : text(config, "interaction_mode");
         String normalized = mode == null ? "" : mode.trim().toUpperCase(Locale.ROOT);
         return "VOICE".equals(normalized) || "TEXT".equals(normalized) ? normalized : null;
     }

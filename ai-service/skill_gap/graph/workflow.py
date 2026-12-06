@@ -17,7 +17,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.ai_runtime import active as active_runtime
 from app.analysis_progress import Phase, Step, report_step
-from app.stage_checkpoint import StageCheckpointStore
+from app.stage_checkpoint import StageCheckpointStore, refresh_job_id
 
 logger = logging.getLogger(__name__)
 
@@ -192,9 +192,13 @@ class SkillGapWorkflow:
         if not active_cv_skills:
             return {"proficiencies": []}
 
+        estimator = self.estimator
+        if refresh_job_id.get() is not None and type(estimator) is ProficiencyEstimator:
+            estimator = ProficiencyEstimator(estimator.llm_client, estimator.config)
+
         # Use deduplicated single-call batch estimation if supported by estimator
-        if hasattr(self.estimator, "estimate_batch"):
-            proficiencies = self.estimator.estimate_batch(
+        if hasattr(estimator, "estimate_batch"):
+            proficiencies = estimator.estimate_batch(
                 skills=active_cv_skills,
                 mappings=segment_output.span_mappings,
                 job_blocks=segment_output.job_blocks,
@@ -202,7 +206,7 @@ class SkillGapWorkflow:
             return {"proficiencies": proficiencies}
 
         def _estimate_single(skill: ExtractedCVSkill) -> ProficiencyResult:
-            return self.estimator.estimate(
+            return estimator.estimate(
                 skill=skill,
                 mappings=segment_output.span_mappings,
                 job_blocks=segment_output.job_blocks,

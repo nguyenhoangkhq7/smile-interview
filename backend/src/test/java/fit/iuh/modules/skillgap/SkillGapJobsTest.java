@@ -58,6 +58,7 @@ class SkillGapJobsTest {
         var id = jobs.submit(profile, owner, false).job().job_id();
         assertThat(jobs.submit(profile, owner, true).job().job_id()).isEqualTo(id);
         var claim = jobs.claim(60);
+        assertThat(claim.forceRefresh()).isTrue();
         assertThat(jobs.currentInput(claim)).isNotNull();
         jobs.complete(claim, result());
         jobs.complete(claim, result());
@@ -70,7 +71,28 @@ class SkillGapJobsTest {
         assertThatThrownBy(() -> jobs.submit(profile, other, false)).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> jobs.status(profile, other, id)).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> jobs.status(UUID.randomUUID(), owner, id)).isInstanceOf(ResourceNotFoundException.class);
-        assertThat(jobs.submit(profile, owner, true).job().job_id()).isNotEqualTo(id);
+    }
+
+    @Test void refreshAfterCompletionCreatesNewJobAndKeepsRefreshOnRetry() throws Exception {
+        prepare();
+        var initial = jobs.submit(profile, owner, false).job().job_id();
+        var first = jobs.claim(60);
+        assertThat(first.forceRefresh()).isFalse();
+        jobs.complete(first, result());
+
+        var refresh = jobs.submit(profile, owner, true);
+        assertThat(refresh.cached()).isNull();
+        UUID refreshId = refresh.job().job_id();
+        assertThat(refreshId).isNotEqualTo(initial);
+        var claim = jobs.claim(60);
+        assertThat(claim.id()).isEqualTo(refreshId);
+        assertThat(claim.forceRefresh()).isTrue();
+
+        jobs.retry(claim);
+        db.update("UPDATE skill_gap_jobs SET available_at=now() WHERE id=?", refreshId);
+        var retry = jobs.claim(60);
+        assertThat(retry.id()).isEqualTo(refreshId);
+        assertThat(retry.forceRefresh()).isTrue();
     }
 
     @Test void reclaimedLeaseFencesOldWorkerAndChangedDocumentsInvalidateCompletion() throws Exception {

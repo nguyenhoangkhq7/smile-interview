@@ -119,7 +119,7 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
           Các mẫu vòng được xuất bản tại đây sẽ hiển thị thành nút chọn nhanh trên màn hình tạo phiên phỏng vấn của ứng viên và tự động tuân thủ giới hạn hiện hành của mục Chính sách AI.
         </p>
 
-        <fieldset disabled={!state.editable} className="grid min-w-0 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {limits && !state.loadError && <fieldset disabled={!state.editable} className="grid min-w-0 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {(state.creating || state.activeEntry?.custom) && (
             <label className={fieldClass + ' sm:col-span-full'}>
               <span>Tên mẫu phỏng vấn <span className="text-destructive">*</span></span>
@@ -188,13 +188,13 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
           <NumberField
             label="Thời lượng (phút)"
             value={config.duration_seconds / 60}
-            max={Math.floor((limits?.durationSeconds ?? 7200) / 60)}
+            max={Math.floor(limits.durationSeconds / 60)}
             change={n => update({ ...config, duration_seconds: n * 60 })}
           />
           <NumberField
             label="Số câu tối đa"
             value={config.max_questions}
-            max={limits?.maxQuestions ?? 40}
+            max={limits.maxQuestions}
             change={n =>
               update({
                 ...config,
@@ -206,7 +206,7 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
           <NumberField
             label="Số câu tối đa mỗi mục tiêu"
             value={config.max_questions_per_objective}
-            max={Math.min(config.max_questions, limits?.maxQuestionsPerObjective ?? 40)}
+            max={Math.min(config.max_questions, limits.maxQuestionsPerObjective)}
             change={n => update({ ...config, max_questions_per_objective: n })}
           />
 
@@ -232,7 +232,7 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
               Ôn lại cả kỹ năng đã đạt
             </label>
           )}
-        </fieldset>
+        </fieldset>}
 
         <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-4">
           {state.invalid ? (

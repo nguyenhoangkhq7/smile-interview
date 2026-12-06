@@ -24,7 +24,7 @@ function Trend({ value, unit = '%' }: { value: number | null; unit?: string }) {
 }
 
 function KpiCard({ title, icon, badge, value, footer }: {
-  title: string; icon: ReactNode; badge?: ReactNode; value: ReactNode; footer: ReactNode;
+  title: string; icon: ReactNode; badge?: ReactNode; value?: ReactNode; footer: ReactNode;
 }) {
   return (
     <div className="flex flex-col rounded-xl bg-surface p-4 shadow-card-nested transition-shadow hover:shadow-md">
@@ -35,30 +35,40 @@ function KpiCard({ title, icon, badge, value, footer }: {
         {badge}
       </div>
       <h2 className="mt-3.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">{title}</h2>
-      <div className="mt-1 min-h-8 text-2xl font-bold leading-none text-text-primary tabular-nums">{value}</div>
+      {value != null && <div className="mt-1 min-h-8 text-2xl font-bold leading-none text-text-primary tabular-nums">{value}</div>}
       <div className="mt-2.5 flex min-h-5 items-center text-xs text-text-secondary">{footer}</div>
     </div>
   );
 }
 
-function ModeBreakdown({ text, voice }: { text: number; voice: number }) {
-  const total = text + voice;
-  if (total === 0) return <span>Chưa có phiên theo chế độ</span>;
-  const textShare = Math.round(text * 100 / total);
+function ModeBreakdown({ total, text, voice }: { total: number; text: number; voice: number }) {
+  if (total === 0) return <span>Chưa có phiên trong kỳ</span>;
+  const modes = [
+    { label: 'Văn bản', count: text, color: 'bg-(--chart-series-primary)' },
+    { label: 'Giọng nói', count: voice, color: 'bg-(--chart-series-info)' },
+    { label: 'Chưa xác định', count: total - text - voice, color: 'bg-(--chart-series-muted)' },
+  ];
 
   return (
-    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-recessed">
-      <div className="bg-control-hover" style={{ width: textShare + '%' }} title={'Text: ' + numbers.format(text)} />
-      <div className="bg-status-info/10" style={{ width: (100 - textShare) + '%' }} title={'Voice: ' + numbers.format(voice)} />
+    <div className="w-full space-y-1.5">
+      <div aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-recessed">
+        {modes.map(({ label, count, color }) => (
+          <div key={label} className={color} style={{ width: count * 100 / total + '%' }} />
+        ))}
+      </div>
+      <dl className="space-y-0.5 tabular-nums">
+        {modes.map(({ label, count, color }) => (
+          <div key={label} className="flex items-center justify-between gap-1">
+            <dt className="flex items-center gap-1.5"><span aria-hidden="true" className={'size-2 rounded-sm ' + color} />{label}</dt>
+            <dd title={numbers.format(count) + ' phiên'}>{percent(count * 100 / total)}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
 
 export default function KpiGrid({ metrics }: { metrics: KpiMetricsData }) {
-  const modeTotal = metrics.textInterviews + metrics.voiceInterviews;
-  const textShare = modeTotal === 0 ? null : Math.round(metrics.textInterviews * 100 / modeTotal);
-  const voiceShare = textShare === null ? null : 100 - textShare;
-
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <KpiCard title="Người dùng mới" icon={<Users className="size-4.5" />} badge={<Trend value={metrics.usersGrowth} />}
@@ -83,9 +93,7 @@ export default function KpiGrid({ metrics }: { metrics: KpiMetricsData }) {
         value={numbers.format(metrics.skillGapJobs)}
         footer={<span>Thành công <strong className="text-emerald-soft-text">{numbers.format(metrics.successfulSkillGapJobs)}</strong></span>} />
       <KpiCard title="Chế độ phỏng vấn" icon={<AudioWaveform className="size-4.5" />}
-        badge={<span className="rounded-full bg-recessed px-2 py-0.5 text-[11px] font-semibold text-text-secondary">Text / Voice</span>}
-        value={textShare === null ? '—' : <span className="whitespace-nowrap">{percent(textShare)} <span className="text-base text-text-muted">/</span> <span className="text-status-info">{percent(voiceShare)}</span></span>}
-        footer={<ModeBreakdown text={metrics.textInterviews} voice={metrics.voiceInterviews} />} />
+        footer={<ModeBreakdown total={metrics.interviews} text={metrics.textInterviews} voice={metrics.voiceInterviews} />} />
     </div>
   );
 }

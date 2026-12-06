@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 from fastapi import HTTPException, UploadFile, status
 
+from app.stage_checkpoint import refresh_job_id
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.implicit_skill_extraction import (
     ImplicitExtractedSkill,
@@ -330,6 +331,7 @@ class UnifiedSkillService:
         implicit_enabled: bool,
     ) -> Tuple[Any, ...]:
         return (
+            refresh_job_id.get(),
             text_sha256,
             document_type.upper(),
             str(settings.OPENROUTER_MODEL or ""),

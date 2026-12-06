@@ -197,7 +197,7 @@ public class InterviewPresetsController {
 
         String nextLabel = existing.custom()
                 ? (change.label() != null && !change.label().isBlank() ? change.label().strip() : existing.label())
-                : BUILTIN_LABELS.getOrDefault(preset, existing.label());
+                : presetLabel(preset, existing.label());
         if (existing.custom() && (nextLabel == null || nextLabel.length() < 2)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Tên mẫu phỏng vấn cần tối thiểu 2 ký tự.");
         }
@@ -320,10 +320,7 @@ public class InterviewPresetsController {
     private Saved read(ResultSet row, int index) throws SQLException {
         String key = row.getString("system_preset_key");
         boolean custom = row.getBoolean("is_custom_preset");
-        String storedLabel = row.getString("preset_label");
-        String label = (storedLabel != null && !storedLabel.isBlank())
-                ? storedLabel
-                : BUILTIN_LABELS.getOrDefault(key, key);
+        String label = presetLabel(key, row.getString("preset_label"));
         var config = new EvidenceDtos.Config(
                 null,
                 row.getString("focused_question_mode"),
@@ -338,5 +335,9 @@ public class InterviewPresetsController {
                 List.of()
         );
         return new Saved(key, label, custom, row.getInt("preset_revision"), config);
+    }
+
+    private static String presetLabel(String key, String storedLabel) {
+        return storedLabel != null && !storedLabel.isBlank() ? storedLabel : BUILTIN_LABELS.getOrDefault(key, key);
     }
 }

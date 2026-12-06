@@ -41,7 +41,7 @@ export const auditActionLabels: Record<AuditActionType, string> = {
   EXPORT_USERS: 'Xuất CSV người dùng',
   FORCE_STOP_INTERVIEW: 'Dừng cưỡng bức phiên PV',
   DOWNLOAD_INTERVIEW_DOCUMENT: 'Tải tệp gốc CV/JD',
-  EXPORT_AI_AUDIT_CSV: 'Xuất CSV kiểm định AI',
+  EXPORT_AI_AUDIT_CSV: 'Xuất dữ liệu kiểm định AI',
   RETRY_JOB: 'Thử lại job lỗi',
   RETRY_FAILED_JOBS: 'Thử lại hàng loạt job lỗi',
   RELEASE_JOB_LEASE: 'Giải phóng lease job',

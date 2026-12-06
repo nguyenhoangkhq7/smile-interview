@@ -22,7 +22,8 @@ final class AdminReportsCsv {
                 r.scoredSessions() + " phiên có điểm");
         row(sb, "Hiệu quả sẵn sàng", "Điểm lần đầu vs lần gần nhất",
                 fmt(r.firstAttemptAvg(), "%") + " -> " + fmt(r.latestAttemptAvg(), "%"),
-                "Chênh lệch: " + fmtSigned(r.avgDelta(), "%") + " (" + r.improvedProfiles() + "/" + r.retakeProfiles() + " hồ sơ tiến bộ)");
+                "Chênh lệch: " + fmtSigned(r.avgDelta(), " điểm phần trăm")
+                        + " (" + r.improvedProfiles() + "/" + r.retakeProfiles() + " hồ sơ tiến bộ)");
         for (var b : r.histogram()) {
             row(sb, "Phân bố điểm sẵn sàng", b.label(), String.valueOf(b.count()), b.percentage() + "%");
         }

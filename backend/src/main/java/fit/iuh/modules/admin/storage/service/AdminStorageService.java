@@ -46,21 +46,17 @@ public class AdminStorageService {
         Instant now = Instant.now();
         List<Segment> segments = new ArrayList<>();
         segments.add(new Segment("postgres", storage.databaseBytes()));
-        boolean localMeasured = measureAvatars(segments);
-        long localCv = measureDirectory(LOCAL_RESUMES, 4);
-        long localJd = measureDirectory(LOCAL_JDS, 4);
-        boolean localDocsMeasured = localCv >= 0 && localJd >= 0;
+        boolean avatarsMeasured = addLocalSegment(segments, "avatars", LOCAL_AVATARS, 1);
+        boolean localCvMeasured = addLocalSegment(segments, "server-cv", LOCAL_RESUMES, 4);
+        boolean localJdMeasured = addLocalSegment(segments, "server-jd", LOCAL_JDS, 4);
         Inventory inventory = inventory(now.minus(MINIMUM_AGE));
         if (inventory != null) {
-            segments.add(new Segment("cv", inventory.cvBytes() + Math.max(0L, localCv)));
-            segments.add(new Segment("jd", inventory.jdBytes() + Math.max(0L, localJd)));
-        } else {
-            if (localCv > 0) segments.add(new Segment("cv", localCv));
-            if (localJd > 0) segments.add(new Segment("jd", localJd));
+            segments.add(new Segment("s3-cv", inventory.cvBytes()));
+            segments.add(new Segment("s3-jd", inventory.jdBytes()));
         }
         return new Overview(List.copyOf(segments), segments.stream().mapToLong(Segment::bytes).sum(),
                 quotaBytes > 0 ? quotaBytes : null, inventory != null,
-                localMeasured && localDocsMeasured && inventory != null,
+                avatarsMeasured && localCvMeasured && localJdMeasured && inventory != null,
                 inventory == null ? null : inventory.orphans(), AdminStorageDtos.CLEANUP_BATCH_SIZE, now);
     }
 
@@ -89,10 +85,10 @@ public class AdminStorageService {
         return size;
     }
 
-    private static boolean measureAvatars(List<Segment> segments) {
-        long bytes = measureDirectory(LOCAL_AVATARS, 1);
+    private static boolean addLocalSegment(List<Segment> segments, String code, Path directory, int maxDepth) {
+        long bytes = measureDirectory(directory, maxDepth);
         if (bytes < 0) return false;
-        segments.add(new Segment("avatars", bytes));
+        segments.add(new Segment(code, bytes));
         return true;
     }
 

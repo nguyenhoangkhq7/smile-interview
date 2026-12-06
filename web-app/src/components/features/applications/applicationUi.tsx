@@ -18,6 +18,10 @@ export function finishedAttempt(attempt: InterviewAttempt) {
   return !['Not started', 'In progress'].includes(attempt.status);
 }
 
+export function isCvJdMatchingScore(score: unknown): score is number {
+  return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1;
+}
+
 export function searchText(value: string) {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 }

@@ -2,15 +2,30 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
 from hashlib import sha256
 import json
 from threading import Lock
 from time import monotonic
 from typing import Any, Callable
+from uuid import UUID
 
 DEFAULT_CHECKPOINT_TTL_SECONDS = 600.0
 DEFAULT_CHECKPOINT_MAX_ENTRIES = 128
+refresh_job_id: ContextVar[UUID | None] = ContextVar("analysis_refresh_job_id", default=None)
+
+
+@contextmanager
+def scope_analysis_refresh(job_id: UUID | None) -> Iterator[None]:
+    """Allow retries of a refresh job to reuse its own checkpoints."""
+    token = refresh_job_id.set(job_id)
+    try:
+        yield
+    finally:
+        refresh_job_id.reset(token)
 
 
 class StageCheckpointStore:
@@ -31,7 +46,7 @@ class StageCheckpointStore:
 
     @staticmethod
     def make_key(stage: str, *parts: Any) -> str:
-        payload = json.dumps([stage, *parts], ensure_ascii=False, sort_keys=True, default=str)
+        payload = json.dumps([stage, refresh_job_id.get(), *parts], ensure_ascii=False, sort_keys=True, default=str)
         return sha256(payload.encode("utf-8")).hexdigest()
 
     def get(self, stage: str, *parts: Any) -> Any | None:

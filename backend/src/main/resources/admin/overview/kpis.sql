@@ -4,21 +4,24 @@ WITH users_by_period AS (
     FROM users
     WHERE created_at >= :previous AND created_at < :end
 ), profiles_by_period AS (
-    SELECT count(*) FILTER (WHERE created_at >= :start) AS current_count,
-           count(*) FILTER (WHERE created_at < :start) AS previous_count
+    SELECT count(*) FILTER (WHERE activated_at >= :start) AS current_count,
+           count(*) FILTER (WHERE activated_at < :start) AS previous_count
     FROM application_profiles
-    WHERE created_at >= :previous AND created_at < :end AND deleted_at IS NULL AND status = 'ACTIVE'
+    WHERE activated_at >= :previous AND activated_at < :end AND deleted_at IS NULL AND status = 'ACTIVE'
 ), interviews_by_period AS (
-    SELECT count(*) FILTER (WHERE coalesce(started_at, created_at) >= :start) AS current_count,
-           count(*) FILTER (WHERE coalesce(started_at, created_at) < :start) AS previous_count,
-           count(*) FILTER (WHERE coalesce(started_at, created_at) >= :start AND status = 'COMPLETED') AS completed_count,
-           count(*) FILTER (WHERE coalesce(started_at, created_at) < :start AND status = 'COMPLETED') AS previous_completed,
-           count(*) FILTER (WHERE coalesce(started_at, created_at) >= :start AND interaction_mode = 'TEXT') AS text_count,
-           count(*) FILTER (WHERE coalesce(started_at, created_at) >= :start AND interaction_mode = 'VOICE') AS voice_count
-    FROM interview_sessions
-    WHERE coalesce(started_at, created_at) >= :previous
-      AND coalesce(started_at, created_at) < :end
-      AND (state_version > 0 OR status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
+    SELECT count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) >= :start) AS current_count,
+           count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) < :start) AS previous_count,
+           count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) >= :start AND s.status = 'COMPLETED') AS completed_count,
+           count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) < :start AND s.status = 'COMPLETED') AS previous_completed,
+           count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) >= :start
+               AND coalesce(s.interaction_mode, c.interaction_mode) = 'TEXT') AS text_count,
+           count(*) FILTER (WHERE coalesce(s.started_at, s.created_at) >= :start
+               AND coalesce(s.interaction_mode, c.interaction_mode) = 'VOICE') AS voice_count
+    FROM interview_sessions s
+    LEFT JOIN interview_configurations c ON c.session_id = s.id
+    WHERE coalesce(s.started_at, s.created_at) >= :previous
+      AND coalesce(s.started_at, s.created_at) < :end
+      AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
 ), job_counts AS (
     SELECT count(*) AS total,
            count(*) FILTER (WHERE status = 'SUCCEEDED') AS successful

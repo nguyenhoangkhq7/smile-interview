@@ -12,7 +12,6 @@ export interface InterviewSummary {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
-  userRating: number | null;
 }
 
 export interface InterviewPage {

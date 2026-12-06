@@ -12,7 +12,7 @@ WITH role_counts AS (
     ORDER BY current_count DESC, title
     LIMIT 5
 ), finished AS (
-    SELECT s.id, s.status, s.termination_reason
+    SELECT s.id, s.termination_reason
     FROM interview_sessions s
     WHERE s.ended_at >= :start AND s.ended_at < :end
       AND s.status IN ('COMPLETED', 'STOPPED_EARLY', 'CANCELLED')
@@ -22,8 +22,6 @@ WITH role_counts AS (
                    THEN 'PLAN_COMPLETE'
                WHEN termination_reason IN ('QUESTION_BUDGET', 'TIME_BUDGET', 'USER_STOP')
                    THEN termination_reason
-               WHEN termination_reason = 'ADMIN_STOP' THEN 'OTHER'
-               WHEN status IN ('STOPPED_EARLY', 'CANCELLED') THEN 'USER_STOP'
                ELSE 'OTHER'
            END AS code
     FROM finished

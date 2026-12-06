@@ -7,6 +7,7 @@ import re
 import threading
 
 from app.provider_routing import background_key
+from app.stage_checkpoint import refresh_job_id
 
 from .models import ConditionResult, Education, EligibilityReport, Manual, Observations, Requirement, Requirements
 from .prompts import CV_PROMPT, JD_PROMPT
@@ -15,7 +16,7 @@ from .rules import evaluate, unknown
 logger = logging.getLogger(__name__)
 
 _ELIGIBILITY_CACHE_LOCK = threading.Lock()
-_ELIGIBILITY_CACHE: "OrderedDict[tuple[str, str, str, str], EligibilityReport]" = OrderedDict()
+_ELIGIBILITY_CACHE: OrderedDict[tuple[str, str, str, str, str], EligibilityReport] = OrderedDict()
 _EXPERIENCE_ALTERNATIVE = re.compile(
     r"\b(?:or\s+(?:equivalent\s+)?(?:(?:practical|professional|relevant|work)\s+)?experience"
     r"|hoặc\s+kinh\s+nghiệm)\b", re.I,
@@ -95,9 +96,10 @@ async def check_eligibility(cv_text: str, jd_text: str, extract=extract_json) ->
     from matching_cv.app.core.config import settings
 
     use_cache = extract is extract_json and settings.MATCHING_CV_DOC_CACHE_ENABLED
-    cache_key: tuple[str, str, str, str] | None = None
+    cache_key: tuple[str, str, str, str, str] | None = None
     if use_cache:
         cache_key = (
+            str(refresh_job_id.get() or ""),
             hashlib.sha256(cv_text.encode("utf-8")).hexdigest(),
             hashlib.sha256(jd_text.encode("utf-8")).hexdigest(),
             str(settings.OPENROUTER_MODEL or ""),

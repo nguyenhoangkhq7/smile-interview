@@ -1,5 +1,6 @@
-import { ChevronDown, Circle, CircleCheck, LoaderCircle, Workflow } from 'lucide-react';
-import type { AnalysisPhase, AnalysisProgress } from '@/services/cvJdMatching';
+import { ChevronDown, Circle, CircleAlert, CircleCheck, CircleMinus, CircleQuestionMark, LoaderCircle, Workflow } from 'lucide-react';
+import { isCvJdMatchingScore } from '@/components/features/applications/applicationUi';
+import type { AnalysisPhase, AnalysisProgress, SkillGapReport } from '@/services/cvJdMatching';
 
 const stages = [
   {
@@ -12,7 +13,7 @@ const stages = [
       { id: 'RETRIEVE_SKILLS', label: 'Dùng SBERT tìm các cặp kỹ năng tương đồng' },
       { id: 'WEIGHT_REQUIREMENTS', label: 'Tính trọng số kỹ năng theo JD' },
       { id: 'BUILD_GRAPH', label: 'Dựng và kiểm tra đồ thị CV, JD và kỹ năng' },
-      { id: 'SCORE_MATCH', label: 'Kiểm tra mô hình GNN để dự đoán điểm phù hợp' },
+      { id: 'SCORE_MATCH', label: 'Tính điểm phù hợp bằng GNN' },
       { id: 'ASSEMBLE_MATCH', label: 'Tổng hợp đối sánh và điều kiện ứng tuyển' },
     ],
   },
@@ -40,13 +41,38 @@ const progressText: Record<AnalysisPhase, string> = {
 };
 
 type WorkflowStage = (typeof stages)[number];
+type StageStatus = 'complete' | 'active' | 'pending' | 'unknown';
+type GnnStatus = 'complete' | 'unconfirmed' | 'skipped' | 'unavailable';
 
-function StageChecklist({ stage, status, step }: {
+const stepStates = {
+  complete: { icon: CircleCheck, label: 'Đã hoàn tất' },
+  active: { icon: LoaderCircle, label: 'Đang xử lý' },
+  pending: { icon: Circle, label: 'Chờ thực hiện' },
+  unknown: { icon: Circle, label: 'Chưa có trạng thái chi tiết' },
+  unconfirmed: { icon: CircleQuestionMark, label: 'Chưa có xác nhận từ báo cáo' },
+  skipped: { icon: CircleMinus, label: 'Đã bỏ qua' },
+  unavailable: { icon: CircleAlert, label: 'Chưa có điểm từ mô hình' },
+};
+
+function getGnnStatus(report?: SkillGapReport): GnnStatus {
+  const method = report?.scoring?.method;
+  if (method === 'WEIGHTED_COVERAGE') return 'skipped';
+  if (method !== 'GNN') return 'unconfirmed';
+  return isCvJdMatchingScore(report?.matching_score) ? 'complete' : 'unavailable';
+}
+
+function StageChecklist({ stage, status, step, gnnStatus }: {
   stage: WorkflowStage;
-  status: 'complete' | 'active' | 'pending' | 'unknown';
+  status: StageStatus;
   step?: string | null;
+  gnnStatus: GnnStatus;
 }) {
-  const activeIndex = status === 'active' ? stage.steps.findIndex(item => item.id === step) : -1;
+  const extractionReady = status === 'active' && stage.id === 'matching' && step === 'EXTRACTION_READY';
+  const currentStep = extractionReady ? 'EXTRACT_SKILLS' : step;
+  const activeIndex = status === 'active' ? stage.steps.findIndex(item => item.id === currentStep) : -1;
+  const completedCount = extractionReady ? activeIndex + 1 : activeIndex;
+  const waiting = status === 'unknown' || (status === 'active' && activeIndex < 0) ? 'unknown' : 'pending';
+
   return (
     <section aria-label={stage.title} className={`rounded-xl border p-3 sm:p-4 ${status === 'active' ? 'border-brand-orange/35' : 'border-border/75'}`}>
       <p className="text-xs font-medium text-muted-foreground">{stage.module}</p>
@@ -54,16 +80,17 @@ function StageChecklist({ stage, status, step }: {
       {'note' in stage && <p className="mt-0.5 text-xs text-muted-foreground">{stage.note}</p>}
       <ol className="mt-3 space-y-0.5">
         {stage.steps.map(({ id, label }, index) => {
-          const active = status === 'active' && id === step;
-          const done = status === 'complete' || index < activeIndex;
-          const Icon = done ? CircleCheck : active ? LoaderCircle : Circle;
-          const state = done ? 'Đã hoàn tất' : active ? 'Đang xử lý' : status === 'unknown' || (status === 'active' && activeIndex < 0) ? 'Chưa có trạng thái chi tiết' : 'Chờ thực hiện';
+          const active = status === 'active' && !extractionReady && id === step;
+          const passed = status === 'complete' || index < completedCount;
+          const state = passed ? (id === 'SCORE_MATCH' ? gnnStatus : 'complete') : active ? 'active' : waiting;
+          const { icon: Icon, label: stateLabel } = stepStates[state];
+          const showState = id === 'SCORE_MATCH' && passed && state !== 'complete';
 
           return (
-            <li key={label} aria-current={index === activeIndex ? 'step' : undefined}
+            <li key={label} aria-current={active && index === activeIndex ? 'step' : undefined}
               className={`flex min-h-9 items-start gap-2.5 rounded-md px-2 py-2 text-sm leading-5 ${active ? 'bg-tertiary-container font-medium text-tertiary-container-foreground' : 'text-muted-foreground'}`}>
-              <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${done ? 'text-primary' : active ? 'motion-safe:animate-spin' : 'text-muted-foreground/60'}`} />
-              <span>{label}<span className="sr-only">. {state}</span></span>
+              <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${state === 'complete' ? 'text-primary' : active ? 'motion-safe:animate-spin' : 'text-muted-foreground/60'}`} />
+              <span>{label}<span className={showState ? 'block text-xs' : 'sr-only'}>{showState ? ' ' : '. '}{stateLabel}</span></span>
             </li>
           );
         })}
@@ -72,33 +99,47 @@ function StageChecklist({ stage, status, step }: {
   );
 }
 
-function WorkflowStages({ progress }: { progress: AnalysisProgress | 'complete' }) {
+function WorkflowStages({ progress, report }: { progress: AnalysisProgress | 'complete'; report?: SkillGapReport }) {
   const phase = progress === 'complete' ? 'complete' : progress.phase;
   const step = progress === 'complete' ? undefined : progress.step;
   const activeIndex = stages.findIndex(stage => stage.id === phase);
   const fallback = phase === 'running' || phase === 'restoring' ? 'unknown' : 'pending';
+  const gnnStatus = getGnnStatus(report);
 
   return <div className="grid items-start gap-3 md:grid-cols-2">
     {stages.map((stage, index) => (
-      <StageChecklist key={stage.id} stage={stage} step={step}
+      <StageChecklist key={stage.id} stage={stage} step={step} gnnStatus={gnnStatus}
         status={phase === 'complete' || index < activeIndex ? 'complete' : index === activeIndex ? 'active' : fallback} />
     ))}
   </div>;
 }
 
-export function CompletedAnalysisSteps() {
+export function CompletedAnalysisSteps({ report }: { report: SkillGapReport }) {
   return (
     <details className="group/steps rounded-xl border border-border/80 bg-card">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-orange [&::-webkit-details-marker]:hidden">
         Xem các bước phân tích
         <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-muted-foreground motion-safe:transition-transform group-open/steps:rotate-180" />
       </summary>
-      <div className="border-t border-border/70 p-3 sm:p-4"><WorkflowStages progress="complete" /></div>
+      <div className="border-t border-border/70 p-3 sm:p-4"><WorkflowStages progress="complete" report={report} /></div>
     </details>
   );
 }
 
-export function AnalysisMethod() {
+function matchingScoreDescription(report?: SkillGapReport) {
+  if (!report) return 'Cách tính điểm sẽ hiển thị khi có báo cáo.';
+  if (report.scoring?.method === 'WEIGHTED_COVERAGE') {
+    return 'Điểm là trung bình có trọng số theo JD của mức đáp ứng từng kỹ năng. Mức đáp ứng bằng hệ số đối sánh nhân với tỷ lệ năng lực ước tính so với mức yêu cầu, giới hạn tỷ lệ ở 100%. Nếu tất cả trọng số bằng 0, các kỹ năng được tính ngang nhau.';
+  }
+  if (report.scoring?.method === 'GNN') {
+    return isCvJdMatchingScore(report.matching_score)
+      ? 'SBERT biểu diễn kỹ năng theo ngữ nghĩa. Mạng nơ-ron đồ thị (GNN) dùng các liên kết giữa kỹ năng và tài liệu để dự đoán điểm phù hợp. Giao diện hiển thị điểm trên thang 0–100%.'
+      : 'Lần phân tích này dùng chế độ GNN. Báo cáo chưa có điểm hợp lệ từ mô hình.';
+  }
+  return 'Báo cáo này chưa ghi nhận phương pháp tính điểm.';
+}
+
+export function AnalysisMethod({ report }: { report?: SkillGapReport }) {
   return (
     <details className="group/method rounded-xl border border-border/80 bg-card">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-orange [&::-webkit-details-marker]:hidden">
@@ -108,7 +149,7 @@ export function AnalysisMethod() {
       <dl className="grid gap-4 border-t border-border/70 px-4 py-4 text-sm leading-relaxed sm:grid-cols-2 sm:gap-6">
         <div className="space-y-1">
           <dt className="font-semibold">Điểm phù hợp CV–JD</dt>
-          <dd className="text-muted-foreground">SBERT biểu diễn kỹ năng theo ngữ nghĩa. Mạng nơ-ron đồ thị (GNN) dùng các liên kết giữa kỹ năng và tài liệu để dự đoán điểm phù hợp. Giao diện hiển thị điểm trên thang 0–100% khi mô hình trả về điểm hợp lệ.</dd>
+          <dd className="text-muted-foreground">{matchingScoreDescription(report)}</dd>
         </div>
         <div className="space-y-1">
           <dt className="font-semibold">Mức ưu tiên của từng kỹ năng</dt>
@@ -120,6 +161,7 @@ export function AnalysisMethod() {
 }
 
 export function AnalysisWorkflow({ progress, accepted }: { progress: AnalysisProgress; accepted: boolean }) {
+  const extractionReady = progress.phase === 'matching' && progress.step === 'EXTRACTION_READY';
   const activeStepLabels = stages.find(stage => stage.id === progress.phase)?.steps
     .filter(step => step.id === progress.step).map(step => step.label);
   return (
@@ -132,7 +174,7 @@ export function AnalysisWorkflow({ progress, accepted }: { progress: AnalysisPro
           <h2 id="analysis-workflow-title" className="text-lg font-bold tracking-tight sm:text-xl">Quy trình phân tích CV và JD</h2>
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <LoaderCircle size={14} aria-hidden="true" className="shrink-0 text-brand-orange motion-safe:animate-spin" />
-            {progressText[progress.phase]}
+            {extractionReady ? 'Đã trích xuất kỹ năng từ CV và JD' : progressText[progress.phase]}
             {activeStepLabels?.length ? <span className="sr-only">. {activeStepLabels.join('. ')}</span> : null}
           </p>
         </div>

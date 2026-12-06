@@ -63,22 +63,20 @@ export function useInterviewPresets(refreshKey = 0) {
   }, [user, attempt, refreshKey]);
 
   const entries = useMemo<PresetEntry[]>(() => {
-    const builtins: PresetEntry[] = INTERVIEW_PRESETS.map(p => ({
-      id: p.id,
-      label: p.label,
-      custom: false,
-      saved: saved.find(item => item.preset === p.id),
-    }));
-    const builtinIds = new Set(INTERVIEW_PRESETS.map(p => p.id));
-    const customs: PresetEntry[] = saved
-      .filter(item => item.custom || !builtinIds.has(item.preset))
+    const published = new Map(saved.map(item => [item.preset, item]));
+    const builtins: PresetEntry[] = INTERVIEW_PRESETS.map(p => {
+      const stored = published.get(p.id);
+      published.delete(p.id);
+      return { id: p.id, label: stored?.label?.trim() || p.label, custom: false, saved: stored };
+    });
+    const additional: PresetEntry[] = Array.from(published.values())
       .map(item => ({
         id: item.preset,
         label: item.label?.trim() || item.preset,
-        custom: true,
+        custom: item.custom ?? true,
         saved: item,
       }));
-    return [...builtins, ...customs];
+    return [...builtins, ...additional];
   }, [saved]);
 
   const creating = presetId === CREATE_ID;

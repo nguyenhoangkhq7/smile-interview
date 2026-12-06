@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,6 +97,42 @@ class AdminOverviewTest {
     }
 
     @Test
+    void countsOldDraftsInThePeriodTheyAreActivated() {
+        var before = overview.load(OverviewRange.WEEK).kpis();
+        UUID draft = profile(account("USER"), today.minusDays(8), "DRAFT");
+        assertThat(overview.load(OverviewRange.WEEK).kpis().applicationProfiles()).isEqualTo(before.applicationProfiles());
+
+        db.update("UPDATE application_profiles SET status = 'ACTIVE' WHERE id = ?", draft);
+        var activatedAt = db.queryForObject("SELECT activated_at FROM application_profiles WHERE id = ?", OffsetDateTime.class, draft);
+        assertThat(activatedAt).isAfter(today.minusDays(1));
+        assertThat(overview.load(OverviewRange.WEEK).kpis().applicationProfiles()).isEqualTo(before.applicationProfiles() + 1);
+
+        db.update("UPDATE application_profiles SET status = 'ACTIVE', title = 'Updated' WHERE id = ?", draft);
+        assertThat(db.queryForObject("SELECT activated_at FROM application_profiles WHERE id = ?", OffsetDateTime.class, draft))
+                .isEqualTo(activatedAt);
+    }
+
+    @Test
+    void countsSavedConfigurationModesAndDoesNotInferCancellationReasons() {
+        var before = overview.load(OverviewRange.WEEK);
+        UUID owner = account("USER");
+        UUID legacy = session(owner, today, "COMPLETED", "Backend");
+        db.update("INSERT INTO interview_configurations(session_id, interaction_mode) VALUES (?, 'VOICE')", legacy);
+        session(owner, today, "CANCELLED", "Backend");
+
+        var result = overview.load(OverviewRange.WEEK);
+        assertThat(result.kpis().interviews()).isEqualTo(before.kpis().interviews() + 2);
+        assertThat(result.kpis().voiceInterviews()).isEqualTo(before.kpis().voiceInterviews() + 1);
+        assertThat(result.kpis().textInterviews()).isEqualTo(before.kpis().textInterviews());
+        assertThat(terminationCount(result.termination(), "USER_STOP")).isEqualTo(terminationCount(before.termination(), "USER_STOP"));
+        assertThat(terminationCount(result.termination(), "OTHER")).isEqualTo(terminationCount(before.termination(), "OTHER") + 2);
+    }
+
+    private long terminationCount(List<Distribution> reasons, String code) {
+        return reasons.stream().filter(reason -> reason.code().equals(code)).mapToLong(Distribution::count).sum();
+    }
+
+    @Test
     void requiresAdminAndValidatesTheRequestedRange() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
@@ -151,13 +188,17 @@ class AdminOverviewTest {
     }
 
     private UUID profile(UUID owner, OffsetDateTime at) {
+        return profile(owner, at, "ACTIVE");
+    }
+
+    private UUID profile(UUID owner, OffsetDateTime at, String status) {
         UUID resume = UUID.randomUUID(), jd = UUID.randomUUID(), id = UUID.randomUUID();
         db.update("INSERT INTO resumes(id,user_id,file_name,raw_text) VALUES (?,?,'cv','CV')", resume, owner);
         db.update("INSERT INTO job_descriptions(id,user_id,title,raw_text) VALUES (?,?,'JD','JD')", jd, owner);
         db.update("""
                 INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title,created_at)
-                VALUES (?,'ACTIVE',?,?,'Profile','Platform Engineer',?)
-                """, id, resume, jd, at);
+                VALUES (?,?,?,?,'Profile','Platform Engineer',?)
+                """, id, status, resume, jd, at);
         db.update("""
                 UPDATE application_profiles SET analysis_degraded=false, analysis_analyzed_at=?,
                     analysis_runtime_revision=0 WHERE id=?

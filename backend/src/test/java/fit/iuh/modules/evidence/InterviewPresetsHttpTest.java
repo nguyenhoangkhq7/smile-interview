@@ -143,6 +143,26 @@ class InterviewPresetsHttpTest {
                 .andExpect(jsonPath("$.total").value(3));
     }
 
+    @Test
+    void preservesTheStoredSystemPresetLabelWhenUpdatingItsConfiguration() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+        String admin = authorization(account("ADMIN"));
+        db.update("""
+                INSERT INTO interview_configurations(system_preset_key,preset_revision,preset_label)
+                VALUES ('screening',1,'Sàng lọc kỹ thuật')
+                ON CONFLICT (system_preset_key) DO UPDATE SET preset_revision=1, preset_label=EXCLUDED.preset_label
+                """);
+        mvc.perform(put(PATH + "/screening").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"revision":1,"config":{"max_questions":6,"duration_seconds":900,
+                                 "max_questions_per_objective":2,"interaction_mode":"TEXT","session_purpose":"ASSESSMENT"}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.label").value("Sàng lọc kỹ thuật"))
+                .andExpect(jsonPath("$.revision").value(2));
+    }
+
     private UUID account(String role) {
         UUID id = UUID.randomUUID();
         db.update("INSERT INTO users(id,username,email,password_hash,role) VALUES (?,?,?,?,?)",

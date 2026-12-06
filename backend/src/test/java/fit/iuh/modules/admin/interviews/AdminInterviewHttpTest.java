@@ -280,6 +280,30 @@ class AdminInterviewHttpTest {
     }
 
     @Test
+    void onlyReportsAnInterviewModeWhenItWasStored() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+        String admin = authorization(account("ADMIN"));
+        UUID id = session(account("USER"), "Legacy channel", "NOT_STARTED", false);
+        db.update("INSERT INTO interview_configurations(session_id, max_questions) VALUES (?, 8)", id);
+
+        mvc.perform(get(PATH).param("search", id.toString()).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessions[0].mode").doesNotExist());
+        mvc.perform(get(PATH + "/detail").param("id", id.toString()).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.session.mode").doesNotExist());
+        mvc.perform(get(PATH + "/export-audit/preview").param("search", id.toString())
+                        .param("rawStatus", "NOT_STARTED").param("mode", "TEXT").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionCount").value(0));
+
+        db.update("UPDATE interview_configurations SET interaction_mode = 'VOICE' WHERE session_id = ?", id);
+        mvc.perform(get(PATH + "/detail").param("id", id.toString()).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.session.mode").value("VOICE"));
+        mvc.perform(get(PATH + "/export-audit/preview").param("search", id.toString())
+                        .param("rawStatus", "NOT_STARTED").param("mode", "VOICE").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionCount").value(1));
+    }
+
+    @Test
     void adminForceStopsStuckActiveSessionAndUnlocksProfile() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();

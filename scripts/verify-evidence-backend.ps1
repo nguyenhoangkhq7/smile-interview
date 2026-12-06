@@ -22,7 +22,7 @@ try {
         if (Test-Path -LiteralPath $buildTarget) {
             Get-ChildItem -LiteralPath $buildTarget -Recurse -File | ForEach-Object { $_.IsReadOnly = $false }
         }
-        & .\mvnw.cmd -q '-DargLine=-Duser.timezone=UTC' test
+        & .\mvnw.cmd -q '-DargLine=-Duser.timezone=UTC' clean test
         if ($LASTEXITCODE -ne 0) { throw 'Backend tests failed' }
     } finally { Pop-Location }
 } finally {

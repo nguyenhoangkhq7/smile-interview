@@ -65,8 +65,8 @@ export default function Footer() {
           <h2 className={styles.columnTitle}>Liên hệ & hỗ trợ</h2>
           <p className={styles.contactIntro}>Cần hỗ trợ khi sử dụng nền tảng? Liên hệ với chúng tôi.</p>
           <a className={styles.contactLink} href="tel:+84363636366"><Phone size={14} />036 3636 366</a>
-          <a className={styles.contactLink} href="mailto:mkt@digisource.vn"><Mail size={14} />mkt@digisource.vn</a>
-          <p className={styles.contactLink}><MapPin size={14} />59 Hồ Tùng Mậu, P. Phú Thuận, Quận 1, TP. Hồ Chí Minh</p>
+          <a className={styles.contactLink} href="mailto:nguyenhoangkhq7@gmail.com"><Mail size={14} />nguyenhoangkhq7@gmail.com</a>
+          <p className={styles.contactLink}><MapPin size={14} />12 Nguyễn Văn Bảo, phường Hạnh Thông, TP. Hồ Chí Minh</p>
         </div>
       </div>
 

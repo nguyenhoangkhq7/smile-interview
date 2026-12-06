@@ -23,14 +23,11 @@ import { TIME_RANGE_OPTIONS } from '../data/dashboardOptions';
 import { queueFailure } from '../queue-storage/queueStorageFormat';
 import type { TimeRangeKey } from '../types';
 import { printAdminReport } from './printAdminReport';
+import { formatPercent, formatReadinessDelta } from './reportFormat';
 
 interface AdminReportsViewProps {
   range: TimeRangeKey;
   onSelectRange: (range: TimeRangeKey) => void;
-}
-
-function formatPercent(value: number | null): string {
-  return value == null ? '—' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
 }
 
 function formatDuration(seconds: number | null): string {
@@ -207,9 +204,7 @@ export default function AdminReportsView({ range, onSelectRange }: AdminReportsV
                       : 'text-text-primary'
                   }`}
                 >
-                  {data.readiness.avgDelta == null
-                    ? '—'
-                    : `${data.readiness.avgDelta > 0 ? '+' : ''}${data.readiness.avgDelta.toLocaleString('vi-VN')}%`}
+                  {formatReadinessDelta(data.readiness.avgDelta)}
                 </dd>
                 <p className="mt-0.5 text-xs text-text-secondary">
                   {data.readiness.improvedProfiles}/{data.readiness.retakeProfiles} hồ sơ tăng điểm
@@ -245,9 +240,6 @@ export default function AdminReportsView({ range, onSelectRange }: AdminReportsV
                 <dd className="mt-1 text-2xl font-bold tabular-nums text-text-primary">
                   {formatDuration(data.quality.avgDurationSeconds)}
                 </dd>
-                <p className="mt-0.5 text-xs text-text-secondary">
-                  SLA AI: {formatPercent(data.aiSla.successRate)} thành công
-                </p>
               </div>
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-orange-soft text-orange-soft-text">
                 <Clock className="size-5" aria-hidden="true" />
@@ -263,7 +255,7 @@ export default function AdminReportsView({ range, onSelectRange }: AdminReportsV
                   Phễu hành trình ứng viên (Cohort)
                 </h2>
                 <p className="text-xs text-text-secondary">
-                  Theo dõi nhóm ứng viên đăng ký mới trong kỳ ({rangeLabel.toLowerCase()}) đi qua từng bước khép kín từ tạo hồ sơ đến phỏng vấn lại.
+                  Theo dõi nhóm ứng viên đăng ký mới trong kỳ ({rangeLabel.toLowerCase()}) từ tạo hồ sơ đến hoàn thành phiên kiểm chứng gắn với đầu việc ôn tập.
                 </p>
               </div>
 
@@ -408,17 +400,6 @@ export default function AdminReportsView({ range, onSelectRange }: AdminReportsV
                 </table>
               </div>
 
-              <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-text-primary">Tiến độ Kế hoạch ôn tập</span>
-                  <span className="rounded-lg bg-emerald-soft px-2.5 py-1 font-semibold text-emerald-soft-text">
-                    {data.studyPlans.studyTasksDone}/{data.studyPlans.studyTasksTotal} đầu việc ({formatPercent(data.studyPlans.taskCompletionRate)})
-                  </span>
-                </div>
-                <p className="mt-1.5 text-text-secondary">
-                  Tổng số {data.studyPlans.totalPlans.toLocaleString('vi-VN')} lộ trình ôn tập được tạo trong kỳ.
-                </p>
-              </div>
             </section>
 
             <section className="space-y-4 rounded-2xl border border-border-subtle bg-surface p-5 shadow-card-nested lg:col-span-6">

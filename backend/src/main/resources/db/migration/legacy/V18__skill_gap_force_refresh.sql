@@ -1,0 +1,1 @@
+ALTER TABLE skill_gap_jobs ADD COLUMN force_refresh BOOLEAN NOT NULL DEFAULT FALSE;

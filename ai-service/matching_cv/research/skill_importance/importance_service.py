@@ -21,6 +21,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple, Union
 from pydantic import BaseModel, Field
 
+from app.stage_checkpoint import refresh_job_id
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
 from matching_cv.research.skill_importance.config import JSIConfig, default_jsi_config
 from matching_cv.research.skill_importance.hardened_estimator import JSI4HardenedEstimator
@@ -167,7 +168,7 @@ class JSI4ImportanceService:
         )
         skills_sha = hashlib.sha256(f"{exp_ids}|{imp_ids}".encode("utf-8")).hexdigest()
         title_str = (job_title or "").strip().lower()
-        return f"{ESTIMATOR_VERSION}::{jd_sha[:16]}::{skills_sha[:16]}::{title_str}"
+        return f"{ESTIMATOR_VERSION}::{refresh_job_id.get() or ''}::{jd_sha[:16]}::{skills_sha[:16]}::{title_str}"
 
     def estimate_jd_importance(
         self,

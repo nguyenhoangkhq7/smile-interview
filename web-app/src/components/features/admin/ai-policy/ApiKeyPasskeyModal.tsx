@@ -35,6 +35,7 @@ export default function ApiKeyPasskeyModal({
   const [passkey, setPasskey] = useState('');
   const [status, setStatus] = useState<PasskeyStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
+  const [statusRevision, setStatusRevision] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [lockSeconds, setLockSeconds] = useState(0);
@@ -42,7 +43,6 @@ export default function ApiKeyPasskeyModal({
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoadingStatus(true);
     adminAiPolicy
       .passkeyStatus(controller.signal)
       .then((data) => {
@@ -62,7 +62,7 @@ export default function ApiKeyPasskeyModal({
         if (!controller.signal.aborted) setLoadingStatus(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [statusRevision]);
 
   useEffect(() => {
     if (!loadingStatus && !status?.locked && status?.configured !== false) {
@@ -70,32 +70,19 @@ export default function ApiKeyPasskeyModal({
     }
   }, [loadingStatus, status?.locked, status?.configured]);
 
-  const isCountingLock = lockSeconds > 0;
   useEffect(() => {
-    if (!isCountingLock) return;
-    const timer = window.setInterval(() => {
-      setLockSeconds((prev) => {
-        if (prev <= 1) {
-          setStatus((current) =>
-            current
-              ? {
-                  ...current,
-                  locked: false,
-                  failedAttempts: 0,
-                  remainingAttempts: current.maxAttempts,
-                  lockedUntil: null,
-                  retryAfterSeconds: 0,
-                }
-              : current,
-          );
-          setError('');
-          return 0;
-        }
-        return prev - 1;
-      });
+    if (lockSeconds <= 0) return;
+    const timer = window.setTimeout(() => {
+      setLockSeconds(lockSeconds - 1);
+      if (lockSeconds === 1) {
+        setStatus(null);
+        setLoadingStatus(true);
+        setError('');
+        setStatusRevision(revision => revision + 1);
+      }
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isCountingLock]);
+    return () => window.clearTimeout(timer);
+  }, [lockSeconds]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -105,10 +92,7 @@ export default function ApiKeyPasskeyModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, submitting]);
 
-  const maxAttempts = status?.maxAttempts ?? 5;
-  const failedAttempts = status?.failedAttempts ?? 0;
-  const remainingAttempts = status?.remainingAttempts ?? maxAttempts;
-  const isLocked = Boolean(status?.locked && lockSeconds > 0);
+  const isLocked = Boolean(status?.locked);
   const isUnconfigured = status?.configured === false;
   const formDisabled = loadingStatus || submitting || isLocked || isUnconfigured;
 
@@ -125,18 +109,10 @@ export default function ApiKeyPasskeyModal({
       setPasskey('');
       setError(parsed.message);
       if (parsed.status) {
-        setStatus((prev) => ({
-          configured: parsed.status?.configured ?? prev?.configured ?? true,
-          locked: parsed.status?.locked ?? Boolean(parsed.locked),
-          failedAttempts: parsed.status?.failedAttempts ?? prev?.failedAttempts ?? 0,
-          maxAttempts: parsed.status?.maxAttempts ?? prev?.maxAttempts ?? 5,
-          remainingAttempts: parsed.status?.remainingAttempts ?? 0,
-          lockedUntil: parsed.status?.lockedUntil ?? null,
-          retryAfterSeconds: parsed.status?.retryAfterSeconds ?? 0,
-        }));
-        if (parsed.status.locked && parsed.status.retryAfterSeconds) {
-          setLockSeconds(parsed.status.retryAfterSeconds);
-        }
+        setStatus(parsed.status);
+        setLockSeconds(parsed.status.locked ? parsed.status.retryAfterSeconds : 0);
+      } else {
+        setStatus(null);
       }
       if (!parsed.locked && !parsed.notConfigured) {
         window.setTimeout(() => inputRef.current?.focus(), 0);
@@ -196,18 +172,17 @@ export default function ApiKeyPasskeyModal({
           </button>
         </div>
 
-        {/* Attempt counter bar */}
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs">
+        {status?.configured && <div className="mt-4 flex items-center justify-between rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs">
           <span className="font-medium text-text-secondary">
-            Giới hạn nhập sai tối đa {maxAttempts} lần
+            Giới hạn nhập sai tối đa {status.maxAttempts} lần
           </span>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1" aria-hidden="true">
-              {Array.from({ length: maxAttempts }).map((_, i) => (
+              {Array.from({ length: status.maxAttempts }).map((_, i) => (
                 <span
                   key={i}
                   className={`size-2 rounded-full ${
-                    i < failedAttempts
+                    i < status.failedAttempts
                       ? 'bg-destructive-soft'
                       : 'bg-recessed'
                   }`}
@@ -216,26 +191,26 @@ export default function ApiKeyPasskeyModal({
             </div>
             <span
               className={`font-semibold tabular-nums ${
-                isLocked || remainingAttempts <= 1
+                isLocked || status.remainingAttempts <= 1
                   ? 'text-destructive'
-                  : remainingAttempts <= 3
+                  : status.remainingAttempts <= 3
                     ? 'text-orange-soft-text'
                     : 'text-text-primary'
               }`}
             >
-              Còn {remainingAttempts}/{maxAttempts}
+              Còn {status.remainingAttempts}/{status.maxAttempts}
             </span>
           </div>
-        </div>
+        </div>}
 
-        {isLocked && (
+        {status?.locked && (
           <div
             role="alert"
             className="mt-4 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft p-3.5 text-xs leading-5 text-destructive"
           >
             <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Đã bị khóa do nhập sai passkey {maxAttempts}/{maxAttempts} lần.</p>
+              <p className="font-semibold">Đã bị khóa do nhập sai passkey {status.failedAttempts}/{status.maxAttempts} lần.</p>
               <p className="mt-0.5">
                 Vui lòng thử lại sau{' '}
                 <strong className="font-mono">{formatCountdown(lockSeconds)}</strong>.

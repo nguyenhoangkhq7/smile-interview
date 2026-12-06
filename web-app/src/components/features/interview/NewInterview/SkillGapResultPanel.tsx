@@ -28,7 +28,10 @@ export function SkillGapResultPanel({ analysis, roleTitle, analyzing, startingIn
         <Button variant="ghost" size="sm" onClick={onReset} disabled={analyzing || startingInterview}><RotateCcw size={14} />Đổi CV/JD</Button>
       </div>
     </div>
-    <div className="space-y-2"><CompletedAnalysisSteps /><AnalysisMethod /></div>
+    <div className="space-y-2">
+      <CompletedAnalysisSteps report={analysis.report} />
+      <AnalysisMethod report={analysis.report} />
+    </div>
     <CandidateCvJdSummary skills={analysis.skills ?? []} report={analysis.report} />
     <div className="flex flex-col items-start justify-between gap-4 border-t pt-5 sm:flex-row sm:items-center">
       <p className="text-sm text-muted-foreground">Lưu hồ sơ để bắt đầu phỏng vấn và theo dõi kết quả luyện tập.</p>

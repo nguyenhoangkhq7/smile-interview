@@ -6,16 +6,16 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from threading import get_ident
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.ai_runtime import ERROR_CODE_HEADER, active
 from app.analysis_progress import ExtractionSnapshot, Phase, Step, listen_for_steps
-from app.stage_checkpoint import StageCheckpointStore
+from app.stage_checkpoint import StageCheckpointStore, scope_analysis_refresh
 from matching_cv.app.container import MatchedDocuments, match_documents
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.module1 import Module1Output
@@ -144,26 +144,32 @@ def scoring_breakdown(
 
 
 @router.post("/pipeline/analyze", response_model=AnalyzeWithReportResponse, status_code=status.HTTP_200_OK)
-async def analyze(request: Request) -> AnalyzeWithReportResponse | StreamingResponse:
+async def analyze(
+    request: Request,
+    refresh_job_id: Annotated[uuid.UUID | None, Header(alias="X-Analysis-Refresh-Job")] = None,
+) -> AnalyzeWithReportResponse | StreamingResponse:
     cv_text, jd_text, analysis_id = await read_inputs(request)
     if not cv_text or not jd_text:
         raise HTTPException(status_code=400, detail="Both CV content and JD content (file or text) are required.")
     resolved_id = analysis_id or str(uuid.uuid4())
     if request.headers.get("accept") == PROGRESS_MEDIA_TYPE:
         return StreamingResponse(
-            stream_analysis(request, (cv_text, jd_text), resolved_id),
+            stream_analysis(request, (cv_text, jd_text), resolved_id, refresh_job_id),
             media_type=PROGRESS_MEDIA_TYPE,
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
-    documents = await run_matching(
-        cv_text,
-        jd_text,
-        include_compatibility_score=_uses_gnn_product_score(),
-    )
-    return await analyze_gaps(request, documents, resolved_id)
+    with scope_analysis_refresh(refresh_job_id):
+        documents = await run_matching(
+            cv_text,
+            jd_text,
+            include_compatibility_score=_uses_gnn_product_score(),
+        )
+        return await analyze_gaps(request, documents, resolved_id)
 
 
-async def stream_analysis(request: Request, texts: tuple[str, str], analysis_id: str) -> AsyncIterator[str]:
+async def stream_analysis(
+    request: Request, texts: tuple[str, str], analysis_id: str, refresh_job_id: uuid.UUID | None = None,
+) -> AsyncIterator[str]:
     events: asyncio.Queue[tuple[str | None, asyncio.Future[None] | None]] = asyncio.Queue()
     loop = asyncio.get_running_loop()
     loop_thread = get_ident()
@@ -181,7 +187,7 @@ async def stream_analysis(request: Request, texts: tuple[str, str], analysis_id:
         return delivered
 
     async def produce() -> None:
-        with listen_for_steps(send_step):
+        with scope_analysis_refresh(refresh_job_id), listen_for_steps(send_step):
             await run_streamed_analysis(request, texts, analysis_id, send)
 
     producer = asyncio.create_task(produce())

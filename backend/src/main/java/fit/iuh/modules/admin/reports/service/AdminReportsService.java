@@ -43,7 +43,7 @@ public class AdminReportsService {
                         ratio(funnelCounts.planned(), base)),
                 new FunnelStep("PRACTICED", "Hoàn thành đầu việc ôn tập", funnelCounts.practiced(),
                         ratio(funnelCounts.practiced(), base)),
-                new FunnelStep("REINTERVIEWED", "Phỏng vấn lại kiểm chứng", funnelCounts.reinterviewed(),
+                new FunnelStep("REINTERVIEWED", "Hoàn thành phiên kiểm chứng", funnelCounts.reinterviewed(),
                         ratio(funnelCounts.reinterviewed(), base))
         );
 

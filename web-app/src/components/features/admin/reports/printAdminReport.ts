@@ -1,6 +1,7 @@
 import type { AdminReportData } from '@/services/adminReports';
 import { applyPrintTheme } from '@/lib/printTheme';
 import { queueFailure } from '../queue-storage/queueStorageFormat';
+import { formatPercent as fmtPercent, formatReadinessDelta } from './reportFormat';
 
 function el(
   doc: Document,
@@ -12,10 +13,6 @@ function el(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function fmtPercent(value: number | null): string {
-  return value == null ? '—' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
 }
 
 function fmtDuration(seconds: number | null): string {
@@ -73,7 +70,7 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
     h1 { font-size: 22px; margin: 0 0 4px; }
     h2 { font-size: 15px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--print-border); color: var(--print-accent); }
     .meta { color: var(--print-muted); font-size: 12px; margin-bottom: 16px; }
-    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
     .kpi { border: 1px solid var(--print-border); border-radius: 8px; padding: 10px 12px; background: var(--print-recessed); }
     .kpi-label { font-size: 11px; text-transform: uppercase; color: var(--print-muted); font-weight: 600; }
     .kpi-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
@@ -95,31 +92,20 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
   body.appendChild(el(doc, 'p', `Kỳ thống kê: ${rangeLabel} · Thời điểm xuất: ${generated}`, 'meta'));
 
   const kpis = el(doc, 'div', undefined, 'kpis');
-  const cards: [string, string, string][] = [
+  const cards: [string, string, string?][] = [
     ['Điểm sẵn sàng TB', fmtPercent(report.readiness.avgReadiness), `${report.readiness.scoredSessions} phiên có điểm`],
     [
       'Cải thiện khi PV lại',
-      report.readiness.avgDelta == null
-        ? '—'
-        : `${report.readiness.avgDelta > 0 ? '+' : ''}${report.readiness.avgDelta}%`,
+      formatReadinessDelta(report.readiness.avgDelta),
       `${report.readiness.improvedProfiles}/${report.readiness.retakeProfiles} hồ sơ tiến bộ`,
     ],
-    [
-      'Hoàn thành ôn tập',
-      fmtPercent(report.studyPlans.taskCompletionRate),
-      `${report.studyPlans.studyTasksDone}/${report.studyPlans.studyTasksTotal} đầu việc`,
-    ],
-    [
-      'Thời lượng PV TB',
-      fmtDuration(report.quality.avgDurationSeconds),
-      `SLA AI: ${fmtPercent(report.aiSla.successRate)} thành công`,
-    ],
+    ['Thời lượng PV TB', fmtDuration(report.quality.avgDurationSeconds)],
   ];
   cards.forEach(([label, val, sub]) => {
     const box = el(doc, 'div', undefined, 'kpi');
     box.appendChild(el(doc, 'div', label, 'kpi-label'));
     box.appendChild(el(doc, 'div', val, 'kpi-val'));
-    box.appendChild(el(doc, 'div', sub, 'kpi-sub'));
+    if (sub) box.appendChild(el(doc, 'div', sub, 'kpi-sub'));
     kpis.appendChild(box);
   });
   body.appendChild(kpis);

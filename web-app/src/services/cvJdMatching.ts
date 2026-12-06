@@ -56,6 +56,7 @@ export interface SkillGapReport {
   eligibility?: EligibilityReport | null;
   cv_skills?: ExtractedCvSkill[] | null;
   matching_score?: number | null;
+  scoring?: { method?: 'GNN' | 'WEIGHTED_COVERAGE' | null } | null;
   degraded: boolean;
 }
 

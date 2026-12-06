@@ -110,11 +110,10 @@ export default function AdminInterviewDetail({ detail, onRefresh }: { detail: In
           <p className="break-all font-mono text-xs text-text-secondary">{session.id}</p>
           <p className="flex flex-wrap gap-x-3 text-sm">
             {session.roleTitle && <span>{session.roleTitle}</span>}
-            {session.mode && <span>{modeLabel(session.mode)}</span>}
+            <span>{modeLabel(session.mode)}</span>
             {session.startedAt && <span>Bắt đầu {dateLabel(session.startedAt)}</span>}
             {session.endedAt && <span>Kết thúc {dateLabel(session.endedAt)}</span>}
             {session.startedAt && session.endedAt && <span>{durationLabel(session)}</span>}
-            {session.userRating != null && <span>Ứng viên đánh giá {session.userRating}/5</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -154,12 +153,7 @@ export default function AdminInterviewDetail({ detail, onRefresh }: { detail: In
       </div>
       {locked
         ? <p className="rounded-xl bg-surface p-5 text-sm text-text-secondary">Đánh giá cuối sẽ hiển thị sau khi phiên kết thúc.</p>
-        : stage === 'transcript' && detail.finalized
-          ? <div className="grid items-start gap-5 xl:grid-cols-[2fr_1fr]">
-              {panels.transcript}
-              <InterviewEvaluation report={detail.report} />
-            </div>
-          : panels[stage]}
+        : panels[stage]}
 
       {stopDialogOpen && (
         <div

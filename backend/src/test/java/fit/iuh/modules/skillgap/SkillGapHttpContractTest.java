@@ -27,6 +27,7 @@ class SkillGapHttpContractTest {
     @Test void taskObjectsSurviveRealAnalysisAndInterviewHttpConverters() throws Exception {
         var mapper = new ObjectMapper();
         var analysisRequest = new AtomicReference<String>();
+        var refreshHeader = new AtomicReference<String>();
         var interviewRequest = new AtomicReference<String>();
         String response = """
                 {"analysis_id":"test","skills":[{
@@ -48,6 +49,7 @@ class SkillGapHttpContractTest {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/v1/pipeline/analyze", exchange -> {
             analysisRequest.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            refreshHeader.set(exchange.getRequestHeaders().getFirst("X-Analysis-Refresh-Job"));
             boolean streaming = "application/x-ndjson".equals(exchange.getRequestHeaders().getFirst("Accept"));
             String content = streaming ? """
                     {"phase":"MATCHING"}
@@ -74,8 +76,11 @@ class SkillGapHttpContractTest {
             properties.getAi().getFastapi().setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
             var gaps = new SkillGapClient(properties);
             var result = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt");
+            assertThat(refreshHeader.get()).isNull();
             var progress = new ArrayList<Progress>();
-            var streamed = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt", progress::add);
+            UUID refreshJob = UUID.randomUUID();
+            var streamed = gaps.analyzeGap("test", "CV tiếng Việt", "JD tiếng Việt", refreshJob, progress::add);
+            assertThat(refreshHeader.get()).isEqualTo(refreshJob.toString());
             assertThat(progress).containsExactly(new Progress(Phase.MATCHING, null),
                     new Progress(Phase.MATCHING, "EXTRACTION_READY",
                             mapper.readTree("{\"cv_skills\":[],\"jd_skills\":[{\"skill_id\":\"postgresql\"}]}")),

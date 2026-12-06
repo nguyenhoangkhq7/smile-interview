@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import fit.iuh.common.service.S3StorageService;
 import fit.iuh.common.storage.ManagedCvRegistry;
+import fit.iuh.modules.admin.storage.dto.AdminStorageDtos.Segment;
 import fit.iuh.modules.admin.storage.repository.AdminStorageRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,7 @@ class AdminStorageIntegrationTest {
         for (UUID id : List.of(old, linked, changed, recent, external)) {
             objects.put(ManagedCvRegistry.PREFIX + id, ETAG);
         }
+        objects.put("jds/fixture.pdf", ETAG);
         for (UUID id : List.of(old, linked, changed, recent)) {
             int age = id.equals(recent) ? 2 : 48;
             db.update("""
@@ -81,6 +83,9 @@ class AdminStorageIntegrationTest {
 
             var overview = service.overview();
             assertThat(overview.s3Available()).isTrue();
+            assertThat(overview.segments()).contains(new Segment("s3-cv", 768), new Segment("s3-jd", 128));
+            assertThat(overview.segments()).extracting(Segment::code).contains("server-cv", "server-jd");
+            assertThat(overview.totalBytes()).isEqualTo(overview.segments().stream().mapToLong(Segment::bytes).sum());
             assertThat(overview.orphans().ids()).containsExactlyInAnyOrder(old, changed);
             assertThat(overview.orphans().bytes()).isEqualTo(256);
             objects.put(ManagedCvRegistry.PREFIX + changed, "\"v2\"");
@@ -96,8 +101,11 @@ class AdminStorageIntegrationTest {
                     .isInstanceOf(DataIntegrityViolationException.class);
 
             returnFailure.set(true);
-            assertThat(service.overview().s3Available()).isFalse();
-            assertThat(service.overview().segments()).anyMatch(segment -> segment.code().equals("postgres"));
+            var partial = service.overview();
+            assertThat(partial.s3Available()).isFalse();
+            assertThat(partial.complete()).isFalse();
+            assertThat(partial.segments()).extracting(Segment::code)
+                    .contains("postgres", "server-cv", "server-jd").doesNotContain("s3-cv", "s3-jd");
         } finally {
             server.stop(0);
             db.update("DELETE FROM resumes WHERE id=?", linkedResume);
@@ -127,10 +135,10 @@ class AdminStorageIntegrationTest {
                 xml(request, 403, "<Error><Code>AccessDenied</Code></Error>");
                 return;
             }
-            boolean cv = request.getRequestURI().getRawQuery().contains("resumes");
-            String contents = cv ? objects.entrySet().stream().map(entry -> """
+            String prefixFilter = request.getRequestURI().getQuery().contains("prefix=resumes/") ? "resumes/" : "jds/";
+            String contents = objects.entrySet().stream().filter(entry -> entry.getKey().startsWith(prefixFilter)).map(entry -> """
                     <Contents><Key>%s</Key><ETag>%s</ETag><Size>128</Size></Contents>
-                    """.formatted(entry.getKey(), entry.getValue())).reduce("", String::concat) : "";
+                    """.formatted(entry.getKey(), entry.getValue())).reduce("", String::concat);
             xml(request, 200, "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
                     + "<IsTruncated>false</IsTruncated>" + contents + "</ListBucketResult>");
         }

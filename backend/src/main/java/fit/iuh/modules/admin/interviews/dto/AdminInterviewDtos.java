@@ -10,7 +10,7 @@ public final class AdminInterviewDtos {
     private AdminInterviewDtos() {}
 
     public record Summary(String id, String candidateName, String roleTitle, InterviewStatus status,
-                          String mode, Instant createdAt, Instant startedAt, Instant endedAt, Integer userRating) {}
+                          String mode, Instant createdAt, Instant startedAt, Instant endedAt) {}
     public record Page(List<Summary> sessions, long total, int page, int size, Map<InterviewStatus, Long> counts) {}
     public record Inputs(String cvName, String jdTitle, String company) {}
     public record Matching(Double score, boolean available) {}

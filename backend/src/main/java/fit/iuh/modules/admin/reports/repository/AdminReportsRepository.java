@@ -49,11 +49,12 @@ public class AdminReportsRepository {
                 ), reinterviewed AS (
                     SELECT DISTINCT application_profile_owner(s.application_profile_id) AS user_id
                     FROM interview_sessions s
-                    JOIN study_plans p ON p.application_profile_id = s.application_profile_id
-                    WHERE s.application_profile_id IS NOT NULL
-                      AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
-                      AND coalesce(s.started_at, s.created_at) >= p.created_at
-                      AND coalesce(s.attempt_number, 1) >= 2
+                    JOIN interview_configurations c ON c.session_id = s.id
+                    JOIN study_tasks t ON t.id = c.recheck_task_id AND t.status = 'DONE'
+                    JOIN study_plans p ON p.id = t.plan_id AND p.application_profile_id = s.application_profile_id
+                    WHERE s.session_purpose = 'RECHECK' AND s.status = 'COMPLETED'
+                      AND s.ended_at IS NOT NULL
+                      AND coalesce(s.started_at, s.created_at) >= t.created_at
                       AND application_profile_owner(s.application_profile_id) IN (SELECT user_id FROM practiced)
                 )
                 SELECT (SELECT count(*) FROM cohort_users) AS registered,

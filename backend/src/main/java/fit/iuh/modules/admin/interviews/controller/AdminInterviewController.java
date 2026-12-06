@@ -7,6 +7,7 @@ import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.ForceStopRequest;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.MatchingDetail;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.Page;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.QualityReview;
+import fit.iuh.modules.admin.interviews.model.InterviewAuditBundle.PreviewSummary;
 import fit.iuh.modules.admin.interviews.model.InterviewAuditRequest;
 import fit.iuh.modules.admin.interviews.model.InterviewStatus;
 import fit.iuh.modules.admin.interviews.service.AdminAiQualityService;
@@ -59,12 +60,17 @@ public class AdminInterviewController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(interviews.detail(id));
     }
 
-    @GetMapping(value = "/export-audit", produces = "text/csv")
+    @GetMapping("/export-audit/preview")
+    public ResponseEntity<PreviewSummary> previewAudit(@Valid @ModelAttribute InterviewAuditRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auditExport.preview(request));
+    }
+
+    @GetMapping("/export-audit")
     public void exportAudit(@Valid @ModelAttribute InterviewAuditRequest request,
                             @AuthenticationPrincipal User actor, HttpServletResponse response) throws IOException {
         auditExport.export(request, actor.getId(), () -> {
             response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
-            response.setContentType("text/csv; charset=UTF-8");
+            response.setContentType(request.contentType());
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                     ContentDisposition.attachment().filename(request.filename()).build().toString());
             return response.getOutputStream();

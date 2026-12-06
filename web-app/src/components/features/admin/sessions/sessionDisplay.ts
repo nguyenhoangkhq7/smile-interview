@@ -33,7 +33,7 @@ export function durationLabel(session: InterviewSummary) {
 }
 
 export function modeLabel(mode: InterviewSummary['mode']) {
-  return mode === 'VOICE' ? 'Giọng nói' : mode === 'TEXT' ? 'Văn bản' : '—';
+  return mode === 'VOICE' ? 'Giọng nói' : mode === 'TEXT' ? 'Văn bản' : 'Chưa xác định';
 }
 
 export function terminationLabel(reason: string | null | undefined) {
