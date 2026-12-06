@@ -1,4 +1,4 @@
--- End-to-end assertions for the consolidated 35-table, 0-JSONB, 3NF schema.
+-- End-to-end assertions for the consolidated 37-table, 0-JSONB, 3NF schema.
 
 DO $$
 DECLARE
@@ -46,13 +46,13 @@ DECLARE
         ]
     }'::jsonb;
 BEGIN
-    -- 1. Verify exact table count (35) and zero JSON/JSONB columns in base tables.
+    -- 1. Verify exact table count (37: 35 core + refresh_tokens + password_reset_otps) and zero JSON/JSONB columns in base tables.
     SELECT count(*) INTO table_count
     FROM information_schema.tables
     WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
         AND table_name <> 'flyway_schema_history';
-    IF table_count <> 35 THEN
-        RAISE EXCEPTION 'Expected 35 business tables, got %', table_count;
+    IF table_count <> 37 THEN
+        RAISE EXCEPTION 'Expected 37 business tables, got %', table_count;
     END IF;
 
     SELECT count(*) INTO json_column_count
@@ -60,7 +60,7 @@ BEGIN
     JOIN information_schema.tables t USING (table_schema, table_name)
     WHERE t.table_schema = current_schema()
       AND t.table_type = 'BASE TABLE'
-      AND c.data_type IN ('json', 'jsonb');
+      AND (c.data_type IN ('json', 'jsonb') OR c.udt_name IN ('json', 'jsonb', '_json', '_jsonb'));
     IF json_column_count <> 0 THEN
         RAISE EXCEPTION 'Expected 0 JSON/JSONB columns in base tables, got %', json_column_count;
     END IF;
@@ -207,6 +207,29 @@ BEGIN
     BEGIN
         UPDATE relational_payload_nodes SET text_value = 'tampered' WHERE payload_id = stored_payload_id;
         RAISE EXCEPTION 'Immutability trigger should block payload node updates';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    -- 9. Verify refresh_tokens & password_reset_otps constraints.
+    INSERT INTO refresh_tokens(id, user_id, family_id, token_hash, user_token_version, expires_at)
+    VALUES (gen_random_uuid(), u1, gen_random_uuid(), repeat('a', 64), 0, clock_timestamp() + interval '1 day');
+
+    INSERT INTO password_reset_otps(id, user_id, otp_hash, expires_at)
+    VALUES (gen_random_uuid(), u1, repeat('b', 64), clock_timestamp() + interval '5 minutes');
+
+    BEGIN
+        INSERT INTO password_reset_otps(id, user_id, otp_hash, expires_at, attempt_count)
+        VALUES (gen_random_uuid(), u1, repeat('c', 64), clock_timestamp() + interval '5 minutes', -1);
+        RAISE EXCEPTION 'Negative attempt_count should have been rejected';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    BEGIN
+        INSERT INTO password_reset_otps(id, user_id, otp_hash, expires_at, max_attempts)
+        VALUES (gen_random_uuid(), u1, repeat('d', 64), clock_timestamp() + interval '5 minutes', 0);
+        RAISE EXCEPTION 'Non-positive max_attempts should have been rejected';
     EXCEPTION WHEN check_violation THEN
         NULL;
     END;

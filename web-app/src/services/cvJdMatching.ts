@@ -1,7 +1,6 @@
 import { isAxiosError } from 'axios';
 import axiosClient from '@/lib/axiosClient';
 import type { EligibilityReport } from './eligibility';
-import { useAuthStore } from '@/store/authStore';
 
 export type DocumentField = 'cv' | 'jd';
 
@@ -124,18 +123,6 @@ export interface IngestResponse {
   jdTextLength?: number;
 }
 
-function getAuthHeaders(includeJsonContentType = false): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (includeJsonContentType) {
-    headers['Content-Type'] = 'application/json';
-  }
-  const token = useAuthStore.getState().token;
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
-
 export type AnalysisPhase = 'submitting' | 'restoring' | 'queued' | 'running' | 'matching' | 'skill-gaps';
 export type AnalysisProgress = { phase: AnalysisPhase; step?: string | null };
 
@@ -191,7 +178,6 @@ export const cvJdMatchingService = {
       formData,
       {
         headers: {
-          ...getAuthHeaders(false),
           'Content-Type': 'multipart/form-data',
         },
       }
@@ -203,7 +189,7 @@ export const cvJdMatchingService = {
     forceRefresh, signal, onAccepted, onProgress, previousJob,
   }: AnalysisOptions): Promise<AnalyzeWithReportResponse> {
     const path = `/api/v1/application-profiles/${encodeURIComponent(profileId)}/analysis`;
-    const options = { headers: getAuthHeaders(), signal };
+    const options = { signal };
     let jobId = previousJob;
     if (!jobId) {
       const { data } = await axiosClient.post<AnalysisJob | AnalyzeWithReportResponse>(

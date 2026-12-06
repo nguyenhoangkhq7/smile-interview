@@ -85,6 +85,12 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- ===== Mail (optional SMTP fallback alongside Brevo HTTP API) ===== -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- ===== Persistence Layer ===== -->
         <!-- Spring Data JPA + Hibernate 6 -->
         <dependency>

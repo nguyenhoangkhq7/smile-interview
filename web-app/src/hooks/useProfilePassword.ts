@@ -5,10 +5,10 @@ import { toast } from 'sonner';
 import { apiErrorMessage, exceedsPasswordByteLimit, profileService, type ChangePasswordPayload } from '@/services/profileService';
 
 const initialFields: ChangePasswordPayload = { currentPassword: '', newPassword: '', confirmPassword: '' };
-const minPasswordLength = 6;
+export const MIN_PASSWORD_LENGTH = 8;
 
 function validatePassword({ newPassword, confirmPassword }: ChangePasswordPayload) {
-  if (newPassword.length < minPasswordLength) return 'Mật khẩu mới phải có ít nhất 6 ký tự.';
+  if (newPassword.length < MIN_PASSWORD_LENGTH) return 'Mật khẩu mới phải có ít nhất 8 ký tự.';
   if (exceedsPasswordByteLimit(newPassword)) return 'Mật khẩu mới vượt quá giới hạn 72 byte.';
   if (newPassword !== confirmPassword) return 'Mật khẩu mới và xác nhận mật khẩu chưa khớp.';
   return null;

@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { BookOpen, BriefcaseBusiness, ChevronDown, History, LogOut, UserRound } from 'lucide-react';
 import { AvatarImage } from '@/components/ui/avatar';
 import { resolveAvatarUrl } from '@/services/profileService';
+import { performLogout } from '@/lib/authSession';
 import { useAuthStore } from '@/store/authStore';
 import styles from './navbar.module.css';
 import ThemePicker from '../ThemePicker/ThemePicker';
@@ -64,13 +65,13 @@ export default function Navbar() {
   }, [dropdownOpen]);
 
   // ── Auth state from Zustand store ──────────────────────────────
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const avatarSrc = resolveAvatarUrl(user?.avatarUrl);
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
     setDropdownOpen(false);
+    await performLogout();
     router.push(isAdmin ? '/login' : '/');
   };
 

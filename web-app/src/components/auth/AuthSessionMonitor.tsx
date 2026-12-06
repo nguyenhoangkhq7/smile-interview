@@ -3,7 +3,12 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import axiosClient from '@/lib/axiosClient';
-import { expireSession, getTokenExpiresAt } from '@/lib/authSession';
+import {
+  ACCESS_TOKEN_REFRESH_BUFFER_MS,
+  expireSession,
+  getTokenExpiresAt,
+  refreshAccessToken,
+} from '@/lib/authSession';
 import { useAuthStore } from '@/store/authStore';
 
 const SESSION_HEARTBEAT_MS = 4000;
@@ -24,33 +29,40 @@ export default function AuthSessionMonitor() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const checkExpiry = () => {
+    const scheduleRefreshOrExpire = () => {
       clearTimeout(timer);
       const currentToken = useAuthStore.getState().token;
       if (!currentToken) return;
 
       const expiresAt = getTokenExpiresAt(currentToken);
       const remaining = expiresAt === null ? 0 : expiresAt - Date.now();
-      if (remaining <= 0) {
-        expireSession(currentToken, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      const refreshDelay = remaining - ACCESS_TOKEN_REFRESH_BUFFER_MS;
+
+      if (refreshDelay <= 0) {
+        void refreshAccessToken().then((nextToken) => {
+          if (!nextToken) {
+            expireSession(currentToken, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+          }
+        });
         return;
       }
+
       // Browsers cap timeout delays at a signed 32-bit integer.
-      timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+      timer = setTimeout(scheduleRefreshOrExpire, Math.min(refreshDelay, 2_147_483_647));
     };
 
-    const unsubscribe = useAuthStore.subscribe(checkExpiry);
-    const unsubscribeHydration = useAuthStore.persist.onFinishHydration(checkExpiry);
-    window.addEventListener('focus', checkExpiry);
-    document.addEventListener('visibilitychange', checkExpiry);
-    checkExpiry();
+    const unsubscribe = useAuthStore.subscribe(scheduleRefreshOrExpire);
+    const unsubscribeHydration = useAuthStore.persist.onFinishHydration(scheduleRefreshOrExpire);
+    window.addEventListener('focus', scheduleRefreshOrExpire);
+    document.addEventListener('visibilitychange', scheduleRefreshOrExpire);
+    scheduleRefreshOrExpire();
 
     return () => {
       clearTimeout(timer);
       unsubscribe();
       unsubscribeHydration();
-      window.removeEventListener('focus', checkExpiry);
-      document.removeEventListener('visibilitychange', checkExpiry);
+      window.removeEventListener('focus', scheduleRefreshOrExpire);
+      document.removeEventListener('visibilitychange', scheduleRefreshOrExpire);
     };
   }, []);
 
@@ -66,7 +78,7 @@ export default function AuthSessionMonitor() {
       void axiosClient
         .get('/api/auth/me')
         .catch(() => {
-          // 401 is handled by axiosClient interceptor which calls expireSession(...)
+          // 401 triggers refresh-and-retry in axiosClient; if refresh fails it expires the session.
         })
         .finally(() => {
           inFlight = false;

@@ -53,7 +53,7 @@ export default function LoginPage() {
         password: form.password,
       });
 
-      // data: { token, id, username, email, role, phoneNumber, avatarUrl, defaultResumeId }
+      // data: { accessToken, token, expiresIn, id, username, email, role, phoneNumber, avatarUrl, defaultResumeId }
       login(
         {
           id: data.id,
@@ -64,7 +64,7 @@ export default function LoginPage() {
           avatarUrl: data.avatarUrl ?? null,
           defaultResumeId: data.defaultResumeId ?? null,
         },
-        data.token
+        data.accessToken ?? data.token
       );
 
       if (data.role === 'ADMIN') {
@@ -138,7 +138,7 @@ export default function LoginPage() {
             <div className={styles.field}>
               <div className={styles.fieldLabelRow}>
                 <label htmlFor="password" className={styles.label}>Mật khẩu</label>
-                <Link href="#" className={styles.forgotLink}>Quên mật khẩu?</Link>
+                <Link href="/forgot-password" className={styles.forgotLink}>Quên mật khẩu?</Link>
               </div>
               <div className={styles.inputWrap}>
                 <span className={styles.inputIcon}>

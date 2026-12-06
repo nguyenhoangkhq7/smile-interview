@@ -160,18 +160,17 @@ public class AiPolicyConfigService {
         }
         String label = "openRouterKey".equals(field) ? "OpenRouter" : "Simli";
         audit.record(actor, AuditAction.REVEAL_API_KEY, stored.revision(),
-                "Xác thực passkey để xem API key " + label + ".", List.of(),
-                Map.of("field", field, "source", source, "outcome", "VERIFIED"));
+                "Xem API key " + label + ".", List.of(),
+                Map.of("field", field, "source", source));
         return new RevealKeyResponse(field, source, value);
     }
 
     @Transactional
-    public void recordPasskeyLockout(String field, UUID actor, int failedAttempts) {
+    public void recordPasskeyLockout(String targetKeys, UUID actor, int failedAttempts) {
         long revision = repository.active().revision();
-        String label = "openRouterKey".equals(field) ? "OpenRouter" : "Simli";
-        audit.record(actor, AuditAction.REVEAL_API_KEY, revision,
-                "Khóa tạm thời tính năng xem API key " + label + " do nhập sai passkey " + failedAttempts + " lần.",
-                List.of(), Map.of("field", field, "outcome", "LOCKED", "failedAttempts", failedAttempts));
+        audit.record(actor, AuditAction.UPDATE_POLICY, revision,
+                "Khóa tạm thời tính năng cập nhật API key (" + targetKeys + ") do nhập sai passkey " + failedAttempts + " lần.",
+                List.of(), Map.of("targetKeys", targetKeys, "outcome", "PASSKEY_LOCKED", "failedAttempts", failedAttempts));
     }
 
     private void update(long revision, String settings, String credentials, UUID actor) {

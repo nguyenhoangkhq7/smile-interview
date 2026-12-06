@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import type {
-  AiConfiguration,
-  AiCredentials,
-  AiModels,
-  ApiKeyField,
-  RevealKeyResponse,
+import { Check, Copy, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+import {
+  adminAiPolicy,
+  type AiConfiguration,
+  type AiCredentials,
+  type AiModels,
+  type ApiKeyField,
+  type RevealKeyResponse,
 } from '@/services/adminAiPolicy';
 import themeStyles from '../layout/admin-theme.module.css';
-import ApiKeyPasskeyModal from './ApiKeyPasskeyModal';
 
 const HEYGEN_VOICES = new Set([
   'nadine', 'tabitha', 'bram', 'gareth', 'noelle',
@@ -94,63 +94,68 @@ interface Props {
   settings: AiConfiguration;
   models: AiModels;
   credentials: AiCredentials;
+  isSaving?: boolean;
   onModels: (value: AiModels) => void;
   onCredentials: (value: AiCredentials) => void;
+  onRequestSaveCredentials?: () => void;
 }
 
-interface RevealedEntry {
-  source: RevealKeyResponse['source'];
-  value: string | null;
-  expiresAt: number;
-}
-
-const REVEAL_TTL_MS = 60_000;
-
-export default function AiModelsForm({ settings, models, credentials, onModels, onCredentials }: Props) {
+export default function AiModelsForm({
+  settings,
+  models,
+  credentials,
+  isSaving = false,
+  onModels,
+  onCredentials,
+  onRequestSaveCredentials,
+}: Props) {
   const providerKeys = [
     ['OpenRouter', 'openRouterKey', 'resetOpenRouterKey', settings.openRouterConfigured, settings.openRouterOverridden],
     ['Simli', 'simliKey', 'resetSimliKey', settings.simliConfigured, settings.simliOverridden],
   ] as const;
 
-  const [modalTarget, setModalTarget] = useState<{ field: ApiKeyField; provider: string } | null>(null);
-  const [revealed, setRevealed] = useState<Partial<Record<ApiKeyField, RevealedEntry>>>({});
-  const [now, setNow] = useState<number>(() => Date.now());
+  const [visibleFields, setVisibleFields] = useState<Record<ApiKeyField, boolean>>({
+    openRouterKey: false,
+    simliKey: false,
+  });
+  const [loadedSecrets, setLoadedSecrets] = useState<Partial<Record<ApiKeyField, RevealKeyResponse>>>({});
+  const [loadingField, setLoadingField] = useState<ApiKeyField | null>(null);
+  const [revealError, setRevealError] = useState<Partial<Record<ApiKeyField, string>>>({});
   const [copiedField, setCopiedField] = useState<ApiKeyField | null>(null);
 
-  const hasRevealed = Boolean(revealed.openRouterKey || revealed.simliKey);
-
   useEffect(() => {
-    setRevealed({});
+    setVisibleFields({ openRouterKey: false, simliKey: false });
+    setLoadedSecrets({});
+    setRevealError({});
     setCopiedField(null);
   }, [settings.revision]);
 
-  useEffect(() => {
-    if (!hasRevealed) return;
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-      setRevealed((prev) => {
-        let changed = false;
-        const next: Partial<Record<ApiKeyField, RevealedEntry>> = { ...prev };
-        for (const field of ['openRouterKey', 'simliKey'] as const) {
-          if (next[field] && next[field]!.expiresAt <= current) {
-            delete next[field];
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [hasRevealed]);
+  async function toggleKeyVisibility(field: ApiKeyField) {
+    if (visibleFields[field]) {
+      setVisibleFields((prev) => ({ ...prev, [field]: false }));
+      if (copiedField === field) setCopiedField(null);
+      return;
+    }
 
-  function hideKey(field: ApiKeyField) {
-    setRevealed((prev) => {
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-    if (copiedField === field) setCopiedField(null);
+    setVisibleFields((prev) => ({ ...prev, [field]: true }));
+    setRevealError((prev) => ({ ...prev, [field]: undefined }));
+
+    if (loadedSecrets[field] || loadingField === field) {
+      return;
+    }
+
+    setLoadingField(field);
+    try {
+      const result = await adminAiPolicy.revealKey(field);
+      setLoadedSecrets((prev) => ({ ...prev, [field]: result }));
+    } catch {
+      setRevealError((prev) => ({
+        ...prev,
+        [field]: 'Không thể tải thông tin API key hiện tại. Vui lòng thử lại.',
+      }));
+    } finally {
+      setLoadingField((current) => (current === field ? null : current));
+    }
   }
 
   async function copyValue(field: ApiKeyField, value: string) {
@@ -268,29 +273,25 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
       </div>
       <div className="grid gap-3 border-t border-border-subtle pt-4 md:grid-cols-2">
         {providerKeys.map(([provider, field, reset, configured, overridden]) => {
-          const entry = revealed[field];
-          const isRevealed = Boolean(entry);
-          const secondsLeft = entry ? Math.max(0, Math.ceil((entry.expiresAt - now) / 1000)) : 0;
+          const isVisible = visibleFields[field];
+          const entry = loadedSecrets[field];
+          const isLoadingKey = loadingField === field;
+          const fieldRevealError = revealError[field];
           const draftValue = credentials[field];
+          const pendingKeyChange = draftValue.length > 0 || credentials[reset];
           return (
             <div key={field} className="space-y-2.5 rounded-xl border border-border-subtle p-3.5">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor={`api-key-${field}`} className="text-sm font-medium">
                     API key {provider} · {overridden ? 'Đã lưu từ admin' : configured ? 'Đã cấu hình khi triển khai' : 'Chưa cấu hình'}
                   </label>
-                  {isRevealed && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-soft px-2 py-0.5 text-[11px] font-semibold text-emerald-soft-text tabular-nums">
-                      <ShieldCheck className="size-3" aria-hidden="true" />
-                      Tự ẩn sau {secondsLeft}s
-                    </span>
-                  )}
                 </div>
 
                 <div className="relative">
                   <input
                     id={`api-key-${field}`}
-                    type={isRevealed ? 'text' : 'password'}
+                    type={isVisible ? 'text' : 'password'}
                     autoComplete="new-password"
                     spellCheck={false}
                     className={`${input} ${themeStyles.noNativeReveal} pr-10`}
@@ -303,18 +304,14 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
                   <button
                     type="button"
                     disabled={credentials[reset]}
-                    aria-label={isRevealed ? `Ẩn API key ${provider}` : `Xem API key ${provider} (yêu cầu passkey)`}
-                    title={isRevealed ? 'Ẩn key' : 'Xem key (yêu cầu passkey)'}
-                    onClick={() => {
-                      if (isRevealed) {
-                        hideKey(field);
-                      } else {
-                        setModalTarget({ field, provider });
-                      }
-                    }}
+                    aria-label={isVisible ? `Ẩn API key ${provider}` : `Hiện API key ${provider}`}
+                    title={isVisible ? 'Ẩn key' : 'Hiện key'}
+                    onClick={() => void toggleKeyVisibility(field)}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-text-secondary transition-colors hover:bg-control-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                   >
-                    {isRevealed ? (
+                    {isLoadingKey ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : isVisible ? (
                       <EyeOff className="size-4" aria-hidden="true" />
                     ) : (
                       <Eye className="size-4" aria-hidden="true" />
@@ -323,12 +320,16 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
                 </div>
               </div>
 
-              {isRevealed && !draftValue && entry && (
-                <div className="rounded-lg border border-border-subtle bg-canvas p-2.5 text-xs">
-                  {entry.source === 'ADMIN' && entry.value ? (
+              {isVisible && !draftValue && (
+                <div className="rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-xs">
+                  {isLoadingKey ? (
+                    <p className="text-text-secondary">Đang tải thông tin key…</p>
+                  ) : fieldRevealError ? (
+                    <p className="text-destructive">{fieldRevealError}</p>
+                  ) : entry?.source === 'ADMIN' && entry.value ? (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-text-secondary">Key đang lưu (từ Admin):</span>
+                        <span className="font-semibold text-text-secondary">Key đang lưu (Admin):</span>
                         <button
                           type="button"
                           onClick={() => void copyValue(field, entry.value!)}
@@ -351,12 +352,33 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
                         {entry.value}
                       </code>
                     </div>
-                  ) : entry.source === 'ENVIRONMENT' ? (
+                  ) : entry?.source === 'ENVIRONMENT' ? (
                     <p className="leading-5 text-text-secondary">
-                      Key hiện đang dùng từ biến môi trường khi triển khai và không xuất ra trình duyệt. Bạn có thể nhập key mới vào ô phía trên để ghi đè và xem lại trong phiên xác thực này.
+                      Đang dùng key từ biến môi trường triển khai (không xuất ra trình duyệt). Nhập key mới ở trên để ghi đè.
                     </p>
                   ) : (
                     <p className="text-text-secondary">Chưa có API key nào được lưu cho {provider}.</p>
+                  )}
+                </div>
+              )}
+
+              {pendingKeyChange && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
+                    <KeyRound className="size-3.5 text-primary" aria-hidden="true" />
+                    {credentials[reset]
+                      ? 'Xác thực passkey để dùng lại key môi trường'
+                      : 'Xác thực passkey để lưu key mới'}
+                  </span>
+                  {onRequestSaveCredentials && (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={onRequestSaveCredentials}
+                      className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
+                    >
+                      Xác thực & Lưu
+                    </button>
                   )}
                 </div>
               )}
@@ -367,7 +389,9 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
                     type="checkbox"
                     checked={credentials[reset]}
                     onChange={(event) => {
-                      if (event.target.checked) hideKey(field);
+                      if (event.target.checked) {
+                        setVisibleFields((prev) => ({ ...prev, [field]: false }));
+                      }
                       onCredentials({ ...credentials, [reset]: event.target.checked, [field]: '' });
                     }}
                   />
@@ -378,27 +402,6 @@ export default function AiModelsForm({ settings, models, credentials, onModels, 
           );
         })}
       </div>
-
-      {modalTarget && (
-        <ApiKeyPasskeyModal
-          field={modalTarget.field}
-          providerLabel={modalTarget.provider}
-          onClose={() => setModalTarget(null)}
-          onVerified={(result) => {
-            const current = Date.now();
-            setNow(current);
-            setRevealed((prev) => ({
-              ...prev,
-              [result.field]: {
-                source: result.source,
-                value: result.value,
-                expiresAt: current + REVEAL_TTL_MS,
-              },
-            }));
-            setModalTarget(null);
-          }}
-        />
-      )}
     </section>
   );
 }

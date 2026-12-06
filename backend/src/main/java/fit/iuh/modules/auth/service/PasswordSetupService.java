@@ -32,6 +32,7 @@ public class PasswordSetupService {
     private final JdbcTemplate jdbc;
     private final UserRepository users;
     private final PasswordEncoder encoder;
+    private final RefreshTokenService refreshTokenService;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Link issue(UUID userId) {
@@ -63,6 +64,7 @@ public class PasswordSetupService {
         if (consumed != 1) throw invalid();
         user.setPassword(encoder.encode(request.password()));
         user.setTokenVersion(user.getTokenVersion() + 1);
+        refreshTokenService.revokeAllForUser(user.getId());
     }
 
     private ResponseStatusException invalid() {

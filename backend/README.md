@@ -2,13 +2,14 @@
 
 ## Database
 
-Flyway initializes an empty PostgreSQL 17 database with three migrations.
+Flyway initializes an empty PostgreSQL 17 database with four migrations.
 
 - [V1](src/main/resources/db/migration/V1__identity_documents_and_profiles.sql) creates accounts, documents, application profiles, CV/JD analysis, and rubrics. It seeds the development admin.
 - [V2](src/main/resources/db/migration/V2__interviews_and_study_plans.sql) creates interviews, presets, evidence, and study plans.
 - [V3](src/main/resources/db/migration/V3__analysis_jobs_and_operations.sql) creates analysis jobs, notifications, runtime configuration, audit logs, and relational payloads. It seeds the AI runtime configuration.
+- [V4](src/main/resources/db/migration/V4__refresh_tokens.sql) creates DB-backed refresh tokens for rotation and per-session revocation.
 
-Add future migrations starting at `V4__*.sql`. Use a clean build and an empty
+Add future migrations starting at `V5__*.sql`. Use a clean build and an empty
 database when switching to this migration history.
 
 CV and JD text is stored only in `raw_text`. Upload endpoints also accept the
@@ -30,6 +31,13 @@ Set `JWT_SECRET` in `backend/.env` for Docker Compose or in the process environm
 when running Spring directly. Generate a separate key for each environment with
 `openssl rand -base64 48`. Spring requires a signing key of at least 32 bytes at
 startup. The test runtime generates its own key.
+
+Access JWT lifetime defaults to 1 hour (`JWT_ACCESS_EXPIRATION_MS=3600000`). Refresh
+tokens are opaque 256-bit tokens stored as SHA-256 hashes in `refresh_tokens`, delivered
+via an `HttpOnly` cookie (`smile_refresh_token`, default 30 days via
+`JWT_REFRESH_EXPIRATION_MS=2592000000`), and rotated on `POST /api/auth/refresh`.
+Set `JWT_REFRESH_COOKIE_SECURE=true` in HTTPS environments (and
+`JWT_REFRESH_COOKIE_SAME_SITE=None` when frontend and backend use different sites).
 
 ## Thông báo khi phân tích CV/JD hoàn tất
 

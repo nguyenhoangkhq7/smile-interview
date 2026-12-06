@@ -51,6 +51,24 @@ spring:
     async:
       request-timeout: 300000
 
+  # ============================================================
+  # Mail (used when app.mail.provider=smtp)
+  # ============================================================
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:true}
+          connectiontimeout: 10000
+          timeout: 15000
+          writetimeout: 15000
+
 server:
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: native
@@ -64,7 +82,13 @@ app:
 
   jwt:
     secret: ${JWT_SECRET}
-    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:3600000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:2592000000}
+    refresh-cookie:
+      name: ${JWT_REFRESH_COOKIE_NAME:smile_refresh_token}
+      path: ${JWT_REFRESH_COOKIE_PATH:/api/auth}
+      secure: ${JWT_REFRESH_COOKIE_SECURE:false}
+      same-site: ${JWT_REFRESH_COOKIE_SAME_SITE:Lax}
 
   security:
     require-hardened-admin: ${APP_SECURITY_REQUIRE_HARDENED_ADMIN:false}
@@ -78,6 +102,25 @@ app:
       base-url: ${FASTAPI_AI_BASE_URL:http://localhost:8000}
       connect-timeout-seconds: ${FASTAPI_AI_CONNECT_TIMEOUT:15}
       read-timeout-seconds: ${FASTAPI_AI_READ_TIMEOUT:180}
+
+  mail:
+    provider: ${APP_MAIL_PROVIDER:console}
+    async: ${APP_MAIL_ASYNC:true}
+    from-email: ${APP_MAIL_FROM:no-reply@smile-interview.local}
+    from-name: ${APP_MAIL_FROM_NAME:Smile Interview}
+    resend:
+      api-key: ${APP_MAIL_RESEND_API_KEY:}
+      api-url: ${APP_MAIL_RESEND_API_URL:https://api.resend.com/emails}
+    brevo:
+      api-key: ${APP_MAIL_BREVO_API_KEY:}
+      api-url: ${APP_MAIL_BREVO_API_URL:https://api.brevo.com/v3/smtp/email}
+
+  password-reset:
+    otp-ttl-minutes: ${APP_PASSWORD_RESET_OTP_TTL_MINUTES:5}
+    reset-token-ttl-minutes: ${APP_PASSWORD_RESET_TOKEN_TTL_MINUTES:10}
+    resend-cooldown-seconds: ${APP_PASSWORD_RESET_COOLDOWN_SECONDS:60}
+    max-attempts: ${APP_PASSWORD_RESET_MAX_ATTEMPTS:5}
+    max-requests-per-hour: ${APP_PASSWORD_RESET_MAX_REQUESTS_PER_HOUR:5}
 
 logging:
   level:

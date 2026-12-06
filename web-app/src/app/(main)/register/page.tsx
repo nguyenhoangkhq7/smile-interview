@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import styles from './register.module.css';
 import axiosClient from '@/lib/axiosClient';
+import { exceedsPasswordByteLimit } from '@/services/profileService';
+
+const MIN_PASSWORD_LENGTH = 8;
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -20,14 +23,22 @@ export default function RegisterPage() {
   const strength = (() => {
     const p = form.password;
     if (!p) return null;
-    if (p.length < 6) return { label: 'Yếu', cls: styles.strengthWeak, w: '33%' };
-    if (p.length < 10) return { label: 'Trung bình', cls: styles.strengthMedium, w: '66%' };
+    if (p.length < MIN_PASSWORD_LENGTH) return { label: 'Chưa đủ 8 ký tự', cls: styles.strengthWeak, w: '33%' };
+    if (p.length < 12) return { label: 'Trung bình', cls: styles.strengthMedium, w: '66%' };
     return { label: 'Mạnh', cls: styles.strengthStrong, w: '100%' };
   })();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (form.password.length < MIN_PASSWORD_LENGTH) {
+      setPasswordError('Mật khẩu phải có ít nhất 8 ký tự.');
+      return;
+    }
+    if (exceedsPasswordByteLimit(form.password)) {
+      setPasswordError('Mật khẩu vượt quá giới hạn 72 byte.');
+      return;
+    }
     if (form.password !== form.confirmPassword) {
       setPasswordError('Mật khẩu xác nhận không khớp.');
       return;
@@ -144,9 +155,9 @@ export default function RegisterPage() {
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
                   </svg>
                 </span>
-                <input id="reg-password" type={showPassword ? 'text' : 'password'} placeholder="Ít nhất 6 ký tự"
-                  required minLength={6} value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                <input id="reg-password" type={showPassword ? 'text' : 'password'} placeholder="Ít nhất 8 ký tự"
+                  required minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.password}
+                  onChange={(e) => { setForm({ ...form, password: e.target.value }); setPasswordError(''); }}
                   className={`${styles.input} ${styles.inputWithEye}`}
                   autoComplete="new-password" />
                 <button type="button" className={styles.eyeBtn} onClick={() => setShowPassword(!showPassword)}>
@@ -173,7 +184,7 @@ export default function RegisterPage() {
                   </svg>
                 </span>
                 <input id="confirm-password" type={showConfirm ? 'text' : 'password'} placeholder="Nhập lại mật khẩu"
-                  required value={form.confirmPassword}
+                  required minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.confirmPassword}
                   onChange={(e) => { setForm({ ...form, confirmPassword: e.target.value }); setPasswordError(''); }}
                   className={`${styles.input} ${styles.inputWithEye} ${passwordError ? styles.inputError : ''}`}
                   autoComplete="new-password" />
