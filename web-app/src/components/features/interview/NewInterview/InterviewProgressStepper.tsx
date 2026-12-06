@@ -63,7 +63,7 @@ export function InterviewProgressStepper({
   return (
     <div className="w-full mb-8">
       {/* Stepper Card Container */}
-      <div className="bg-card/70 backdrop-blur-md border border-border/80 rounded-2xl p-4 sm:p-6 shadow-sm">
+      <div className="bg-card/70 backdrop-blur-md border border-border/80 rounded-2xl p-4 sm:p-6 shadow-card-nested">
         <div className="relative">
           {/* Background track line */}
           <div className="absolute top-6 left-12 right-12 h-1 bg-muted/70 rounded-full z-0 hidden sm:block">
@@ -117,7 +117,7 @@ export function InterviewProgressStepper({
                     <span
                       className={`absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full text-[10px] font-bold border ${
                         step.isCurrent
-                          ? 'border-tertiary bg-card text-tertiary shadow-sm'
+                          ? 'border-tertiary bg-card text-tertiary shadow-card-nested'
                           : step.isCompleted
                           ? 'border-primary bg-card text-primary'
                           : 'bg-muted text-muted-foreground border-border'

@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.config.AiClientConfig;
 import fit.iuh.config.AppProperties;
 import fit.iuh.exception.AiServiceException;
+import fit.iuh.modules.admin.aipolicy.service.AiRuntimeKey;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Progress;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -37,7 +39,12 @@ public class SkillGapClient {
     private final ObjectMapper json = new ObjectMapper();
 
     public SkillGapClient(AppProperties appProperties) {
-        this.restClient = AiClientConfig.createAiRestClient(appProperties);
+        this(appProperties, null);
+    }
+
+    @Autowired
+    public SkillGapClient(AppProperties appProperties, AiRuntimeKey runtimeKey) {
+        this.restClient = AiClientConfig.createAiRestClient(appProperties, runtimeKey);
     }
 
     private static final int MAX_PIPELINE_ATTEMPTS = 2;

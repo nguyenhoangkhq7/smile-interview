@@ -47,7 +47,7 @@ class AdminUsersTest {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
         administrator = account("ADMIN", "Quản trị kiểm thử", "");
-        member = account("CANDIDATE", "=Sample CSV account", "0123459876");
+        member = account("USER", "=Sample CSV account", "0123459876");
         adminToken = token(administrator);
         memberToken = token(member);
     }
@@ -62,16 +62,18 @@ class AdminUsersTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get(PATH).param("size", "0").header("Authorization", adminToken))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get(PATH).param("search", "459876").param("role", "CANDIDATE").param("page", "5")
+        mvc.perform(get(PATH).param("search", "459876").param("role", "USER").param("page", "5")
                         .header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.users[0].id").value(member.toString()));
         mvc.perform(get(PATH + "/" + administrator).header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.self").value(true));
-        mvc.perform(get(PATH + "/export").param("role", "CANDIDATE").param("search", "459876")
+        mvc.perform(get(PATH + "/export").param("role", "USER").param("search", "459876")
                         .header("Authorization", adminToken))
                 .andExpect(status().isOk()).andExpect(header().string("Content-Disposition", containsString("users.csv")))
                 .andExpect(content().string(containsString("'=Sample CSV account")));
+        mvc.perform(get("/api/v1/admin/audit-logs").param("action", "EXPORT_USERS").header("Authorization", adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     }
 
     @Test
@@ -116,9 +118,9 @@ class AdminUsersTest {
         assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, administrator));
 
         mvc.perform(patch(PATH + "/" + member + "/role").header("Authorization", adminToken)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"HR\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isNoContent());
-        assertEquals("HR", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, member));
+        assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, member));
         mvc.perform(get("/api/auth/me").header("Authorization", memberToken)).andExpect(status().isUnauthorized());
     }
 

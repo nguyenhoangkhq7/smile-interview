@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { INTERVIEW_PRESETS, modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
-import { defaultRound, hrInterviewPresets, roundError, type PublishedRound, type RoundConfig } from '@/services/hrInterviewPresets';
+import { defaultRound, interviewPresetsApi, roundError, type PublishedRound, type RoundConfig } from '@/services/interviewPresetsApi';
 import type { InterviewLimits, InterviewStartConfig } from '@/services/evidenceInterview';
 import { cn } from '@/lib/utils';
 
@@ -32,7 +32,7 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
 
   useEffect(() => {
     const request = new AbortController();
-    hrInterviewPresets.list(request.signal).then(data => {
+    interviewPresetsApi.list(request.signal).then(data => {
       if (!request.signal.aborted) setRows(Array.isArray(data) ? data : []);
     }).catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
@@ -45,7 +45,7 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
     <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
       <SlidersHorizontal size={13} aria-hidden="true" />Chọn nhanh mẫu vòng phỏng vấn
     </p>
-    {failed && <p className="text-xs">Chưa tải được mẫu dùng chung. <button type="button" className="underline"
+    {failed && <p className="text-xs text-muted-foreground">Chưa tải được mẫu dùng chung — đang dùng mẫu mặc định. <button type="button" className="underline"
       onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Thử lại</button></p>}
     <div className="flex flex-wrap gap-2">
       {INTERVIEW_PRESETS.map(preset => {
@@ -53,8 +53,9 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
         const target = published?.config ?? defaultRound(preset, limits);
         const issue = published && limits ? roundError(target, limits) : '';
         const active = matches(config, target, !!published);
+        const waitingForRemote = !rows && !failed;
         return <button key={preset.id} type="button" aria-pressed={active}
-          disabled={busy || !rows || !!issue || (!!published && !limits)}
+          disabled={busy || waitingForRemote || !!issue || (!!published && !limits)}
           onClick={() => published ? apply(target) : applyDefault(preset)}
           className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50',
             active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
@@ -76,7 +77,7 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
             active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
           <span className="flex items-center gap-1.5 font-semibold">
             <span>{published.label || published.preset}</span>
-            <span className="rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">HR</span>
+            <span className="rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">Tùy chỉnh</span>
           </span>
           <span className="block text-xs text-muted-foreground">
             {target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · {target.duration_seconds / 60} phút · {target.max_questions} câu

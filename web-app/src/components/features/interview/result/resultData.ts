@@ -30,10 +30,10 @@ export const resultReasons: Record<string, string> = {
 };
 
 export const skillStatuses = {
-  strong: { label: 'Đạt yêu cầu', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/70 dark:border-brand-green/25 dark:bg-brand-green-light dark:text-brand-green', bar: 'bg-emerald-600' },
-  weak: { label: 'Cần cải thiện', tone: 'bg-orange-50 text-orange-900 border-orange-200/70 dark:border-brand-orange/25 dark:bg-accent dark:text-accent-foreground', bar: 'bg-orange-600' },
-  partial: { label: 'Chưa đủ cơ sở', tone: 'bg-amber-50 text-amber-900 border-amber-200/70 dark:border-amber-300/25 dark:bg-amber-300/12 dark:text-amber-200', bar: 'bg-amber-500' },
-  unchecked: { label: 'Chưa kiểm tra', tone: 'bg-slate-100 text-slate-700 border-slate-200/70 dark:border-border dark:bg-muted dark:text-muted-foreground', bar: 'bg-slate-400' },
+  strong: { label: 'Đạt yêu cầu', tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border', bar: 'bg-emerald-text' },
+  weak: { label: 'Cần cải thiện', tone: 'bg-orange-soft text-orange-soft-text border-orange-soft-border', bar: 'bg-orange-accent' },
+  partial: { label: 'Chưa đủ cơ sở', tone: 'bg-orange-soft text-orange-soft-text border-orange-soft-border', bar: 'bg-orange-accent' },
+  unchecked: { label: 'Chưa kiểm tra', tone: 'bg-recessed text-text-secondary border-border-subtle', bar: 'bg-control-hover' },
 } as const;
 
 export function isBoilerplateClaim(claim: string, skillId: string) {
@@ -138,21 +138,21 @@ export function questionBadge(item: {
       return {
         key: 'diagnostic' as const,
         label: 'Đạt nền tảng (chẩn đoán)',
-        tone: 'bg-teal-50 text-teal-800 border-teal-200/70 dark:border-teal-300/25 dark:bg-teal-300/12 dark:text-teal-200',
+        tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border',
       };
     }
     if (item.depthRole === 'EXTENSION' && item.evidence.some(ev => ev.performance === 'ABOVE')) {
       return {
         key: 'extension' as const,
         label: item.usedHint ? 'Vượt yêu cầu (có gợi ý)' : 'Vượt yêu cầu (mở rộng)',
-        tone: 'bg-emerald-100/90 text-emerald-900 border-emerald-300/80 dark:border-brand-green/25 dark:bg-brand-green-light dark:text-brand-green',
+        tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border',
       };
     }
     if (item.usedHint) {
       return {
         key: 'strong' as const,
         label: 'Đạt yêu cầu (có gợi ý)',
-        tone: 'bg-teal-50 text-teal-800 border-teal-200/70 dark:border-teal-300/25 dark:bg-teal-300/12 dark:text-teal-200',
+        tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border',
       };
     }
     return { key: 'strong' as const, label: 'Đạt yêu cầu', tone: skillStatuses.strong.tone };
@@ -161,7 +161,7 @@ export function questionBadge(item: {
     return { key: 'weak' as const, label: 'Cần cải thiện', tone: skillStatuses.weak.tone };
   }
   if (item.clarifiedLater) {
-    return { key: 'clarified' as const, label: 'Hỏi làm rõ tiếp', tone: 'bg-sky-50 text-sky-800 border-sky-200/70 dark:border-sky-300/25 dark:bg-sky-300/12 dark:text-sky-200' };
+    return { key: 'clarified' as const, label: 'Hỏi làm rõ tiếp', tone: 'bg-status-info/10 text-status-info border-status-info/25' };
   }
   return { key: 'partial' as const, label: 'Chưa kết luận', tone: skillStatuses.partial.tone };
 }
@@ -280,13 +280,13 @@ export function buildResult({ report, turns }: EvidenceSession) {
           key: 'NEEDS_PREP',
           label: 'Cần củng cố thêm',
           description: 'Chưa kết luận đủ lượt nhưng đã ghi nhận lỗi hoặc thiếu sót ở nội dung đã hỏi.',
-          tone: 'bg-orange-100/90 text-orange-900 border-orange-200/80 dark:bg-orange-500/20 dark:text-orange-200',
+          tone: 'bg-orange-soft text-orange-soft-text border-orange-soft-border',
         }
       : {
           key: 'INCOMPLETE',
           label: 'Chưa đủ dữ liệu đánh giá',
           description: 'Cần thêm câu trả lời để kết luận chính xác mức độ sẵn sàng.',
-          tone: 'bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-muted dark:text-muted-foreground',
+          tone: 'bg-recessed text-text-secondary border-border-subtle',
         };
   } else if (
     coreFailed === 0 && coreRiskCount === 0 && inconclusiveWithRiskCount === 0
@@ -296,7 +296,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
       key: 'STRONG_HIRE',
       label: 'Rất sẵn sàng phỏng vấn',
       description: 'Đáp ứng toàn bộ mục tiêu cốt lõi và có minh chứng vượt chuẩn mở rộng.',
-      tone: 'bg-emerald-100 text-emerald-900 border-emerald-300/80 dark:bg-emerald-500/20 dark:text-emerald-200',
+      tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border',
     };
   } else if (
     coreFailed === 0 && coreRiskCount === 0 && inconclusiveWithRiskCount === 0
@@ -306,7 +306,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
       key: 'HIRE',
       label: 'Sẵn sàng phỏng vấn',
       description: 'Các mục tiêu cốt lõi đã kiểm tra đều đạt yêu cầu độc lập theo JD.',
-      tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-200',
+      tone: 'bg-emerald-soft text-emerald-soft-text border-emerald-soft-border',
     };
   } else if (effectivePercent >= 55 && coreFailed === 0 && coreRiskCount === 0) {
     hiringSignal = {
@@ -317,7 +317,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
         : inconclusiveWithRiskCount > 0 || coveragePercent < 70
           ? 'Phần đã kết luận khá ổn nhưng còn nội dung chưa đủ lượt hoặc có dấu hiệu thiếu sót.'
           : 'Đạt kỹ năng cốt lõi nhưng còn điểm bổ trợ cần cải thiện.',
-      tone: 'bg-amber-50 text-amber-900 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-200',
+      tone: 'bg-orange-soft text-orange-soft-text border-orange-soft-border',
     };
   } else {
     hiringSignal = {
@@ -326,7 +326,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
       description: coreFailed > 0 || coreRiskCount > 0
         ? 'Còn kỹ năng cốt lõi chưa đạt hoặc có dấu hiệu yếu — ưu tiên ôn kỹ nhóm này trước.'
         : 'Tỷ lệ đạt phiên này còn thấp — nên xem lại đáp án mẫu và làm lượt luyện tập mới.',
-      tone: 'bg-orange-100/90 text-orange-900 border-orange-200/80 dark:bg-orange-500/20 dark:text-orange-200',
+      tone: 'bg-orange-soft text-orange-soft-text border-orange-soft-border',
     };
   }
 

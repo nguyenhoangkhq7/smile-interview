@@ -2,19 +2,9 @@
   position: relative;
   width: 100%;
   margin-top: auto;
-  border-top: 1px solid var(--border);
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-.footer::before {
-  position: absolute;
-  top: -1px;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: var(--border);
-  content: '';
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .inner {
@@ -30,7 +20,7 @@
 .brand { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--foreground); text-decoration: none; }
 .logo { display: block; width: 3rem; height: 3rem; object-fit: contain; }
 .brandCopy { display: flex; flex-direction: column; gap: 0.18rem; }
-.brandName { font-family: var(--font-sans); font-size: 1.3rem; line-height: 1.15; letter-spacing: -0.02em; }
+.brandName { font-family: var(--font-heading); font-size: 1.3rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
 .tagline { color: var(--muted-foreground); font-size: 0.625rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
 .description { margin-top: 0.875rem; color: var(--muted-foreground); font-size: 0.9375rem; line-height: 1.65; }
 
@@ -39,17 +29,17 @@
 .linkList { display: flex; flex-direction: column; gap: 0.65rem; margin: 0; padding: 0; list-style: none; }
 .link { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted-foreground); font-size: 0.9375rem; line-height: 1.5; text-decoration: none; transition: color 150ms ease; }
 .link svg { flex: 0 0 auto; opacity: 0; transition: opacity 150ms ease, transform 150ms ease; }
-.link:hover { color: var(--primary); }
+.link:hover { color: var(--brand-emerald-text); }
 .link:hover svg { opacity: 1; transform: translate(1px, -1px); }
 
-.contactIntro { margin: 0 0 0.75rem; color: var(--muted-foreground); font-size: 0.9375rem; line-height: 1.65; }
-.contactLink { display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 0.6rem; color: var(--muted-foreground); font-size: 0.9375rem; line-height: 1.55; text-decoration: none; }
-.contactLink svg { flex: 0 0 auto; width: 1rem; height: 1rem; margin-top: 0.2rem; color: var(--primary); }
-a.contactLink:hover { color: var(--primary); }
+.contactIntro { margin: 0 0 0.75rem; color: var(--text-secondary); font-size: 0.9375rem; line-height: 1.65; }
+.contactLink { display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 0.6rem; color: var(--text-secondary); font-size: 0.9375rem; line-height: 1.55; text-decoration: none; }
+.contactLink svg { flex: 0 0 auto; width: 1rem; height: 1rem; margin-top: 0.2rem; color: var(--brand-emerald-text); }
+a.contactLink:hover { color: var(--brand-emerald-text); }
 
-.bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; width: min(100% - 3rem, 1360px); margin-inline: auto; padding: 1.1rem 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.8125rem; line-height: 1.5; }
-.backToTop { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted-foreground); text-decoration: none; }
-.backToTop:hover { color: var(--primary); }
+.bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; width: min(100% - 3rem, 1360px); margin-inline: auto; padding: 1.1rem 0; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 0.8125rem; line-height: 1.5; }
+.backToTop { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-secondary); text-decoration: none; }
+.backToTop:hover { color: var(--brand-emerald-text); }
 
 @media (max-width: 1100px) {
   .inner { grid-template-columns: minmax(11rem, 1.5fr) repeat(3, minmax(0, 1fr)); }

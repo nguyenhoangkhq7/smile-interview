@@ -43,12 +43,11 @@ public class AdminQueueRepository {
 
     public Stats stats() {
         return jdbc.getJdbcTemplate().queryForObject("""
-                SELECT count(*) FILTER (WHERE status = 'PENDING') AS pending,
-                       count(*) FILTER (WHERE status = 'RUNNING') AS running,
-                       count(*) FILTER (WHERE status = 'SUCCEEDED') AS succeeded,
-                       count(*) FILTER (WHERE status = 'FAILED') AS failed
-                FROM skill_gap_jobs
-                """, (rs, row) -> new Stats(rs.getLong("pending"), rs.getLong("running"),
+                SELECT count(*) FILTER (WHERE j.status = 'PENDING') AS pending,
+                       count(*) FILTER (WHERE j.status = 'RUNNING') AS running,
+                       count(*) FILTER (WHERE j.status = 'SUCCEEDED') AS succeeded,
+                       count(*) FILTER (WHERE j.status = 'FAILED') AS failed
+                """ + JOIN, (rs, row) -> new Stats(rs.getLong("pending"), rs.getLong("running"),
                 rs.getLong("succeeded"), rs.getLong("failed")));
     }
 
@@ -96,12 +95,17 @@ public class AdminQueueRepository {
                 SET status = 'PENDING', attempts = 0, available_at = clock_timestamp(),
                     lease_until = NULL, claim_token = NULL, claimed_at = NULL,
                     finished_at = NULL, failure_code = NULL, priority_at = NULL
-                WHERE j.id = :id AND j.status = 'FAILED'
+                FROM application_profiles p
+                WHERE j.id = :id
+                  AND j.application_profile_id = p.id
+                  AND p.deleted_at IS NULL
+                  AND p.status = 'DRAFT'
+                  AND j.status = 'FAILED'
                   AND NOT EXISTS (
                       SELECT 1 FROM skill_gap_jobs active
                       WHERE active.application_profile_id = j.application_profile_id
                         AND active.input_key = j.input_key
-                        AND active.status IN ('PENDING', 'RUNNING')
+                        AND active.status IN ('PENDING', 'RUNNING', 'SUCCEEDED')
                   )
                 """, idParam(id));
     }
@@ -111,12 +115,15 @@ public class AdminQueueRepository {
                 WITH latest_failed AS (
                     SELECT DISTINCT ON (j.application_profile_id, j.input_key) j.id
                     FROM skill_gap_jobs j
+                    JOIN application_profiles p ON p.id = j.application_profile_id
                     WHERE j.status = 'FAILED'
+                      AND p.deleted_at IS NULL
+                      AND p.status = 'DRAFT'
                       AND NOT EXISTS (
                           SELECT 1 FROM skill_gap_jobs active
                           WHERE active.application_profile_id = j.application_profile_id
                             AND active.input_key = j.input_key
-                            AND active.status IN ('PENDING', 'RUNNING')
+                            AND active.status IN ('PENDING', 'RUNNING', 'SUCCEEDED')
                       )
                     ORDER BY j.application_profile_id, j.input_key, j.created_at DESC, j.id DESC
                 )

@@ -21,10 +21,11 @@ WITH profile_skill_rows AS (
     WHERE s.ended_at >= :start AND s.ended_at < :end
       AND s.status IN ('COMPLETED', 'STOPPED_EARLY', 'CANCELLED')
 ), candidates AS (
-    SELECT user_id FROM analyses WHERE alignment IN ('MATCH', 'PARTIAL', 'MISSING')
+    SELECT user_id FROM analyses WHERE user_id IS NOT NULL AND alignment IN ('MATCH', 'PARTIAL', 'MISSING')
     UNION
     SELECT user_id FROM interview_evidence
-    WHERE assessment IN ('DEMONSTRATED_ABOVE_TARGET', 'DEMONSTRATED_AT_TARGET',
+    WHERE user_id IS NOT NULL
+      AND assessment IN ('DEMONSTRATED_ABOVE_TARGET', 'DEMONSTRATED_AT_TARGET',
                          'DEMONSTRATED_BELOW_TARGET', 'NOT_DEMONSTRATED', 'INSUFFICIENT_EVIDENCE')
 ), gaps AS (
     SELECT user_id, coalesce(nullif(btrim(skill_id), ''), lower(title)) AS skill_key, title

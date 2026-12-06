@@ -103,7 +103,7 @@ CROSS JOIN LATERAL (VALUES
     ), '[]'::jsonb)),
     (8, 'jd_skills_and_gaps', coalesce((
         SELECT jsonb_agg(
-            to_jsonb(s) - ARRAY['hr_finding', 'hr_reviewed_by', 'hr_reviewed_at']
+            to_jsonb(s)
             ORDER BY s.sort_order, s.id
         )
         FROM jd_skills s

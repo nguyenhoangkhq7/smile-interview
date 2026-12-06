@@ -290,20 +290,20 @@ export function VoiceRecovery({ room }: { room: VoiceInterviewRoom }) {
         <div className={styles.retryActions}>
           {voice.retryAvailable && (
             <>
-              <Button size="sm" variant="outline" className="border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white" onClick={voice.retry}>
+              <Button size="sm" variant="outline" onClick={voice.retry}>
                 Nhận diện lại bản ghi
               </Button>
-              <Button size="sm" variant="ghost" className="text-red-100 hover:bg-white/15 hover:text-white" onClick={voice.discard}>
+              <Button size="sm" variant="ghostDestructive" onClick={voice.discard}>
                 Bỏ đoạn ghi lỗi
               </Button>
             </>
           )}
           {room.presenting && !room.typing && (
             <>
-              <Button size="sm" variant="outline" className="border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white" disabled={room.busy} onClick={() => void (voice.enabled ? voice.replay() : room.startCall())}>
+              <Button size="sm" variant="outline" disabled={room.busy} onClick={() => void (voice.enabled ? voice.replay() : room.startCall())}>
                 Thử lại giọng đọc
               </Button>
-              <Button size="sm" variant="ghost" className="text-red-100 hover:bg-white/15 hover:text-white" disabled={room.busy} onClick={room.continueConversation}>
+              <Button size="sm" variant="ghost" disabled={room.busy} onClick={room.continueConversation}>
                 {room.phase === 'CLOSING' ? 'Xem kết quả' : 'Tiếp tục trò chuyện'}
               </Button>
             </>

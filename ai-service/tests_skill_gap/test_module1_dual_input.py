@@ -31,10 +31,10 @@ def create_in_memory_pdf(text_content: str) -> bytes:
 
 
 @pytest.fixture
-def dual_input_client(fixed_matching_result):
+def dual_input_client(fixed_matching_result, runtime_headers):
     mock_llm = SimulatedLatencyMockLLM()
     app = create_app(llm_client=mock_llm)
-    return TestClient(app)
+    return TestClient(app, headers=runtime_headers)
 
 
 def test_json_analyze_pipeline(dual_input_client):

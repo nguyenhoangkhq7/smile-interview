@@ -21,18 +21,15 @@ public class DocumentClassificationClient {
     private static final int MAX_SAMPLE_CODE_POINTS = 8_000;
 
     private final RestClient client;
-    private final AiRuntimeKey key;
 
     public DocumentClassificationClient(AppProperties properties, AiRuntimeKey key) {
-        this.client = AiClientConfig.createAiRestClient(properties, Duration.ofSeconds(25));
-        this.key = key;
+        this.client = AiClientConfig.createAiRestClient(properties, Duration.ofSeconds(25), key);
     }
 
     public Optional<Classification> classify(String text) {
         try {
             int end = text.offsetByCodePoints(0, Math.min(text.codePointCount(0, text.length()), MAX_SAMPLE_CODE_POINTS));
             var response = client.post().uri("/api/v1/documents/classify")
-                    .header("X-Smile-Runtime-Token", key.token())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("text", text.substring(0, end)))
                     .retrieve().body(ClassificationResponse.class);

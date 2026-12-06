@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart3, BookOpenCheck, BrainCircuit, ClipboardCheck, Layers, LayoutDashboard, ScrollText, Users, Video } from 'lucide-react';
+import { BarChart3, BrainCircuit, Layers, LayoutDashboard, ScrollText, Users, Video } from 'lucide-react';
 import { WorkspaceSidebar, workspaceNavClass } from '@/components/layout/WorkspaceSidebar';
 import { ADMIN_NAV_ITEMS } from '../data/dashboardOptions';
 import type { AdminSectionKey } from '../types';
@@ -19,9 +19,7 @@ const icons = {
   'phien-phong-van': Video,
   'hang-doi-va-luu-tru': Layers,
   'ai-va-chinh-sach': BrainCircuit,
-  'ket-qua-hr': ClipboardCheck,
   'nhat-ky-quan-tri': ScrollText,
-  'quan-ly-luyen-ngay': BookOpenCheck,
 };
 
 export default function AdminSidebar({ activeSection, onSelectSection, mobileOpen, onCloseMobile }: AdminSidebarProps) {

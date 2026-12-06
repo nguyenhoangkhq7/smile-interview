@@ -95,17 +95,23 @@ public class AiPolicyHealthService {
         var policy = settings.policy();
         var voiceEnabled = status.openRouterConfigured() && Boolean.TRUE.equals(policy.voiceEnabled());
         var faceId = models.simliFaceId();
+        String runnerDetail = switch (status.codeRunnerMode() == null ? "local" : status.codeRunnerMode()) {
+            case "socket" -> "Sandbox cô lập (Unix socket)";
+            case "http" -> "Sandbox cô lập (HTTP)";
+            default -> "Chưa cấu hình sandbox cô lập (subprocess cục bộ)";
+        };
         return List.of(
                 new Check("embedding", status.embeddingLoaded() ? "UP" : "CONFIGURED",
                         null, models.embeddingModel()),
                 configured("dspy", status.evidenceReady(), "OpenRouter / DSPy"),
                 configured("voice", voiceEnabled, "OpenRouter STT/TTS"),
                 configured("simli", voiceEnabled && status.simliConfigured() && Boolean.TRUE.equals(policy.simliAvatarEnabled())
-                        && faceId != null && !faceId.isBlank() && "pcm".equals(models.ttsFormat()), "Simli"));
+                        && faceId != null && !faceId.isBlank() && "pcm".equals(models.ttsFormat()), "Simli"),
+                configured("code_runner", status.codeRunnerConfigured(), runnerDetail));
     }
 
     private static List<Check> unavailableRuntime() {
-        return List.of("embedding", "dspy", "voice", "simli").stream()
+        return List.of("embedding", "dspy", "voice", "simli", "code_runner").stream()
                 .map(id -> new Check(id, "UNKNOWN", null, "Chưa nhận được kết quả từ AI service")).toList();
     }
 

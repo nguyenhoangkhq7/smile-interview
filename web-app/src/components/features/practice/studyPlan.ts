@@ -61,9 +61,9 @@ export interface NewStudyTask extends StudyTaskFields {
 export type StudyTaskUpdate = Partial<StudyTaskFields>;
 
 export const studyTaskTones = {
-  TODO: { color: '#665956', screenColor: 'var(--practice-task-todo)', badge: 'bg-(--practice-blue) text-(--practice-muted)' },
-  IN_PROGRESS: { color: '#2563eb', screenColor: 'var(--practice-task-in-progress)', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' },
-  DONE: { color: '#146535', screenColor: 'var(--practice-green)', badge: 'bg-(--practice-green-bg) text-(--practice-green)' },
+  TODO: { color: 'var(--text-secondary)', screenColor: 'var(--practice-task-todo)', badge: 'border border-border-subtle bg-recessed text-text-secondary' },
+  IN_PROGRESS: { color: 'var(--status-info-text)', screenColor: 'var(--practice-task-in-progress)', badge: 'border border-border-subtle bg-surface text-status-info' },
+  DONE: { color: 'var(--brand-emerald-text)', screenColor: 'var(--practice-green)', badge: 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text' },
 };
 
 const percentFormat = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 2 });
@@ -72,10 +72,10 @@ export const formatStudyPercent = (value: number) => percentFormat.format(value 
 export const suggestedStudyTarget = 80;
 
 export function studyProgressTone(percent: number | null, target: number) {
-  if (percent === null) return { text: 'text-(--practice-muted)', fill: '', badge: 'bg-(--practice-blue)' };
-  if (percent <= 35) return { text: 'text-red-700', fill: 'bg-red-600', badge: 'bg-red-100' };
-  if (percent <= target) return { text: 'text-amber-800', fill: 'bg-amber-500', badge: 'bg-amber-100' };
-  return { text: 'text-(--practice-green)', fill: 'bg-(--practice-green)', badge: 'bg-(--practice-green-bg)' };
+  if (percent === null) return { text: 'text-text-secondary', fill: '', badge: 'bg-recessed' };
+  if (percent <= 35) return { text: 'text-destructive', fill: 'bg-destructive', badge: 'bg-destructive-soft' };
+  if (percent <= target) return { text: 'text-orange-soft-text', fill: 'bg-orange-accent', badge: 'bg-orange-soft' };
+  return { text: 'text-emerald-soft-text', fill: 'bg-emerald-text', badge: 'bg-emerald-soft' };
 }
 
 export function getStudyReferenceUrl(value: string) {

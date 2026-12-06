@@ -1,5 +1,6 @@
 'use client';
 
+import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control';
 import { useState } from 'react';
 import { Calendar, FileText, KeyRound, Lock, Unlock, UserCog, Video, X } from 'lucide-react';
 import type { AdminUserDetail, AdminUserRecord } from './types';
@@ -22,9 +23,9 @@ interface UserDetailDrawerProps {
 }
 
 const entry =
-  'flex items-center justify-between gap-3 rounded-xl border border-[#e0e8ff] dark:border-border bg-[#f9f9ff] dark:bg-background px-3.5 py-2.5 transition-colors hover:bg-[#f1f3ff] dark:hover:bg-muted';
+  'flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 transition-colors hover:bg-control-hover';
 const action =
-  'inline-flex items-center gap-1.5 rounded-lg border border-[#e0e8ff] dark:border-border bg-white dark:bg-card px-3 py-2 text-xs font-semibold text-[#141b2c] dark:text-foreground transition-colors hover:bg-[#f1f3ff] dark:hover:bg-muted disabled:opacity-50';
+  'inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-semibold text-text-primary transition-colors hover:bg-control-hover disabled:opacity-50';
 
 export default function UserDetailDrawer({
   detail,
@@ -40,7 +41,7 @@ export default function UserDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141b2c]/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-control-hover/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-user-detail-title"
@@ -53,12 +54,12 @@ export default function UserDetailDrawer({
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#e0e8ff] dark:border-border bg-white dark:bg-card shadow-2xl">
+      <div className="relative z-10 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-popover">
         {/* Modal Header */}
-        <header className="flex items-start justify-between gap-4 border-b border-[#e0e8ff] dark:border-border bg-[#f9f9ff] dark:bg-background px-6 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-canvas px-6 py-4">
           <div className="flex min-w-0 items-center gap-3.5">
             {user && (
-              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e9edff] dark:bg-secondary text-sm font-bold text-[#186392] dark:text-sky-300">
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-recessed text-sm font-bold text-status-info">
                 {userInitials(user.fullName)}
               </span>
             )}
@@ -66,7 +67,7 @@ export default function UserDetailDrawer({
               <div className="flex flex-wrap items-center gap-2">
                 <h2
                   id="admin-user-detail-title"
-                  className="truncate text-base font-bold text-[#141b2c] dark:text-foreground"
+                  className="truncate text-base font-bold text-text-primary"
                 >
                   {user?.fullName ?? 'Chi tiết tài khoản'}
                 </h2>
@@ -75,8 +76,8 @@ export default function UserDetailDrawer({
                     <span
                       className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
                         user.role === 'ADMIN'
-                          ? 'bg-[#e0e8ff] dark:bg-secondary text-[#186392] dark:text-sky-300'
-                          : 'bg-[#f1f3ff] dark:bg-muted text-[#5c4039] dark:text-muted-foreground'
+                          ? 'bg-recessed text-status-info'
+                          : 'bg-recessed text-text-secondary'
                       }`}
                     >
                       {user.role}
@@ -84,8 +85,8 @@ export default function UserDetailDrawer({
                     <span
                       className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
                         user.status === 'ACTIVE'
-                          ? 'bg-[#95f8a7]/45 dark:bg-emerald-950/45 text-[#005323] dark:text-emerald-200'
-                          : 'bg-[#ffdad6] dark:bg-red-950 text-[#93000a] dark:text-red-200'
+                          ? 'bg-emerald-soft text-emerald-soft-text'
+                          : 'bg-destructive-soft text-destructive'
                       }`}
                     >
                       {user.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã khóa'}
@@ -94,7 +95,7 @@ export default function UserDetailDrawer({
                 )}
               </div>
               {user && (
-                <p className="mt-0.5 break-all text-xs text-[#5c4039] dark:text-muted-foreground">
+                <p className="mt-0.5 break-all text-xs text-text-secondary">
                   {user.email}
                   {user.phone && ' · ' + user.phone}
                 </p>
@@ -106,7 +107,7 @@ export default function UserDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="shrink-0 rounded-lg p-1.5 text-[#5c4039] dark:text-muted-foreground transition-colors hover:bg-[#e9edff] dark:hover:bg-secondary hover:text-[#141b2c] dark:hover:text-foreground"
+            className="shrink-0 rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-control-hover hover:text-text-primary"
           >
             <X className="size-5" />
           </button>
@@ -117,7 +118,7 @@ export default function UserDetailDrawer({
           {!detail && (
             <p
               role={error ? 'alert' : 'status'}
-              className="py-8 text-center text-sm text-[#5c4039] dark:text-muted-foreground"
+              className="py-8 text-center text-sm text-text-secondary"
             >
               {error ?? 'Đang tải chi tiết…'}
             </p>
@@ -126,71 +127,59 @@ export default function UserDetailDrawer({
           {detail && user && (
             <>
               {/* Quick Stats Strip */}
-              <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-[#f1f3ff] dark:bg-muted p-3 text-xs">
+              <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-recessed p-3 text-xs">
                 <div className="flex items-center gap-2">
-                  <Calendar className="size-4 shrink-0 text-[#186392] dark:text-sky-300" />
+                  <Calendar className="size-4 shrink-0 text-status-info" />
                   <div>
-                    <p className="text-[11px] text-[#5c4039] dark:text-muted-foreground">Ngày tham gia</p>
-                    <p className="font-semibold text-[#141b2c] dark:text-foreground">{userDate(user.joinedAt)}</p>
+                    <p className="text-[11px] text-text-secondary">Ngày tham gia</p>
+                    <p className="font-semibold text-text-primary">{userDate(user.joinedAt)}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <FileText className="size-4 shrink-0 text-[#186392] dark:text-sky-300" />
+                  <FileText className="size-4 shrink-0 text-status-info" />
                   <div>
-                    <p className="text-[11px] text-[#5c4039] dark:text-muted-foreground">Hồ sơ ứng tuyển</p>
-                    <p className="font-semibold text-[#141b2c] dark:text-foreground">{user.profilesCount} hồ sơ</p>
+                    <p className="text-[11px] text-text-secondary">Hồ sơ ứng tuyển</p>
+                    <p className="font-semibold text-text-primary">{user.profilesCount} hồ sơ</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Video className="size-4 shrink-0 text-[#ad2c00] dark:text-orange-300" />
+                  <Video className="size-4 shrink-0 text-orange-soft-text" />
                   <div>
-                    <p className="text-[11px] text-[#5c4039] dark:text-muted-foreground">Phiên phỏng vấn</p>
-                    <p className="font-semibold text-[#141b2c] dark:text-foreground">{user.sessionsCount} phiên</p>
+                    <p className="text-[11px] text-text-secondary">Phiên phỏng vấn</p>
+                    <p className="font-semibold text-text-primary">{user.sessionsCount} phiên</p>
                   </div>
                 </div>
                 {user.lockReason && (
-                  <p className="col-span-3 mt-1 border-t border-[#e0e8ff] dark:border-border pt-2 text-xs font-medium text-[#93000a] dark:text-red-200">
+                  <p className="col-span-3 mt-1 border-t border-border-subtle pt-2 text-xs font-medium text-destructive">
                     Lý do khóa: {user.lockReason}
                   </p>
                 )}
               </div>
 
               {/* Tabs */}
-              <div
-                className="mt-4 flex flex-wrap gap-1.5 border-b border-[#e0e8ff] dark:border-border pb-3"
+              <SegmentedControl
+                className="mt-4 max-w-full"
                 aria-label="Thông tin người dùng"
               >
                 {tabs.map((item) => (
-                  <button
+                  <SegmentedControlItem
                     key={item.key}
-                    type="button"
                     aria-pressed={tab === item.key}
                     onClick={() => setTab(item.key)}
-                    className={
-                      'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors ' +
-                      (tab === item.key
-                        ? 'bg-[#141b2c] font-semibold text-white'
-                        : 'bg-[#f1f3ff] dark:bg-muted font-medium text-[#5c4039] dark:text-muted-foreground hover:bg-[#e0e8ff] dark:hover:bg-secondary hover:text-[#141b2c] dark:hover:text-foreground')
-                    }
+                    className="text-xs"
                   >
                     <span>{item.label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                        tab === item.key
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white dark:bg-card text-[#141b2c] dark:text-foreground'
-                      }`}
-                    >
+                    <span className="rounded-full bg-recessed px-1.5 py-0.2 text-[10px] text-text-secondary">
                       {detail[item.key].length}
                     </span>
-                  </button>
+                  </SegmentedControlItem>
                 ))}
-              </div>
+              </SegmentedControl>
 
               {/* Scrollable Tab Content */}
               <div className="mt-3 max-h-[38vh] min-h-[140px] space-y-2 overflow-y-auto pr-1 text-sm">
                 {!detail[tab].length && (
-                  <p className="py-8 text-center text-xs text-[#5c4039] dark:text-muted-foreground">
+                  <p className="py-8 text-center text-xs text-text-secondary">
                     Chưa có dữ liệu trong mục này.
                   </p>
                 )}
@@ -199,20 +188,20 @@ export default function UserDetailDrawer({
                   detail.interviews.map((interview) => (
                     <div className={entry} key={interview.id}>
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                        <p className="truncate text-xs font-semibold text-text-primary">
                           {interview.roleTitle || 'Phiên phỏng vấn'}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-[#5c4039] dark:text-muted-foreground">
+                        <p className="mt-0.5 text-[11px] text-text-secondary">
                           {userDate(interview.startedAt)}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2 text-xs">
                         {interview.score !== null && (
-                          <span className="rounded-md bg-[#e9edff] dark:bg-secondary px-2 py-0.5 text-[11px] font-bold text-[#186392] dark:text-sky-300">
+                          <span className="rounded-md bg-recessed px-2 py-0.5 text-[11px] font-bold text-status-info">
                             Điểm {interview.score}
                           </span>
                         )}
-                        <span className="rounded-md bg-white dark:bg-card px-2 py-0.5 text-[11px] font-medium text-[#5c4039] dark:text-muted-foreground shadow-2xs">
+                        <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-text-secondary shadow-card-nested">
                           {interview.status ?? 'Chưa rõ'}
                         </span>
                       </div>
@@ -223,14 +212,14 @@ export default function UserDetailDrawer({
                   detail.profiles.map((profile) => (
                     <div className={entry} key={profile.id}>
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                        <p className="truncate text-xs font-semibold text-text-primary">
                           {profile.title}
                         </p>
-                        <p className="mt-0.5 truncate text-[11px] text-[#5c4039] dark:text-muted-foreground">
+                        <p className="mt-0.5 truncate text-[11px] text-text-secondary">
                           {profile.roleTitle}
                         </p>
                       </div>
-                      <span className="shrink-0 text-[11px] text-[#5c4039] dark:text-muted-foreground">
+                      <span className="shrink-0 text-[11px] text-text-secondary">
                         {userDate(profile.createdAt)}
                       </span>
                     </div>
@@ -239,10 +228,10 @@ export default function UserDetailDrawer({
                 {tab === 'plans' &&
                   detail.plans.map((plan) => (
                     <div className={entry} key={plan.id}>
-                      <p className="truncate text-xs font-semibold text-[#141b2c] dark:text-foreground">
+                      <p className="truncate text-xs font-semibold text-text-primary">
                         {plan.title}
                       </p>
-                      <span className="shrink-0 rounded-md bg-[#e9edff] dark:bg-secondary px-2 py-0.5 text-[11px] font-semibold text-[#186392] dark:text-sky-300">
+                      <span className="shrink-0 rounded-md bg-recessed px-2 py-0.5 text-[11px] font-semibold text-status-info">
                         {plan.completedTasks}/{plan.totalTasks} nhiệm vụ
                       </span>
                     </div>
@@ -254,7 +243,7 @@ export default function UserDetailDrawer({
 
         {/* Modal Footer */}
         {detail && user && (
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e0e8ff] dark:border-border bg-[#f9f9ff] dark:bg-background px-6 py-3.5">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-canvas px-6 py-3.5">
             {!user.self ? (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -263,7 +252,7 @@ export default function UserDetailDrawer({
                   className={action}
                   onClick={() => onRequestRoleChange(user)}
                 >
-                  <UserCog className="size-3.5 text-[#186392] dark:text-sky-300" />
+                  <UserCog className="size-3.5 text-status-info" />
                   Đổi vai trò
                 </button>
                 <button
@@ -273,7 +262,7 @@ export default function UserDetailDrawer({
                   className={action}
                   onClick={() => onResetPassword(user)}
                 >
-                  <KeyRound className="size-3.5 text-[#5c4039] dark:text-muted-foreground" />
+                  <KeyRound className="size-3.5 text-text-secondary" />
                   Đặt lại mật khẩu
                 </button>
                 <button
@@ -282,8 +271,8 @@ export default function UserDetailDrawer({
                   className={
                     action +
                     (user.status === 'LOCKED'
-                      ? ' border-[#006b2f]/30 text-[#006b2f] dark:text-emerald-300'
-                      : ' border-[#ad2c00]/30 text-[#ad2c00] dark:text-orange-300')
+                      ? ' border-emerald-soft-border text-emerald-soft-text'
+                      : ' border-orange-soft-border text-orange-soft-text')
                   }
                   onClick={() => onRequestLockAction(user)}
                 >
@@ -301,13 +290,13 @@ export default function UserDetailDrawer({
                 </button>
               </div>
             ) : (
-              <span className="text-xs text-[#5c4039] dark:text-muted-foreground">Tài khoản quản trị đang đăng nhập</span>
+              <span className="text-xs text-text-secondary">Tài khoản quản trị đang đăng nhập</span>
             )}
 
             <button
               type="button"
               onClick={onClose}
-              className="ml-auto rounded-lg bg-[#141b2c] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#293041]"
+              className="ml-auto rounded-lg border border-border-control bg-control px-4 py-2 text-xs font-semibold text-text-primary transition-colors hover:bg-control-hover active:bg-recessed"
             >
               Đóng
             </button>

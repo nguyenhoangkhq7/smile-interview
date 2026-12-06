@@ -91,7 +91,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
             </label>
             <label className="block space-y-1.5 text-sm font-medium">Cột trên bảng
               <select value={status} onChange={event => setStatus(event.target.value === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'TODO')}
-                className="block h-9 w-full rounded-lg border bg-card px-2 focus-visible:outline-2 focus-visible:outline-(--practice-primary)">
+                className="block h-9 w-full rounded-lg border border-border-strong bg-input-bg px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-ring">
                 <option value="TODO">Cần ôn</option>
                 <option value="IN_PROGRESS">Đang ôn</option>
               </select>
@@ -136,7 +136,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
                     </ul>
                   </div>}
                   {item.source && <Link href={`/interview/session/${encodeURIComponent(item.source.sessionId)}/result`} target="_blank"
-                    className="inline-block font-medium text-(--practice-primary) hover:underline">Xem lại kết quả phỏng vấn · Lượt {item.source.attemptNumber}</Link>}
+                    className="inline-block font-medium text-(--practice-accent-text) hover:underline">Xem lại kết quả phỏng vấn · Lượt {item.source.attemptNumber}</Link>}
                 </div>)}
                 <label className="block space-y-1.5 font-medium">Ghi chú thêm
                   <Textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} />

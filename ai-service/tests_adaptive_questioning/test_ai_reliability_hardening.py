@@ -20,7 +20,7 @@ from adaptive_questioning.evidence.errors import (
 )
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, _build_openrouter_lm
 from adaptive_questioning.evidence.routes import execute
-from app import ai_runtime, provider_routing as routing
+from app import ai_runtime, ai_runtime_probes, provider_routing as routing
 from app.openrouter_transport import openrouter_http_client
 from app.stage_checkpoint import StageCheckpointStore
 from skill_gap.adapters.llm_client import DSPyLLMClient
@@ -68,33 +68,87 @@ def test_ai_runtime_caches_and_serves_stale_on_backend_failure(tmp_path, monkeyp
     app = FastAPI()
     app.middleware("http")(ai_runtime.runtime_middleware)
 
+    @app.get("/health")
+    async def health():
+        return {"status": "ok"}
+
     @app.get("/api/v2/test")
     async def endpoint():
         return {"revision": ai_runtime.active.get().revision}
 
+    headers = {ai_runtime.TOKEN_HEADER: ai_runtime.machine_token(key)}
     app.state.ai_runtime_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     try:
         with TestClient(app) as client:
-            assert client.get("/api/v2/test").json() == {"revision": 1}
-            assert client.get("/api/v2/test").json() == {"revision": 1}
+            assert client.get("/health").status_code == 200
+            assert client.get("/api/v2/test").status_code == 401
+            assert client.get("/api/v2/test", headers={ai_runtime.TOKEN_HEADER: "wrong"}).status_code == 401
+
+            assert client.get("/api/v2/test", headers=headers).json() == {"revision": 1}
+            assert client.get("/api/v2/test", headers=headers).json() == {"revision": 1}
             assert calls["count"] == 1  # Second request served from TTL cache
 
             # Force cache expiry and fail backend -> stale cache keeps request alive
             monkeypatch.setenv("AI_RUNTIME_CACHE_TTL_SECONDS", "0")
             calls["fail"] = True
-            resp = client.get("/api/v2/test")
+            resp = client.get("/api/v2/test", headers=headers)
             assert resp.status_code == 200
             assert resp.json() == {"revision": 1}
             assert calls["count"] == 3  # 1 initial + 2 retry attempts before stale fallback
 
             # Without cached runtime, backend failure returns 503 with explicit error_code
             ai_runtime.clear_runtime_cache()
-            fail_resp = client.get("/api/v2/test")
+            fail_resp = client.get("/api/v2/test", headers=headers)
             assert fail_resp.status_code == 503
             assert fail_resp.json()["error_code"] == ai_runtime.RUNTIME_CONFIG_ERROR_CODE
             assert fail_resp.headers[ai_runtime.ERROR_CODE_HEADER] == ai_runtime.RUNTIME_CONFIG_ERROR_CODE
     finally:
         asyncio.run(app.state.ai_runtime_http.aclose())
+
+
+def test_background_key_prefers_admin_runtime_openrouter_key(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_BACKGROUND_API_KEY", "env-bg-key")
+    assert routing.background_key("env-main-key") == "env-bg-key"
+
+    monkeypatch.delenv("OPENROUTER_BACKGROUND_API_KEY", raising=False)
+    assert routing.background_key("env-main-key") == "env-main-key"
+
+    monkeypatch.setenv("OPENROUTER_BACKGROUND_API_KEY", "env-bg-key")
+    token = ai_runtime.active.set(ai_runtime.Runtime(revision=2, credentials={"openRouterKey": "admin-runtime-key"}))
+    try:
+        assert routing.background_key("env-main-key") == "admin-runtime-key"
+    finally:
+        ai_runtime.active.reset(token)
+
+
+def test_code_runner_probe_disabled_and_http_up(monkeypatch):
+    monkeypatch.delenv("CODE_RUNNER_SOCKET", raising=False)
+    monkeypatch.delenv("CODE_RUNNER_URL", raising=False)
+    monkeypatch.delenv("CODE_RUNNER_API_KEY", raising=False)
+    disabled = asyncio.run(ai_runtime_probes._code_runner_probe())
+    assert disabled["id"] == "code_runner"
+    assert disabled["status"] == "DISABLED"
+
+    monkeypatch.setenv("CODE_RUNNER_URL", "http://code-runner.internal:8090")
+    monkeypatch.setenv("CODE_RUNNER_API_KEY", "runner-secret")
+    seen_auth = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers.get("Authorization"))
+        assert str(request.url) == "http://code-runner.internal:8090/health"
+        return httpx.Response(200, json={"status": "ok", "languages": ["python", "javascript"]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        ai_runtime_probes.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), timeout=kwargs.get("timeout")),
+    )
+    up = asyncio.run(ai_runtime_probes._code_runner_probe())
+    assert up["id"] == "code_runner"
+    assert up["status"] == "UP"
+    assert "python, javascript" in up["detail"]
+    assert seen_auth == ["Bearer runner-secret"]
 
 
 def test_prewarm_scope_yields_immediately_without_blocking_live_requests(monkeypatch):

@@ -10,6 +10,8 @@ services:
       - path: ../backend/.env
         format: raw
     image: ${BACKEND_IMAGE:?Missing backend digest}
+    environment:
+      APP_SECURITY_REQUIRE_HARDENED_ADMIN: "true"
   ai-service:
     build: !reset null
     env_file: !override

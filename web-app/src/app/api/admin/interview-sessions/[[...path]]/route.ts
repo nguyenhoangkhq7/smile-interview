@@ -11,3 +11,11 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (path.length === 1 && resources.has(path[0])) return proxyBackend(request, base + '/' + path[0]);
   return Response.json({ message: 'Not found' }, { status: 404 });
 }
+
+export async function POST(request: NextRequest, { params }: Context) {
+  const { path = [] } = await params;
+  if (path.length === 1 && path[0] === 'force-stop') {
+    return proxyBackend(request, base + '/force-stop');
+  }
+  return Response.json({ message: 'Not found' }, { status: 404 });
+}

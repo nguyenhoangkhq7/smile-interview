@@ -10,6 +10,7 @@ from threading import Lock
 from time import perf_counter
 
 from fastapi import HTTPException
+import httpx
 
 from adaptive_questioning.evidence.provider import configured_lm
 from app.ai_runtime import credential
@@ -83,6 +84,35 @@ async def _simli() -> None:
     await avatar_session(AvatarSession(max_session_length=60))
 
 
+async def _code_runner_probe() -> dict:
+    socket_path = os.getenv("CODE_RUNNER_SOCKET", "").strip()
+    url = os.getenv("CODE_RUNNER_URL", "").strip().rstrip("/")
+    api_key = os.getenv("CODE_RUNNER_API_KEY", "").strip()
+    if not socket_path and not url:
+        return _result("code_runner", "DISABLED", "Chưa cấu hình sandbox cô lập (dùng subprocess cục bộ)")
+
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    target_url = "http://code-runner/health" if socket_path else f"{url}/health"
+    detail = "Sandbox cô lập (Unix socket)" if socket_path else "Sandbox cô lập (HTTP)"
+    started = perf_counter()
+    try:
+        transport = httpx.AsyncHTTPTransport(uds=socket_path) if socket_path else None
+        async with asyncio.timeout(min(PROBE_TIMEOUT_SECONDS, 5)):
+            async with httpx.AsyncClient(transport=transport, timeout=4.0, trust_env=False) as client:
+                response = await client.get(target_url, headers=headers)
+                response.raise_for_status()
+                body = response.json()
+        if not isinstance(body, dict) or body.get("status") != "ok":
+            raise ValueError("Invalid code-runner health payload")
+        langs = body.get("languages")
+        lang_note = f" · {', '.join(str(x) for x in langs)}" if isinstance(langs, list) and langs else ""
+        return _result("code_runner", "UP", f"{detail}{lang_note}", int((perf_counter() - started) * 1000))
+    except Exception as error:
+        log.warning("Admin AI probe failed: service=code_runner error=%s", type(error).__name__)
+        reason = "Quá thời gian" if isinstance(error, (TimeoutError, httpx.TimeoutException)) else "Phép thử thất bại"
+        return _result("code_runner", "DOWN", f"{detail} · {reason}", int((perf_counter() - started) * 1000))
+
+
 async def _voice(config: dict) -> list[dict]:
     if not config["enabled"]:
         return [_result("voice", "DISABLED", "OpenRouter STT/TTS")]
@@ -106,11 +136,12 @@ async def measure_runtime() -> list[dict]:
     async with _batch_lock:
         cfg = settings()
         openrouter = bool(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", "")).strip())
-        embedding, dspy, voice, simli = await asyncio.gather(
+        embedding, dspy, voice, simli, code_runner = await asyncio.gather(
             _measure("embedding", f"Mã hóa câu mẫu · {matching.STAGE3_MODEL_NAME}", _embedding),
             _provider("dspy", openrouter, "Sinh phản hồi mẫu", _dspy),
             _voice(cfg),
             _provider("simli", cfg["enabled"] and cfg["avatar"]["configured"] and cfg["format"] == "pcm",
                       "Cấp token phiên avatar", _simli),
+            _code_runner_probe(),
         )
-        return [embedding, dspy, *voice, simli]
+        return [embedding, dspy, *voice, simli, code_runner]

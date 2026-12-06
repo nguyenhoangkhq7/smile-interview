@@ -49,28 +49,28 @@ export function ComparisonSection() {
             </article>
           </Reveal>
           <Reveal delay={120}>
-            <article className="relative h-full overflow-hidden rounded-lg border border-border bg-card p-6 shadow-[0_12px_35px_rgba(32,47,35,.07)] sm:p-8">
+            <article className="relative h-full overflow-hidden rounded-lg border border-border bg-card p-6 shadow-popover sm:p-8">
               <div
                 aria-hidden
-                className="absolute -right-14 -top-14 size-36 rounded-full bg-[#e8f1e6] dark:bg-emerald-950/70"
+                className="absolute -right-14 -top-14 size-36 rounded-full bg-recessed"
               />
               <div className="relative mb-7 flex items-center justify-between">
                 <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-[#587060] dark:text-emerald-300">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-emerald-soft-text">
                     Hệ thống dựa trên bằng chứng
                   </p>
                   <h3 className="mt-1 font-sans text-xl text-foreground">
                     Smile Interview Platform
                   </h3>
                 </div>
-                <span className="rounded-lg bg-[#e5efe2] dark:bg-emerald-950/70 p-2.5 text-[#436555] dark:text-emerald-300">
+                <span className="rounded-lg bg-emerald-soft p-2.5 text-emerald-soft-text">
                   <ShieldCheck size={19} />
                 </span>
               </div>
               <ul className="relative space-y-5">
                 {PLATFORM_ADVANTAGES.map(({ icon: Icon, title, description }) => (
                   <li key={title} className="flex gap-3">
-                    <Icon size={18} className="mt-0.5 shrink-0 text-[#587060] dark:text-emerald-300" />
+                    <Icon size={18} className="mt-0.5 shrink-0 text-emerald-soft-text" />
                     <div>
                       <h4 className="text-sm font-semibold text-foreground">{title}</h4>
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
@@ -78,7 +78,7 @@ export function ComparisonSection() {
                   </li>
                 ))}
               </ul>
-              <div className="relative mt-7 flex items-center justify-between border-t border-border pt-4 text-[10px] font-medium text-[#587060] dark:text-emerald-300">
+              <div className="relative mt-7 flex items-center justify-between border-t border-border pt-4 text-[10px] font-medium text-emerald-soft-text">
                 <span className="flex items-center gap-1.5">
                   <ListChecks size={13} /> Theo dõi xuyên suốt từng hồ sơ ứng tuyển
                 </span>

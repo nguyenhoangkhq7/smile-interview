@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import localFont from 'next/font/local';
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
 import '../globals.css';
 import 'katex/dist/katex.min.css';
@@ -8,10 +8,23 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import AuthSessionMonitor from '@/components/auth/AuthSessionMonitor';
 
-const atlassianSans = localFont({
-  src: './fonts/Atlassian-Sans.ttf',
-  variable: '--font-atlassian-sans',
-  weight: '100 900',
+const inter = Inter({
+  subsets: ['latin', 'vietnamese'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin', 'vietnamese'],
+  variable: '--font-plus-jakarta-sans',
+  weight: ['500', '600', '700', '800'],
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'vietnamese'],
+  variable: '--font-jetbrains-mono',
+  weight: ['400', '500', '600'],
   display: 'swap',
 });
 
@@ -30,7 +43,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" suppressHydrationWarning className={cn("font-sans", atlassianSans.variable)}>
+    <html lang="vi" suppressHydrationWarning className={cn("font-sans", inter.variable, plusJakartaSans.variable, jetbrainsMono.variable)}>
       <body className="flex min-h-screen flex-col font-sans bg-background">
         <ThemeProvider
           attribute="class"

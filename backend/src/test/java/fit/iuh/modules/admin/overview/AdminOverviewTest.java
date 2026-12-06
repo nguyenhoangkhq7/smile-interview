@@ -19,6 +19,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
@@ -39,7 +40,8 @@ class AdminOverviewTest {
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
 
-    private final OffsetDateTime today = LocalDate.now(ZoneOffset.UTC).atTime(12, 0).atOffset(ZoneOffset.UTC);
+    private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private final OffsetDateTime today = LocalDate.now(REPORT_ZONE).atTime(12, 0).atZone(REPORT_ZONE).toOffsetDateTime();
 
     @Test
     void aggregatesRangeDataAcrossJobsAndEvidenceWithoutCountingCandidatesTwice() {

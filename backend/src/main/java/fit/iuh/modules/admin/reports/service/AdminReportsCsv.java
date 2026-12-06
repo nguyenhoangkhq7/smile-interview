@@ -13,7 +13,7 @@ final class AdminReportsCsv {
         row(sb, "Thông tin chung", "Kỳ thống kê", report.range(), "Thời điểm xuất (UTC): " + report.generatedAt());
 
         for (var step : report.funnel()) {
-            row(sb, "Phễu hành trình ứng viên", step.label(), String.valueOf(step.users()),
+            row(sb, "Phễu hành trình ứng viên (Cohort)", step.label(), String.valueOf(step.users()),
                     step.conversionRate() == null ? "—" : step.conversionRate() + "%");
         }
 
@@ -27,26 +27,14 @@ final class AdminReportsCsv {
             row(sb, "Phân bố điểm sẵn sàng", b.label(), String.valueOf(b.count()), b.percentage() + "%");
         }
 
-        var d = report.drills();
-        row(sb, "Ôn tập & Luyện ngay", "Lượt luyện ngay (đã nộp / tổng)",
-                d.submittedAttempts() + " / " + d.totalAttempts(),
-                "Độ chính xác: " + fmt(d.accuracyRate(), "%"));
-        row(sb, "Ôn tập & Luyện ngay", "Đầu việc ôn tập hoàn thành",
-                d.studyTasksDone() + " / " + d.studyTasksTotal(),
-                fmt(d.taskCompletionRate(), "%"));
-        for (var s : d.topSkills()) {
-            row(sb, "Top kỹ năng Luyện ngay", s.skill(), s.attempts() + " lượt",
-                    "Độ chính xác: " + fmt(s.accuracyRate(), "%"));
-        }
+        var sp = report.studyPlans();
+        row(sb, "Kế hoạch ôn tập", "Số lộ trình ôn tập tạo mới", String.valueOf(sp.totalPlans()), "");
+        row(sb, "Kế hoạch ôn tập", "Đầu việc ôn tập hoàn thành",
+                sp.studyTasksDone() + " / " + sp.studyTasksTotal(),
+                fmt(sp.taskCompletionRate(), "%"));
 
         var q = report.quality();
-        row(sb, "Chất lượng AI (HR đánh giá)", "Điểm trung bình AI (1-5)", fmt(q.avgHrScore(), " / 5"),
-                q.hrEvaluations() + " lượt HR đánh giá");
         row(sb, "Chất lượng phỏng vấn", "Thời lượng trung bình phiên", fmt(q.avgDurationSeconds(), " giây"), "");
-        for (var hs : q.hrStageScores()) {
-            row(sb, "Điểm HR theo giai đoạn AI", hs.label(), fmt(hs.avgScore(), " / 5"),
-                    hs.count() + " lượt đánh giá");
-        }
         for (var m : q.modeComparison()) {
             row(sb, "So sánh Text vs Voice", m.mode(), m.sessions() + " phiên",
                     "Hoàn thành: " + fmt(m.completionRate(), "%") + " | Sẵn sàng: " + fmt(m.avgReadiness(), "%")
@@ -56,7 +44,7 @@ final class AdminReportsCsv {
         var sla = report.aiSla();
         row(sb, "Vận hành & SLA AI", "Tổng Skill Gap Jobs", String.valueOf(sla.totalJobs()),
                 "Thành công: " + fmt(sla.successRate(), "%") + " | Suy giảm: " + fmt(sla.degradedRate(), "%"));
-        row(sb, "Vận hành & SLA AI", "Thời gian xử lý TB / P95",
+        row(sb, "Vận hành & SLA AI", "Thời gian xử lý TB / P95 (Job thành công)",
                 fmt(sla.avgProcessingSeconds(), "s") + " / " + fmt(sla.p95ProcessingSeconds(), "s"), "");
         for (var f : sla.failureCodes()) {
             row(sb, "Phân bố mã lỗi AI", f.code(), String.valueOf(f.count()), f.percentage() + "%");

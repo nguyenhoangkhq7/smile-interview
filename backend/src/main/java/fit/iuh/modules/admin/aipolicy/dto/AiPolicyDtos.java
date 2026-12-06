@@ -50,7 +50,15 @@ public final class AiPolicyDtos {
     public record Parameter(String key, double value) {}
     public record Defaults(Settings settings, boolean openRouterConfigured, boolean simliConfigured,
                            List<Parameter> skillGapParameters, int embeddingDimension,
-                           boolean embeddingLoaded, boolean evidenceReady) {}
+                           boolean embeddingLoaded, boolean evidenceReady,
+                           boolean codeRunnerConfigured, String codeRunnerMode) {
+        public Defaults(Settings settings, boolean openRouterConfigured, boolean simliConfigured,
+                        List<Parameter> skillGapParameters, int embeddingDimension,
+                        boolean embeddingLoaded, boolean evidenceReady) {
+            this(settings, openRouterConfigured, simliConfigured, skillGapParameters,
+                    embeddingDimension, embeddingLoaded, evidenceReady, false, "local");
+        }
+    }
     public record View(long revision, Instant updatedAt, Settings settings, boolean overridden,
                        boolean openRouterOverridden, boolean simliOverridden, boolean openRouterConfigured,
                        boolean simliConfigured, List<Parameter> skillGapParameters, Integer embeddingDimension) {}

@@ -7,10 +7,10 @@ import type { AiQualityFinding, AiQualitySection } from './types';
 function FindingRow({ finding }: { finding: AiQualityFinding }) {
   const needsReview = finding.status === 'REVIEW';
   const location = [finding.turn == null ? null : 'Lượt ' + finding.turn, finding.skill].filter(Boolean).join(' · ');
-  return <li className="space-y-2 rounded-lg border border-[#edf0ff] p-3 dark:border-border">
+  return <li className="space-y-2 rounded-lg border border-border-subtle p-3">
     <div className="flex flex-wrap items-center gap-2">
       <span className={needsReview
-        ? 'rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+        ? 'rounded-full bg-orange-soft px-2 py-0.5 text-xs font-medium text-orange-soft-text'
         : 'rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground'}>
         {needsReview ? 'Cần xem lại' : 'Thiếu dữ liệu'}
       </span>
@@ -24,7 +24,7 @@ function FindingRow({ finding }: { finding: AiQualityFinding }) {
 }
 
 function ReviewSection({ title, unit, section }: { title: string; unit: string; section: AiQualitySection }) {
-  return <section className="min-w-0 space-y-3 rounded-xl bg-white p-4 shadow-xs dark:bg-card">
+  return <section className="min-w-0 space-y-3 rounded-xl bg-surface p-4 shadow-card-nested">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="font-semibold">{title}</h3>
       <p className="text-xs text-muted-foreground">{section.total} {unit} đã rà soát</p>
@@ -39,7 +39,7 @@ function ReviewSection({ title, unit, section }: { title: string; unit: string; 
 
 export default function InterviewAiQuality({ review, running, failed, run }: ReturnType<typeof useAiQualityReview>) {
   return <section aria-busy={running} className="space-y-4">
-    <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-white p-5 shadow-xs dark:bg-card">
+    <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-surface p-5 shadow-card-nested">
       <div className="max-w-xl space-y-1">
         <h2 className="text-lg font-semibold">Chất lượng AI</h2>
         <p className="text-sm text-muted-foreground">
@@ -53,7 +53,7 @@ export default function InterviewAiQuality({ review, running, failed, run }: Ret
       </button>
     </div>
     <QualityMethod />
-    {failed && <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+    {failed && <p role="alert" className="text-sm text-destructive">
       {review ? 'Lần kiểm tra mới thất bại. Đang hiển thị kết quả trước đó.' : 'Không thể chạy kiểm tra chất lượng AI. Vui lòng thử lại.'}
     </p>}
     {review && <div aria-live="polite" className="grid items-start gap-3 lg:grid-cols-2">
@@ -64,7 +64,7 @@ export default function InterviewAiQuality({ review, running, failed, run }: Ret
 }
 
 function QualityMethod() {
-  return <details className="group rounded-xl bg-white px-4 py-3 text-sm shadow-xs dark:bg-card">
+  return <details className="group rounded-xl bg-surface px-4 py-3 text-sm shadow-card-nested">
     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold [&::-webkit-details-marker]:hidden">
       Phương pháp kiểm tra
       <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground group-open:rotate-180" />

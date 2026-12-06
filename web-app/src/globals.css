@@ -25,14 +25,48 @@
 
 /* ── Material 3 color roles exposed through the shared UI tokens ── */
 @theme inline {
-  --font-sans: var(--font-atlassian-sans), 'Atlassian Sans', Inter, system-ui, sans-serif;
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-plus-jakarta-sans), var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Unified Dual-Theme Semantic Tokens */
+  --color-canvas:              var(--bg-canvas);
+  --color-surface:             var(--bg-surface);
+  --color-recessed:            var(--bg-recessed);
+  --color-card-nested:         var(--bg-card-nested);
+  --color-input-bg:            var(--bg-input);
+  --color-control:             var(--bg-control);
+  --color-control-hover:       var(--bg-control-hover);
+  --color-segmented-track:     var(--bg-segmented-track);
+  --color-segmented-active:    var(--bg-segmented-active);
+  --color-elevated:            var(--bg-elevated);
+  --color-elevated-hover:      var(--bg-elevated-hover);
+  --color-skeleton:            var(--bg-skeleton);
+  --color-border-subtle:       var(--border-subtle);
+  --color-border-control:      var(--border-control);
+  --color-border-strong:       var(--border-strong);
+  --color-border-dropzone:     var(--border-dropzone);
+  --color-text-primary:        var(--text-primary);
+  --color-text-secondary:      var(--text-secondary);
+  --color-text-muted:          var(--text-muted);
+  --color-status-info:         var(--status-info-text);
+  --color-emerald-text:        var(--brand-emerald-text);
+  --color-emerald-soft:        var(--brand-emerald-soft-bg);
+  --color-emerald-soft-border: var(--brand-emerald-soft-border);
+  --color-emerald-soft-text:   var(--brand-emerald-soft-text);
+  --color-orange-accent:       var(--brand-orange-accent);
+  --color-orange-soft:         var(--brand-orange-soft-bg);
+  --color-orange-soft-hover:   var(--brand-orange-soft-hover);
+  --color-orange-soft-border:  var(--brand-orange-soft-border);
+  --color-orange-soft-text:    var(--brand-orange-soft-text);
+  --color-destructive-soft:    var(--destructive-soft-bg);
+  --color-overlay-scrim:       var(--overlay-scrim);
 
   /* Brand */
   --color-brand-orange:        var(--brand-orange);
-  --color-brand-orange-light:  oklch(0.73 0.18 38.1);  /* #fb923c */
+  --color-brand-orange-light:  var(--brand-orange-light);
   --color-brand-green:         var(--brand-green);
-  --color-brand-green-mid:     oklch(0.43 0.15 148);   /* #15803d */
+  --color-brand-green-mid:     var(--brand-green-mid);
   --color-brand-green-light:   var(--brand-green-light);
 
   /* shadcn semantic tokens */
@@ -73,86 +107,252 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 
   /* Shadows */
-  --shadow-card:       0 8px 30px rgb(0 0 0 / 0.04);
-  --shadow-card-hover: 0 16px 40px rgb(0 0 0 / 0.08);
+  --shadow-card:        var(--shadow-card-base);
+  --shadow-card-hover:  var(--shadow-card-base-hover);
+  --shadow-card-nested: var(--shadow-nested);
+  --shadow-popover:     var(--shadow-floating);
 }
 
-/* ── Light mode ─────────────────────────────────────── */
+/* ── Light mode (0% Green Tint — Neutral Zinc + 85/10/5 White/Emerald/Orange) ── */
 :root {
   color-scheme: light;
 
-  --background:             #f1f8f3;
-  --foreground:             #12251b;
-  --card:                   #ffffff;
-  --card-foreground:        var(--foreground);
-  --popover:                #ffffff;
-  --popover-foreground:     var(--foreground);
-  --secondary:              #deede4;
-  --secondary-foreground:   #18382a;
-  --muted:                  #e5f1e9;
-  --muted-foreground:       #30493d;
+  /* 1. Neutral Surfaces & Depth */
+  --bg-canvas:                 #F7F7F8;
+  --bg-surface:                #FFFFFF;
+  --bg-recessed:               #F1F1F4;
+  --bg-card-nested:            #FFFFFF;
+  --bg-input:                  #F1F1F4;
+  --bg-control:                #FFFFFF;
+  --bg-control-hover:          #F4F4F5;
+  --bg-segmented-track:        #EFEFF2;
+  --bg-segmented-active:       #FFFFFF;
+  --bg-elevated:               #FFFFFF;
+  --bg-elevated-hover:         #F4F4F5;
+  --bg-interview-media:        #121215;
+  --interview-media-text:      #F4F4F5;
+  --interview-media-muted:     #C5C5CE;
+  --interview-media-border:    rgba(255, 255, 255, 0.18);
+  --interview-media-success:   #34D399;
+  --bg-skeleton:               var(--border-subtle);
+  --shadow-nested:             0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-segmented-active:   0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-floating:           0 12px 32px rgba(24, 24, 27, 0.10);
+  --overlay-scrim:             rgba(24, 24, 27, 0.35);
 
-  --primary:                #005e43;
-  --primary-foreground:     #ffffff;
-  --primary-hover:          #004e37;
-  --primary-pressed:        #003e2a;
-  --primary-fixed:          #79efb0;
-  --primary-fixed-foreground: #052d20;
-  --accent:                 #cbf1da;
-  --accent-foreground:      #073925;
+  /* 2. Neutral Borders */
+  --border-subtle:             #E4E4E7;
+  --border-control:            #D4D4D8;
+  --border-strong:             #D4D4D8;
+  --border-dropzone:           #D4D4D8;
+  --border-segmented-active:   transparent;
 
-  --tertiary:               #a43c00;
-  --tertiary-foreground:    #ffffff;
-  --tertiary-hover:         #8c3100;
-  --tertiary-pressed:       #742800;
-  --tertiary-container:     #ffe1ba;
-  --tertiary-container-foreground: #562500;
+  /* 3. Neutral Typography (85%) */
+  --text-primary:              #18181B;
+  --text-secondary:            #52525B;
+  --text-muted:                #71717A;
+  --status-info-text:          #2563EB;
 
-  --destructive:            #a5262c;
-  --brand-orange:           var(--tertiary);
-  --brand-green:            #176447;
-  --brand-green-light:      #dbf1e3;
+  /* 4. Emerald Brand (<= 10%) */
+  --brand-emerald:             #047857;
+  --brand-emerald-hover:       #065F46;
+  --brand-emerald-pressed:     #064E3B;
+  --brand-emerald-ink:         #FFFFFF;
+  --brand-emerald-text:        #047857;
+  --brand-emerald-soft-bg:     #ECFDF5;
+  --brand-emerald-soft-border: #A7F3D0;
+  --brand-emerald-soft-text:   #047857;
 
-  --border:                 #bdcec3;
-  --input:                  #677d70;
-  --ring:                   var(--primary);
-  --radius:                 0.625rem;
+  /* 5. Orange Accent (<= 5% — strictly on neutral surfaces) */
+  --brand-orange-accent:       #EA580C;
+  --brand-orange-soft-bg:      #FFF7ED;
+  --brand-orange-soft-hover:   #FFEDD5;
+  --brand-orange-soft-border:  #FED7AA;
+  --brand-orange-soft-text:    #C2410C;
+  --orange-soft-bg:            var(--brand-orange-soft-bg);
+  --orange-soft-border:        var(--brand-orange-soft-border);
+  --orange-soft-text:          var(--brand-orange-soft-text);
+
+  /* 6. Danger / Destructive Ghost */
+  --destructive-soft-bg:       #FEF2F2;
+  --destructive-text:          #DC2626;
+
+  /* 7. Neutral Scrollbar */
+  --scrollbar-thumb:           rgba(24, 24, 27, 0.16);
+  --scrollbar-thumb-hover:     rgba(24, 24, 27, 0.28);
+
+  /* Shared shadcn / Tailwind v4 semantic tokens */
+  --background:                var(--bg-canvas);
+  --foreground:                var(--text-primary);
+  --card:                      var(--bg-surface);
+  --card-foreground:           var(--text-primary);
+  --popover:                   var(--bg-surface);
+  --popover-foreground:        var(--text-primary);
+  --secondary:                 var(--bg-control);
+  --secondary-foreground:      var(--text-primary);
+  --muted:                     var(--bg-recessed);
+  --muted-foreground:          var(--text-secondary);
+
+  --primary:                   var(--brand-emerald);
+  --primary-foreground:        var(--brand-emerald-ink);
+  --primary-hover:             var(--brand-emerald-hover);
+  --primary-pressed:           var(--brand-emerald-pressed);
+
+  --accent:                    var(--brand-emerald-soft-bg);
+  --accent-foreground:         var(--brand-emerald-soft-text);
+
+  --tertiary:                  var(--brand-orange-accent);
+  --tertiary-foreground:       #FFFFFF;
+  --tertiary-hover:            #C2410C;
+  --tertiary-pressed:          #9A3412;
+  --tertiary-container:        var(--brand-orange-soft-bg);
+  --tertiary-container-foreground: var(--brand-orange-soft-text);
+
+  --destructive:               var(--destructive-text);
+  --brand-orange:              var(--brand-orange-accent);
+  --brand-green:               var(--brand-emerald-text);
+  --brand-green-light:         var(--brand-emerald-soft-bg);
+
+  --border:                    var(--border-subtle);
+  --input:                     var(--border-strong);
+  --ring:                      var(--brand-emerald-text);
+  --radius:                    0.625rem;
+
+  /* Pixel artwork colors used by the Canvas renderer. */
+  --pixel-office-monitor-core: 130 183 255;
+  --pixel-office-monitor-edge: 92 148 240;
+  --pixel-office-lamp-halo: 255 240 168;
+  --pixel-office-lamp-glow: 255 214 111;
+  --pixel-office-lamp-falloff: 245 173 72;
+  --pixel-office-lamp-edge: 224 128 44;
+  --pixel-office-lamp-core: 255 244 196;
+  --pixel-office-lens-shade: 8 14 32;
+  --pixel-office-lens-highlight: 210 232 255;
+  --pixel-office-lens-reflection: 255 255 255;
+
+  /* Compatibility values for existing consumers. */
+  --brand-orange-light:        oklch(0.73 0.18 38.1);
+  --brand-green-mid:           oklch(0.43 0.15 148);
+  --shadow-card-base:          0 8px 30px rgb(0 0 0 / 0.04);
+  --shadow-card-base-hover:    0 16px 40px rgb(0 0 0 / 0.08);
+  --shadow-inspector-right:    -8px 0 24px -14px #141c2460;
+  --shadow-inspector-left:      8px 0 24px -14px #141c2460;
+  --glass-bg:                  oklch(1 0 0 / 60%);
+  --glass-border:              oklch(1 0 0 / 20%);
+  --glass-dark-bg:             rgba(18, 18, 21, 0.72);
+  --glass-dark-border:         rgba(255, 255, 255, 0.08);
+  --result-caution:            #825015;
+  --result-info:               #256088;
+
+  /* A light palette for printed documents in either screen theme. */
+  --print-ink:                 #18181B;
+  --print-muted:                #52525B;
+  --print-border:              #E4E4E7;
+  --print-recessed:            #F1F1F4;
+  --print-accent:              #047857;
 }
 
-/* ── Dark mode ─────────────────────────────────────── */
+/* ── Dark mode (0% Green Tint — Neutral Zinc/Charcoal + 85/10/5 White/Emerald/Orange) ── */
 @media screen {
   .dark {
     color-scheme: dark;
 
-    --background:             #101b16;
-    --foreground:             #f1fbf5;
-    --card:                   #1b2c23;
-    --popover:                #25392e;
-    --secondary:              #294035;
-    --secondary-foreground:   #e0f4e8;
-    --muted:                  #22362c;
-    --muted-foreground:       #c0d5c8;
+    /* 1. Neutral Surfaces & Depth */
+    --bg-canvas:                 #09090B;
+    --bg-surface:                #121215;
+    --bg-recessed:               #101013;
+    --bg-card-nested:            #1B1B20;
+    --bg-input:                  #1B1B20;
+    --bg-control:                #1B1B20;
+    --bg-control-hover:          #27272A;
+    --bg-segmented-track:        #101013;
+    --bg-segmented-active:       #1B1B20;
+    --bg-elevated:               #1B1B20;
+    --bg-elevated-hover:         #27272A;
+    --bg-skeleton:               var(--bg-control-hover);
+    --shadow-nested:             none;
+    --shadow-segmented-active:   0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-floating:           0 18px 40px rgba(0, 0, 0, 0.55);
+    --overlay-scrim:             rgba(0, 0, 0, 0.65);
 
-    --primary:                var(--primary-fixed);
-    --primary-foreground:     var(--primary-fixed-foreground);
-    --primary-hover:          #9af4c2;
-    --primary-pressed:        #b5f8d2;
-    --accent:                 #193f2e;
-    --accent-foreground:      #c6f5d8;
+    /* 2. Neutral Borders */
+    --border-subtle:             rgba(255, 255, 255, 0.08);
+    --border-control:            rgba(255, 255, 255, 0.14);
+    --border-strong:             rgba(255, 255, 255, 0.16);
+    --border-dropzone:           rgba(255, 255, 255, 0.12);
+    --border-segmented-active:   rgba(255, 255, 255, 0.10);
 
-    --tertiary:               #ffb764;
-    --tertiary-foreground:    #371900;
-    --tertiary-hover:         #ffc986;
-    --tertiary-pressed:       #ffdaa8;
-    --tertiary-container:     #4b2b10;
-    --tertiary-container-foreground: #ffdfb8;
+    /* 3. White Typography (85%) */
+    --text-primary:              #F4F4F5;
+    --text-secondary:            #A1A1AA;
+    --text-muted:                #7E7E8A;
+    --status-info-text:          #60A5FA;
 
-    --destructive:            #ffb4ab;
-    --brand-green:            #a5e7c3;
-    --brand-green-light:      #234b37;
+    /* 4. Emerald Brand (<= 10%) */
+    --brand-emerald:             #10B981;
+    --brand-emerald-hover:       #34D399;
+    --brand-emerald-pressed:     #059669;
+    --brand-emerald-ink:         #052E16;
+    --brand-emerald-text:        #34D399;
+    --brand-emerald-soft-bg:     rgba(16, 185, 129, 0.12);
+    --brand-emerald-soft-border: rgba(52, 211, 153, 0.28);
+    --brand-emerald-soft-text:   #34D399;
 
-    --border:                 #3d594b;
-    --input:                  #91ae9e;
+    /* 5. Orange Accent (<= 5% — strictly on neutral surfaces) */
+    --brand-orange-accent:       #FB923C;
+    --brand-orange-soft-bg:      rgba(249, 115, 22, 0.14);
+    --brand-orange-soft-hover:   rgba(249, 115, 22, 0.22);
+    --brand-orange-soft-border:  rgba(251, 146, 60, 0.32);
+    --brand-orange-soft-text:    #FDBA74;
+    --orange-soft-bg:            var(--brand-orange-soft-bg);
+    --orange-soft-border:        var(--brand-orange-soft-border);
+    --orange-soft-text:          var(--brand-orange-soft-text);
+
+    /* 6. Danger / Destructive Ghost */
+    --destructive-soft-bg:       rgba(239, 68, 68, 0.12);
+    --destructive-text:          #F87171;
+
+    /* 7. Neutral Scrollbar */
+    --scrollbar-thumb:           rgba(255, 255, 255, 0.14);
+    --scrollbar-thumb-hover:     rgba(255, 255, 255, 0.24);
+
+    /* Shared shadcn / Tailwind v4 semantic tokens */
+    --background:                var(--bg-canvas);
+    --foreground:                var(--text-primary);
+    --card:                      var(--bg-surface);
+    --card-foreground:           var(--text-primary);
+    --popover:                   var(--bg-surface);
+    --popover-foreground:        var(--text-primary);
+    --secondary:                 var(--bg-control);
+    --secondary-foreground:      var(--text-primary);
+    --muted:                     var(--bg-recessed);
+    --muted-foreground:          var(--text-secondary);
+
+    --primary:                   var(--brand-emerald);
+    --primary-foreground:        var(--brand-emerald-ink);
+    --primary-hover:             var(--brand-emerald-hover);
+    --primary-pressed:           var(--brand-emerald-pressed);
+    --accent:                    var(--brand-emerald-soft-bg);
+    --accent-foreground:         var(--brand-emerald-soft-text);
+
+    --tertiary:                  var(--brand-orange-accent);
+    --tertiary-foreground:       #2A1200;
+    --tertiary-hover:            #FDBA74;
+    --tertiary-pressed:          #F97316;
+    --tertiary-container:        var(--brand-orange-soft-bg);
+    --tertiary-container-foreground: var(--brand-orange-soft-text);
+
+    --destructive:               var(--destructive-text);
+    --brand-orange:              var(--brand-orange-accent);
+    --brand-green:               var(--brand-emerald-text);
+    --brand-green-light:         var(--brand-emerald-soft-bg);
+
+    --border:                    var(--border-subtle);
+    --input:                     var(--border-strong);
+    --ring:                      var(--brand-emerald-text);
+
+    --result-caution:            #f1c58b;
+    --result-info:               #a8d4ef;
   }
 }
 
@@ -175,8 +375,13 @@
 
   html {
     @apply font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-heading);
   }
 
   body {
@@ -194,15 +399,62 @@
   }
 }
 
+@layer components {
+  :where([data-slot="segmented-control"], [data-slot="tabs-list"][data-variant="default"]) {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-segmented-track);
+    padding: 3px;
+  }
+
+  :where([data-slot="segmented-control-item"], [data-slot="tabs-list"][data-variant="default"] [data-slot="tabs-trigger"]) {
+    color: var(--text-secondary);
+    font-weight: 400;
+
+    &:where(:hover, :active):where(:not(:disabled, [aria-disabled="true"], [data-disabled])) {
+      color: var(--text-primary);
+    }
+
+    &:where(:active):where(:not(:disabled, [aria-disabled="true"], [data-disabled])) {
+      background: var(--bg-control-hover);
+    }
+
+    &:is([aria-pressed="true"], [data-active]) {
+      border-color: var(--border-segmented-active);
+      background: var(--bg-segmented-active);
+      color: var(--text-primary);
+      font-weight: 500;
+      box-shadow: var(--shadow-segmented-active);
+    }
+  }
+}
+
+:root,
+.dark {
+  --chart-grid: var(--border-subtle);
+  --chart-axis: var(--text-secondary);
+  --chart-surface: var(--bg-surface);
+  --chart-series-primary: var(--brand-emerald-text);
+  --chart-series-secondary: var(--brand-orange-accent);
+  --chart-series-info: var(--status-info-text);
+  --chart-series-muted: var(--text-muted);
+}
+
+@utility chart-tooltip {
+  border: 1px solid var(--border-control);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-floating);
+}
+
 /* ── Custom Scrollbar ───────────────────────────────── */
 ::-webkit-scrollbar        { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track  { background: transparent; }
 ::-webkit-scrollbar-thumb  {
-  background: color-mix(in oklab, var(--brand-orange) 30%, transparent);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, var(--brand-orange) 55%, transparent);
+  background: var(--scrollbar-thumb-hover);
 }
 
 /* ── Utility Classes ────────────────────────────────── */
@@ -216,17 +468,17 @@
 
   /* Premium glass effect */
   .glass {
-    background: oklch(1 0 0 / 60%);
+    background: var(--glass-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid oklch(1 0 0 / 20%);
+    border: 1px solid var(--glass-border);
   }
 
   .glass-dark {
-    background: oklch(0.18 0.02 250 / 60%);
+    background: var(--glass-dark-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid oklch(1 0 0 / 8%);
+    border: 1px solid var(--glass-dark-border);
   }
 
   /* Brand gradient text */

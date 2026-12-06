@@ -1,11 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DrillManagement } from '@/components/features/practice/DrillManagement';
 import AiPolicyView from '../ai-policy/AiPolicyView';
 import AuditLogsView from '../audit-logs/AuditLogsView';
 import { ADMIN_NAV_ITEMS } from '../data/dashboardOptions';
-import AdminHrResultsView from '../hr-results/AdminHrResultsView';
 import AdminBreadcrumbBar from '../layout/AdminBreadcrumbBar';
 import AdminSidebar from '../layout/AdminSidebar';
 import QueueStorageView from '../queue-storage/QueueStorageView';
@@ -19,7 +17,6 @@ const VALID_SECTIONS = new Set<AdminSectionKey>(ADMIN_NAV_ITEMS.map((item) => it
 
 function readSectionFromUrl(fallback: AdminSectionKey): AdminSectionKey {
   if (typeof window === 'undefined') return fallback;
-  if (window.location.pathname === '/admin/study-drills') return 'quan-ly-luyen-ngay';
   const param = new URLSearchParams(window.location.search).get('section') as AdminSectionKey | null;
   return param && VALID_SECTIONS.has(param) ? param : fallback;
 }
@@ -56,7 +53,7 @@ export default function AdminDashboardView({
   }, []);
 
   return (
-    <div className="flex min-h-[calc(100vh-4.25rem)] w-full bg-[#f9f9ff] dark:bg-background text-[#141b2c] dark:text-foreground antialiased">
+    <div className="flex min-h-[calc(100vh-4.25rem)] w-full bg-canvas text-text-primary antialiased">
       <AdminSidebar
         activeSection={activeSection}
         onSelectSection={handleSelectSection}
@@ -80,13 +77,7 @@ export default function AdminDashboardView({
           {activeSection === 'phien-phong-van' && <SessionInspectorView />}
           {activeSection === 'hang-doi-va-luu-tru' && <QueueStorageView />}
           {activeSection === 'ai-va-chinh-sach' && <AiPolicyView />}
-          {activeSection === 'ket-qua-hr' && (
-            <AdminHrResultsView
-              onNavigateToDrills={() => handleSelectSection('quan-ly-luyen-ngay')}
-            />
-          )}
           {activeSection === 'nhat-ky-quan-tri' && <AuditLogsView />}
-          {activeSection === 'quan-ly-luyen-ngay' && <DrillManagement scope="admin" />}
         </div>
       </div>
     </div>

@@ -71,8 +71,6 @@ export default function RegisterPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.bgBlob1} />
-      <div className={styles.bgBlob2} />
 
       <div className={styles.wrap}>
         <div className={styles.card}>
@@ -88,18 +86,7 @@ export default function RegisterPage() {
 
           {/* Success banner */}
           {success && (
-            <div style={{
-              background: 'rgba(34,197,94,0.12)',
-              border: '1px solid rgba(34,197,94,0.4)',
-              borderRadius: '10px',
-              padding: '10px 14px',
-              marginBottom: '16px',
-              color: '#4ade80',
-              fontSize: '13px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}>
+            <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-soft-border bg-emerald-soft px-3.5 py-2.5 text-sm text-emerald-soft-text">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
@@ -109,18 +96,7 @@ export default function RegisterPage() {
 
           {/* API error banner */}
           {apiError && (
-            <div style={{
-              background: 'rgba(239,68,68,0.12)',
-              border: '1px solid rgba(239,68,68,0.4)',
-              borderRadius: '10px',
-              padding: '10px 14px',
-              marginBottom: '16px',
-              color: '#f87171',
-              fontSize: '13px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}>
+            <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-sm text-destructive">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>

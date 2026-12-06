@@ -5,6 +5,7 @@ import fit.iuh.modules.admin.users.model.UserCatalogFilter;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.session.entity.SessionStatus;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.PreparedStatementCallback;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -17,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @Repository
 @RequiredArgsConstructor
@@ -51,7 +53,9 @@ public class AdminUserReadRepository {
         return jdbc.getJdbcTemplate().queryForObject("""
                 SELECT count(*) AS total, count(*) FILTER (WHERE locked_at IS NULL) AS active,
                        count(*) FILTER (WHERE locked_at IS NOT NULL) AS locked,
-                       count(*) FILTER (WHERE created_at >= CURRENT_DATE - 29) AS registered_recently
+                       count(*) FILTER (
+                           WHERE created_at >= date_trunc('day', now(), 'Asia/Ho_Chi_Minh') - interval '29 days'
+                       ) AS registered_recently
                 FROM users u
                 """, (rs, row) -> new Stats(rs.getLong("total"), rs.getLong("active"),
                 rs.getLong("locked"), rs.getLong("registered_recently")));
@@ -67,8 +71,16 @@ public class AdminUserReadRepository {
         return jdbc.query(SUMMARY + FILTER + ORDER + " LIMIT :size OFFSET :offset", params, SUMMARY_ROW);
     }
 
-    public List<Summary> export(UserCatalogFilter filter, UUID actor) {
-        return jdbc.query(SUMMARY + FILTER + ORDER, parameters(filter).addValue("actor", actor), SUMMARY_ROW);
+    public void export(UserCatalogFilter filter, UUID actor, Consumer<Summary> consume) {
+        jdbc.execute(SUMMARY + FILTER + ORDER, parameters(filter).addValue("actor", actor),
+                (PreparedStatementCallback<Void>) statement -> {
+                    statement.setFetchSize(500);
+                    try (var results = statement.executeQuery()) {
+                        int index = 0;
+                        while (results.next()) consume.accept(SUMMARY_ROW.mapRow(results, index++));
+                    }
+                    return null;
+                });
     }
 
     public Optional<Summary> summary(UUID user, UUID actor) {

@@ -50,7 +50,7 @@ function FeatureCopy({
       <ul className="mt-4 space-y-2">
         {bullets.map((bullet) => (
           <li key={bullet} className="flex items-start gap-2 text-xs leading-5 text-foreground">
-            <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#587060] dark:text-emerald-300" />
+            <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-soft-text" />
             {bullet}
           </li>
         ))}

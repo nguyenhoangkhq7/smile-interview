@@ -10,8 +10,8 @@ import { adminInterviews } from '@/services/adminInterviews';
 import type { InterviewMatchingSkill, InterviewMatchingTask } from './types';
 
 const alignmentLabels = new Map([
-  ['MATCH', ['Phù hợp', 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200']],
-  ['PARTIAL', ['Liên quan', 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200']],
+  ['MATCH', ['Phù hợp', 'bg-emerald-soft text-emerald-soft-text']],
+  ['PARTIAL', ['Liên quan', 'bg-orange-soft text-orange-soft-text']],
   ['MISSING', ['CV chưa thể hiện', 'bg-muted text-muted-foreground']],
 ]);
 
@@ -80,21 +80,21 @@ function SkillRow({ skill }: { skill: InterviewMatchingSkill }) {
 export default function InterviewMatching({ id }: { id: string }) {
   const load = useCallback((signal: AbortSignal) => adminInterviews.matching(id, signal), [id]);
   const { state, retry } = useAdminSessionResource(load);
-  if (state.status === 'loading') return <p role="status" className="rounded-xl bg-white p-5 text-sm">Đang tải kết quả đối sánh…</p>;
-  if (state.status === 'error') return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-5 text-sm">
+  if (state.status === 'loading') return <p role="status" className="rounded-xl bg-surface p-5 text-sm">Đang tải kết quả đối sánh…</p>;
+  if (state.status === 'error') return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-surface p-5 text-sm">
     <p>Không tải được kết quả đối sánh.</p><Button variant="outline" size="sm" onClick={retry}>Thử lại</Button>
   </div>;
 
   const { score, degraded, available, skills } = state.data;
   const match = percent(score);
-  return <section className="space-y-4 rounded-xl bg-white p-5 shadow-xs">
+  return <section className="space-y-4 rounded-xl bg-surface p-5 shadow-card-nested">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h2 className="font-semibold">Kết quả đối sánh</h2>
-      {match != null && <div className="rounded-lg bg-[#edf0ff] px-3 py-2 text-sm">
+      {match != null && <div className="rounded-lg bg-recessed px-3 py-2 text-sm">
         Độ khớp CV–JD <strong className="ml-1 tabular-nums">{match}%</strong>
       </div>}
     </div>
-    {degraded && <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Một phần phân tích chưa đầy đủ.</p>}
+    {degraded && <p className="rounded-lg bg-orange-soft px-3 py-2 text-sm text-orange-soft-text">Một phần phân tích chưa đầy đủ.</p>}
     {skills.length ? <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Kỹ năng theo JD</h3>

@@ -22,6 +22,7 @@ WITH role_counts AS (
                    THEN 'PLAN_COMPLETE'
                WHEN termination_reason IN ('QUESTION_BUDGET', 'TIME_BUDGET', 'USER_STOP')
                    THEN termination_reason
+               WHEN termination_reason = 'ADMIN_STOP' THEN 'OTHER'
                WHEN status IN ('STOPPED_EARLY', 'CANCELLED') THEN 'USER_STOP'
                ELSE 'OTHER'
            END AS code

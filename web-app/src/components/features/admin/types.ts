@@ -7,9 +7,7 @@ export type AdminSectionKey =
   | 'phien-phong-van'
   | 'hang-doi-va-luu-tru'
   | 'ai-va-chinh-sach'
-  | 'ket-qua-hr'
-  | 'nhat-ky-quan-tri'
-  | 'quan-ly-luyen-ngay';
+  | 'nhat-ky-quan-tri';
 
 export interface AdminNavItem {
   key: AdminSectionKey;

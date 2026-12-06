@@ -6,9 +6,9 @@ import type { EligibilityReport } from '@/services/eligibility';
 
 const priorities = { required: 'Bắt buộc', preferred: 'Ưu tiên', unspecified: 'JD chưa nêu mức độ' };
 const decisions = {
-  met: { label: 'Đạt', icon: Check, tone: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' },
-  not_met: { label: 'Không đạt', icon: X, tone: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200' },
-  insufficient_evidence: { label: 'Chưa đủ thông tin', icon: CircleHelp, tone: 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200' },
+  met: { label: 'Đạt', icon: Check, tone: 'bg-emerald-soft text-emerald-soft-text' },
+  not_met: { label: 'Không đạt', icon: X, tone: 'bg-destructive-soft text-destructive' },
+  insufficient_evidence: { label: 'Chưa đủ thông tin', icon: CircleHelp, tone: 'bg-orange-soft text-orange-soft-text' },
 };
 const previewSize = 4;
 
@@ -24,7 +24,7 @@ export function EligibilityPanel({ report }: { report: EligibilityReport }) {
       {report.results.length > 0 && <span className="rounded-full bg-muted px-2 text-xs tabular-nums text-muted-foreground">{report.results.length}</span>}
     </header>
     {report.state === 'unavailable' && <p className="p-4 text-sm text-muted-foreground">Chưa thể kiểm tra điều kiện ứng tuyển cho lần phân tích này.</p>}
-    {report.state === 'partial' && <p className="flex items-start gap-2 bg-amber-50/70 px-4 py-2 text-xs leading-5 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+    {report.state === 'partial' && <p className="flex items-start gap-2 bg-orange-soft px-4 py-2 text-xs leading-5 text-orange-soft-text">
       <Info aria-hidden="true" size={14} className="mt-0.5 shrink-0" />Một phần điều kiện hoặc bằng chứng chưa được xác minh.
     </p>}
     {report.state === 'complete' && !rows.length && <p className="p-4 text-sm text-muted-foreground">Chưa tìm thấy điều kiện ứng tuyển riêng trong JD.</p>}

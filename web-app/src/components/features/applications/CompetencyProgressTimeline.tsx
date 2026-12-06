@@ -10,6 +10,7 @@ const MIN_CHART_WIDTH = 288;
 export function CompetencyProgressTimeline({ timeline }: { timeline: readonly ProgressPoint[] }) {
   const chartRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(440);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const showChart = timeline.length >= 2;
   useEffect(() => {
     const chart = chartRef.current;
@@ -43,6 +44,7 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
     return { x, y, point };
   });
   const polyline = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const active = activeIndex === null ? undefined : coords[activeIndex];
 
   return (
     <section aria-label="Tiến bộ qua các lượt phỏng vấn" className="space-y-3 rounded-xl border bg-background p-4">
@@ -58,9 +60,9 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
           {delta !== null && (
             <span className={`rounded-full px-2 py-0.5 font-semibold tabular-nums ${
               delta > 0
-                ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
+                ? 'bg-emerald-soft text-emerald-soft-text'
                 : delta < 0
-                  ? 'bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-200'
+                  ? 'bg-orange-soft text-orange-soft-text'
                   : 'bg-muted text-muted-foreground'
             }`}>
               {delta > 0 ? `+${delta}%` : `${delta}%`} so với lượt đầu
@@ -70,45 +72,60 @@ export function CompetencyProgressTimeline({ timeline }: { timeline: readonly Pr
       </div>
 
       {showChart && (
-        <div ref={chartRef} className="w-full overflow-x-auto">
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="block h-32 w-full"
-            style={{ minWidth: MIN_CHART_WIDTH }}
-            role="img"
-            aria-label="Tỷ lệ tiêu chí đã đạt qua từng lượt"
-          >
-            {[0, 50, 100].map(level => {
-              const y = padY + innerH - (level / 100) * innerH;
-              return (
-                <g key={level}>
-                  <line x1={padX} y1={y} x2={width - padX} y2={y} className="stroke-border" strokeDasharray="3 3" />
-                  <text x={4} y={y + 4} fontSize="11" className="fill-muted-foreground">{level}%</text>
+        <div ref={chartRef} className="w-full overflow-x-auto py-1">
+          <div className="relative pt-6" style={{ minWidth: MIN_CHART_WIDTH }}>
+            {active && activeIndex !== null && (
+              <div
+                role="tooltip"
+                className="chart-tooltip pointer-events-none absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs tabular-nums"
+                style={{ left: `${Math.min(80, Math.max(20, active.x * 100 / width))}%` }}
+              >
+                {labels[activeIndex]} · {active.point.weightedReadinessPercent}%
+              </div>
+            )}
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              className="block h-32 w-full"
+              role="group"
+              aria-label="Tỷ lệ tiêu chí đã đạt qua từng lượt"
+            >
+              {[0, 50, 100].map(level => {
+                const y = padY + innerH - (level / 100) * innerH;
+                return (
+                  <g key={level}>
+                    <line x1={padX} y1={y} x2={width - padX} y2={y} stroke="var(--chart-grid)" strokeDasharray="3 3" />
+                    <text x={4} y={y + 4} fontSize="11" fill="var(--chart-axis)">{level}%</text>
+                  </g>
+                );
+              })}
+              <polyline fill="none" stroke="var(--chart-series-primary)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
+              {coords.map(({ x, y, point }, index) => (
+                <g key={point.sessionId}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={point.kind === 'RECHECK' ? 4.5 : 5.5}
+                    fill={point.kind === 'RECHECK' ? 'var(--chart-series-secondary)' : 'var(--chart-series-primary)'}
+                    stroke="var(--chart-surface)"
+                    strokeWidth="1.5"
+                    tabIndex={0}
+                    role="img"
+                    aria-label={`${labels[index]} · ${point.weightedReadinessPercent}%`}
+                    onPointerEnter={() => setActiveIndex(index)}
+                    onPointerLeave={() => setActiveIndex(null)}
+                    onFocus={() => setActiveIndex(index)}
+                    onBlur={() => setActiveIndex(null)}
+                    onKeyDown={event => { if (event.key === 'Escape') setActiveIndex(null); }}
+                  />
+                  {(index === 0 || index === lastIndex || (index % labelStride === 0 && lastIndex - index >= labelStride)) && (
+                    <text x={x} y={height - 3} textAnchor="middle" fontSize="12" fill="var(--chart-axis)">
+                      {labels[index]}
+                    </text>
+                  )}
                 </g>
-              );
-            })}
-            <polyline fill="none" className="stroke-[#059669] dark:stroke-brand-green" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
-            {coords.map(({ x, y, point }, index) => (
-              <g key={point.sessionId}>
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={point.kind === 'RECHECK' ? 4.5 : 5.5}
-                  className={point.kind === 'RECHECK'
-                    ? 'fill-[#ea580c] stroke-background dark:fill-brand-orange'
-                    : 'fill-[#059669] stroke-background dark:fill-brand-green'}
-                  strokeWidth="1.5"
-                >
-                  <title>{labels[index]} · {point.weightedReadinessPercent}%</title>
-                </circle>
-                {(index === 0 || index === lastIndex || (index % labelStride === 0 && lastIndex - index >= labelStride)) && (
-                  <text x={x} y={height - 3} textAnchor="middle" fontSize="12" className="fill-muted-foreground">
-                    {labels[index]}
-                  </text>
-                )}
-              </g>
-            ))}
-          </svg>
+              ))}
+            </svg>
+          </div>
         </div>
       )}
 

@@ -28,30 +28,11 @@ export interface ReadinessImpact {
   histogram: ScoreBucket[];
 }
 
-export interface SkillDrillStat {
-  skill: string;
-  attempts: number;
-  submitted: number;
-  accuracyRate: number | null;
-}
-
-export interface DrillInsights {
-  totalAttempts: number;
-  submittedAttempts: number;
-  gradedAttempts: number;
-  accuracyRate: number | null;
-  publishedQuestions: number;
+export interface StudyPlanInsights {
+  totalPlans: number;
   studyTasksTotal: number;
   studyTasksDone: number;
   taskCompletionRate: number | null;
-  topSkills: SkillDrillStat[];
-}
-
-export interface HrStageScore {
-  stage: string;
-  label: string;
-  count: number;
-  avgScore: number | null;
 }
 
 export interface ModeComparison {
@@ -64,10 +45,7 @@ export interface ModeComparison {
 }
 
 export interface QualityStats {
-  hrEvaluations: number;
-  avgHrScore: number | null;
   avgDurationSeconds: number | null;
-  hrStageScores: HrStageScore[];
   modeComparison: ModeComparison[];
 }
 
@@ -94,7 +72,7 @@ export interface AdminReportData {
   generatedAt: string;
   funnel: FunnelStep[];
   readiness: ReadinessImpact;
-  drills: DrillInsights;
+  studyPlans: StudyPlanInsights;
   quality: QualityStats;
   aiSla: AiSlaStats;
 }

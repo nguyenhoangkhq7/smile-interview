@@ -19,7 +19,12 @@ export function getTodayAuditDate(): string {
 
 function shiftAuditDate(baseIsoDate: string, daysDelta: number, monthsDelta = 0): string {
   const [y, m, d] = baseIsoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1 + monthsDelta, d + daysDelta));
+  const targetMonthIndex = (m - 1) + monthsDelta;
+  const targetYear = y + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const maxDayInTargetMonth = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d, maxDayInTargetMonth);
+  const dt = new Date(Date.UTC(targetYear, normalizedMonth, clampedDay + daysDelta));
   const year = dt.getUTCFullYear();
   const month = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const day = String(dt.getUTCDate()).padStart(2, '0');

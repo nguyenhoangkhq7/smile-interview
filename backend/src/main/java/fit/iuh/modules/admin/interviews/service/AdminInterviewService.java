@@ -4,18 +4,27 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import fit.iuh.modules.admin.audit.dto.AdminAuditDtos.Change;
+import fit.iuh.modules.admin.audit.model.AuditAction;
+import fit.iuh.modules.admin.audit.service.AdminAuditService;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.*;
 import fit.iuh.modules.admin.interviews.model.InterviewStatus;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewRepository;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewRepository.Row;
 import fit.iuh.modules.application.ProfileRubricSyncService;
+import fit.iuh.modules.evidence.InterviewProjectionSyncService;
+import fit.iuh.modules.session.entity.SessionStatus;
+import fit.iuh.modules.session.repository.SessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -23,7 +32,83 @@ import java.util.*;
 public class AdminInterviewService {
     private final AdminInterviewRepository interviews;
     private final ProfileRubricSyncService rubricSync;
+    private final SessionRepository sessions;
+    private final JdbcTemplate jdbc;
+    private final AdminAuditService audit;
     private final ObjectMapper json;
+
+    @Transactional
+    public Detail forceStop(UUID id, UUID actor, String rawReason) {
+        var session = sessions.lockById(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
+        SessionStatus previousStatus = session.getStatus();
+        if (previousStatus != SessionStatus.NOT_STARTED && previousStatus != SessionStatus.IN_PROGRESS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Chỉ có thể dừng cưỡng bức phiên chưa bắt đầu hoặc đang diễn ra.");
+        }
+        String reason = rawReason == null || rawReason.isBlank() ? null : rawReason.strip();
+        SessionStatus nextStatus = SessionStatus.CANCELLED;
+
+        if (session.hasStartedInterview()) {
+            JsonNode visibleNode = read(session.getPublicJson());
+            JsonNode snapshotNode = read(session.getSnapshotJson());
+            boolean hasTurns = visibleNode.path("turns").isArray() && !visibleNode.path("turns").isEmpty();
+            boolean hasSubmission = visibleNode.hasNonNull("submission");
+            nextStatus = (hasTurns || hasSubmission) ? SessionStatus.STOPPED_EARLY : SessionStatus.CANCELLED;
+            long nextVersion = session.getStateVersion() + 1;
+
+            if (visibleNode instanceof ObjectNode visible) {
+                visible.put("is_finished", true);
+                visible.put("state_version", nextVersion);
+                visible.putNull("pending_turn");
+                visible.put("awaiting_question", false);
+                if (visible.path("report") instanceof ObjectNode reportNode) {
+                    reportNode.put("termination_reason", "ADMIN_STOP");
+                }
+                if (visible.path("conversation") instanceof ObjectNode convNode) {
+                    convNode.put("phase", "FINISHED");
+                }
+                if (visible.path("submission") instanceof ObjectNode submissionNode) {
+                    String subStatus = submissionNode.path("status").asText("");
+                    if ("QUEUED".equals(subStatus) || "FAILED".equals(subStatus)) {
+                        submissionNode.put("status", "UNASSESSED");
+                    }
+                }
+                String updatedSnapshot = null;
+                if (snapshotNode instanceof ObjectNode snapshot) {
+                    snapshot.put("is_finished", true);
+                    snapshot.put("state_version", nextVersion);
+                    snapshot.putNull("pending_turn");
+                    snapshot.put("termination_reason", "ADMIN_STOP");
+                    updatedSnapshot = snapshot.toString();
+                } else {
+                    updatedSnapshot = session.getSnapshotJson();
+                }
+                sessions.storePayloads(id, updatedSnapshot, visible.toString());
+                session.setWeightedReadinessPercent(InterviewProjectionSyncService.computeWeightedReadiness(visible));
+            }
+            session.setStateVersion(nextVersion);
+            jdbc.update("UPDATE interview_turns SET is_pending = FALSE WHERE session_id = ? AND is_pending = TRUE", id);
+        }
+
+        session.setStatus(nextStatus);
+        session.setTerminationReason("ADMIN_STOP");
+        session.setEndedAt(Instant.now());
+        session.setGradingDueAt(null);
+        session.setGradingAttempt(0);
+        sessions.saveAndFlush(session);
+
+        if (actor != null) {
+            var details = new LinkedHashMap<String, Object>();
+            details.put("terminationReason", "ADMIN_STOP");
+            if (reason != null) details.put("reason", reason);
+            audit.record(actor, AuditAction.FORCE_STOP_INTERVIEW, id,
+                    "Dừng cưỡng bức phiên phỏng vấn đang mở.",
+                    List.of(new Change("status", previousStatus.name(), nextStatus.name())),
+                    details);
+        }
+        return detail(id);
+    }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public QualityInput qualityInput(UUID id) {

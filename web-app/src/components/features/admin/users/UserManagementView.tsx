@@ -71,7 +71,7 @@ export default function UserManagementView() {
           onRequestRoleChange={setRoleTarget}
           onRefresh={catalog.refresh} onPageChange={catalog.setPage} />
       ) : (
-        <div className="rounded-xl bg-white dark:bg-card p-6 text-sm text-[#5c4039] dark:text-muted-foreground" role={catalog.result?.error ? 'alert' : 'status'}>
+        <div className="rounded-xl bg-surface p-6 text-sm text-text-secondary" role={catalog.result?.error ? 'alert' : 'status'}>
           {catalog.result?.error ?? 'Đang tải danh sách người dùng…'}
           {catalog.result?.error && (
             <button type="button" onClick={catalog.refresh} className="ml-3 font-semibold underline">Thử lại</button>

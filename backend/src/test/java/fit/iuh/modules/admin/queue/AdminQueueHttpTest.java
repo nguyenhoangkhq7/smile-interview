@@ -69,6 +69,20 @@ class AdminQueueHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
                 .andExpect(jsonPath("$.rows[0].action").value("PRIORITIZE_JOB"))
                 .andExpect(jsonPath("$.rows[1].action").value("RELEASE_JOB_LEASE"));
+
+        // Zombie retry guard: FAILED jobs on ACTIVE profiles or profiles with an existing SUCCEEDED job must not be retried
+        UUID activeProfile = UUID.randomUUID();
+        UUID zombieJob = UUID.randomUUID();
+        db.update("""
+                INSERT INTO application_profiles(id,status,resume_id,jd_id,title,role_title)
+                VALUES (?,'ACTIVE',?,?,'Active Profile','Backend Engineer')
+                """, activeProfile, resume, jd);
+        db.update("""
+                INSERT INTO skill_gap_jobs(id,application_profile_id,input_key,status,created_at)
+                VALUES (?,?,'k1','FAILED',now())
+                """, zombieJob, activeProfile);
+        mvc.perform(post(path + "/" + zombieJob + "/retry").header("Authorization", admin))
+                .andExpect(status().isConflict());
     }
 
     private UUID account(String role) {

@@ -18,6 +18,9 @@ const progressSummary = 'section[aria-label="Tiến độ Kanban"]';
 const gapDialog = '[role="dialog"]:has(section[aria-label="Tiêu chí cần ôn"])';
 const selfTab = '[role="tab"]::-p-text(Tự ôn)';
 const interviewTab = '[role="tab"]::-p-text(Theo kết quả phỏng vấn)';
+const queueTrigger = 'button[aria-label^="Hàng đợi kiểm chứng"]';
+const queueDialog = '[role="dialog"]:has([aria-label="Đóng hàng đợi kiểm chứng"])';
+const startQueue = `${queueDialog} button::-p-text(Kiểm chứng lần lượt)`;
 const board = 'section[aria-label="Bảng đầu việc"]';
 const boardCard = (column, id) => `${board} section[aria-label="${column}"] [data-task-card-id="${id}"]`;
 
@@ -58,9 +61,6 @@ try {
     const headers = { 'access-control-allow-origin': base, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     const send = (data, status = 200) => request.respond({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
     if (request.method() === 'OPTIONS') return send({});
-    if (path === `/api/study-drills/task/${profileId}/1`) return send({
-      templates: [], attempts: [], currentAttempt: null, criterion: 'Đọc kế hoạch thực thi',
-    });
     if (path.endsWith('/limits')) return send({ voiceEnabled: false, maxQuestions: 10, durationSeconds: 900, maxQuestionsPerObjective: 8 });
     if (path.endsWith('/knowledge-gaps')) return send({ completedAttempts: attempts.filter(attempt => attempt.status === 'Completed').length,
       weak: [], needsVerification: [], notAssessedSkillIds: [], objectiveSuggestions: [{
@@ -171,7 +171,7 @@ try {
   assert.equal(await page.$(`${board} [data-task-card-id="1"]`), null);
   await page.waitForSelector('button::-p-text(Xem cách bắt đầu phỏng vấn)');
   assert.equal(await page.$(interviewStudy), null);
-  assert.equal(await page.$eval(createSelfStudy, button => button.classList.contains('bg-(--practice-primary)')), true);
+  assert.equal(await page.$eval(createSelfStudy, button => button.classList.contains('bg-primary')), true);
   await clickText('Mind Map');
   await page.waitForSelector('section[aria-label="Mind Map"]', { visible: true });
   await clickText('Bảng');
@@ -179,7 +179,6 @@ try {
   await page.goto(`${base}/practice/${profileId}?task=1`);
   const inspector = '[data-task-inspector]';
   const criterion = `${inspector} section[aria-label="Tiêu chí cần đạt"]`;
-  const practiceLaunch = `${inspector} section[aria-label="Bài luyện"]`;
   const checklist = `${inspector} section[aria-label="Checklist"]`;
   const markReady = `${inspector} footer button::-p-text(Đã ôn, sẵn sàng kiểm chứng)`;
   await page.waitForSelector(criterion);
@@ -190,9 +189,10 @@ try {
   assert.match(await page.$eval(criterion, section => section.textContent), /Tiêu chí Đọc kế hoạch.*Nguồn · Lượt 8/s);
   assert.match(await page.$eval(`${inspector} header`, header => header.textContent), /Đọc kế hoạch.*SQL/s);
   assert.equal(await page.$(`${inspector} select`), null);
+  assert.equal(await page.$(`${inspector} section[aria-label="Bài luyện"]`), null);
   const sectionOrder = await page.$eval(inspector, element => Array.from(element.querySelectorAll('section[aria-label]'),
     section => section.getAttribute('aria-label')));
-  assert.deepEqual(sectionOrder.slice(0, 3), ['Tiêu chí cần đạt', 'Bài luyện', 'Checklist']);
+  assert.deepEqual(sectionOrder.slice(0, 2), ['Tiêu chí cần đạt', 'Checklist']);
   assert.equal(await page.$eval(`${checklist} [role="progressbar"]`, bar => bar.getAttribute('aria-valuetext')), '0/1 mục hoàn thành');
   assert.equal(await page.$$eval(`${checklist} input[type="checkbox"]`, inputs => inputs.length), 1);
   assert.equal(await page.$eval(markReady, button => button.disabled), true);
@@ -201,10 +201,6 @@ try {
     const bounds = button.getBoundingClientRect();
     return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
   }), true);
-  await page.locator(`${practiceLaunch} button::-p-text(Mở bài luyện)`).click();
-  await page.waitForSelector(`${practiceLaunch} button::-p-text(Bắt đầu bài luyện)`, { visible: true });
-  assert.match(await page.$eval(practiceLaunch, el => el.innerText), /Đọc kế hoạch thực thi/);
-  await clickText('Về đầu việc');
   assert.equal(attempts.length, 0);
   await page.locator(`${inspector} footer button::-p-text(Bắt đầu ôn)`).click();
   await page.waitForSelector(boardCard('Đang ôn', 1));
@@ -217,9 +213,47 @@ try {
   assert.equal(await page.$eval(`${boardCard('Chờ kiểm chứng', 1)} button[aria-label="Đọc kế hoạch"]`, card => card.draggable), false);
   assert.equal(await page.$(boardCard('Đã kiểm chứng đạt', 1)), null);
   assert.equal(await page.$(`${board} [data-task-card-id="3"]`), null);
+  assert.equal(await page.$('button::-p-text(Kiểm chứng lần lượt)'), null);
+  await page.locator(queueTrigger).click();
+  await page.waitForSelector(queueDialog, { visible: true });
+  assert.equal(await page.$eval(startQueue, button => button.disabled), true);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector(queueDialog, { hidden: true });
+  await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, queueTrigger);
+
   await page.locator('[aria-label="Chọn kiểm chứng Đọc kế hoạch"]').click();
   await page.locator('[aria-label="Chọn kiểm chứng Chọn chỉ mục"]').click();
-  await clickText('Kiểm chứng lần lượt');
+  await clickText('Mind Map');
+  await page.waitForSelector('section[aria-label="Mind Map"]', { visible: true });
+  assert.equal(await page.$eval(queueTrigger, button => button.getAttribute('aria-label')), 'Hàng đợi kiểm chứng, 2 thẻ đã chọn');
+  await page.locator(queueTrigger).click();
+  await page.waitForSelector(queueDialog, { visible: true });
+  assert.equal(await page.$$eval(`${queueDialog} input:checked`, inputs => inputs.length), 2);
+  assert.equal(await page.$eval(`${queueDialog} [role="status"]`, status => status.textContent), 'Đã chọn 2 thẻ');
+  await page.locator(`${queueDialog} [aria-label="Chọn kiểm chứng Chọn chỉ mục"]`).click();
+  assert.equal(await page.$eval(`${queueDialog} [role="status"]`, status => status.textContent), 'Đã chọn 1 thẻ');
+  await page.locator(`${queueDialog} [aria-label="Chọn kiểm chứng Chọn chỉ mục"]`).click();
+  await page.setViewport({ width: 320, height: 844 });
+  assert.equal(await page.$eval(startQueue, button => {
+    const bounds = button.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  }), true, 'The mobile queue action is visible without scrolling the list');
+  await page.setViewport({ width: 1365, height: 900 });
+  await page.locator(`${queueDialog} [aria-label="Mở đầu việc Chọn chỉ mục"]`).click();
+  await page.waitForSelector(queueDialog, { hidden: true });
+  await page.waitForSelector(inspector, { visible: true });
+  assert.match(await page.$eval(`${inspector} header`, header => header.textContent), /Chọn chỉ mục/);
+  await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
+  await page.locator(queueTrigger).click();
+  await page.locator(startQueue).click();
+  await page.waitForFunction(() => location.pathname.endsWith('/recheck-1'));
+  await page.goto(`${base}/practice/${profileId}?task=1`);
+  await page.waitForSelector(inspector, { visible: true });
+  await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
+  assert.match(await page.$eval(queueTrigger, button => button.getAttribute('aria-label')), /có phiên đang mở/);
+  await page.locator(queueTrigger).click();
+  await page.waitForSelector(`${queueDialog} button::-p-text(Bỏ lượt chưa bắt đầu)`, { visible: true });
+  await page.locator(`${queueDialog} button::-p-text(Tiếp tục phiên đang mở)`).click();
   await page.waitForFunction(() => location.pathname.endsWith('/recheck-1'));
   await page.reload();
   await clickText('Bắt đầu kiểm chứng');
@@ -237,7 +271,7 @@ try {
   assert.match(await page.$eval(boardCard('Chờ kiểm chứng', 2), card => card.textContent), /Cần xác nhận thêm/);
   await page.locator(selfTab).click();
   assert.match(await page.$eval(boardCard('Cần làm', 3), card => card.textContent), /Tự học/);
-  assert.equal(await page.$('section[aria-label="Hàng đợi kiểm chứng"]'), null);
+  assert.equal(await page.$(queueTrigger), null);
   await page.locator('[aria-label="Tóm tắt tài liệu"]').click();
   assert.equal(await page.$eval(`${inspector} select`, select => select.disabled), false);
   await page.locator(`${inspector} footer button::-p-text(Đánh dấu hoàn thành)`).click();
@@ -246,8 +280,8 @@ try {
   await page.locator('[aria-label="Đóng chi tiết đầu việc"]').click();
   await assertProgress('2/2', '1/3');
   await page.waitForSelector(interviewStudy, { visible: true });
-  assert.equal(await page.$eval(interviewStudy, summary => summary.classList.contains('bg-(--practice-primary)')), true);
-  assert.equal(await page.$eval(createSelfStudy, button => button.classList.contains('bg-(--practice-primary)')), false);
+  assert.equal(await page.$eval(interviewStudy, button => button.classList.contains('bg-primary')), true);
+  assert.equal(await page.$eval(createSelfStudy, button => button.classList.contains('bg-primary')), false);
   await page.locator(createSelfStudy).click();
   await page.waitForSelector('[role="dialog"] select[name="skill"]');
   assert.equal(await page.$('[role="dialog"] select[name="criterion"]'), null);
@@ -314,7 +348,8 @@ try {
   await page.locator(`${gapDialog} button[aria-label="Đóng"]`).click();
   await page.waitForSelector(gapDialog, { hidden: true });
   await page.locator('[aria-label="Chọn kiểm chứng Chọn chỉ mục"]').click();
-  await clickText('Kiểm chứng lần lượt');
+  await page.locator(queueTrigger).click();
+  await page.locator(startQueue).click();
   await page.waitForFunction(() => location.pathname.endsWith('/recheck-3'));
   await clickText('Bắt đầu kiểm chứng');
   await page.waitForFunction(() => location.search.includes('recheck=recheck-3'));

@@ -353,7 +353,7 @@ def test_dspy_calibrated_metrics_adversarial_discrimination():
     assert score_ambiguous > score_false_rich
 
 
-def test_fastapi_endpoints_and_module3_contract_interoperability():
+def test_fastapi_endpoints_and_module3_contract_interoperability(runtime_headers):
     """
     Verifies FastAPI endpoints (`/health`, `/api/v1/skill-gap/analyze`)
     and validates that the returned skills can ground Module 3's interview objectives.
@@ -361,7 +361,7 @@ def test_fastapi_endpoints_and_module3_contract_interoperability():
     config = AppConfig(reference_date="2024-06-01")
     mock_llm = SimulatedLatencyMockLLM(delay_sec=0.0)
     app = create_app(llm_client=mock_llm, config=config)
-    client = TestClient(app)
+    client = TestClient(app, headers=runtime_headers)
 
     # 1. Health check
     health_res = client.get("/health")

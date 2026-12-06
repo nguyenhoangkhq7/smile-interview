@@ -24,6 +24,11 @@ def _configuration(request: Request) -> dict:
     policy = configured_policy()
     embedding = matching.STAGE3_MODEL_NAME
     revision = matching.STAGE3_MODEL_REVISION
+    code_runner_socket = os.getenv("CODE_RUNNER_SOCKET", "").strip()
+    code_runner_url = os.getenv("CODE_RUNNER_URL", "").strip()
+    code_runner_mode = (
+        "socket" if code_runner_socket else ("http" if code_runner_url else "local")
+    )
     return {
         "settings": {
             "models": {
@@ -59,6 +64,8 @@ def _configuration(request: Request) -> dict:
         "embeddingDimension": matching.STAGE3_EMBEDDING_DIM,
         "embeddingLoaded": model_loader.loaded(embedding, revision),
         "evidenceReady": bool(credential("openRouterKey", os.getenv("OPENROUTER_API_KEY", "")) or interview_backup()),
+        "codeRunnerConfigured": bool(code_runner_socket or code_runner_url),
+        "codeRunnerMode": code_runner_mode,
         "skillGapParameters": [
             {"key": "identity_threshold", "value": skill_gap.thresholds.identity_threshold},
             {"key": "floor_threshold", "value": skill_gap.thresholds.floor_threshold},

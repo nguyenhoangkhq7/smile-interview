@@ -1,64 +1,100 @@
-/* Practice palette */
+/* Practice palette — driven 100% by unified Light/Dark semantic tokens */
 .surface,
 .taskDialog {
-  --practice-ink: light-dark(#141c24, var(--foreground));
-  --practice-muted: light-dark(#526071, var(--muted-foreground));
+  --practice-ink: var(--text-primary);
+  --practice-muted: var(--text-secondary);
   --practice-primary: var(--primary);
   --practice-primary-hover: var(--primary-hover);
-  --practice-orange: var(--tertiary-container);
-  --practice-pale: light-dark(#edf4ff, var(--secondary));
-  --practice-blue: light-dark(#e5edf9, var(--muted));
-  --practice-blue-strong: light-dark(#dbe3ef, var(--border));
-  --practice-green: light-dark(#146535, var(--brand-green));
-  --practice-green-bg: light-dark(#a9f3ba, var(--brand-green-light));
-  --practice-task-todo: light-dark(#665956, var(--muted-foreground));
-  --practice-task-in-progress: light-dark(#2563eb, #93c5fd);
+  --practice-accent-text: var(--brand-emerald-text);
+  --practice-orange: var(--brand-orange-soft-bg);
+  --practice-pale: var(--bg-recessed);
+  --practice-blue: var(--bg-recessed);
+  --practice-blue-strong: var(--border-subtle);
+  --practice-green: var(--brand-emerald-soft-text);
+  --practice-green-bg: var(--brand-emerald-soft-bg);
+  --practice-task-todo: var(--text-secondary);
+  --practice-task-in-progress: var(--status-info-text);
 }
 
 .surface {
-  --practice-lane: light-dark(#e6eeea, #18211d);
-  --practice-lane-border: light-dark(#bbcfc4, #42544b);
-  --practice-card: light-dark(#ffffff, #34453c);
-  --practice-card-border: light-dark(#71867a, #81998b);
-  --practice-map-grid: light-dark(#d8c9c6, var(--border));
-  --practice-map-weak-line: light-dark(#d53e15, var(--brand-orange));
-  --practice-map-verify: light-dark(#92400e, #f9cc86);
-  --practice-map-verify-line: light-dark(#e68b0a, #f9cc86);
-  background: light-dark(#f2f5f3, #111715);
+  --practice-lane: var(--bg-recessed);
+  --practice-lane-border: var(--border-subtle);
+  --practice-card: var(--bg-card-nested);
+  --practice-card-border: var(--border-subtle);
+  --practice-map-grid: var(--border-strong);
+  --practice-map-weak-line: var(--brand-orange-accent);
+  --practice-map-verify: var(--brand-orange-accent);
+  --practice-map-verify-line: var(--brand-orange-accent);
+  background: var(--bg-canvas);
   color: var(--practice-ink);
 }
 
-.planCard,
+.planCard {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-nested);
+}
+
+.planCard:hover {
+  border-color: var(--border-strong);
+}
+
 .kanbanTaskCard {
-  background: var(--practice-card);
-  border-color: var(--practice-card-border);
+  background: var(--bg-card-nested);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-nested);
+}
+
+.kanbanTaskCard:hover {
+  border-color: var(--border-strong);
+}
+
+.kanbanTaskCard[data-selected] {
+  border-color: var(--brand-emerald-soft-border);
+  box-shadow: 0 0 0 1px var(--brand-emerald-soft-border);
 }
 
 .segmentedControl {
-  background: var(--practice-lane);
-  border-color: var(--practice-lane-border);
+  background: var(--bg-segmented-track);
+  border-color: var(--border-subtle);
+  padding: 3px;
 }
 
-.segmentedOption:is([aria-pressed='true'], [aria-selected='true']) {
-  background: var(--accent);
-  color: var(--accent-foreground);
-  font-weight: 650;
-  box-shadow: inset 0 0 0 1px var(--practice-primary);
+.segmentedOption {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.segmentedOption:hover {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.segmentedOption:is([aria-pressed='true'], [aria-selected='true'], [data-active]) {
+  border-color: var(--border-segmented-active);
+  background: var(--bg-segmented-active);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: var(--shadow-segmented-active);
 }
 
 .recheckBadge {
-  background: var(--muted);
-  color: var(--muted-foreground);
+  background: var(--bg-recessed);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 
-.recheckBadge[data-recheck-state='READY'] {
-  background: var(--tertiary-container);
-  color: var(--tertiary-container-foreground);
+.recheckBadge[data-recheck-state='READY'],
+.recheckBadge[data-recheck-state='FOLLOW_UP'] {
+  background: var(--brand-orange-soft-bg);
+  color: var(--brand-orange-soft-text);
+  box-shadow: inset 0 0 0 1px var(--brand-orange-soft-border);
 }
 
 .recheckBadge[data-recheck-state='VERIFIED'] {
-  background: var(--practice-green-bg);
-  color: var(--practice-green);
+  background: var(--brand-emerald-soft-bg);
+  color: var(--brand-emerald-soft-text);
+  box-shadow: inset 0 0 0 1px var(--brand-emerald-soft-border);
 }
 
 .planDetail {
@@ -75,9 +111,9 @@
 }
 
 .kanbanCard[data-nest-target] {
-  border-color: var(--practice-primary);
-  background-color: color-mix(in srgb, var(--practice-orange) 28%, light-dark(white, var(--card)));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--practice-primary) 20%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background-color: var(--brand-emerald-soft-bg);
+  box-shadow: 0 0 0 2px var(--brand-emerald-soft-border);
 }
 
 .mindMapStatusFilter {
@@ -94,9 +130,9 @@
 }
 
 .mindMapStatusFilter[data-drop-active] {
-  border-color: var(--practice-primary);
-  background: color-mix(in srgb, var(--practice-orange) 45%, light-dark(white, var(--card)));
-  box-shadow: inset 0 0 0 1px var(--practice-primary), 0 0 0 3px color-mix(in srgb, var(--practice-primary) 14%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-emerald-soft-border);
 }
 
 .mindMapScene[data-filter-active] [data-mindmap-context] {
@@ -153,15 +189,15 @@
 }
 
 .kanbanNestingTarget {
-  border-color: color-mix(in srgb, var(--practice-primary) 72%, light-dark(white, var(--card)));
-  background: color-mix(in srgb, var(--practice-orange) 30%, light-dark(white, var(--card)));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--practice-primary) 16%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
+  box-shadow: 0 0 0 2px var(--brand-emerald-soft-border);
 }
 
 .kanbanNestPlaceholder {
   min-height: 2.5rem;
-  border-color: color-mix(in srgb, var(--practice-primary) 58%, light-dark(white, var(--card)));
-  background: color-mix(in srgb, var(--practice-orange) 35%, transparent);
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
   animation: kanban-nest-placeholder-in 180ms ease-out both;
 }
 
@@ -187,8 +223,8 @@
 }
 
 .kanbanColumn[data-drop-active] {
-  border-color: var(--practice-primary);
-  background: color-mix(in srgb, var(--practice-orange) 40%, var(--card));
+  border-color: var(--brand-emerald-soft-border);
+  background: var(--brand-emerald-soft-bg);
 }
 
 @media (min-width: 48rem) {
@@ -238,9 +274,9 @@
   position: absolute;
   inset: 2px 0 auto;
   height: 2rem;
-  border: 1px dashed var(--practice-primary);
+  border: 1px dashed var(--brand-emerald-soft-border);
   border-radius: 0.625rem;
-  background: color-mix(in srgb, var(--practice-orange) 42%, transparent);
+  background: var(--brand-emerald-soft-bg);
   content: '';
   pointer-events: none;
 }
@@ -311,7 +347,7 @@
 
   .mindMapNode[data-node-dragging] {
     transform: scale(1.015);
-    box-shadow: 0 18px 34px -10px rgb(20 28 36 / 24%);
+    box-shadow: var(--shadow-floating);
     transition: box-shadow 120ms ease;
   }
 
@@ -362,7 +398,7 @@
   @media (hover: hover) {
     .mindMapScene .kanbanCard[draggable='true']:hover {
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgb(20 28 36 / 10%);
+      box-shadow: var(--shadow-nested);
     }
 
     .mindMapScene .kanbanCard[draggable='true']:active {
@@ -514,8 +550,8 @@
   width: min(24rem, calc(100% - 1rem));
   overflow: hidden;
   border-inline-start: 1px solid var(--practice-blue-strong);
-  background: var(--card, white);
-  box-shadow: -8px 0 24px -14px #141c2460;
+  background: var(--card);
+  box-shadow: var(--shadow-inspector-right);
   animation: mind-map-inspector-in 190ms ease-out both;
 }
 
@@ -524,16 +560,12 @@
     height: var(--practice-board-height);
   }
 
-  .mindMapWorkspace.inspectorOnLeft {
-    --inspector-shadow: 8px 0 24px -14px #141c2460;
-  }
-
   .mindMapWorkspace.inspectorOnLeft > aside {
     right: auto;
     left: 0;
     border-inline-start: 0;
     border-inline-end: 1px solid var(--practice-blue-strong);
-    box-shadow: var(--inspector-shadow);
+    box-shadow: var(--shadow-inspector-left);
   }
 
 }

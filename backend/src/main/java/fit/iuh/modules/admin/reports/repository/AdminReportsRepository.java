@@ -16,60 +16,51 @@ public class AdminReportsRepository {
 
     public FunnelCounts funnel(Window window, ZoneId zone) {
         String sql = """
-                WITH eligible_users AS (
+                WITH cohort_users AS (
                     SELECT id FROM users
-                    WHERE role IN ('USER', 'CANDIDATE')
+                    WHERE role = 'USER'
                       AND created_at >= :start AND created_at < :end
-                ), active_profiles AS (
+                ), profiled AS (
                     SELECT DISTINCT application_profile_owner(p.id) AS user_id
                     FROM application_profiles p
-                    WHERE p.deleted_at IS NULL AND p.created_at >= :start AND p.created_at < :end
+                    WHERE p.deleted_at IS NULL
+                      AND p.status = 'ACTIVE'
+                      AND application_profile_owner(p.id) IN (SELECT id FROM cohort_users)
                 ), interviewed AS (
                     SELECT DISTINCT coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) AS user_id
                     FROM interview_sessions s
-                    WHERE coalesce(s.started_at, s.created_at) >= :start
-                      AND coalesce(s.started_at, s.created_at) < :end
-                      AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
-                ), with_plan AS (
+                    WHERE (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
+                      AND coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id))
+                          IN (SELECT user_id FROM profiled)
+                ), planned AS (
                     SELECT DISTINCT application_profile_owner(p.application_profile_id) AS user_id
                     FROM study_plans p
                     JOIN application_profiles a ON a.id = p.application_profile_id
-                    WHERE a.deleted_at IS NULL AND p.created_at >= :start AND p.created_at < :end
+                    WHERE a.deleted_at IS NULL
+                      AND application_profile_owner(p.application_profile_id) IN (SELECT user_id FROM interviewed)
                 ), practiced AS (
                     SELECT DISTINCT application_profile_owner(p.application_profile_id) AS user_id
                     FROM study_tasks t
                     JOIN study_plans p ON p.id = t.plan_id
                     JOIN application_profiles a ON a.id = p.application_profile_id
-                    WHERE a.deleted_at IS NULL AND t.status = 'DONE'
-                      AND coalesce(t.completed_at, t.updated_at) >= :start
-                      AND coalesce(t.completed_at, t.updated_at) < :end
-                    UNION
-                    SELECT DISTINCT application_profile_owner(p.application_profile_id) AS user_id
-                    FROM study_drill_attempts d
-                    JOIN study_tasks t ON t.id = d.task_id
-                    JOIN study_plans p ON p.id = t.plan_id
-                    JOIN application_profiles a ON a.id = p.application_profile_id
-                    WHERE a.deleted_at IS NULL AND d.submitted_at IS NOT NULL
-                      AND d.submitted_at >= :start AND d.submitted_at < :end
+                    WHERE a.deleted_at IS NULL
+                      AND t.status = 'DONE'
+                      AND application_profile_owner(p.application_profile_id) IN (SELECT user_id FROM planned)
                 ), reinterviewed AS (
-                    SELECT user_id
-                    FROM (
-                        SELECT coalesce(s.standalone_user_id, application_profile_owner(s.application_profile_id)) AS user_id,
-                               count(*) AS cnt,
-                               max(coalesce(s.attempt_number, 1)) AS max_attempt
-                        FROM interview_sessions s
-                        WHERE coalesce(s.started_at, s.created_at) >= :start
-                          AND coalesce(s.started_at, s.created_at) < :end
-                          AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
-                        GROUP BY 1
-                    ) grouped
-                    WHERE user_id IS NOT NULL AND (cnt >= 2 OR max_attempt >= 2)
+                    SELECT DISTINCT application_profile_owner(s.application_profile_id) AS user_id
+                    FROM interview_sessions s
+                    JOIN study_plans p ON p.application_profile_id = s.application_profile_id
+                    WHERE s.application_profile_id IS NOT NULL
+                      AND (s.state_version > 0 OR s.status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
+                      AND coalesce(s.started_at, s.created_at) >= p.created_at
+                      AND coalesce(s.attempt_number, 1) >= 2
+                      AND application_profile_owner(s.application_profile_id) IN (SELECT user_id FROM practiced)
                 )
-                SELECT (SELECT count(*) FROM eligible_users) AS registered,
-                       (SELECT count(*) FROM active_profiles WHERE user_id IS NOT NULL) AS profiled,
-                       (SELECT count(*) FROM interviewed WHERE user_id IS NOT NULL) AS interviewed,
-                       (SELECT count(*) FROM with_plan WHERE user_id IS NOT NULL) AS planned,
-                       (SELECT count(*) FROM practiced WHERE user_id IS NOT NULL) AS practiced,
+                SELECT (SELECT count(*) FROM cohort_users) AS registered,
+                       (SELECT count(*) FROM profiled) AS profiled,
+                       (SELECT count(*) FROM interviewed) AS interviewed,
+                       (SELECT count(*) FROM planned) AS planned,
+                       (SELECT count(*) FROM practiced) AS practiced,
                        (SELECT count(*) FROM reinterviewed) AS reinterviewed
                 """;
         return jdbc.queryForObject(sql, params(window, zone), (rs, row) -> new FunnelCounts(
@@ -130,14 +121,14 @@ public class AdminReportsRepository {
         ));
     }
 
-    public DrillSummaryRow drillSummary(Window window, ZoneId zone) {
+    public StudyPlanSummaryRow studyPlanSummary(Window window, ZoneId zone) {
         String sql = """
-                WITH attempt_stats AS (
-                    SELECT d.id, d.submitted_at, d.score,
-                           (SELECT count(*) FROM study_drill_questions q WHERE q.attempt_id = d.id) AS q_count
-                    FROM study_drill_attempts d
-                    WHERE d.created_at >= :start AND d.created_at < :end
-                      AND d.review <> 'REJECTED'
+                WITH plan_stats AS (
+                    SELECT count(*) AS total_plans
+                    FROM study_plans p
+                    JOIN application_profiles a ON a.id = p.application_profile_id
+                    WHERE a.deleted_at IS NULL
+                      AND p.created_at >= :start AND p.created_at < :end
                 ), task_stats AS (
                     SELECT count(*) AS total_tasks,
                            count(*) FILTER (WHERE t.status = 'DONE') AS done_tasks
@@ -147,55 +138,14 @@ public class AdminReportsRepository {
                     WHERE a.deleted_at IS NULL
                       AND t.created_at >= :start AND t.created_at < :end
                 )
-                SELECT (SELECT count(*) FROM attempt_stats) AS total_attempts,
-                       (SELECT count(*) FILTER (WHERE submitted_at IS NOT NULL) FROM attempt_stats) AS submitted_attempts,
-                       (SELECT count(*) FILTER (WHERE score IS NOT NULL AND q_count > 0) FROM attempt_stats) AS graded_attempts,
-                       (SELECT coalesce(sum(score) FILTER (WHERE score IS NOT NULL AND q_count > 0), 0) FROM attempt_stats) AS total_correct,
-                       (SELECT coalesce(sum(q_count) FILTER (WHERE score IS NOT NULL AND q_count > 0), 0) FROM attempt_stats) AS total_questions,
-                       (SELECT count(*) FROM study_drill_templates WHERE published) AS published_questions,
+                SELECT (SELECT total_plans FROM plan_stats) AS total_plans,
                        (SELECT total_tasks FROM task_stats) AS total_tasks,
                        (SELECT done_tasks FROM task_stats) AS done_tasks
                 """;
-        return jdbc.queryForObject(sql, params(window, zone), (rs, row) -> new DrillSummaryRow(
-                rs.getLong("total_attempts"),
-                rs.getLong("submitted_attempts"),
-                rs.getLong("graded_attempts"),
-                rs.getLong("total_correct"),
-                rs.getLong("total_questions"),
-                rs.getLong("published_questions"),
+        return jdbc.queryForObject(sql, params(window, zone), (rs, row) -> new StudyPlanSummaryRow(
+                rs.getLong("total_plans"),
                 rs.getLong("total_tasks"),
                 rs.getLong("done_tasks")
-        ));
-    }
-
-    public List<SkillDrillRow> topDrillSkills(Window window, ZoneId zone) {
-        String sql = """
-                WITH attempt_stats AS (
-                    SELECT lower(btrim(d.skill)) AS skill_key,
-                           min(btrim(d.skill)) OVER (PARTITION BY lower(btrim(d.skill))) AS skill_label,
-                           d.submitted_at, d.score,
-                           (SELECT count(*) FROM study_drill_questions q WHERE q.attempt_id = d.id) AS q_count
-                    FROM study_drill_attempts d
-                    WHERE d.created_at >= :start AND d.created_at < :end
-                      AND d.review <> 'REJECTED'
-                )
-                SELECT skill_label AS skill,
-                       count(*) AS attempts,
-                       count(*) FILTER (WHERE submitted_at IS NOT NULL) AS submitted,
-                       coalesce(sum(score) FILTER (WHERE score IS NOT NULL AND q_count > 0), 0) AS total_correct,
-                       coalesce(sum(q_count) FILTER (WHERE score IS NOT NULL AND q_count > 0), 0) AS total_questions
-                FROM attempt_stats
-                WHERE skill_key <> ''
-                GROUP BY skill_key, skill_label
-                ORDER BY attempts DESC, skill_label ASC
-                LIMIT 6
-                """;
-        return jdbc.query(sql, params(window, zone), (rs, row) -> new SkillDrillRow(
-                rs.getString("skill"),
-                rs.getLong("attempts"),
-                rs.getLong("submitted"),
-                rs.getLong("total_correct"),
-                rs.getLong("total_questions")
         ));
     }
 
@@ -211,41 +161,6 @@ public class AdminReportsRepository {
                   AND (state_version > 0 OR status IN ('IN_PROGRESS', 'COMPLETED', 'STOPPED_EARLY', 'CANCELLED'))
                 """;
         return jdbc.queryForObject(sql, params(window, zone), Double.class);
-    }
-
-    public List<HrStageRow> hrStageScores(Window window, ZoneId zone) {
-        String sql = """
-                SELECT e.stage,
-                       count(*) AS cnt,
-                       avg(e.score)::double precision AS avg_score
-                FROM hr_stage_evaluations e
-                JOIN application_profiles p ON p.id = e.application_profile_id
-                WHERE p.deleted_at IS NULL
-                  AND e.reviewed_at >= :start
-                  AND e.reviewed_at < :end
-                GROUP BY e.stage
-                """;
-        return jdbc.query(sql, params(window, zone), (rs, row) -> new HrStageRow(
-                rs.getString("stage"),
-                rs.getLong("cnt"),
-                rs.getObject("avg_score", Double.class)
-        ));
-    }
-
-    public HrEvalSummaryRow hrEvalSummary(Window window, ZoneId zone) {
-        String sql = """
-                SELECT count(*) AS total_evals,
-                       avg(e.score)::double precision AS avg_score
-                FROM hr_stage_evaluations e
-                JOIN application_profiles p ON p.id = e.application_profile_id
-                WHERE p.deleted_at IS NULL
-                  AND e.reviewed_at >= :start
-                  AND e.reviewed_at < :end
-                """;
-        return jdbc.queryForObject(sql, params(window, zone), (rs, row) -> new HrEvalSummaryRow(
-                rs.getLong("total_evals"),
-                rs.getObject("avg_score", Double.class)
-        ));
     }
 
     public List<ModeRow> modeComparison(Window window, ZoneId zone) {
@@ -282,11 +197,13 @@ public class AdminReportsRepository {
                        count(*) FILTER (WHERE status = 'FAILED') AS failed_jobs,
                        count(*) FILTER (WHERE degraded IS TRUE) AS degraded_jobs,
                        avg(EXTRACT(EPOCH FROM (finished_at - claimed_at)))
-                           FILTER (WHERE claimed_at IS NOT NULL AND finished_at IS NOT NULL
+                           FILTER (WHERE status = 'SUCCEEDED'
+                                     AND claimed_at IS NOT NULL AND finished_at IS NOT NULL
                                      AND finished_at >= claimed_at)::double precision AS avg_sec,
                        percentile_cont(0.95) WITHIN GROUP (
                            ORDER BY EXTRACT(EPOCH FROM (finished_at - claimed_at))
-                       ) FILTER (WHERE claimed_at IS NOT NULL AND finished_at IS NOT NULL
+                       ) FILTER (WHERE status = 'SUCCEEDED'
+                                   AND claimed_at IS NOT NULL AND finished_at IS NOT NULL
                                    AND finished_at >= claimed_at)::double precision AS p95_sec
                 FROM skill_gap_jobs
                 WHERE created_at >= :start AND created_at < :end
@@ -327,11 +244,7 @@ public class AdminReportsRepository {
     public record FunnelCounts(long registered, long profiled, long interviewed, long planned, long practiced, long reinterviewed) {}
     public record ReadinessRow(Double avgReadiness, long scoredSessions, long low, long mid, long good, long high,
                                long retakeProfiles, Double firstAvg, Double latestAvg, Double avgDelta, long improvedProfiles) {}
-    public record DrillSummaryRow(long totalAttempts, long submittedAttempts, long gradedAttempts, long totalCorrect,
-                                  long totalQuestions, long publishedQuestions, long totalTasks, long doneTasks) {}
-    public record SkillDrillRow(String skill, long attempts, long submitted, long totalCorrect, long totalQuestions) {}
-    public record HrEvalSummaryRow(long totalEvaluations, Double avgScore) {}
-    public record HrStageRow(String stage, long count, Double avgScore) {}
+    public record StudyPlanSummaryRow(long totalPlans, long totalTasks, long doneTasks) {}
     public record ModeRow(String mode, long sessions, long completed, Double avgReadiness, Double avgDuration) {}
     public record AiSlaRow(long totalJobs, long succeededJobs, long failedJobs, long degradedJobs, Double avgSec, Double p95Sec) {}
     public record FailureRow(String code, long count) {}

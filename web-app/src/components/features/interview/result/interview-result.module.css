@@ -1,23 +1,14 @@
 .result {
-  --result-link: var(--tertiary);
+  --result-link: var(--brand-orange-soft-text);
   --result-highlight: var(--tertiary-container);
   --result-highlight-border: color-mix(in srgb, var(--tertiary) 34%, var(--result-highlight));
   --result-positive: var(--brand-green);
-  --result-caution: #825015;
-  --result-info: #256088;
   --result-highlight-text: var(--tertiary-container-foreground);
   --result-fill: var(--tertiary);
   min-width: 0;
   min-height: calc(100dvh - var(--site-navbar-min-height));
   color: var(--foreground);
   background: var(--background);
-}
-
-@media screen {
-  :global(.dark) .result {
-    --result-caution: #f1c58b;
-    --result-info: #a8d4ef;
-  }
 }
 
 .container {

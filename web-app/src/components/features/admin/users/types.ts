@@ -1,4 +1,4 @@
-export type AdminUserRole = 'USER' | 'ADMIN' | 'CANDIDATE' | 'HR';
+export type AdminUserRole = 'USER' | 'ADMIN';
 export type AdminUserStatus = 'ACTIVE' | 'LOCKED';
 
 export interface UserCatalogFilter {

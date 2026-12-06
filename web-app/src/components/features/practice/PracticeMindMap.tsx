@@ -65,7 +65,7 @@ function NodeHandle({ id, title, point, position, className }: {
         'absolute grid touch-none cursor-grab place-items-center text-(--practice-muted) hover:bg-(--practice-pale) focus-visible:outline-2 active:cursor-grabbing',
         id.startsWith('task:')
           ? 'top-1.5 right-1.5 size-5 rounded-md opacity-0 transition-opacity group-hover/task:opacity-100 focus-visible:opacity-100'
-          : 'top-2 left-2 size-6 rounded-md text-[#9a8179] dark:text-muted-foreground',
+          : 'top-2 left-2 size-6 rounded-md text-text-muted',
         className,
       )}
       onPointerDown={(event) => position.start(event, id, point)}
@@ -83,14 +83,14 @@ function NodeHandle({ id, title, point, position, className }: {
 const taskIcons = { TODO: Circle, IN_PROGRESS: Clock, DONE: CircleCheck };
 const gapTones = {
   weak: {
-    label: 'Cần ôn', color: '#b02700', lineColor: '#d53e15',
-    screenColor: 'var(--practice-primary)', screenLineColor: 'var(--practice-map-weak-line)',
-    badge: 'bg-[#ffded6] dark:bg-orange-950 text-[#81230f] dark:text-orange-200',
+    label: 'Cần ôn', color: 'var(--brand-orange-soft-text)', lineColor: 'var(--brand-orange-accent)',
+    screenColor: 'var(--practice-map-weak-line)', screenLineColor: 'var(--practice-map-weak-line)',
+    badge: 'border border-orange-soft-border bg-orange-soft text-orange-soft-text',
   },
   needsVerification: {
-    label: 'Cần kiểm chứng', color: '#92400e', lineColor: '#e68b0a',
+    label: 'Cần kiểm chứng', color: 'var(--brand-orange-soft-text)', lineColor: 'var(--brand-orange-accent)',
     screenColor: 'var(--practice-map-verify)', screenLineColor: 'var(--practice-map-verify-line)',
-    badge: 'bg-[#fef0bd] dark:bg-amber-950 text-[#78350f] dark:text-amber-200',
+    badge: 'border border-orange-soft-border bg-orange-soft text-orange-soft-text',
   },
 };
 
@@ -767,7 +767,7 @@ export function PracticeMindMap({
   };
 
   return (
-    <div ref={map} className={cn('relative flex min-h-0 min-w-0 flex-col bg-[#fafbfe] dark:bg-background fullscreen:h-dvh', styles.mindMapCanvasEnter)}>
+    <div ref={map} className={cn('relative flex min-h-0 min-w-0 flex-col bg-canvas fullscreen:h-dvh', styles.mindMapCanvasEnter)}>
       <p role="status" className="sr-only">{drag.announcement}</p>
       <p id="mind-map-position-help" className="sr-only">
         Dùng tay nắm trên thẻ để sắp xếp sơ đồ. Nhấn H để bật Hand Tool hoặc giữ Space để kéo bảng vẽ.
@@ -809,7 +809,7 @@ export function PracticeMindMap({
                 >
                   <StatusIcon size={15} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">{saving ? 'Đang chuyển…' : label}</span>
-                  <span className="rounded-full bg-white/80 dark:bg-card/80 px-1.5 py-0.5 text-[10px] tabular-nums sm:text-[11px]">{count}</span>
+                  <span className="rounded-full border border-border-subtle bg-surface px-1.5 py-0.5 text-[10px] tabular-nums sm:text-[11px]">{count}</span>
                 </button>
               );
             })}
@@ -832,7 +832,7 @@ export function PracticeMindMap({
         onPointerUp={handleViewportPointerUp}
         onPointerCancel={handleViewportPointerUp}
         className={cn(
-          'relative min-h-0 flex-1 touch-none overflow-hidden bg-[#f8f9fb] dark:bg-muted select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+          'relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
           isPanning ? 'cursor-grabbing' : isHandActive ? 'cursor-grab' : 'cursor-default',
         )}
         style={{
@@ -893,8 +893,8 @@ export function PracticeMindMap({
                     <path
                       d={branchPath}
                       data-hover-context={branchHovered || undefined}
-                      className={cn(styles.mindMapFlowLight, branchHasInProgress && 'dark:stroke-blue-300')}
-                      stroke={branchHasInProgress ? '#3b82f6' : branchStroke}
+                      className={styles.mindMapFlowLight}
+                      stroke={branchHasInProgress ? 'var(--brand-emerald-text)' : branchStroke}
                       strokeWidth={branchHovered ? 2.5 : 2}
                       opacity={branchHovered ? 0.75 : 0.45}
                     />
@@ -938,8 +938,8 @@ export function PracticeMindMap({
                           <path
                             d={taskPath}
                             data-hover-context={isHoveredPath || undefined}
-                            className={cn(styles.mindMapFlowLight, task.status === 'IN_PROGRESS' && 'dark:stroke-blue-300')}
-                            stroke={task.status === 'IN_PROGRESS' ? '#60a5fa' : statusColor}
+                            className={styles.mindMapFlowLight}
+                            stroke={task.status === 'IN_PROGRESS' ? 'var(--brand-emerald-text)' : statusColor}
                             strokeWidth={task.id === selectedTaskId || isHoveredPath ? 2.5 : 2}
                             opacity={isSelectedPath || isHoveredPath ? 0.85 : 0.65}
                           />
@@ -962,24 +962,24 @@ export function PracticeMindMap({
             onMouseLeave={() => setHoveredNodeId((curr) => (curr === 'root' ? null : curr))}
             className={cn(
               styles.mindMapNode,
-              'absolute -translate-y-1/2 rounded-xl border border-[#f2e9e6] dark:border-border bg-card p-4 shadow-[0_12px_28px_-9px_#b027003b]',
+              'absolute -translate-y-1/2 rounded-xl border border-border-subtle bg-surface p-4 shadow-popover',
               position.draft?.id === 'root' && 'z-20',
               isHandActive && 'pointer-events-none',
             )}
             style={{ left: rootPoint.x, top: rootPoint.y, width: root.width }}
           >
-            <div className="flex items-center justify-between gap-2 pl-5 text-(--practice-primary)">
-              <span className="flex items-center gap-1.5 rounded-full bg-[#fce9e3] dark:bg-orange-950 px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase">
+            <div className="flex items-center justify-between gap-2 pl-5 text-emerald-text">
+              <span className="flex items-center gap-1.5 rounded-full border border-emerald-soft-border bg-emerald-soft px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase text-emerald-soft-text">
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> Gốc kế hoạch
               </span>
               <Network size={18} aria-hidden="true" />
             </div>
             <p className="mt-2 line-clamp-2 text-lg leading-snug font-extrabold wrap-anywhere" title={title}>{title}</p>
-            {subtitle && <p className="mt-0.5 truncate text-sm text-[#735951] dark:text-muted-foreground" title={subtitle}>{subtitle}</p>}
-            <div className="mt-3 space-y-1.5 border-t border-slate-100 dark:border-border pt-2.5 text-xs font-semibold text-[#735951] dark:text-muted-foreground">
+            {subtitle && <p className="mt-0.5 truncate text-sm text-text-secondary" title={subtitle}>{subtitle}</p>}
+            <div className="mt-3 space-y-1.5 border-t border-border-subtle pt-2.5 text-xs font-semibold text-text-secondary">
               <div className="flex justify-between gap-2">
                 <span>Tổng quan</span>
-                <strong className="text-right text-(--practice-primary) tabular-nums">
+                <strong className="text-right text-emerald-text tabular-nums">
                   {tasks.length ? `${done}/${tasks.length} đầu việc (${formatStudyPercent(percent)})` : 'Chưa có đầu việc'}
                 </strong>
               </div>
@@ -1014,7 +1014,7 @@ export function PracticeMindMap({
                   onMouseLeave={() => setHoveredNodeId((curr) => (curr === branchId ? null : curr))}
                   className={cn(
                     styles.mindMapNode,
-                    'absolute -translate-y-1/2 rounded-xl border-l-4 bg-card px-4 py-2.5 shadow-[0_3px_7px_#141c2420]',
+                    'absolute -translate-y-1/2 rounded-xl border-l-4 bg-card px-4 py-2.5 shadow-card-nested',
                     position.draft?.id === branchId && 'z-20',
                     isHandActive && 'pointer-events-none',
                   )}
@@ -1029,7 +1029,7 @@ export function PracticeMindMap({
                     {gapTone && <span className={cn('shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold', gapTone.badge)}>{gapTone.label}</span>}
                     <strong className="ml-auto shrink-0 text-xs tabular-nums" style={{ color }}>{formatStudyPercent(branchProgress)}</strong>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-2 text-xs text-[#735951] dark:text-muted-foreground">
+                  <div className="mt-2 flex items-center justify-between gap-2 text-xs text-text-secondary">
                     <span className="tabular-nums">{completed}/{nodes.length} hoàn thành</span>
                     <NodeProgress percent={branchProgress} color={color} className="w-16 shrink-0" />
                   </div>
@@ -1106,7 +1106,7 @@ export function PracticeMindMap({
                         className={cn(
                           styles.kanbanCard,
                           styles.mindMapNode,
-                          'relative flex h-11 w-full items-center gap-2 rounded-xl border border-transparent bg-card py-1 pl-2.5 pr-6 text-left shadow-sm select-none hover:border-(--practice-blue-strong) hover:shadow-md focus-visible:outline-2 aria-pressed:border-blue-400 aria-pressed:ring-2 aria-pressed:ring-blue-100 dark:aria-pressed:ring-blue-400/30',
+                          'relative flex h-11 w-full items-center gap-2 rounded-xl border border-border-subtle bg-card-nested py-1 pl-2.5 pr-6 text-left shadow-card-nested select-none hover:border-border-strong focus-visible:outline-2 aria-pressed:border-emerald-soft-border aria-pressed:ring-2 aria-pressed:ring-emerald-soft',
                           disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
                           drag.draggingId === task.id && 'opacity-45',
                         )}
@@ -1128,7 +1128,7 @@ export function PracticeMindMap({
                             role="img"
                             aria-label="Kỹ năng đã cải thiện, task chờ xác nhận"
                             title="Kỹ năng đã cải thiện · task chờ xác nhận"
-                            className="shrink-0 text-emerald-700 dark:text-brand-green"
+                            className="shrink-0 text-emerald-text"
                           >
                             <CircleCheck size={14} aria-hidden="true" />
                           </span>
@@ -1157,7 +1157,7 @@ export function PracticeMindMap({
         onClick={keepToolbarOpen}
         onFocusCapture={keepToolbarOpen}
         onMouseLeave={scheduleToolbarCollapse}
-        className="absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center rounded-2xl border border-slate-200/80 dark:border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-md sm:left-4"
+        className="absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center rounded-2xl border border-border-strong bg-surface/95 p-1 shadow-popover backdrop-blur-md sm:left-4"
       >
         {/* Single collapsed anchor button (shows active tool, expands drawer on hover/click) */}
         <Tooltip>
@@ -1181,8 +1181,8 @@ export function PracticeMindMap({
                 className={cn(
                   'shrink-0 rounded-xl transition-colors',
                   isHandActive
-                    ? 'bg-(--practice-orange) text-(--practice-primary) hover:bg-(--practice-orange)'
-                    : 'bg-slate-100/80 dark:bg-muted/80 text-slate-700 dark:text-foreground hover:bg-slate-200/80 dark:hover:bg-muted/80',
+                    ? 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text hover:bg-emerald-soft'
+                    : 'bg-control text-text-primary hover:bg-control-hover',
                 )}
               />
             }
@@ -1197,7 +1197,7 @@ export function PracticeMindMap({
         {/* Smoothly sliding tool drawer */}
         <div className={styles.mindMapToolbarDrawer} data-open={toolbarOpen}>
           <div className={cn(styles.mindMapToolbarDrawerInner, 'pl-0.5')}>
-            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-slate-200 dark:bg-muted" />
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-subtle" />
 
             <Tooltip>
               <TooltipTrigger
@@ -1211,7 +1211,7 @@ export function PracticeMindMap({
                     onClick={() => setToolMode('select')}
                     className={cn(
                       'rounded-xl transition-colors',
-                      !isHandActive && 'bg-(--practice-orange) text-(--practice-primary) hover:bg-(--practice-orange)',
+                      !isHandActive && 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text hover:bg-emerald-soft',
                     )}
                   />
                 }
@@ -1233,7 +1233,7 @@ export function PracticeMindMap({
                     onClick={() => setToolMode('hand')}
                     className={cn(
                       'rounded-xl transition-colors',
-                      isHandActive && 'bg-(--practice-orange) text-(--practice-primary) hover:bg-(--practice-orange)',
+                      isHandActive && 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text hover:bg-emerald-soft',
                     )}
                   />
                 }
@@ -1243,7 +1243,7 @@ export function PracticeMindMap({
               <TooltipContent>Kéo bảng vẽ (H / giữ Space)</TooltipContent>
             </Tooltip>
 
-            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-slate-200 dark:bg-muted" />
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-subtle" />
 
             <Tooltip>
               <TooltipTrigger
@@ -1271,7 +1271,7 @@ export function PracticeMindMap({
                     type="button"
                     onClick={() => resetView(1)}
                     aria-label="Đặt mức thu phóng về 100%"
-                    className="min-w-11 rounded-lg px-1.5 py-1 text-center text-xs font-medium tabular-nums text-(--practice-muted) transition-colors hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-900 dark:hover:text-foreground"
+                    className="min-w-11 rounded-lg px-1.5 py-1 text-center text-xs font-medium tabular-nums text-text-secondary transition-colors hover:bg-control-hover hover:text-text-primary"
                   >
                     {formatStudyPercent(Math.round(camera.zoom * 100))}
                   </button>
@@ -1335,7 +1335,7 @@ export function PracticeMindMap({
               <TooltipContent>Đặt lại góc nhìn</TooltipContent>
             </Tooltip>
 
-            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-slate-200 dark:bg-muted" />
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-subtle" />
 
             <Tooltip>
               <TooltipTrigger
@@ -1349,7 +1349,7 @@ export function PracticeMindMap({
                     onClick={() => setShowMiniMap((prev) => !prev)}
                     className={cn(
                       'rounded-xl transition-colors',
-                      showMiniMap && 'bg-(--practice-pale) text-(--practice-primary)',
+                      showMiniMap && 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text',
                     )}
                   />
                 }
@@ -1371,7 +1371,7 @@ export function PracticeMindMap({
                     onClick={() => setShowGrid((prev) => !prev)}
                     className={cn(
                       'rounded-xl transition-colors',
-                      showGrid && 'bg-(--practice-pale) text-(--practice-primary)',
+                      showGrid && 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text',
                     )}
                   />
                 }
@@ -1448,7 +1448,7 @@ export function PracticeMindMap({
         <div
           className={cn(
             styles.mindMapOverviewEnter,
-            'absolute right-4 bottom-3 z-20 hidden w-44 rounded-xl border border-slate-200/80 dark:border-border/80 bg-card/95 p-2 shadow-lg backdrop-blur-md sm:block',
+            'absolute right-4 bottom-3 z-20 hidden w-44 rounded-xl border border-border-strong bg-surface/95 p-2 shadow-popover backdrop-blur-md sm:block',
           )}
         >
           <div className="mb-1 flex items-center justify-between">

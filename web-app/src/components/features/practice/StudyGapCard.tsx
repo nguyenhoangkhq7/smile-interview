@@ -29,22 +29,24 @@ export function StudyGapCard({ gap, actions }: {
   return (
     <article className="space-y-3 rounded-xl border bg-card p-3.5 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <p className="mr-auto rounded-md bg-muted px-2 py-1 font-medium text-(--practice-muted)">{label}</p>
+        <p className="mr-auto rounded-md border border-border-subtle bg-recessed px-2 py-1 font-medium text-text-secondary">{label}</p>
         {isCovered ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-(--practice-green-bg) px-1.5 py-0.5 font-medium text-(--practice-green)">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-soft-border bg-emerald-soft px-1.5 py-0.5 font-medium text-emerald-soft-text">
             <Check size={12} aria-hidden="true" /> Đã thêm đầu việc
           </span>
-        ) : covered > 0 && <span className="text-(--practice-muted)">{covered}/{recommended.length} tiêu chí đã có thẻ</span>}
+        ) : covered > 0 && <span className="text-text-secondary">{covered}/{recommended.length} tiêu chí đã có thẻ</span>}
       </div>
       <h3 className="text-base leading-snug font-semibold">
         {objective.claim}
       </h3>
-      <ul className="divide-y rounded-lg border bg-muted/30">
+      <ul className="divide-y rounded-lg border border-border-subtle bg-recessed">
         {recommended.map(criterion => (
           <li key={criterion.criterionId} className="space-y-1.5 px-3 py-2.5 text-sm">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className={cn('rounded px-1.5 py-0.5 font-medium',
-                criterion.kind === 'REVIEW' ? 'bg-(--practice-orange) text-(--practice-primary)' : 'bg-(--practice-blue) text-foreground')}>
+              <span className={cn('rounded border px-1.5 py-0.5 font-medium',
+                criterion.kind === 'REVIEW'
+                  ? 'border-orange-soft-border bg-orange-soft text-orange-soft-text'
+                  : 'border-border-subtle bg-surface text-text-secondary')}>
                 {criterion.kind === 'REVIEW' ? 'Cần ôn' : 'Cần kiểm chứng thêm'}
               </span>
               <span className="text-(--practice-muted)">
@@ -58,7 +60,7 @@ export function StudyGapCard({ gap, actions }: {
             {criterion.description.trim() !== objective.claim.trim() && <p className="font-medium">{criterion.description}</p>}
             {criterion.goal && <p className="leading-5 text-(--practice-muted)"><span className="font-medium">Cần làm được</span> · {criterion.goal}</p>}
             {criterion.source && criterion.source.sessionId !== source?.sessionId && (
-              <Link draggable={false} className="text-xs font-medium text-(--practice-primary) hover:underline"
+              <Link draggable={false} className="text-xs font-medium text-(--practice-accent-text) hover:underline"
                 href={`/interview/session/${encodeURIComponent(criterion.source.sessionId)}/result`}>
                 Xem kết quả lượt {criterion.source.attemptNumber}
               </Link>
@@ -67,7 +69,7 @@ export function StudyGapCard({ gap, actions }: {
         ))}
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        {source && <Link draggable={false} className="font-medium text-(--practice-primary) hover:underline"
+        {source && <Link draggable={false} className="font-medium text-(--practice-accent-text) hover:underline"
           href={`/interview/session/${encodeURIComponent(source.sessionId)}/result`}>
           Xem kết quả lượt {source.attemptNumber}
         </Link>}
@@ -77,8 +79,7 @@ export function StudyGapCard({ gap, actions }: {
             {reopened && linkedTask.status === 'DONE' ? 'Mở đợt trước' : 'Mở đầu việc'}
           </Button>}
           {!isCovered && <Button type="button" variant="outline" size="sm" draggable={false} disabled={actions.disabled}
-            onClick={() => actions.add(gap)} aria-label={`${addLabel} cho ${objective.claim}`}
-            className="text-(--practice-primary)">
+            onClick={() => actions.add(gap)} aria-label={`${addLabel} cho ${objective.claim}`}>
             <Plus size={13} aria-hidden="true" /> {linkedTask && !reopened ? 'Thêm phần còn lại' : addLabel}
           </Button>}
         </div>

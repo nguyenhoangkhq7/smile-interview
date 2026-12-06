@@ -41,13 +41,9 @@ export default function ProtectedRoute({ children, requiredRole }: ProtectedRout
 
   if (!isAuthenticated) return null;
   if (requiredRole && role !== requiredRole) {
-    const message =
-      requiredRole === 'HR'
-        ? 'Bạn không có quyền truy cập không gian hiệu chỉnh HR.'
-        : 'Bạn không có quyền truy cập trang quản trị.';
     return (
       <div role="alert" className="mx-auto max-w-7xl space-y-3 px-4 py-10 text-sm text-muted-foreground">
-        <p>{message}</p>
+        <p>Bạn không có quyền truy cập trang quản trị.</p>
         <Link href="/" className="inline-block font-medium text-primary underline">
           Quay về trang chủ
         </Link>

@@ -190,9 +190,7 @@ async def runtime_middleware(request, call_next):
     runtime_paths = ("/internal/runtime/status", "/internal/runtime/probe")
     internal_path = path.rstrip("/")
     internal_runtime = internal_path in runtime_paths
-    requires_token = internal_runtime or internal_path in (
-        "/internal/runtime/quality", "/api/v1/study-drills/generate", "/api/v1/documents/classify"
-    )
+    requires_token = path.startswith(("/api/v1/", "/api/v2/", "/internal/"))
     if requires_token and not authorized(request.headers.get(TOKEN_HEADER)):
         return JSONResponse({"detail": "Unauthorized"}, status_code=401)
     if not backend or not (path.startswith(("/api/v1/", "/api/v2/")) or internal_runtime):

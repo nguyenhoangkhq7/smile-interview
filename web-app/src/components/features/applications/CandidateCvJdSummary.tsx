@@ -36,8 +36,8 @@ function TaskEvidence({ task }: { task: JobTask }) {
 }
 
 const alignmentInfo = {
-  MATCH: { label: 'Phù hợp', profileLabel: 'CV có nội dung phù hợp', tone: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200', order: 2 },
-  PARTIAL: { label: 'Liên quan', profileLabel: 'CV có nội dung liên quan', tone: 'bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200', order: 1 },
+  MATCH: { label: 'Phù hợp', profileLabel: 'CV có nội dung phù hợp', tone: 'bg-emerald-soft text-emerald-soft-text', order: 2 },
+  PARTIAL: { label: 'Liên quan', profileLabel: 'CV có nội dung liên quan', tone: 'bg-orange-soft text-orange-soft-text', order: 1 },
   MISSING: { label: 'CV chưa thể hiện', profileLabel: 'CV chưa thể hiện', tone: 'bg-muted text-muted-foreground', order: 0 },
 };
 
@@ -259,11 +259,11 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
   ];
 
   return <div className="space-y-4" aria-label="Kết quả đối chiếu CV và mô tả công việc">
-    {!profileView && <div className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3">
-      <p className="shrink-0 text-3xl font-semibold tabular-nums text-emerald-800">{hasScore ? `${Math.round(score * 100)}%` : '—'}</p>
+    {!profileView && <div className="flex items-center gap-4 rounded-xl border border-emerald-soft-border bg-emerald-soft px-4 py-3">
+      <p className="shrink-0 text-3xl font-semibold tabular-nums text-emerald-soft-text">{hasScore ? `${Math.round(score * 100)}%` : '—'}</p>
       <div className="min-w-0"><p className="text-sm font-medium">Mức phù hợp CV–JD</p><p className="mt-0.5 text-xs leading-5 text-muted-foreground">{hasScore ? 'Ước tính từ tài liệu, chưa phải kết quả đánh giá qua phỏng vấn.' : 'Chưa có điểm phù hợp từ tài liệu.'}</p></div>
     </div>}
-    {!profileView && report?.degraded && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Một phần phân tích chưa đầy đủ. Bạn có thể kiểm tra tài liệu hoặc phân tích lại.</p>}
+    {!profileView && report?.degraded && <p role="status" className="rounded-lg bg-orange-soft px-3 py-2 text-xs leading-5 text-orange-soft-text">Một phần phân tích chưa đầy đủ. Bạn có thể kiểm tra tài liệu hoặc phân tích lại.</p>}
     {showControls && <div className="flex flex-wrap items-center justify-between gap-3">
       <div role="group" aria-label="Lọc đối chiếu kỹ năng" className="flex flex-wrap gap-1">
         {filters.map(item => <button key={item.value} type="button" aria-pressed={filter === item.value}

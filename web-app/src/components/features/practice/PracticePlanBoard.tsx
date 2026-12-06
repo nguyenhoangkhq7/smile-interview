@@ -35,9 +35,9 @@ import { buildStudyGaps } from './studyGaps';
 import styles from './practice.module.css';
 
 const mutedText = 'text-sm leading-6 text-(--practice-muted)';
-const toolbarButton = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg px-2.5 text-sm font-medium whitespace-nowrap text-(--practice-muted) hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--practice-primary)';
-const toolbarSummary = cn(toolbarButton, 'list-none [&::-webkit-details-marker]:hidden');
-const toolbarPopup = 'absolute inset-x-0 top-full z-40 mt-2 rounded-xl border bg-card shadow-lg sm:right-0 sm:left-auto';
+const toolbarButton = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg px-2.5 text-sm font-medium whitespace-nowrap text-text-secondary hover:bg-control-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+const toolbarSummary = cn(toolbarButton, 'list-none [&::-webkit-details-marker]:hidden border border-border-control bg-control text-text-primary hover:border-border-strong hover:bg-control-hover');
+const toolbarPopup = 'absolute inset-x-0 top-full z-40 mt-2 rounded-xl border border-border-strong bg-surface shadow-popover sm:right-0 sm:left-auto';
 
 type PlanView = 'kanban' | 'mind-map';
 type TaskFilterState = { query: string; skillId: string; improvementOnly: boolean; checklistOpenOnly: boolean };
@@ -440,8 +440,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
       setScopeOpen(open);
     }}>
       <DialogTrigger render={<Button type="button" size="lg" variant={hasAssessment ? 'default' : 'outline'}
-        className={cn('h-auto min-h-9 max-w-full py-1.5 whitespace-normal text-left',
-          hasAssessment && 'bg-(--practice-primary) font-semibold hover:bg-(--practice-primary-hover)')} />}>
+        className="h-auto min-h-9 max-w-full py-1.5 whitespace-normal text-left" />}>
         <Radar size={16} aria-hidden="true" /> {studyScopeAction}
       </DialogTrigger>
       <DialogContent showCloseButton={false} className={cn(styles.taskDialog,
@@ -464,7 +463,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
               {hasAssessment && (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-sm">
                   {referenceAttempt && <span className="text-(--practice-muted)">Lượt làm mốc · Lượt {referenceAttempt.number}</span>}
-                  <Link href={`/applications/${profile.id}#competency`} className="font-medium text-(--practice-primary) hover:underline">
+                  <Link href={`/applications/${profile.id}#competency`} className="font-medium text-(--practice-accent-text) hover:underline">
                     Xem đánh giá năng lực
                   </Link>
                 </div>
@@ -526,22 +525,20 @@ export function PracticePlanBoard({ profile, initialPlan }: {
         </div>
       </header>
 
-      {isMindMap && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
-
       <Tabs value={track} onValueChange={value => {
         if (value === 'self-study' || value === 'interview') selectTrack(value);
       }} className="gap-3">
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight">Đầu việc</h2>
-            <div role="group" aria-label="Chế độ xem kế hoạch" className={cn(styles.segmentedControl, 'flex w-fit items-center gap-0.5 rounded-lg border p-0.5')}>
+            <div role="group" aria-label="Chế độ xem kế hoạch" className={cn(styles.segmentedControl, 'flex w-fit items-center gap-0.5 rounded-lg border')}>
               {planViews.map(({ value, label, Icon }) => (
                 <button
                   key={value}
                   type="button"
                   aria-pressed={view === value}
                   onClick={() => setView(value)}
-                  className={cn(toolbarButton, styles.segmentedOption, 'h-8 rounded-md px-2.5')}
+                  className={cn(toolbarButton, styles.segmentedOption, 'h-8 rounded-md border border-transparent px-2.5')}
                 >
                   <Icon size={15} aria-hidden="true" />
                   {label}
@@ -550,13 +547,14 @@ export function PracticePlanBoard({ profile, initialPlan }: {
             </div>
           </div>
           {!isMindMap && !profile.jdOnly && (
-            <TabsList aria-label="Luồng ôn luyện" className={cn(styles.segmentedControl, 'group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start border sm:w-fit')}>
+            <TabsList aria-label="Luồng ôn luyện" className={cn(styles.segmentedControl, 'group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start rounded-lg border sm:w-fit')}>
               {kanbanTracks.map(({ value, label }) => (
-                <TabsTrigger key={value} value={value} className={cn(styles.segmentedOption, 'min-h-8 px-3 whitespace-normal sm:flex-none sm:whitespace-nowrap')}>{label}</TabsTrigger>
+                <TabsTrigger key={value} value={value} className={cn(styles.segmentedOption, 'min-h-8 rounded-md px-3 whitespace-normal data-active:border-transparent data-active:bg-segmented-active data-active:font-medium data-active:text-text-primary data-active:shadow-xs sm:flex-none sm:whitespace-nowrap')}>{label}</TabsTrigger>
               ))}
             </TabsList>
           )}
-          <div role="search" aria-label="Tìm và lọc đầu việc" className="ml-auto flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+          <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:w-auto">
+            <div role="search" aria-label="Tìm và lọc đầu việc" className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 sm:flex-none">
               <div className="relative min-w-0 flex-1 sm:w-56">
                 <label htmlFor="practice-task-search" className="sr-only">Tìm theo tên đầu việc</label>
                 <Search size={15} aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2.5 my-auto text-(--practice-muted)" />
@@ -566,13 +564,13 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                   value={taskFilters.query}
                   onChange={(event) => setTaskFilters((current) => ({ ...current, query: event.target.value }))}
                   placeholder="Tìm thẻ"
-                  className="h-9 rounded-lg border bg-background pl-8 text-sm shadow-none"
+                  className="h-9 rounded-lg pl-8 text-sm shadow-none"
                 />
               </div>
               <details name="practice-board-tools" ref={filtersDetailsRef} className="group/filter sm:relative">
-                <summary className={cn(toolbarSummary, 'px-2 group-open/filter:bg-muted', advancedFilterCount > 0 && 'bg-(--practice-pale) text-foreground')}>
+                <summary className={cn(toolbarSummary, 'px-2.5 group-open/filter:bg-control-hover', advancedFilterCount > 0 && 'border-emerald-soft-border bg-emerald-soft text-emerald-soft-text')}>
                   <SlidersHorizontal size={15} aria-hidden="true" />
-                  Lọc{advancedFilterCount > 0 && <span className="rounded bg-muted px-1.5 text-xs tabular-nums">{advancedFilterCount}</span>}
+                  Lọc{advancedFilterCount > 0 && <span className="rounded bg-surface px-1.5 text-xs tabular-nums text-emerald-soft-text">{advancedFilterCount}</span>}
                 </summary>
                 <div className={cn(toolbarPopup, 'space-y-3 p-3 text-sm sm:w-64')}>
                   <div className="grid gap-1.5">
@@ -581,7 +579,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                       id="practice-skill-filter"
                       value={taskFilters.skillId}
                       onChange={(event) => setTaskFilters((current) => ({ ...current, skillId: event.target.value }))}
-                      className="h-9 w-full rounded-lg border bg-card px-2 focus-visible:outline-2 focus-visible:outline-(--practice-primary)"
+                      className="h-9 w-full rounded-lg border border-border-strong bg-input-bg px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <option value="">Tất cả kỹ năng</option>
                       <option value={noTaskSkill}>Chưa gắn kỹ năng</option>
@@ -613,6 +611,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                   </div>
                 </div>
               </details>
+            </div>
+            {(isMindMap || track === 'interview') && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
           </div>
         </div>
         {hasActiveTaskFilters && (

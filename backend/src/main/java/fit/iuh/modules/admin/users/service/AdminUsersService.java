@@ -20,7 +20,14 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,17 +59,39 @@ public class AdminUsersService {
         return new Detail(summary, read.recentInterviews(id), read.recentProfiles(id), read.activePlans(id));
     }
 
+    @Transactional
+    public void recordExport(UUID actor, UserCatalogFilter filter) {
+        var details = new LinkedHashMap<String, Object>();
+        if (!filter.search().isBlank()) details.put("search", filter.search());
+        if (filter.role() != null) details.put("role", filter.role().name());
+        if (filter.status() != null) details.put("status", filter.status().name());
+        audit.record(actor, EXPORT_USERS, actor, "Xuất danh sách người dùng CSV.", List.of(), details);
+    }
+
     @Transactional(readOnly = true)
-    public String export(UUID actor, UserCatalogFilter filter) {
-        return UserCatalogCsv.format(read.export(filter, actor));
+    public void export(UUID actor, UserCatalogFilter filter, OutputStream output) throws IOException {
+        var writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
+        writer.write(UserCatalogCsv.HEADER);
+        try {
+            read.export(filter, actor, row -> {
+                try {
+                    writer.write(UserCatalogCsv.line(row));
+                } catch (IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+            });
+        } catch (UncheckedIOException ex) {
+            throw ex.getCause();
+        }
+        writer.flush();
     }
 
     @Transactional
     public Link create(UUID actor, Create request) {
         authorizeMutation(actor);
         Role targetRole = request.role() == null ? Role.ADMIN : request.role();
-        if (targetRole != Role.ADMIN && targetRole != Role.HR) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ tạo nhanh tài khoản ADMIN hoặc HR.");
+        if (targetRole != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ tạo nhanh tài khoản quản trị viên (ADMIN).");
         }
         String email = request.email().strip().toLowerCase(Locale.ROOT);
         if (users.existsByEmailIgnoreCase(email)) throw duplicate();
@@ -74,8 +103,7 @@ public class AdminUsersService {
             throw duplicate();
         }
         var link = passwordSetup.issue(created.getId());
-        String summary = targetRole == Role.HR ? "Tạo tài khoản HR." : "Tạo tài khoản quản trị viên.";
-        audit.record(actor, CREATE_ADMIN, created.getId(), summary,
+        audit.record(actor, CREATE_ADMIN, created.getId(), "Tạo tài khoản quản trị viên.",
                 List.of(new Change("role", "—", targetRole.name())), Map.of());
         return link;
     }

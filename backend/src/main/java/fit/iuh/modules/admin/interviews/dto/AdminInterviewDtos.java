@@ -43,4 +43,5 @@ public final class AdminInterviewDtos {
     public record QualityFinding(String status, String code, String detail, String skill, Integer turn, String excerpt) {}
     public record QualitySection(int total, List<QualityFinding> findings) {}
     public record QualityReview(QualitySection matching, QualitySection questions) {}
+    public record ForceStopRequest(@jakarta.validation.constraints.Size(max = 500) String reason) {}
 }

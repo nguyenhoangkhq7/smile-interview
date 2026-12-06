@@ -20,16 +20,16 @@ export function StepsSection() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PROCESS_STEPS.map(({ number, title, description, note, Icon, NoteIcon }, index) => (
             <Reveal key={number} delay={index * 90} className="h-full">
-              <article className="group flex h-full min-h-[240px] flex-col rounded-md border border-border bg-card p-5 transition duration-300 hover:-translate-y-1 hover:border-[#ccd8cc] dark:hover:border-border hover:shadow-[0_16px_35px_rgba(25,52,38,.09)] sm:p-6">
+              <article className="group flex h-full min-h-[240px] flex-col rounded-md border border-border bg-card p-5 transition duration-300 hover:-translate-y-1 hover:border-border-subtle hover:shadow-card-nested sm:p-6">
                 <div className="mb-4 flex items-center justify-between">
-                  <span className="font-sans text-2xl text-[#335d47] dark:text-emerald-300">{number}</span>
-                  <span className="flex size-9 items-center justify-center rounded-lg bg-secondary text-[#335d47] dark:text-emerald-300 transition-colors group-hover:bg-[#e4eee2] dark:group-hover:bg-emerald-950/70">
+                  <span className="font-sans text-2xl text-emerald-soft-text">{number}</span>
+                  <span className="flex size-9 items-center justify-center rounded-lg bg-secondary text-emerald-soft-text transition-colors group-hover:bg-emerald-soft">
                     <Icon size={17} />
                   </span>
                 </div>
                 <h3 className="text-sm font-semibold text-foreground">{title}</h3>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">{description}</p>
-                <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[10px] font-medium text-[#587060] dark:text-emerald-300">
+                <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[10px] font-medium text-emerald-soft-text">
                   <NoteIcon size={12} />
                   {note}
                 </span>

@@ -1,4 +1,5 @@
 'use client';
+import { EmptyState } from '@/components/ui/empty-state';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
@@ -20,7 +21,7 @@ import { BrandLoading } from '@/components/common/BrandLoading';
 import { finishedRecheckHref, recheckChecklistHref } from '@/lib/studyRecheck';
 
 const VoiceInterview = dynamic(() => import('./EvidenceVoiceInterview').then(module => module.EvidenceVoiceInterview),
-  { ssr: false, loading: () => <p className="flex flex-1 items-center justify-center p-6 text-sm text-slate-300">Đang chuẩn bị phòng phỏng vấn giọng nói…</p> });
+  { ssr: false, loading: () => <p className="flex flex-1 items-center justify-center p-6 text-sm text-text-muted">Đang chuẩn bị phòng phỏng vấn giọng nói…</p> });
 
 function Transcript({ session, turns }: { session: EvidenceSession; turns: EvidenceTurn[] }) {
   return <div className="space-y-3">{[...turns].reverse().map((turn, index) => <details className="rounded-xl border bg-card p-4" key={turn.turn_id} open={index === 0}>
@@ -106,7 +107,7 @@ export function EvidenceInterview() {
       onStop={() => setConfirmStop(true)} />
   );
   return <main className={isVoiceCallRoom
-    ? 'flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0f17]'
+    ? 'flex h-[100dvh] w-full flex-col overflow-hidden bg-elevated'
     : 'mx-auto w-full max-w-6xl space-y-4 px-4 py-5 sm:px-6'}>
     {profileId && session?.config.interaction_mode !== 'VOICE' && <header className="space-y-2 border-b pb-5">
       <Link className="text-sm text-brand-orange" href={recheck ? recheckChecklistHref(profileId, recheck) : `/applications/${profileId}`}>
@@ -122,7 +123,7 @@ export function EvidenceInterview() {
       </div>
       <Button variant="outline" onClick={() => void interview.loadNextQuestion()}>Thử tải lại câu hỏi</Button>
     </div>}
-    {error && !session?.awaiting_question && <div role="alert" className={isVoiceCallRoom ? 'flex shrink-0 items-center justify-between gap-3 border-b border-red-300 bg-card px-4 py-3' : 'rounded border border-red-300 p-4'}><p>{error}</p><Button variant="outline" onClick={() => void interview.reload()}>Tải lại phiên</Button></div>}
+    {error && !session?.awaiting_question && <div role="alert" className={isVoiceCallRoom ? 'flex shrink-0 items-center justify-between gap-3 border-b border-destructive/30 bg-card px-4 py-3' : 'rounded border border-destructive/30 p-4'}><p>{error}</p><Button variant="outline" onClick={() => void interview.reload()}>Tải lại phiên</Button></div>}
     {!session && <EvidenceSetup busy={busy} profileId={interview.metadata?.applicationProfileId} onStart={config => void interview.start(config)} />}
     {session?.submission && !grading && (!session.is_finished || conversationVisible) && <InterviewSubmissionStatus submission={session.submission} busy={busy}
       retry={() => void interview.submit(session.submission!.candidate_response, session.submission!.submitted_code)}
@@ -138,7 +139,7 @@ export function EvidenceInterview() {
       <Dialog open disablePointerDismissal onOpenChange={(open, event) => { if (!open) event.cancel(); }}>
         <DialogContent
           showCloseButton={false}
-          overlayClassName="z-[70] bg-black/35 supports-backdrop-filter:backdrop-blur-none"
+          overlayClassName="z-[70] bg-overlay-scrim supports-backdrop-filter:backdrop-blur-none"
           className="z-[70] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-6"
         >
           {codingLanguagePicker}
@@ -151,13 +152,13 @@ export function EvidenceInterview() {
         <DialogContent
           aria-label={processingLabel}
           showCloseButton={false}
-          overlayClassName="bg-black/35 supports-backdrop-filter:backdrop-blur-sm motion-reduce:animate-none"
+          overlayClassName="bg-overlay-scrim supports-backdrop-filter:backdrop-blur-sm motion-reduce:animate-none"
           className="rounded-2xl p-5 sm:max-w-xs motion-reduce:animate-none"
         >
           <BrandLoading embedded label={processingLabel} description={grading ? 'Thời gian làm bài đã tạm dừng.' : undefined} />
         </DialogContent>
       </Dialog>
     )}
-    <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>Lịch sử phỏng vấn</DialogTitle><DialogDescription>Câu mới nhất hiển thị trước. Mở từng câu để xem lại câu trả lời và nhận xét.</DialogDescription></DialogHeader><div role="region" aria-label="Nội dung lịch sử" tabIndex={0} className="max-h-[65dvh] min-w-0 space-y-3 overflow-y-auto overscroll-contain pr-1"><IntroductionHistory interview={interview} />{session?.turns.length ? <Transcript session={session} turns={session.turns} /> : <p className="py-8 text-center text-muted-foreground">Chưa có câu trả lời nào được gửi.</p>}</div><DialogFooter><Button variant="outline" onClick={() => setHistoryOpen(false)}>Đóng lịch sử</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>Lịch sử phỏng vấn</DialogTitle><DialogDescription>Câu mới nhất hiển thị trước. Mở từng câu để xem lại câu trả lời và nhận xét.</DialogDescription></DialogHeader><div role="region" aria-label="Nội dung lịch sử" tabIndex={0} className="max-h-[65dvh] min-w-0 space-y-3 overflow-y-auto overscroll-contain pr-1"><IntroductionHistory interview={interview} />{session?.turns.length ? <Transcript session={session} turns={session.turns} /> : <EmptyState className="py-8">Chưa có câu trả lời nào được gửi.</EmptyState>}</div><DialogFooter><Button variant="outline" onClick={() => setHistoryOpen(false)}>Đóng lịch sử</Button></DialogFooter></DialogContent></Dialog>
   </main>;
 }

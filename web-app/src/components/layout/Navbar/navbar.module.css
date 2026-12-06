@@ -3,8 +3,8 @@
   top: 0;
   z-index: 50;
   width: 100%;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--card) 96%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
   backdrop-filter: blur(14px);
 }
 
@@ -43,8 +43,9 @@
 }
 
 .brandName {
-  font-family: var(--font-sans);
+  font-family: var(--font-heading);
   font-size: 1.08rem;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
 }
@@ -83,7 +84,7 @@
 }
 
 .navLink.navLinkActive {
-  color: var(--primary);
+  color: var(--brand-emerald-text);
   font-weight: 650;
 }
 
@@ -93,7 +94,7 @@
   bottom: 0.28rem;
   left: 0.75rem;
   height: 1.5px;
-  background: var(--primary);
+  background: var(--brand-emerald-text);
   content: '';
 }
 
@@ -124,8 +125,9 @@
   min-height: 2.45rem;
   padding: 0.55rem 1rem;
   border-radius: 0.55rem;
-  background: var(--primary);
-  color: var(--primary-foreground);
+  border: 1px solid var(--border-control);
+  background: var(--bg-control);
+  color: var(--text-primary);
   font-size: 0.8rem;
   font-weight: 600;
   text-decoration: none;
@@ -134,10 +136,11 @@
 
 .btnRegister:hover {
   transform: translateY(-1px);
-  background: var(--primary-hover);
+  border-color: var(--border-strong);
+  background: var(--bg-control-hover);
 }
 
-.btnRegister:active { background: var(--primary-pressed); }
+.btnRegister:active { background: var(--bg-recessed); }
 
 .profileSection {
   position: relative;
@@ -153,10 +156,10 @@
   min-height: var(--navbar-control-height);
   max-width: 14rem;
   padding: 0.48rem 0.72rem;
-  border: 1px solid var(--input);
+  border: 1px solid var(--border-control);
   border-radius: 0.6rem;
-  background: var(--card);
-  color: var(--foreground);
+  background: var(--bg-control);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 0.82rem;
   font-weight: 550;
@@ -164,7 +167,7 @@
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.dropdownTrigger:hover { background: var(--muted); }
+.dropdownTrigger:hover { border-color: var(--border-strong); background: var(--bg-control-hover); }
 .accountAvatar {
   display: grid;
   flex: 0 0 auto;
@@ -173,9 +176,9 @@
   place-items: center;
   overflow: hidden;
   border-radius: 50%;
-  color: var(--primary);
+  color: var(--brand-emerald-text);
 }
-.dropdownIconChevron { flex: 0 0 auto; color: var(--muted-foreground); }
+.dropdownIconChevron { flex: 0 0 auto; color: var(--text-secondary); }
 .username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .dropdownMenu {
@@ -185,10 +188,10 @@
   z-index: 100;
   width: min(15.5rem, calc(100vw - 5.5rem));
   padding: 0.35rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 0.75rem;
-  background: var(--popover);
-  box-shadow: 0 14px 35px rgb(28 43 33 / 12%);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-floating);
   animation: dropdownFadeIn 150ms ease-out;
 }
 
@@ -211,23 +214,27 @@
   font-weight: 550;
   text-decoration: none;
 }
-.dropdownItem { color: var(--foreground); }
-.dropdownItem:is(:hover, :focus-visible) { background: var(--muted); }
-.dropdownItem[aria-current="page"] { background: var(--accent); color: var(--accent-foreground); }
+.dropdownItem { color: var(--text-primary); }
+.dropdownItem:is(:hover, :focus-visible) { background: var(--bg-control-hover); }
+.dropdownItem[aria-current="page"] {
+  background: var(--brand-emerald-soft-bg);
+  color: var(--brand-emerald-soft-text);
+  box-shadow: inset 0 0 0 1px var(--brand-emerald-soft-border);
+}
 .itemIcon {
   display: grid;
   flex: 0 0 1.75rem;
   height: 1.75rem;
   place-items: center;
-  color: var(--primary);
+  color: var(--brand-emerald-text);
   border-radius: 0.45rem;
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .logoutButton .itemIcon { color: inherit; }
 .dropdownTrigger[aria-expanded="true"] .dropdownIconChevron { transform: rotate(180deg); }
-.dropdownDivider { margin: 0.25rem 0; border-top: 1px solid var(--border); }
-.logoutButton { border: 0; background: none; color: var(--destructive); font-family: inherit; text-align: left; cursor: pointer; }
-.logoutButton:hover { background: var(--muted); }
+.dropdownDivider { margin: 0.25rem 0; border-top: 1px solid var(--border-subtle); }
+.logoutButton { border: 0; background: none; color: var(--text-secondary); font-family: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.logoutButton:hover { background: var(--destructive-soft-bg); color: var(--destructive-text); }
 
 @media (max-width: 1120px) {
   .inner { grid-template-columns: 1fr auto; width: min(100% - 2rem, 1360px); }
@@ -267,7 +274,7 @@
   .inner:has(.authButtons) .nav {
     min-width: 0;
     min-height: calc(var(--navbar-control-height) + 0.4rem);
-    margin-right: calc(var(--navbar-control-height) * 1.85 + 0.5rem);
+    margin-right: calc(2.25rem + 0.5rem);
     padding-block: 0.2rem;
   }
   .actions .dropdownTrigger {

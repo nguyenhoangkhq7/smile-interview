@@ -163,19 +163,19 @@ export const FEATURE_CV_ALIGNMENTS = [
     skill: 'PostgreSQL & Tối ưu truy vấn',
     core: true,
     status: 'CV có nội dung phù hợp',
-    tone: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200',
+    tone: 'bg-emerald-soft text-emerald-soft-text',
   },
   {
     skill: 'Redis Caching & Rate Limiting',
     core: true,
     status: 'CV có nội dung liên quan',
-    tone: 'bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200',
+    tone: 'bg-orange-soft text-orange-soft-text',
   },
   {
     skill: 'Kubernetes Deployment',
     core: false,
     status: 'CV chưa thể hiện',
-    tone: 'bg-[#f3ede2] text-[#647067] dark:bg-secondary dark:text-muted-foreground',
+    tone: 'bg-recessed text-text-secondary',
   },
 ] as const;
 
@@ -184,19 +184,19 @@ export const FEATURE_REPORT_SKILLS = [
     name: 'API & Cache Design',
     meta: 'Cốt lõi 2× · L3 Phân tích',
     status: 'Đạt yêu cầu (2/2)',
-    tone: 'bg-[#dcebdc] text-[#244533] dark:bg-emerald-950/80 dark:text-emerald-300',
+    tone: 'bg-emerald-soft text-emerald-soft-text',
   },
   {
     name: 'SQL Query Optimization',
     meta: 'Cốt lõi 2× · L2 Ứng dụng',
     status: 'Vượt yêu cầu (mở rộng)',
-    tone: 'bg-emerald-100/90 text-emerald-900 dark:bg-emerald-950/90 dark:text-emerald-200',
+    tone: 'bg-emerald-soft text-emerald-soft-text',
   },
   {
     name: 'Distributed Tracing',
     meta: 'Bổ trợ 1× · L3 Phân tích',
     status: 'Cần cải thiện · Đã gợi ý ôn',
-    tone: 'bg-orange-100/80 text-orange-900 dark:bg-orange-950/60 dark:text-orange-200',
+    tone: 'bg-orange-soft text-orange-soft-text',
   },
 ] as const;
 

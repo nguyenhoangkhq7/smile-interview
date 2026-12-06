@@ -20,6 +20,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -127,6 +130,50 @@ class AdminInterviewHttpTest {
         var request = ArgumentCaptor.forClass(GetObjectRequest.class);
         verify(s3).getObject(request.capture());
         assertThat(request.getValue().key()).isEqualTo("resumes/archive/cv.pdf");
+        mvc.perform(get("/api/v1/admin/audit-logs").param("action", "DOWNLOAD_INTERVIEW_DOCUMENT").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void downloadsNestedLocalFallbackDocumentAndBlocksPathTraversal() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+        UUID owner = account("USER");
+        String admin = authorization(account("ADMIN"));
+        UUID sessionId = session(owner, "Local fallback test", "COMPLETED", true);
+        UUID cvId = UUID.randomUUID();
+        UUID folderId = UUID.randomUUID();
+        Path dir = Path.of("uploads", "resumes", owner.toString(), folderId.toString());
+        Path file = dir.resolve("my cv.pdf");
+        byte[] content = "LOCAL PDF BYTES".getBytes();
+        Files.createDirectories(dir);
+        Files.write(file, content);
+        try {
+            String locator = "/uploads/resumes/" + owner + "/" + folderId + "/my%20cv.pdf";
+            db.update("INSERT INTO resumes(id,user_id,file_name,raw_text,file_url) VALUES (?,?,?,?,?)",
+                    cvId, owner, "my cv.pdf", "Local CV text", locator);
+            db.update("UPDATE interview_sessions SET resume_id = ? WHERE id = ?", cvId, sessionId);
+
+            mvc.perform(get(PATH + "/document").param("id", sessionId.toString()).param("kind", "CV")
+                            .header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.originalAvailable").value(true));
+            mvc.perform(get(PATH + "/document-file").param("id", sessionId.toString()).param("kind", "CV")
+                            .header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(content().bytes(content));
+
+            db.update("UPDATE resumes SET file_url = ? WHERE id = ?",
+                    "/uploads/resumes/" + owner + "/../escape.pdf", cvId);
+            mvc.perform(get(PATH + "/document").param("id", sessionId.toString()).param("kind", "CV")
+                            .header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.originalAvailable").value(false));
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(dir);
+            Files.deleteIfExists(dir.getParent());
+        }
     }
 
     @Test
@@ -230,6 +277,38 @@ class AdminInterviewHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.transcript.turns[0].answer").value("Stopped early answer"));
         mvc.perform(get(PATH + "/detail").param("id", UUID.randomUUID().toString()).header("Authorization", admin))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void adminForceStopsStuckActiveSessionAndUnlocksProfile() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+        UUID owner = account("USER");
+        String admin = authorization(account("ADMIN"));
+        UUID active = session(owner, "Stuck session", "IN_PROGRESS", false);
+        insertRun(active, false, "Answer before hang");
+
+        mvc.perform(post(PATH + "/force-stop").param("id", active.toString())
+                        .header("Authorization", authorization(owner)))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post(PATH + "/force-stop").param("id", active.toString())
+                        .header("Authorization", admin)
+                        .contentType("application/json")
+                        .content("{\"reason\":\"Phiên bị treo\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.finalized").value(true))
+                .andExpect(jsonPath("$.session.status").value("ANOMALY"))
+                .andExpect(jsonPath("$.report.terminationReason").value("ADMIN_STOP"));
+
+        assertThat(db.queryForObject("SELECT status FROM interview_sessions WHERE id = ?", String.class, active))
+                .isEqualTo("STOPPED_EARLY");
+        assertThat(db.queryForObject("SELECT termination_reason FROM interview_sessions WHERE id = ?", String.class, active))
+                .isEqualTo("ADMIN_STOP");
+        mvc.perform(post(PATH + "/force-stop").param("id", active.toString()).header("Authorization", admin))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/v1/admin/audit-logs").param("action", "FORCE_STOP_INTERVIEW").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     }
 
     private UUID session(UUID candidate, String role, String status, boolean ended) {

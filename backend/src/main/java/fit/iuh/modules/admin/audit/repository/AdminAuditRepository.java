@@ -112,12 +112,30 @@ public class AdminAuditRepository {
     }
 
     private static Row row(ResultSet rs) throws SQLException {
-        var action = AuditAction.valueOf(rs.getString("action"));
-        String legacy = rs.getString("legacy_target_type");
+        var action = parseAction(rs.getString("action"));
+        var target = parseTarget(rs.getString("legacy_target_type"), action.target());
         return new Row(rs.getString("id"), rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("actor_id", UUID.class), rs.getString("actor_name"),
-                action, legacy == null ? action.target() : Target.valueOf(legacy),
+                action, target,
                 rs.getString("target_code"), rs.getString("summary"));
+    }
+
+    private static AuditAction parseAction(String raw) {
+        if (raw == null || raw.isBlank()) return AuditAction.UPDATE_POLICY;
+        try {
+            return AuditAction.valueOf(raw);
+        } catch (IllegalArgumentException ex) {
+            return AuditAction.UPDATE_POLICY;
+        }
+    }
+
+    private static Target parseTarget(String legacy, Target fallback) {
+        if (legacy == null || legacy.isBlank()) return fallback;
+        try {
+            return Target.valueOf(legacy);
+        } catch (IllegalArgumentException ex) {
+            return fallback;
+        }
     }
 
     private static Query query(Filter filter) {

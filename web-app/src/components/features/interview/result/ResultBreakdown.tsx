@@ -20,7 +20,7 @@ type Criterion = NonNullable<ObjectiveReport['criteria']>[number];
 
 const skillPageSize = 6;
 const badgeClass = 'max-w-full rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5';
-const hintTone = 'border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-300/25 dark:bg-teal-300/12 dark:text-teal-200';
+const hintTone = 'border-emerald-soft-border bg-emerald-soft text-emerald-soft-text';
 
 function skillName(skill: Skill) {
   return skillLabel(skill.id, null, skill.objectives.flatMap(objective => objective.jd_evidence_spans));

@@ -46,7 +46,7 @@ export default function SetupPasswordPage() {
   }
 
   return (
-    <div className="mx-auto my-12 w-full max-w-md rounded-2xl border bg-card p-6 shadow-sm">
+    <div className="mx-auto my-12 w-full max-w-md rounded-2xl border bg-card p-6 shadow-card-nested">
       <h1 className="text-xl font-semibold">Đặt mật khẩu</h1>
       {done ? (
         <p role="status" className="mt-4 text-sm">Đã cập nhật mật khẩu. <Link href="/login" className="underline">Đăng nhập</Link></p>

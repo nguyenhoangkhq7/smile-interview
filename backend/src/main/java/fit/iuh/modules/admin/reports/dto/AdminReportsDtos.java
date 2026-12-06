@@ -21,21 +21,12 @@ public final class AdminReportsDtos {
             List<ScoreBucket> histogram
     ) {}
 
-    public record SkillDrillStat(String skill, long attempts, long submitted, Double accuracyRate) {}
-
-    public record DrillInsights(
-            long totalAttempts,
-            long submittedAttempts,
-            long gradedAttempts,
-            Double accuracyRate,
-            long publishedQuestions,
+    public record StudyPlanInsights(
+            long totalPlans,
             long studyTasksTotal,
             long studyTasksDone,
-            Double taskCompletionRate,
-            List<SkillDrillStat> topSkills
+            Double taskCompletionRate
     ) {}
-
-    public record HrStageScore(String stage, String label, long count, Double avgScore) {}
 
     public record ModeComparison(
             String mode,
@@ -47,10 +38,7 @@ public final class AdminReportsDtos {
     ) {}
 
     public record QualityStats(
-            long hrEvaluations,
-            Double avgHrScore,
             Double avgDurationSeconds,
-            List<HrStageScore> hrStageScores,
             List<ModeComparison> modeComparison
     ) {}
 
@@ -73,7 +61,7 @@ public final class AdminReportsDtos {
             Instant generatedAt,
             List<FunnelStep> funnel,
             ReadinessImpact readiness,
-            DrillInsights drills,
+            StudyPlanInsights studyPlans,
             QualityStats quality,
             AiSlaStats aiSla
     ) {}

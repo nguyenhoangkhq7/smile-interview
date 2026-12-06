@@ -25,7 +25,7 @@ export function StudyTaskCriteria({ items, actions, disabled, profileId, taskId 
   const rechecks = useStudyTaskRechecks(profileId, taskId, actions.confirm);
   return (
     <section aria-label="Tiêu chí cần đạt" className="space-y-2">
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><Target size={15} className="text-(--practice-primary)" aria-hidden="true" /> Tiêu chí cần đạt</h3>
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><Target size={15} className="text-(--practice-accent-text)" aria-hidden="true" /> Tiêu chí cần đạt</h3>
       <ul className="grid gap-2">
         {items.map(item => <StudyCriterion key={item.id} item={item} rechecks={rechecks} disabled={disabled} />)}
       </ul>
@@ -54,12 +54,16 @@ function StudyCriterion({ item, rechecks, disabled }: {
   const legacy = !item.recheckState && Boolean(item.sourceCriterionId);
 
   return (
-    <li id={anchor} tabIndex={-1} className={cn('space-y-2 rounded-lg border bg-muted/30 p-3',
-      returned && 'ring-1 ring-(--practice-blue-strong)')}>
+    <li id={anchor} tabIndex={-1} className={cn('space-y-2 rounded-lg border border-border-subtle bg-recessed p-3',
+      returned && 'ring-1 ring-border-strong')}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 basis-44 text-sm font-medium leading-relaxed wrap-anywhere">{item.content}</p>
-        {item.recheckState && <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium',
-          item.recheckState === 'VERIFIED' ? 'bg-(--practice-green-bg) text-(--practice-green)' : 'bg-muted text-muted-foreground')}>
+        {item.recheckState && <span className={cn('rounded border px-1.5 py-0.5 text-xs font-medium',
+          item.recheckState === 'VERIFIED'
+            ? 'border-emerald-soft-border bg-emerald-soft text-emerald-soft-text'
+            : item.recheckState === 'READY' || item.recheckState === 'FOLLOW_UP'
+              ? 'border-orange-soft-border bg-orange-soft text-orange-soft-text'
+              : 'border-border-subtle bg-surface text-text-secondary')}>
           {recheckStateLabels[item.recheckState]}
         </span>}
       </div>

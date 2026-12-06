@@ -9,32 +9,6 @@
   position: relative;
 }
 
-.bgBlob1 {
-  pointer-events: none;
-  position: fixed;
-  top: -10rem;
-  left: 0;
-  height: 24rem;
-  width: 24rem;
-  border-radius: 9999px;
-  background-color: color-mix(in srgb, var(--brand-green-light) 65%, transparent);
-  filter: blur(64px);
-  z-index: 0;
-}
-
-.bgBlob2 {
-  pointer-events: none;
-  position: fixed;
-  bottom: 0;
-  right: 0;
-  height: 20rem;
-  width: 20rem;
-  border-radius: 9999px;
-  background-color: color-mix(in srgb, var(--tertiary-container) 65%, transparent);
-  filter: blur(64px);
-  z-index: 0;
-}
-
 .wrap {
   position: relative;
   z-index: 1;
@@ -47,7 +21,7 @@
   border: 1px solid var(--border);
   border-radius: 1.25rem;
   padding: 2.5rem 2rem;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-nested);
 }
 
 .cardHead {
@@ -116,7 +90,7 @@
   width: 100%;
   border: 1px solid var(--input);
   border-radius: 0.625rem;
-  background-color: var(--background);
+  background-color: var(--bg-input);
   padding: 0.75rem 1rem 0.75rem 2.5rem;
   font-size: 0.9rem;
   color: var(--foreground);
@@ -191,7 +165,7 @@
 }
 
 .strengthWeak { background-color: var(--destructive); }
-.strengthMedium { background-color: var(--primary); }
+.strengthMedium { background-color: var(--brand-orange-accent); }
 .strengthStrong { background-color: var(--brand-green); }
 
 .strengthLabel {

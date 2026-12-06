@@ -16,6 +16,10 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
     if (requireAuth && authorization) outgoing.set('Authorization', authorization);
     const contentType = request.headers.get('content-type');
     if (contentType) outgoing.set('Content-Type', contentType);
+    const forwardedFor = request.headers.get('x-forwarded-for');
+    const realIp = request.headers.get('x-real-ip');
+    if (forwardedFor) outgoing.set('X-Forwarded-For', forwardedFor);
+    if (realIp) outgoing.set('X-Real-IP', realIp);
 
     const response = await fetch(target, {
       method: request.method,

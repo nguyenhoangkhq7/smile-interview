@@ -83,7 +83,7 @@ export function StudyPlanSettings({ plan, attempts, showAssessmentSource, disabl
                   Lượt phỏng vấn làm mốc
                   <span className="relative">
                     <select name="source" aria-describedby={sourceHelpId} disabled={!hasSources}
-                      className="h-9 w-full appearance-none rounded-lg border border-input bg-card pr-8 pl-2.5 text-base font-normal outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:bg-muted/50 disabled:text-muted-foreground md:text-sm"
+                      className="h-9 w-full appearance-none rounded-lg border border-border-strong bg-input-bg pr-8 pl-2.5 text-base font-normal text-text-primary outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:bg-recessed disabled:text-text-muted md:text-sm"
                       defaultValue={plan.sourceSessionId ?? ''}>
                       <option value="">{hasSources ? 'Tự chọn theo bằng chứng' : 'Chưa có dữ liệu phỏng vấn'}</option>
                       {sources.map((attempt) => <option key={attempt.id} value={attempt.id}>Lượt {attempt.number}</option>)}

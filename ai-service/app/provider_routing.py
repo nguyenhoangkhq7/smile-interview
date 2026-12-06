@@ -200,6 +200,11 @@ async def try_async_provider_slot(workload: str):
 
 
 def background_key(default: str) -> str:
+    from app.ai_runtime import active
+
+    runtime_key = active.get().credentials.get("openRouterKey", "").strip()
+    if runtime_key:
+        return runtime_key
     return os.getenv("OPENROUTER_BACKGROUND_API_KEY", "").strip() or default
 
 

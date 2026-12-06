@@ -94,7 +94,7 @@ export function BottomCtaButtons() {
     <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
       <Link
         href={primaryHref}
-        className={primaryAction}
+        className={cn(secondaryAction, 'group')}
       >
         {primaryLabel}
         <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />

@@ -32,7 +32,7 @@ from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 
 @pytest.mark.parametrize("score_mode", ["skill_gap_readiness", "gnn"])
 @pytest.mark.parametrize("stream", [False, True])
-def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, score_mode, stream):
+def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, runtime_headers, score_mode, stream):
     clear_matching_checkpoints()
     captured: dict[str, object] = {}
 
@@ -97,7 +97,7 @@ def test_pipeline_analyze_is_strictly_one_way_across_score_modes(monkeypatch, sc
 
     config = AppConfig(reference_date="2024-06-01")
     app = create_app(llm_client=SimulatedLatencyMockLLM(delay_sec=0.0), config=config)
-    client = TestClient(app)
+    client = TestClient(app, headers=runtime_headers)
 
     res = client.post(
         "/api/v1/pipeline/analyze",

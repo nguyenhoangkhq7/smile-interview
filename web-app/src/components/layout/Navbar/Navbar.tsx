@@ -67,13 +67,11 @@ export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuthStore();
   const avatarSrc = resolveAvatarUrl(user?.avatarUrl);
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
-  const isHr = isAuthenticated && user?.role === 'HR';
-  const inHrWorkspace = isHr && (pathname === '/hr' || pathname.startsWith('/hr/'));
 
   const handleLogout = () => {
     logout();
     setDropdownOpen(false);
-    router.push(isAdmin || inHrWorkspace ? '/login' : '/');
+    router.push(isAdmin ? '/login' : '/');
   };
 
   return (
@@ -81,7 +79,7 @@ export default function Navbar() {
       <div className={styles.inner}>
 
         {/* Logo */}
-        <Link href={isAdmin ? '/admin' : isHr ? '/hr' : '/'} className={styles.logo}>
+        <Link href={isAdmin ? '/admin' : '/'} className={styles.logo}>
           <Image src="/logo.png" alt="" width={64} height={64} className={styles.logoImg} unoptimized />
           <span className={styles.logoCopy}>
             <span className={styles.brandName}>Smile Interview</span>
@@ -89,7 +87,7 @@ export default function Navbar() {
           </span>
         </Link>
 
-        {!isAdmin && !inHrWorkspace && (
+        {!isAdmin && (
           <nav className={styles.nav}>
             {navLinks.map((link) => {
               const isActive =
@@ -152,7 +150,7 @@ export default function Navbar() {
                     </div>
 
                     {/* User-only Menu Options */}
-                    {!isAdmin && !isHr && (
+                    {!isAdmin && (
                       <>
                         <div>
                           {accountLinks.map(({ href, label, icon: Icon }) => (

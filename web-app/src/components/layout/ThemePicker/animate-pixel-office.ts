@@ -7,7 +7,7 @@ const frameInterval = 1000 / 120;
 const timestampTolerance = 0.5;
 
 export function mountPixelOffice(container: HTMLElement, initialTheme: ColorTheme) {
-  const scene = new PixelOfficeScene();
+  const scene = new PixelOfficeScene(getComputedStyle(container));
   const lighting = new LightingEngine();
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const startedAt = performance.now();

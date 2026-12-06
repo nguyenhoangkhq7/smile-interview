@@ -4,7 +4,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #0b0f17;
+  background: var(--bg-canvas);
 }
 
 /* ── Main Video-Call Stage ── */
@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 38%, #1d2638 0%, #101622 58%, #090c13 100%);
+  background: var(--bg-interview-media);
 }
 
 .avatarCanvas {
@@ -28,6 +28,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  background: var(--bg-interview-media);
 }
 
 .simliVideo {
@@ -58,15 +59,15 @@
   -webkit-mask-image: linear-gradient(
     to right,
     transparent 0%,
-    #000 12%,
-    #000 88%,
+    var(--interview-media-text) 12%,
+    var(--interview-media-text) 88%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to right,
     transparent 0%,
-    #000 12%,
-    #000 88%,
+    var(--interview-media-text) 12%,
+    var(--interview-media-text) 88%,
     transparent 100%
   );
 }
@@ -79,15 +80,15 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 12%,
-    #000 88%,
+    var(--interview-media-text) 12%,
+    var(--interview-media-text) 88%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 12%,
-    #000 88%,
+    var(--interview-media-text) 12%,
+    var(--interview-media-text) 88%,
     transparent 100%
   );
 }
@@ -137,7 +138,7 @@
   gap: 14px;
   padding: 76px 24px 96px;
   text-align: center;
-  color: #e2e8f0;
+  color: var(--interview-media-text);
 }
 
 .avatarRing {
@@ -147,25 +148,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
-  border: 1.5px solid rgba(255, 255, 255, 0.18);
-  color: #f8fafc;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--interview-media-text) 12%, transparent), color-mix(in srgb, var(--interview-media-text) 4%, transparent));
+  border: 1.5px solid var(--interview-media-border);
+  color: var(--interview-media-text);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--bg-interview-media) 35%, transparent);
   transition: border-color 200ms ease, box-shadow 200ms ease;
 }
 
 .avatarRing[data-speaking='true'] {
-  border-color: rgba(52, 211, 153, 0.8);
-  box-shadow: 0 0 0 10px rgba(16, 185, 129, 0.14), 0 0 0 22px rgba(16, 185, 129, 0.06);
+  border-color: color-mix(in srgb, var(--interview-media-success) 80%, transparent);
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--interview-media-success) 14%, transparent), 0 0 0 22px color-mix(in srgb, var(--interview-media-success) 6%, transparent);
   animation: speakingPulse 1.8s ease-in-out infinite;
 }
 
 @keyframes speakingPulse {
   0%, 100% {
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.18), 0 0 0 14px rgba(16, 185, 129, 0.07);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--interview-media-success) 18%, transparent), 0 0 0 14px color-mix(in srgb, var(--interview-media-success) 7%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 12px rgba(16, 185, 129, 0.14), 0 0 0 24px rgba(16, 185, 129, 0.04);
+    box-shadow: 0 0 0 12px color-mix(in srgb, var(--interview-media-success) 14%, transparent), 0 0 0 24px color-mix(in srgb, var(--interview-media-success) 4%, transparent);
   }
 }
 
@@ -179,12 +180,12 @@
 .placeholderTitle {
   font-size: 20px;
   font-weight: 650;
-  color: #ffffff;
+  color: var(--interview-media-text);
 }
 
 .placeholderSub {
   font-size: 13.5px;
-  color: rgba(203, 213, 225, 0.86);
+  color: color-mix(in srgb, var(--interview-media-muted) 86%, transparent);
 }
 
 .startButton {
@@ -196,14 +197,14 @@
   font-size: 14px;
   font-weight: 600;
   white-space: normal;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-interview-media) 35%, transparent);
 }
 
 .privacyHint {
   max-width: 360px;
   font-size: 12px;
   line-height: 1.5;
-  color: rgba(148, 163, 184, 0.88);
+  color: color-mix(in srgb, var(--interview-media-muted) 88%, transparent);
 }
 
 /* ── Top HUD Overlays (AI Name Left, Position + Company Right) ── */
@@ -225,17 +226,17 @@
   max-width: min(46%, 320px);
   padding: 10px 14px;
   border-radius: 12px;
-  background: rgba(13, 18, 28, 0.72);
+  background: color-mix(in srgb, var(--bg-interview-media) 72%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  border: 1px solid color-mix(in srgb, var(--interview-media-text) 14%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-interview-media) 28%, transparent);
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .interviewerBadge[data-speaking='true'] {
-  border-color: rgba(52, 211, 153, 0.58);
-  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.22), 0 8px 24px rgba(0, 0, 0, 0.28);
+  border-color: color-mix(in srgb, var(--interview-media-success) 58%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--interview-media-success) 22%, transparent), 0 8px 24px color-mix(in srgb, var(--bg-interview-media) 28%, transparent);
 }
 
 .interviewerNameRow {
@@ -248,7 +249,7 @@
   font-size: 15px;
   font-weight: 650;
   line-height: 1.25;
-  color: #ffffff;
+  color: var(--interview-media-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -261,8 +262,8 @@
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.22);
-  color: #6ee7b7;
+  background: color-mix(in srgb, var(--interview-media-success) 22%, transparent);
+  color: var(--interview-media-success);
   flex-shrink: 0;
 }
 
@@ -270,7 +271,7 @@
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.3;
-  color: rgba(203, 213, 225, 0.82);
+  color: color-mix(in srgb, var(--interview-media-muted) 82%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -289,25 +290,25 @@
   max-width: 100%;
   padding: 10px 14px;
   border-radius: 12px;
-  background: rgba(13, 18, 28, 0.72);
+  background: color-mix(in srgb, var(--bg-interview-media) 72%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  border: 1px solid color-mix(in srgb, var(--interview-media-text) 14%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-interview-media) 28%, transparent);
   text-align: right;
 }
 
 .positionLine {
   font-size: 13.5px;
   line-height: 1.3;
-  color: #ffffff;
+  color: var(--interview-media-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .positionPrefix {
-  color: rgba(203, 213, 225, 0.78);
+  color: color-mix(in srgb, var(--interview-media-muted) 78%, transparent);
   font-weight: 500;
 }
 
@@ -323,7 +324,7 @@
   gap: 5px;
   max-width: 100%;
   font-size: 12px;
-  color: rgba(226, 232, 240, 0.84);
+  color: color-mix(in srgb, var(--interview-media-text) 84%, transparent);
 }
 
 .companyLine > svg {
@@ -344,11 +345,11 @@
   gap: 6px;
   padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(13, 18, 28, 0.68);
+  background: color-mix(in srgb, var(--bg-interview-media) 68%, transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(241, 245, 249, 0.92);
+  border: 1px solid color-mix(in srgb, var(--interview-media-text) 12%, transparent);
+  color: color-mix(in srgb, var(--interview-media-text) 92%, transparent);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -364,15 +365,15 @@
   aspect-ratio: 16 / 10;
   border-radius: 14px;
   overflow: hidden;
-  background: #131924;
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  background: var(--bg-interview-media);
+  border: 1.5px solid color-mix(in srgb, var(--interview-media-text) 22%, transparent);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--bg-interview-media) 52%, transparent);
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .selfPip[data-speaking='true'] {
-  border-color: rgba(52, 211, 153, 0.85);
-  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.3), 0 14px 36px rgba(0, 0, 0, 0.48);
+  border-color: color-mix(in srgb, var(--interview-media-success) 85%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interview-media-success) 30%, transparent), 0 14px 36px color-mix(in srgb, var(--bg-interview-media) 48%, transparent);
 }
 
 .selfVideo {
@@ -398,8 +399,8 @@
   justify-content: center;
   gap: 5px;
   padding: 10px;
-  background: linear-gradient(155deg, #1a2232 0%, #0f141e 100%);
-  color: rgba(203, 213, 225, 0.8);
+  background: var(--bg-interview-media);
+  color: color-mix(in srgb, var(--interview-media-muted) 80%, transparent);
   text-align: center;
 }
 
@@ -410,23 +411,23 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(226, 232, 240, 0.85);
+  background: color-mix(in srgb, var(--interview-media-text) 8%, transparent);
+  color: color-mix(in srgb, var(--interview-media-text) 85%, transparent);
 }
 
 .selfPlaceholderText {
   font-size: 11px;
   line-height: 1.25;
-  color: rgba(203, 213, 225, 0.78);
+  color: color-mix(in srgb, var(--interview-media-muted) 78%, transparent);
 }
 
 .selfEnableLink {
   margin-top: 2px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
+  border: 1px solid color-mix(in srgb, var(--interview-media-text) 16%, transparent);
+  background: color-mix(in srgb, var(--interview-media-text) 8%, transparent);
+  color: var(--interview-media-text);
   font-size: 10.5px;
   font-weight: 500;
   cursor: pointer;
@@ -434,7 +435,7 @@
 }
 
 .selfEnableLink:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--interview-media-text) 16%, transparent);
 }
 
 .selfTag {
@@ -447,9 +448,9 @@
   gap: 5px;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(10, 14, 22, 0.76);
+  background: color-mix(in srgb, var(--bg-interview-media) 76%, transparent);
   backdrop-filter: blur(8px);
-  color: #f8fafc;
+  color: var(--interview-media-text);
   font-size: 11px;
   font-weight: 500;
 }
@@ -458,11 +459,11 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #34d399;
+  background: var(--interview-media-success);
 }
 
 .selfMutedIcon {
-  color: #f87171;
+  color: var(--destructive);
 }
 
 /* ── Bottom Video-Call Control Dock (Floating Zoom-Style Overlay) ── */
@@ -476,12 +477,8 @@
   align-items: center;
   gap: 12px;
   padding: 20px 20px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(
-    to top,
-    rgba(8, 11, 18, 0.88) 0%,
-    rgba(8, 11, 18, 0.54) 68%,
-    rgba(8, 11, 18, 0) 100%
-  );
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .dockStatusGroup {
@@ -499,12 +496,12 @@
   max-width: 100%;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(13, 18, 28, 0.68);
+  background: var(--bg-recessed);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border-subtle);
   font-size: 12.5px;
-  color: rgba(241, 245, 249, 0.94);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -514,13 +511,13 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.55);
+  background: var(--text-muted);
   flex-shrink: 0;
 }
 
 .status > span[data-active='true'] {
-  background: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+  background: var(--brand-emerald-text);
+  box-shadow: 0 0 0 3px var(--brand-emerald-soft-border);
 }
 
 .countdown {
@@ -528,11 +525,11 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #fbbf24;
+  color: var(--brand-orange-soft-text);
 }
 
 .countdown button {
-  color: #ffffff;
+  color: var(--text-primary);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -551,25 +548,25 @@
   width: 44px;
   height: 44px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(15, 20, 30, 0.68);
+  border: 1px solid var(--border-control);
+  background: var(--bg-control);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: #f8fafc;
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-nested);
   transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
 }
 
 .dockCircleBtn:hover:not(:disabled) {
-  background: rgba(30, 41, 59, 0.86);
+  background: var(--bg-control-hover);
 }
 
 .dockControls button:focus-visible {
-  outline: 2px solid var(--primary-fixed);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -579,26 +576,26 @@
 }
 
 .dockCircleBtn[data-muted='true'] {
-  background: rgba(220, 38, 38, 0.88);
-  border-color: rgba(248, 113, 113, 0.5);
-  color: #ffffff;
+  background: var(--destructive-soft-bg);
+  border-color: color-mix(in srgb, var(--destructive-text) 35%, transparent);
+  color: var(--destructive);
 }
 
 .dockCircleBtn[data-muted='true']:hover:not(:disabled) {
-  background: rgba(185, 28, 28, 0.96);
+  background: color-mix(in srgb, var(--destructive-text) 22%, transparent);
 }
 
 .dockCircleBtn[data-listening='true'] {
-  background: rgba(16, 185, 129, 0.24);
-  border-color: rgba(52, 211, 153, 0.78);
-  color: #ecfdf5;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  background: var(--brand-emerald-soft-bg);
+  border-color: var(--brand-emerald-soft-border);
+  color: var(--brand-emerald-soft-text);
+  box-shadow: 0 0 0 3px var(--brand-emerald-soft-bg);
 }
 
 .dockCircleBtn[data-active='true'] {
-  background: var(--primary-fixed);
-  border-color: transparent;
-  color: var(--primary-fixed-foreground);
+  background: var(--brand-emerald-soft-bg);
+  border-color: var(--brand-emerald-soft-border);
+  color: var(--brand-emerald-soft-text);
 }
 
 .dockPrimaryPill {
@@ -606,8 +603,8 @@
   padding: 0 18px;
   border-radius: 999px;
   border: none;
-  background: var(--primary-fixed);
-  color: var(--primary-fixed-foreground);
+  background: var(--primary);
+  color: var(--primary-foreground);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -619,7 +616,11 @@
 }
 
 .dockPrimaryPill:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-fixed) 80%, white);
+  background: var(--primary-hover);
+}
+
+.dockPrimaryPill:active:not(:disabled) {
+  background: var(--primary-pressed);
 }
 
 .dockPrimaryPill:disabled {
@@ -632,8 +633,8 @@
   height: 44px;
   border-radius: 999px;
   border: none;
-  background: #dc2626;
-  color: #ffffff;
+  background: var(--destructive-soft-bg);
+  color: var(--destructive);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -642,7 +643,7 @@
 }
 
 .dockEndBtn:hover:not(:disabled) {
-  background: #b91c1c;
+  background: color-mix(in srgb, var(--destructive-text) 22%, transparent);
 }
 
 .dockEndBtn:disabled {
@@ -657,8 +658,8 @@
   width: 9px;
   height: 9px;
   border-radius: 999px;
-  background: var(--primary-fixed);
-  border: 2px solid #121722;
+  background: var(--brand-emerald-text);
+  border: 2px solid var(--bg-control);
 }
 
 .dockSpacer {
@@ -676,20 +677,20 @@
   display: flex;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid rgba(252, 165, 165, 0.45);
+  border: 1px solid color-mix(in srgb, var(--destructive-text) 33%, transparent);
   border-radius: 12px;
-  background: rgba(127, 29, 29, 0.92);
+  background: color-mix(in srgb, var(--destructive-soft-bg) 75%, var(--bg-surface));
   backdrop-filter: blur(12px);
-  color: #fef2f2;
+  color: var(--text-primary);
   font-size: 12.5px;
   line-height: 1.55;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  box-shadow: var(--shadow-floating);
 }
 
 .error > svg {
   flex-shrink: 0;
   margin-top: 2px;
-  color: #fca5a5;
+  color: var(--destructive);
 }
 
 .retryActions {
@@ -1068,7 +1069,7 @@
 }
 
 .endButton {
-  color: #b94a40;
+  color: var(--destructive);
 }
 
 .review {
@@ -1097,7 +1098,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(0, 0, 0, 0.52);
+    background: var(--overlay-scrim);
     backdrop-filter: blur(2px);
   }
 
@@ -1108,7 +1109,7 @@
     bottom: 0;
     width: min(100vw, 420px);
     z-index: 60;
-    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.38);
+    box-shadow: var(--shadow-floating);
   }
 
   .chatPanel[data-wide='true'] {
@@ -1120,6 +1121,7 @@
     justify-items: center;
     gap: 8px;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border-subtle);
   }
 
   .dockStatusGroup {

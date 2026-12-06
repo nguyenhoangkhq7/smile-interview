@@ -3,6 +3,7 @@ package fit.iuh.modules.admin.interviews.controller;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.Detail;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.DocumentKind;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.DocumentView;
+import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.ForceStopRequest;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.MatchingDetail;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.Page;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.QualityReview;
@@ -10,6 +11,8 @@ import fit.iuh.modules.admin.interviews.model.InterviewStatus;
 import fit.iuh.modules.admin.interviews.service.AdminAiQualityService;
 import fit.iuh.modules.admin.interviews.service.AdminInterviewDocuments;
 import fit.iuh.modules.admin.interviews.service.AdminInterviewService;
+import fit.iuh.modules.auth.entity.User;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
@@ -20,6 +23,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -67,10 +71,20 @@ public class AdminInterviewController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(documents.view(id, kind, preview));
     }
 
+    @PostMapping("/force-stop")
+    public ResponseEntity<Detail> forceStop(@RequestParam UUID id,
+                                            @RequestBody(required = false) @Valid ForceStopRequest request,
+                                            @AuthenticationPrincipal User actor) {
+        String reason = request == null ? null : request.reason();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(interviews.forceStop(id, actor == null ? null : actor.getId(), reason));
+    }
+
     @GetMapping("/document-file")
     public ResponseEntity<Resource> original(@RequestParam UUID id,
-                                             @RequestParam DocumentKind kind) {
-        var file = documents.original(id, kind);
+                                             @RequestParam DocumentKind kind,
+                                             @AuthenticationPrincipal User actor) {
+        var file = documents.original(id, kind, actor == null ? null : actor.getId());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(file.name(), StandardCharsets.UTF_8).build().toString())

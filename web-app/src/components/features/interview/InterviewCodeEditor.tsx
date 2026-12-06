@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
-import { oneDark } from '@codemirror/theme-one-dark';
-import { useTheme } from 'next-themes';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import {
   CheckCircle2,
   ChevronDown,
@@ -52,7 +52,8 @@ const languageOptions: { value: CodingLanguage; label: string; shortHint: string
 const editorChromeTheme = EditorView.theme({
   '&': {
     fontSize: '13.5px',
-    backgroundColor: 'transparent',
+    color: 'var(--text-primary)',
+    backgroundColor: 'var(--bg-surface)',
   },
   '.cm-scroller': {
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
@@ -61,11 +62,35 @@ const editorChromeTheme = EditorView.theme({
   },
   '.cm-content': {
     padding: '0 12px 0 6px',
+    caretColor: 'var(--text-primary)',
+  },
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--text-primary)',
+  },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+    backgroundColor: 'var(--accent)',
+  },
+  '.cm-selectionMatch, &.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'var(--accent)',
+  },
+  '&.cm-focused .cm-nonmatchingBracket': {
+    backgroundColor: 'var(--destructive-soft-bg)',
+    color: 'var(--destructive)',
+  },
+  '.cm-tooltip': {
+    backgroundColor: 'var(--popover)',
+    color: 'var(--popover-foreground)',
+    borderColor: 'var(--border-control)',
+    boxShadow: 'var(--shadow-floating)',
+  },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    backgroundColor: 'var(--accent)',
+    color: 'var(--accent-foreground)',
   },
   '.cm-gutters': {
     backgroundColor: 'transparent',
-    borderRight: '1px solid rgba(148, 163, 184, 0.2)',
-    color: 'rgba(100, 116, 139, 0.75)',
+    borderRight: '1px solid var(--border-subtle)',
+    color: 'var(--text-muted)',
     minWidth: '38px',
   },
   '.cm-lineNumbers .cm-gutterElement': {
@@ -73,7 +98,7 @@ const editorChromeTheme = EditorView.theme({
     fontSize: '12px',
   },
   '.cm-activeLine': {
-    backgroundColor: 'rgba(16, 185, 129, 0.05)',
+    backgroundColor: 'var(--bg-recessed)',
   },
   '.cm-activeLineGutter': {
     backgroundColor: 'transparent',
@@ -81,9 +106,18 @@ const editorChromeTheme = EditorView.theme({
     fontWeight: '600',
   },
   '&.cm-focused': {
-    outline: 'none',
+    outline: '2px solid var(--ring)',
+    outlineOffset: '-2px',
   },
 });
+
+const editorSyntax = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.comment, tags.meta], color: 'var(--text-muted)' },
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: 'var(--status-info-text)', fontWeight: '600' },
+  { tag: [tags.string, tags.regexp], color: 'var(--brand-emerald-text)' },
+  { tag: [tags.number, tags.bool, tags.null, tags.typeName, tags.className], color: 'var(--brand-orange-soft-text)' },
+  { tag: tags.invalid, color: 'var(--destructive)' },
+]));
 
 function detectNonSandboxLanguage(spec: PublicCodingSpec | null | undefined, hintText: string): string | null {
   if (spec) return null;
@@ -132,7 +166,6 @@ export function InterviewCodeEditor({
   compact = false,
   defaultAutocomplete = true,
 }: InterviewCodeEditorProps) {
-  const { resolvedTheme } = useTheme();
   const nonSandboxLabel = detectNonSandboxLanguage(codingSpec, questionHint);
   const questionLanguage = codingSpec?.language ?? lockedLanguage;
   const [language, setLanguage] = useState<CodingLanguage>(() => questionLanguage ?? inferLanguage(codingSpec, questionHint));
@@ -151,7 +184,7 @@ export function InterviewCodeEditor({
   const setupSql = codingSpec?.setup_sql ?? '';
 
   const extensions = useMemo(() => {
-    const list = [createSandboxLanguage(language, isSemanticOnly), EditorView.lineWrapping, editorChromeTheme];
+    const list = [createSandboxLanguage(language, isSemanticOnly), EditorView.lineWrapping, editorChromeTheme, editorSyntax];
     if (autocompleteOn && !readOnly && !disabled && !isSemanticOnly) {
       list.push(createSandboxAutocomplete(language, setupSql));
     }
@@ -190,7 +223,7 @@ export function InterviewCodeEditor({
   return (
     <div
       data-code-editor="codemirror"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-background shadow-2xs transition-shadow focus-within:border-brand-green/60 focus-within:ring-2 focus-within:ring-brand-green/15"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-background shadow-card-nested transition-shadow focus-within:border-brand-green/60 focus-within:ring-2 focus-within:ring-brand-green/15"
     >
       {/* Single-row IDE toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-2.5 py-1.5 text-xs">
@@ -221,7 +254,7 @@ export function InterviewCodeEditor({
               type="button"
               aria-expanded={showSamples}
               onClick={() => setShowSamples(prev => !prev)}
-              className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+              className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate rounded-md bg-emerald-soft px-2 py-0.5 text-[11px] font-medium text-emerald-soft-text transition-colors hover:bg-emerald-soft"
               title={codingSpec?.entry_point
                 ? `Xem ${sampleCount} ca thử mẫu · Hàm kỳ vọng: ${codingSpec.entry_point}()`
                 : `Xem ${sampleCount} ca thử mẫu`}
@@ -243,7 +276,7 @@ export function InterviewCodeEditor({
             </button>
           ) : isSemanticOnly ? (
             <span
-              className="inline-flex min-w-0 items-center gap-1 truncate rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
+              className="inline-flex min-w-0 items-center gap-1 truncate rounded-md bg-orange-soft px-2 py-0.5 text-[11px] font-semibold text-orange-soft-text"
               title={`Lượt này chấm ngữ nghĩa cho ${nonSandboxLabel}. Bạn có thể viết code rồi gửi câu trả lời.`}
             >
               <span className="truncate">{nonSandboxLabel} · Chấm ngữ nghĩa</span>
@@ -309,8 +342,9 @@ export function InterviewCodeEditor({
           {!readOnly && !isSemanticOnly && (
             <Button
               type="button"
+              variant="outline"
               size="sm"
-              className="h-7 bg-brand-green px-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-brand-green/90 dark:text-background"
+              className="h-7 px-2.5 text-xs"
               disabled={disabled || running || !value.trim()}
               onClick={() => void handleRun()}
             >
@@ -361,7 +395,7 @@ export function InterviewCodeEditor({
           value={value}
           height="100%"
           minHeight={hasConsole ? '88px' : (compact ? '144px' : '176px')}
-          theme={resolvedTheme === 'dark' ? oneDark : 'light'}
+          theme="none"
           extensions={extensions}
           editable={!disabled && !readOnly}
           basicSetup={{
@@ -394,14 +428,14 @@ export function InterviewCodeEditor({
               {runResult && runResult.total > 0 && (
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                   runResult.passed === runResult.total
-                    ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
-                    : 'bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-200'
+                    ? 'bg-emerald-soft text-emerald-soft-text'
+                    : 'bg-orange-soft text-orange-soft-text'
                 }`}>
                   Đạt {runResult.passed}/{runResult.total} ca mẫu
                 </span>
               )}
               {freeRunSuccess && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-soft px-2 py-0.5 text-[11px] font-semibold text-emerald-soft-text">
                   <CheckCircle2 size={11} aria-hidden="true" />
                   Chạy thành công
                 </span>
@@ -426,7 +460,7 @@ export function InterviewCodeEditor({
             {runResult?.environment_notice && (
               <p
                 role="note"
-                className="flex items-start gap-2 rounded-lg border border-amber-300/80 bg-amber-50/90 px-2.5 py-2 text-xs leading-relaxed text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200"
+                className="flex items-start gap-2 rounded-lg border border-orange-soft-border bg-orange-soft px-2.5 py-2 text-xs leading-relaxed text-orange-soft-text"
               >
                 <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>{runResult.environment_notice}</span>
@@ -439,7 +473,7 @@ export function InterviewCodeEditor({
             )}
             {freeRunSuccess && (
               (runResult?.stdout ?? '').trim() ? (
-                <pre className="overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 font-mono text-[11px] whitespace-pre-wrap text-slate-100">
+                <pre className="overflow-x-auto rounded-lg bg-elevated px-3 py-2 font-mono text-[11px] whitespace-pre-wrap text-text-primary">
                   {(runResult?.stdout ?? '').trim()}
                 </pre>
               ) : (
@@ -457,7 +491,7 @@ export function InterviewCodeEditor({
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 font-medium">
                           {item.passed
-                            ? <CheckCircle2 size={13} className="text-emerald-600" aria-hidden="true" />
+                            ? <CheckCircle2 size={13} className="text-emerald-soft-text" aria-hidden="true" />
                             : <XCircle size={13} className="text-destructive" aria-hidden="true" />}
                           {item.name}
                         </span>

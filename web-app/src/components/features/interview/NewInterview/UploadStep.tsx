@@ -342,7 +342,7 @@ export function UploadStep({
               selectedId={selectedJdId} onSelect={setSelectedJdId}
               placeholder="-- Chọn JD trong danh sách --"
               searchPlaceholder="Tìm kiếm JD theo tên..."
-              icon={<Briefcase size={15} className="text-blue-500 shrink-0" />}
+              icon={<Briefcase size={15} className="text-status-info shrink-0" />}
             />
           )}
 
@@ -355,7 +355,7 @@ export function UploadStep({
         <Link href="/" className={cn(buttonVariants({ variant: 'outline' }))}>
           Hủy bỏ
         </Link>
-        <Button variant="tertiary" onClick={onSubmit} disabled={disabled}>
+        <Button onClick={onSubmit} disabled={disabled}>
           Tải lên CV &amp; JD
         </Button>
       </div>

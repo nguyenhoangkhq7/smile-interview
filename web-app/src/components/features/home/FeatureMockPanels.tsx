@@ -9,7 +9,7 @@ import {
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-lg border border-border bg-card p-5 shadow-[0_10px_30px_rgba(32,47,35,.05)] sm:p-6 ${className}`}
+      className={`rounded-lg border border-border bg-card p-5 shadow-popover sm:p-6 ${className}`}
     >
       {children}
     </div>
@@ -28,7 +28,7 @@ export function CvMatchPreviewPanel() {
             Module 1 (SBERT + GNN) · Module 2 (Skill-Gap)
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e5efe2] dark:bg-emerald-950/70 px-2.5 py-1 text-[10px] font-semibold text-[#436555] dark:text-emerald-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-soft px-2.5 py-1 text-[10px] font-semibold text-emerald-soft-text">
           <ClipboardCheck size={12} /> Điều kiện ứng tuyển: Đạt 4/4
         </span>
       </div>
@@ -37,12 +37,12 @@ export function CvMatchPreviewPanel() {
         {FEATURE_CV_ALIGNMENTS.map((item) => (
           <div
             key={item.skill}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#f8f3e8] dark:bg-muted/40 px-3 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-recessed px-3 py-2.5"
           >
             <span className="flex items-center gap-1.5 font-medium text-foreground">
               {item.skill}
               {item.core && (
-                <span className="rounded bg-orange-100/90 dark:bg-orange-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-orange-900 dark:text-orange-200">
+                <span className="rounded bg-orange-soft px-1.5 py-0.5 text-[9px] font-bold uppercase text-orange-soft-text">
                   Cốt lõi
                 </span>
               )}
@@ -55,13 +55,13 @@ export function CvMatchPreviewPanel() {
       </div>
 
       <div className="mt-4 grid gap-3 rounded-md bg-background p-3 text-[11px] leading-5 sm:grid-cols-2">
-        <div className="border-l-2 border-[#70321b]/35 pl-2.5">
+        <div className="border-l-2 border-orange-soft-border pl-2.5">
           <p className="font-semibold text-muted-foreground">Yêu cầu trong JD</p>
           <p className="mt-0.5 text-foreground">
             “Thiết kế rate limiting và xử lý truy vấn chậm trên dữ liệu lớn.”
           </p>
         </div>
-        <div className="border-l-2 border-[#4c6450]/45 pl-2.5">
+        <div className="border-l-2 border-emerald-soft-border pl-2.5">
           <p className="font-semibold text-muted-foreground">Căn cứ trong CV</p>
           <p className="mt-0.5 text-foreground">
             “Tối ưu query giảm p95 latency API đơn hàng từ 840ms xuống 120ms.”
@@ -77,22 +77,22 @@ export function InterviewSandboxPreviewPanel() {
     <Panel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <span className="size-2.5 rounded-full bg-[#587060] dark:bg-emerald-400" />
+          <span className="size-2.5 rounded-full bg-emerald-text" />
           Phòng phỏng vấn · Coding &amp; Giọng nói
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-          <span className="rounded bg-secondary px-2 py-0.5 text-[#335d47] dark:text-emerald-300">
+          <span className="rounded bg-secondary px-2 py-0.5 text-emerald-soft-text">
             Python 3.12
           </span>
-          <span className="rounded bg-[#e5efe2] dark:bg-emerald-950/70 px-2 py-0.5 text-[#436555] dark:text-emerald-300">
+          <span className="rounded bg-emerald-soft px-2 py-0.5 text-emerald-soft-text">
             L2 · Ứng dụng
           </span>
         </div>
       </div>
 
       <div className="space-y-2 text-xs leading-5">
-        <div className="rounded-md bg-[#f8f3e8] dark:bg-muted/40 p-3">
-          <p className="text-[9px] font-semibold uppercase tracking-wide text-[#587060] dark:text-emerald-300">
+        <div className="rounded-md bg-recessed p-3">
+          <p className="text-[9px] font-semibold uppercase tracking-wide text-emerald-soft-text">
             Câu hỏi chuyên môn (AI Minh)
           </p>
           <p className="mt-1 text-foreground">
@@ -112,12 +112,12 @@ export function InterviewSandboxPreviewPanel() {
           </p>
         </div>
 
-        <div className="overflow-hidden rounded-md border border-slate-800/70 bg-slate-900 text-slate-100">
-          <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-[10px] text-slate-300">
+        <div className="overflow-hidden rounded-md border border-border-subtle bg-elevated text-text-primary">
+          <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 text-[10px] text-text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Code2 size={12} /> CodeMirror 6 · Sandbox cô lập
             </span>
-            <span className="text-emerald-300">fakeredis in-memory</span>
+            <span className="text-emerald-soft-text">fakeredis in-memory</span>
           </div>
           <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[11px] leading-5">
             <code>{`def allow_request(redis_client, key: str, limit: int = 5) -> bool:
@@ -128,11 +128,11 @@ export function InterviewSandboxPreviewPanel() {
           </pre>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#e5efe2]/75 dark:bg-emerald-950/60 px-3 py-2 text-[11px]">
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#244533] dark:text-emerald-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-recessed px-3 py-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-soft-text">
             <CheckCircle2 size={13} /> Chạy thử sample_tests: 3/3 đạt · 18ms
           </span>
-          <span className="text-[#587060] dark:text-emerald-300">
+          <span className="text-emerald-soft-text">
             Python · JS · SQL · Java · C++ · Go
           </span>
         </div>
@@ -153,7 +153,7 @@ export function EvidenceReportPreviewPanel() {
             Độ phủ phiên: đã kiểm tra 6/6 tiêu chí bắt buộc
           </p>
         </div>
-        <span className="rounded-md bg-[#dcebdc] dark:bg-emerald-950/80 px-3 py-1.5 font-sans text-base font-semibold text-[#244533] dark:text-emerald-200">
+        <span className="rounded-md bg-emerald-soft px-3 py-1.5 font-sans text-base font-semibold text-emerald-soft-text">
           Sẵn sàng: 80% (Core 2×)
         </span>
       </div>
@@ -162,7 +162,7 @@ export function EvidenceReportPreviewPanel() {
         {FEATURE_REPORT_SKILLS.map((skill) => (
           <div
             key={skill.name}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#f8f3e8] dark:bg-muted/40 px-3 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-recessed px-3 py-2.5"
           >
             <div>
               <p className="font-semibold text-foreground">{skill.name}</p>
@@ -176,7 +176,7 @@ export function EvidenceReportPreviewPanel() {
       </div>
 
       <div className="mt-4 rounded-md bg-background p-3 text-[11px] leading-5 text-foreground">
-        <p className="font-semibold text-[#587060] dark:text-emerald-300">
+        <p className="font-semibold text-emerald-soft-text">
           Trích dẫn bằng chứng gốc (Lượt #2)
         </p>
         <p className="mt-1">
@@ -197,28 +197,28 @@ export function PracticeRecheckPreviewPanel() {
         <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <ListChecks size={17} /> Kế hoạch ôn tập &amp; Kiểm chứng lại
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#e5efe2] dark:bg-emerald-950/70 px-2.5 py-1 text-[10px] font-semibold text-[#436555] dark:text-emerald-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-soft px-2.5 py-1 text-[10px] font-semibold text-emerald-soft-text">
           <TrendingUp size={12} /> 45% → 80% (+35%)
         </span>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-1.5 text-[10px] font-medium text-[#436555] dark:text-emerald-300">
+      <div className="mb-3 flex flex-wrap gap-1.5 text-[10px] font-medium text-emerald-soft-text">
         <span className="rounded bg-secondary px-2 py-0.5">Bảng Kanban</span>
         <span className="rounded bg-secondary px-2 py-0.5">Mind Map (xuất PNG)</span>
         <span className="rounded bg-secondary px-2 py-0.5">Checklist theo tiêu chí</span>
       </div>
 
       <div className="grid gap-2.5 text-[11px] leading-5 sm:grid-cols-2">
-        <div className="rounded-md bg-[#f8f3e8] dark:bg-muted/40 p-3">
-          <span className="inline-block rounded bg-orange-100/90 dark:bg-orange-950/70 px-2 py-0.5 text-[9px] font-semibold text-orange-900 dark:text-orange-200">
+        <div className="rounded-md bg-recessed p-3">
+          <span className="inline-block rounded bg-orange-soft px-2 py-0.5 text-[9px] font-semibold text-orange-soft-text">
             Trước khi ôn · Dưới yêu cầu
           </span>
           <p className="mt-1.5 text-foreground">
             “Chưa nêu được thứ tự cột tối ưu trong B-Tree composite index.”
           </p>
         </div>
-        <div className="rounded-md bg-[#e5efe2]/70 dark:bg-emerald-950/50 p-3">
-          <span className="inline-block rounded bg-[#dcebdc] dark:bg-emerald-950/90 px-2 py-0.5 text-[9px] font-semibold text-[#244533] dark:text-emerald-300">
+        <div className="rounded-md bg-recessed p-3">
+          <span className="inline-block rounded bg-emerald-soft px-2 py-0.5 text-[9px] font-semibold text-emerald-soft-text">
             Sau khi ôn · Đạt yêu cầu
           </span>
           <p className="mt-1.5 text-foreground">
@@ -234,12 +234,12 @@ export function PracticeRecheckPreviewPanel() {
         <div className="flex flex-wrap items-center gap-2">
           {FEATURE_PROGRESS_POINTS.map((point, idx) => (
             <span key={point.label} className="inline-flex items-center gap-1.5">
-              {idx > 0 && <span className="text-[#99a29b]">→</span>}
+              {idx > 0 && <span className="text-text-muted">→</span>}
               <span
                 className={`rounded px-2 py-0.5 font-semibold tabular-nums ${
                   point.recheck
-                    ? 'bg-orange-100/80 text-orange-900 dark:bg-orange-950/60 dark:text-orange-200'
-                    : 'bg-[#e5efe2] text-[#244533] dark:bg-emerald-950/80 dark:text-emerald-300'
+                    ? 'bg-orange-soft text-orange-soft-text'
+                    : 'bg-emerald-soft text-emerald-soft-text'
                 }`}
               >
                 {point.label}: {point.percent}%

@@ -1,4 +1,5 @@
 import type { AdminReportData } from '@/services/adminReports';
+import { applyPrintTheme } from '@/lib/printTheme';
 import { queueFailure } from '../queue-storage/queueStorageFormat';
 
 function el(
@@ -64,21 +65,22 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
   doc.open();
   doc.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Báo cáo & Thống kê — Smile Interview</title></head><body></body></html>');
   doc.close();
+  applyPrintTheme(doc);
 
   const style = doc.createElement('style');
   style.textContent = `
-    body { font-family: "Segoe UI", Arial, sans-serif; color: #141b2c; margin: 28px; line-height: 1.5; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: var(--print-ink); margin: 28px; line-height: 1.5; }
     h1 { font-size: 22px; margin: 0 0 4px; }
-    h2 { font-size: 15px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #dbe2f9; color: #186392; }
-    .meta { color: #5c4039; font-size: 12px; margin-bottom: 16px; }
+    h2 { font-size: 15px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--print-border); color: var(--print-accent); }
+    .meta { color: var(--print-muted); font-size: 12px; margin-bottom: 16px; }
     .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-    .kpi { border: 1px solid #dbe2f9; border-radius: 8px; padding: 10px 12px; background: #f9f9ff; }
-    .kpi-label { font-size: 11px; text-transform: uppercase; color: #5c4039; font-weight: 600; }
+    .kpi { border: 1px solid var(--print-border); border-radius: 8px; padding: 10px 12px; background: var(--print-recessed); }
+    .kpi-label { font-size: 11px; text-transform: uppercase; color: var(--print-muted); font-weight: 600; }
     .kpi-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
-    .kpi-sub { font-size: 11px; color: #5c4039; margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--print-muted); margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-    th, td { border: 1px solid #dbe2f9; padding: 6px 10px; text-align: left; }
-    th { background: #f1f3ff; font-weight: 600; }
+    th, td { border: 1px solid var(--print-border); padding: 6px 10px; text-align: left; }
+    th { background: var(--print-recessed); font-weight: 600; }
     @media print { body { margin: 12mm; } }
   `;
   doc.head.appendChild(style);
@@ -92,7 +94,6 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
   }).format(new Date(report.generatedAt));
   body.appendChild(el(doc, 'p', `Kỳ thống kê: ${rangeLabel} · Thời điểm xuất: ${generated}`, 'meta'));
 
-  // KPI strip
   const kpis = el(doc, 'div', undefined, 'kpis');
   const cards: [string, string, string][] = [
     ['Điểm sẵn sàng TB', fmtPercent(report.readiness.avgReadiness), `${report.readiness.scoredSessions} phiên có điểm`],
@@ -104,14 +105,14 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
       `${report.readiness.improvedProfiles}/${report.readiness.retakeProfiles} hồ sơ tiến bộ`,
     ],
     [
-      'Chất lượng AI (HR chấm)',
-      report.quality.avgHrScore == null ? '—' : `${report.quality.avgHrScore} / 5`,
-      `${report.quality.hrEvaluations} lượt HR chấm`,
+      'Hoàn thành ôn tập',
+      fmtPercent(report.studyPlans.taskCompletionRate),
+      `${report.studyPlans.studyTasksDone}/${report.studyPlans.studyTasksTotal} đầu việc`,
     ],
     [
-      'Độ chính xác Luyện ngay',
-      fmtPercent(report.drills.accuracyRate),
-      `${report.drills.submittedAttempts}/${report.drills.totalAttempts} lượt nộp`,
+      'Thời lượng PV TB',
+      fmtDuration(report.quality.avgDurationSeconds),
+      `SLA AI: ${fmtPercent(report.aiSla.successRate)} thành công`,
     ],
   ];
   cards.forEach(([label, val, sub]) => {
@@ -123,8 +124,7 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
   });
   body.appendChild(kpis);
 
-  // Funnel
-  body.appendChild(el(doc, 'h2', '1. Phễu hành trình ứng viên'));
+  body.appendChild(el(doc, 'h2', '1. Phễu hành trình ứng viên (Cohort)'));
   addTable(
     doc,
     body,
@@ -132,7 +132,6 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
     report.funnel.map((s) => [s.label, s.users.toLocaleString('vi-VN'), fmtPercent(s.conversionRate)]),
   );
 
-  // Readiness histogram
   body.appendChild(el(doc, 'h2', '2. Phân bố điểm sẵn sàng & Mức cải thiện'));
   addTable(
     doc,
@@ -141,21 +140,7 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
     report.readiness.histogram.map((b) => [b.label, b.count.toLocaleString('vi-VN'), `${b.percentage}%`]),
   );
 
-  // HR AI Quality
-  body.appendChild(el(doc, 'h2', '3. Đánh giá chất lượng AI từ HR (1–5)'));
-  addTable(
-    doc,
-    body,
-    ['Giai đoạn AI', 'Số lượt HR chấm', 'Điểm trung bình'],
-    report.quality.hrStageScores.map((s) => [
-      s.label,
-      s.count.toLocaleString('vi-VN'),
-      s.avgScore == null ? '—' : `${s.avgScore} / 5`,
-    ]),
-  );
-
-  // Mode comparison
-  body.appendChild(el(doc, 'h2', '4. So sánh chế độ Văn bản (Text) vs Giọng nói (Voice)'));
+  body.appendChild(el(doc, 'h2', '3. So sánh chế độ Văn bản (Text) vs Giọng nói (Voice)'));
   addTable(
     doc,
     body,
@@ -170,28 +155,24 @@ export function printAdminReport(report: AdminReportData, rangeLabel: string): b
     ]),
   );
 
-  // Drills
-  body.appendChild(el(doc, 'h2', '5. Ôn tập & Top kỹ năng Luyện ngay'));
+  body.appendChild(el(doc, 'h2', '4. Tiến độ Kế hoạch ôn tập'));
   addTable(
     doc,
     body,
-    ['Kỹ năng', 'Tổng lượt luyện', 'Đã nộp', 'Độ chính xác'],
-    report.drills.topSkills.length
-      ? report.drills.topSkills.map((s) => [
-          s.skill,
-          s.attempts.toLocaleString('vi-VN'),
-          s.submitted.toLocaleString('vi-VN'),
-          fmtPercent(s.accuracyRate),
-        ])
-      : [['Chưa có lượt luyện ngay trong kỳ này', '0', '0', '—']],
+    ['Tổng lộ trình mới', 'Tổng đầu việc', 'Đầu việc hoàn thành', 'Tỷ lệ hoàn thành'],
+    [[
+      report.studyPlans.totalPlans.toLocaleString('vi-VN'),
+      report.studyPlans.studyTasksTotal.toLocaleString('vi-VN'),
+      report.studyPlans.studyTasksDone.toLocaleString('vi-VN'),
+      fmtPercent(report.studyPlans.taskCompletionRate),
+    ]],
   );
 
-  // AI SLA
-  body.appendChild(el(doc, 'h2', '6. Vận hành & SLA hệ thống AI'));
+  body.appendChild(el(doc, 'h2', '5. Vận hành & SLA hệ thống AI'));
   addTable(
     doc,
     body,
-    ['Tổng Jobs', 'Thành công', 'Thất bại', 'Suy giảm (Degraded)', 'Xử lý TB', 'P95 xử lý'],
+    ['Tổng Jobs', 'Thành công', 'Thất bại', 'Suy giảm (Degraded)', 'Xử lý TB (Thành công)', 'P95 xử lý (Thành công)'],
     [[
       report.aiSla.totalJobs.toLocaleString('vi-VN'),
       `${report.aiSla.succeededJobs.toLocaleString('vi-VN')} (${fmtPercent(report.aiSla.successRate)})`,

@@ -50,7 +50,7 @@ export function PracticePlanCreateDialog() {
       setError('');
       setOpen(nextOpen);
     }}>
-      <DialogTrigger render={<Button type="button" className="w-fit shrink-0 bg-(--practice-primary) hover:bg-(--practice-primary-hover)" />}>
+      <DialogTrigger render={<Button type="button" className="w-fit shrink-0" />}>
         <Plus aria-hidden="true" /> Tạo kế hoạch từ JD
       </DialogTrigger>
       <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">

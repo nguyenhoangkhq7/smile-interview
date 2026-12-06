@@ -34,6 +34,14 @@ public class AiPolicyConfigService {
             "alnilam", "schedar", "gacrux", "pulcherrima", "achird", "zubenelgenubi",
             "vindemiatrix", "sadachbia", "sadaltager", "sulafat"
     );
+    private static final Set<String> ALLOWED_EMBEDDING_MODELS = Set.of(
+            "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",
+            "sentence-transformers/all-mpnet-base-v2",
+            "sentence-transformers/multi-qa-mpnet-base-dot-v1",
+            "intfloat/multilingual-e5-base",
+            "BAAI/bge-base-en-v1.5",
+            "bkai-foundation-models/vietnamese-bi-encoder"
+    );
     private final AiPolicyRepository repository;
     private final ObjectMapper json;
     private final AiRuntimeKey key;
@@ -64,7 +72,11 @@ public class AiPolicyConfigService {
 
     @Transactional
     public void save(Save request, UUID actor) {
-        validate(request.settings());
+        var defaults = sources.defaults();
+        String defaultEmbedding = defaults != null && defaults.settings() != null && defaults.settings().models() != null
+                ? defaults.settings().models().embeddingModel()
+                : null;
+        validate(request.settings(), defaultEmbedding);
         var old = repository.active();
         if (old.revision() != request.revision()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cấu hình đã được cập nhật. Hãy tải lại trước khi lưu.");
@@ -168,12 +180,19 @@ public class AiPolicyConfigService {
         }
     }
 
-    private static void validate(Settings settings) {
+    private static void validate(Settings settings, String defaultEmbeddingModel) {
         var policy = settings.policy();
         if (policy.maxQuestionsPerObjective() > policy.maxQuestions()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số câu mỗi kỹ năng phải nằm trong tổng số câu.");
         }
         var models = settings.models();
+        String embeddingModel = models.embeddingModel().strip();
+        boolean allowedEmbedding = ALLOWED_EMBEDDING_MODELS.contains(embeddingModel)
+                || (defaultEmbeddingModel != null && defaultEmbeddingModel.strip().equals(embeddingModel));
+        if (!allowedEmbedding) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Model embedding '" + embeddingModel + "' không nằm trong danh sách 768 chiều được hỗ trợ.");
+        }
         if (!Set.of(16000, 22050, 24000, 44100, 48000).contains(models.ttsSampleRate())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tần số lấy mẫu TTS không được hỗ trợ.");
         }

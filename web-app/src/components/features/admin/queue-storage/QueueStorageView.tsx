@@ -14,7 +14,7 @@ import StorageAllocationSection from './StorageAllocationSection';
 
 function StatusPanel({ error, pending, onRetry }: { error?: string; pending: string; onRetry: () => void }) {
   return (
-    <div className="rounded-xl bg-white dark:bg-card p-5 text-sm text-[#5c4039] dark:text-muted-foreground" role={error ? 'alert' : 'status'}>
+    <div className="rounded-xl bg-surface p-5 text-sm text-text-secondary" role={error ? 'alert' : 'status'}>
       {error ?? pending}
       {error && <button type="button" className="ml-3 font-semibold underline" onClick={onRetry}>Thử lại</button>}
     </div>
@@ -34,7 +34,7 @@ function ConfirmCleanup({ snapshot, onCancel, onConfirm }: {
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center bg-overlay-scrim p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="queue-cleanup-title"
@@ -42,12 +42,12 @@ function ConfirmCleanup({ snapshot, onCancel, onConfirm }: {
         if (event.target === event.currentTarget) onCancel();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-card p-6 shadow-lg">
+      <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-lg">
         <h2 id="queue-cleanup-title" className="text-lg font-semibold">Dọn dẹp CV mồ côi</h2>
         <p className="mt-3 text-sm">Xác nhận xóa {snapshot.ids.length.toLocaleString('vi-VN')} CV ({storageBytes(snapshot.bytes)}) khỏi S3.</p>
         <div className="mt-5 flex justify-end gap-3 text-sm">
           <button type="button" onClick={onCancel} className="cursor-pointer">Hủy</button>
-          <button type="button" className="rounded-lg bg-[#ba1a1a] px-4 py-2 font-semibold text-white cursor-pointer" onClick={onConfirm}>Xóa CV mồ côi</button>
+          <button type="button" className="rounded-lg bg-destructive-soft px-4 py-2 font-semibold text-destructive cursor-pointer" onClick={onConfirm}>Xóa CV mồ côi</button>
         </div>
       </div>
     </div>

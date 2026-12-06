@@ -123,7 +123,7 @@ export function AnalysisWorkflow({ progress, accepted }: { progress: AnalysisPro
   const activeStepLabels = stages.find(stage => stage.id === progress.phase)?.steps
     .filter(step => step.id === progress.step).map(step => step.label);
   return (
-    <section aria-labelledby="analysis-workflow-title" className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <section aria-labelledby="analysis-workflow-title" className="overflow-hidden rounded-2xl border border-border bg-card shadow-card-nested">
       <header className="flex items-start gap-3 border-b border-border/70 p-4 sm:gap-4 sm:p-6">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-tertiary-container text-tertiary-container-foreground">
           <Workflow size={22} aria-hidden="true" />

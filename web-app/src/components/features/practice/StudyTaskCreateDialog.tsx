@@ -13,7 +13,7 @@ import type { ObjectiveSuggestion } from '@/services/studyPlans';
 import { criterionTaskFields } from './criterionTask';
 import styles from './practice.module.css';
 
-const selectClassName = 'h-9 w-full min-w-0 truncate rounded-md border border-input bg-card px-2 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm';
+const selectClassName = 'h-9 w-full min-w-0 truncate rounded-md border border-border-strong bg-input-bg px-2 text-base text-text-primary outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm';
 const detailLabelClassName = 'flex items-center gap-1.5 text-sm font-medium';
 
 function ChecklistFields({ limit }: { limit: number }) {
@@ -222,7 +222,6 @@ export function StudyTaskCreateDialog({ skillIds, onCreate, disabled, parent, br
         </DialogTrigger>
       ) : (
         <DialogTrigger render={<Button type="button" variant={triggerVariant} size="lg"
-          className={cn(triggerVariant === 'default' && 'bg-(--practice-primary) font-semibold hover:bg-(--practice-primary-hover)')}
           disabled={disabled} />}>
           <Plus size={16} aria-hidden="true" /> {criterionRequired ? 'Chọn tiêu chí khác' : 'Tạo thẻ tự ôn'}
         </DialogTrigger>

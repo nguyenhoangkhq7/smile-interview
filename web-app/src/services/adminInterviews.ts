@@ -14,6 +14,13 @@ export const adminInterviews = {
   async detail(id: string, signal: AbortSignal) {
     return (await axiosClient.get<InterviewDetail>(path + '/detail', { baseURL, params: { id }, signal })).data;
   },
+  async forceStop(id: string, reason?: string) {
+    return (await axiosClient.post<InterviewDetail>(
+      path + '/force-stop',
+      reason ? { reason } : {},
+      { baseURL, params: { id } },
+    )).data;
+  },
   async quality(id: string, signal: AbortSignal) {
     return (await axiosClient.get<AiQualityReview>(path + '/quality', { baseURL, params: { id }, signal })).data;
   },

@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils';
 
 const statusStyles: Record<AttemptStatus, string> = {
   'Not started': 'bg-muted text-muted-foreground',
-  'In progress': 'bg-amber-50 text-amber-900 dark:bg-amber-300/12 dark:text-amber-200',
-  Completed: 'bg-emerald-50 text-emerald-800 dark:bg-brand-green-light dark:text-brand-green',
+  'In progress': 'bg-orange-soft text-orange-soft-text',
+  Completed: 'bg-emerald-soft text-emerald-soft-text',
   'Stopped early': 'bg-muted text-muted-foreground',
   Cancelled: 'bg-muted text-muted-foreground',
 };

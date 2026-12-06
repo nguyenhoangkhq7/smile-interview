@@ -45,7 +45,7 @@ function StageBadge({ session }: { session: ActiveSession }) {
     return (
       <Badge
         variant="outline"
-        className="shrink-0 gap-1 border-emerald-300/70 bg-emerald-500/10 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/30 dark:text-emerald-300"
+        className="shrink-0 gap-1 border-emerald-soft-border bg-emerald-soft text-[11px] font-medium text-emerald-soft-text"
       >
         <Play size={10} />
         Đang phỏng vấn
@@ -57,7 +57,7 @@ function StageBadge({ session }: { session: ActiveSession }) {
     return (
       <Badge
         variant="outline"
-        className="shrink-0 gap-1 border-amber-300/70 bg-amber-500/10 text-[11px] font-medium text-amber-800 dark:border-amber-500/30 dark:text-amber-300"
+        className="shrink-0 gap-1 border-orange-soft-border bg-orange-soft text-[11px] font-medium text-orange-soft-text"
       >
         <Sparkles size={10} />
         Chưa lưu hồ sơ
@@ -68,7 +68,7 @@ function StageBadge({ session }: { session: ActiveSession }) {
   return (
     <Badge
       variant="outline"
-      className="shrink-0 gap-1 border-blue-300/70 bg-blue-500/10 text-[11px] font-medium text-blue-700 dark:border-blue-500/30 dark:text-blue-300"
+      className="shrink-0 gap-1 border-status-info/25 bg-status-info/10 text-[11px] font-medium text-status-info"
     >
       <FileText size={10} />
       Chưa phân tích
@@ -106,7 +106,7 @@ function SessionCard({
     .join(' · ');
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-brand-orange/35">
+    <div className="rounded-xl border border-border bg-card p-3.5 shadow-card-nested transition-colors hover:border-brand-orange/35">
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0 flex-1 space-y-0.5">
           <strong
@@ -133,7 +133,7 @@ function SessionCard({
         </div>
         {showJdRow && (
           <div className="flex min-w-0 items-center gap-2">
-            <Briefcase size={13} className="shrink-0 text-blue-500" aria-hidden="true" />
+            <Briefcase size={13} className="shrink-0 text-status-info" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate" title={session.jdFilename}>
               {session.jdFilename}
             </span>
@@ -308,12 +308,12 @@ export function ActiveSessionsPanel({
         <button
           type="button"
           onClick={() => setIsExpanded(true)}
-          className="fixed right-6 bottom-6 z-40 flex items-center gap-2 rounded-full border border-brand-orange/35 bg-card/95 px-4 py-2.5 text-sm font-semibold text-foreground shadow-lg backdrop-blur transition-all hover:-translate-y-0.5 hover:border-brand-orange hover:shadow-xl"
+          className="fixed right-6 bottom-6 z-40 flex items-center gap-2 rounded-full border border-brand-orange/35 bg-card/95 px-4 py-2.5 text-sm font-semibold text-foreground shadow-lg backdrop-blur transition-all hover:-translate-y-0.5 hover:border-brand-orange hover:shadow-popover"
         >
           {drafts.length > 0 ? (
             <FolderClock size={17} className="text-brand-orange" aria-hidden="true" />
           ) : (
-            <Play size={16} className="text-emerald-600 dark:text-brand-green" aria-hidden="true" />
+            <Play size={16} className="text-emerald-soft-text" aria-hidden="true" />
           )}
           <span>{panelTitle}</span>
           <Badge variant="secondary" className="bg-brand-orange/12 px-1.5 py-0 text-xs font-bold text-brand-orange">
@@ -321,13 +321,13 @@ export function ActiveSessionsPanel({
           </Badge>
         </button>
       ) : (
-        <div className="fixed right-4 bottom-20 z-40 flex max-h-[540px] w-[420px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-fade-up sm:right-6 sm:bottom-24">
+        <div className="fixed right-4 bottom-20 z-40 flex max-h-[540px] w-[420px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-popover animate-fade-up sm:right-6 sm:bottom-24">
           <div className="flex items-center justify-between border-b border-border bg-muted/35 px-4 py-3">
             <div className="flex items-center gap-2">
               {activeTab === 'draft' ? (
                 <FolderClock size={17} className="text-brand-orange" aria-hidden="true" />
               ) : (
-                <Play size={16} className="text-emerald-600 dark:text-brand-green" aria-hidden="true" />
+                <Play size={16} className="text-emerald-soft-text" aria-hidden="true" />
               )}
               <span className="text-sm font-bold text-foreground">{panelTitle}</span>
               <Badge variant="secondary" className="bg-brand-orange/12 px-1.5 py-0 text-brand-orange">
@@ -353,7 +353,7 @@ export function ActiveSessionsPanel({
                 className={cn(
                   'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
                   activeTab === 'draft'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground shadow-card-nested'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
@@ -365,7 +365,7 @@ export function ActiveSessionsPanel({
                 className={cn(
                   'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
                   activeTab === 'interview'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground shadow-card-nested'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
@@ -482,7 +482,7 @@ export function ActiveSessionsPanel({
                 className={cn(
                   'rounded-lg px-3 py-1 text-xs font-medium transition-colors',
                   activeTab === 'draft'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground shadow-card-nested'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
@@ -494,7 +494,7 @@ export function ActiveSessionsPanel({
                 className={cn(
                   'rounded-lg px-3 py-1 text-xs font-medium transition-colors',
                   activeTab === 'interview'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground shadow-card-nested'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >

@@ -21,7 +21,7 @@ export const adminUsers = {
   async detail(id: string, signal: AbortSignal) {
     return (await axiosClient.get<AdminUserDetail>(path + '/' + id, { baseURL, signal })).data;
   },
-  async create(input: { fullName: string; email: string; role?: 'ADMIN' | 'HR' }) {
+  async create(input: { fullName: string; email: string; role?: 'ADMIN' }) {
     return (await axiosClient.post<PasswordSetupLink>(path, input, { baseURL })).data;
   },
   async changeStatus(id: string, status: AdminUserStatus, reason?: string) {

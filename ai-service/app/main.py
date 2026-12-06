@@ -7,7 +7,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.study_drills import router as study_drill_router
 from app.document_classification import router as document_classification_router
 from app.config import settings
 from app.ai_runtime import ERROR_CODE_HEADER, runtime_middleware
@@ -73,7 +72,6 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(matching_cv_router)
-    application.include_router(study_drill_router)
     application.include_router(document_classification_router)
     application.include_router(skill_gap_router)
     application.include_router(evidence_router)

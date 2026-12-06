@@ -3,8 +3,6 @@ package fit.iuh.modules.skillgap;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.exception.ResourceNotFoundException;
 import fit.iuh.modules.admin.queue.service.AdminQueueService;
-import fit.iuh.modules.hr.dto.HrAiRunDtos.Kind;
-import fit.iuh.modules.hr.service.HrAiRunService;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.AnalyzeWithReportResponseDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapReportDto;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.Phase;
@@ -26,7 +24,6 @@ import static org.assertj.core.api.Assertions.*;
 class SkillGapJobsTest {
     @Autowired SkillGapJobs jobs;
     @Autowired AdminQueueService adminQueue;
-    @Autowired HrAiRunService hrRuns;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
 
@@ -100,63 +97,6 @@ class SkillGapJobsTest {
         assertThat(jobs.status(profile, owner, id).status()).isEqualTo("FAILED");
         assertThat(db.queryForObject("SELECT analysis_analyzed_at IS NULL FROM application_profiles WHERE id=?",
                 Boolean.class, profile)).isTrue();
-    }
-
-    @Test void hrHistoryKeepsSeparateRunsAndScopesResultsToTheirProfile() throws Exception {
-        prepare();
-        var firstId = jobs.submit(profile, owner, false).job().job_id();
-        var first = jobs.claim(60);
-        var extraction = json.readTree("""
-            {"cv_skills":[{"skill_id":"java"}],"jd_skills":[{"skill_id":"sql"}]}
-            """);
-        jobs.updateProgress(first, new Progress(Phase.MATCHING, "EXTRACTION_READY", extraction));
-        var partial = hrRuns.result(profile, firstId, Kind.ANALYSIS).analysis();
-        assertThat(partial.jdSkills().get(0).get("skill_id")).isEqualTo("sql");
-        assertThat(partial.gaps()).isNull();
-        jobs.complete(first, result());
-
-        var secondId = jobs.submit(profile, owner, true).job().job_id();
-        assertThat(hrRuns.history(profile, Kind.ANALYSIS, 0).items())
-                .extracting(run -> run.id()).containsExactly(secondId, firstId);
-        var savedResult = hrRuns.result(profile, firstId, Kind.ANALYSIS);
-        var saved = savedResult.analysis();
-        assertThat(saved.cvSkills().get(0).get("skill_id")).isEqualTo("java");
-        assertThat(saved.gaps()).isNotNull().isEmpty();
-        var serialized = tools.jackson.databind.json.JsonMapper.builder().build().readTree(
-                tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(savedResult));
-        assertThat(serialized.path("analysis").path("cvSkills").isArray()).isTrue();
-        assertThat(serialized.path("analysis").path("cvSkills").get(0).path("skill_id").asString()).isEqualTo("java");
-        assertThat(serialized.path("analysis").path("gaps").isArray()).isTrue();
-        assertThat(hrRuns.result(profile, secondId, Kind.ANALYSIS).analysis().cvSkills()).isNull();
-
-        var otherProfile = draftProfile(UUID.randomUUID());
-        assertThatThrownBy(() -> hrRuns.result(otherProfile, firstId, Kind.ANALYSIS))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("404");
-    }
-
-    @Test void hrQuestionHistoryKeepsEarlierSessionsAndReturnsOnlyTheirQuestions() {
-        prepare();
-        UUID earlier = UUID.randomUUID();
-        UUID later = UUID.randomUUID();
-        db.update("""
-            INSERT INTO interview_sessions(id,application_profile_id,attempt_number,status,started_at,ended_at)
-            VALUES (?,?,1,'COMPLETED',now(),now()), (?,?,2,'IN_PROGRESS',now(),null)
-            """, earlier, profile, later, profile);
-        db.update("""
-            INSERT INTO interview_turns(id,session_id,external_turn_id,turn_index,question_text,question_depth,answer_text)
-            VALUES (?,?,'first',1,'Explain SQL joins',2,'Candidate answer'),
-                   (?,?,'second',2,'Describe indexing',3,null)
-            """, UUID.randomUUID(), earlier, UUID.randomUUID(), earlier);
-
-        assertThat(hrRuns.history(profile, Kind.INTERVIEW, 0).items())
-                .extracting(run -> run.id()).containsExactly(later, earlier);
-        assertThat(hrRuns.result(profile, later, Kind.INTERVIEW).questions()).isEmpty();
-        var questions = hrRuns.result(profile, earlier, Kind.INTERVIEW).questions();
-        assertThat(questions).extracting(question -> question.text()).containsExactly("Explain SQL joins", "Describe indexing");
-        assertThat(questions.get(0).depth()).isEqualTo(2);
-        assertThatThrownBy(() -> hrRuns.result(draftProfile(UUID.randomUUID()), earlier, Kind.INTERVIEW))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
     }
 
     @Test void repeatedFailureBecomesTerminalAndCanBeResubmitted() throws Exception {

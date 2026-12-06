@@ -151,19 +151,19 @@ export default function ApiKeyPasskeyModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="passkey-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-scrim p-4 backdrop-blur-xs"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl border border-[#e0e8ff] dark:border-border bg-white dark:bg-card p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-popover p-6 shadow-popover">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span
               className={`grid size-10 shrink-0 place-items-center rounded-xl ${
                 isLocked
-                  ? 'bg-[#ffebe8] dark:bg-red-950/60 text-[#ba1a1a] dark:text-red-300'
-                  : 'bg-[#e5f1ff] dark:bg-sky-950 text-[#186392] dark:text-sky-300'
+                  ? 'bg-destructive-soft text-destructive'
+                  : 'bg-status-info/10 text-status-info'
               }`}
             >
               {isLocked ? (
@@ -175,11 +175,11 @@ export default function ApiKeyPasskeyModal({
             <div>
               <h3
                 id="passkey-modal-title"
-                className="text-base font-semibold text-[#141b2c] dark:text-foreground"
+                className="text-base font-semibold text-text-primary"
               >
                 Xác thực Passkey để xem API key
               </h3>
-              <p className="mt-0.5 text-xs text-[#5c4039] dark:text-muted-foreground">
+              <p className="mt-0.5 text-xs text-text-secondary">
                 Nhập passkey bảo mật đã cấp trước để mở xem <strong>API key {providerLabel}</strong>.
               </p>
             </div>
@@ -190,15 +190,15 @@ export default function ApiKeyPasskeyModal({
             onClick={onClose}
             disabled={submitting}
             aria-label="Đóng hộp thoại xác thực"
-            className="rounded-lg p-1.5 text-[#5c4039] dark:text-muted-foreground transition-colors hover:bg-[#f1f3ff] dark:hover:bg-muted cursor-pointer"
+            className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-control-hover cursor-pointer"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Attempt counter bar */}
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-[#eef0ff] dark:border-border bg-[#f9f9ff] dark:bg-muted/40 px-3.5 py-2.5 text-xs">
-          <span className="font-medium text-[#5c4039] dark:text-muted-foreground">
+        <div className="mt-4 flex items-center justify-between rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs">
+          <span className="font-medium text-text-secondary">
             Giới hạn nhập sai tối đa {maxAttempts} lần
           </span>
           <div className="flex items-center gap-2">
@@ -208,8 +208,8 @@ export default function ApiKeyPasskeyModal({
                   key={i}
                   className={`size-2 rounded-full ${
                     i < failedAttempts
-                      ? 'bg-[#ba1a1a] dark:bg-red-400'
-                      : 'bg-[#dbe2f9] dark:bg-border'
+                      ? 'bg-destructive-soft'
+                      : 'bg-recessed'
                   }`}
                 />
               ))}
@@ -217,10 +217,10 @@ export default function ApiKeyPasskeyModal({
             <span
               className={`font-semibold tabular-nums ${
                 isLocked || remainingAttempts <= 1
-                  ? 'text-[#ba1a1a] dark:text-red-300'
+                  ? 'text-destructive'
                   : remainingAttempts <= 3
-                    ? 'text-[#ad2c00] dark:text-amber-300'
-                    : 'text-[#141b2c] dark:text-foreground'
+                    ? 'text-orange-soft-text'
+                    : 'text-text-primary'
               }`}
             >
               Còn {remainingAttempts}/{maxAttempts}
@@ -231,7 +231,7 @@ export default function ApiKeyPasskeyModal({
         {isLocked && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#ba1a1a]/25 bg-[#ffebe8] dark:bg-red-950/55 p-3.5 text-xs leading-5 text-[#ba1a1a] dark:text-red-300"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive-soft p-3.5 text-xs leading-5 text-destructive"
           >
             <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
@@ -247,7 +247,7 @@ export default function ApiKeyPasskeyModal({
         {error && !isLocked && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-xl border border-[#ba1a1a]/25 bg-[#ffebe8] dark:bg-red-950/55 px-3.5 py-2.5 text-xs font-medium text-[#ba1a1a] dark:text-red-300"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs font-medium text-destructive"
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
@@ -255,7 +255,7 @@ export default function ApiKeyPasskeyModal({
         )}
 
         <div className="mt-4 space-y-4">
-          <label className="block space-y-1.5 text-xs font-semibold text-[#5c4039] dark:text-muted-foreground">
+          <label className="block space-y-1.5 text-xs font-semibold text-text-secondary">
             <span>Passkey đã cấp trước</span>
             <input
               ref={inputRef}
@@ -274,11 +274,11 @@ export default function ApiKeyPasskeyModal({
                 }
               }}
               placeholder={isLocked ? 'Đang tạm khóa…' : 'Nhập mã passkey bảo mật'}
-              className={`${themeStyles.noNativeReveal} w-full rounded-lg border border-[#dbe2f9] dark:border-border bg-[#f9f9ff] dark:bg-background px-3 py-2.5 text-sm text-[#141b2c] dark:text-foreground placeholder:text-[#907067] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60`}
+              className={`${themeStyles.noNativeReveal} w-full rounded-lg border border-border-subtle bg-canvas px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60`}
             />
           </label>
 
-          <p className="text-[11px] leading-4 text-[#5c4039] dark:text-muted-foreground">
+          <p className="text-[11px] leading-4 text-text-secondary">
             Thao tác xem API key sẽ được ghi nhận vào Nhật ký quản trị và tự động ẩn lại sau 60 giây.
           </p>
 
@@ -287,7 +287,7 @@ export default function ApiKeyPasskeyModal({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-lg border border-[#dbe2f9] dark:border-border bg-white dark:bg-card px-4 py-2 text-xs font-semibold text-[#141b2c] dark:text-foreground transition-colors hover:bg-[#f1f3ff] dark:hover:bg-muted cursor-pointer"
+              className="rounded-lg border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-text-primary transition-colors hover:bg-control-hover cursor-pointer"
             >
               Hủy
             </button>
@@ -295,7 +295,7 @@ export default function ApiKeyPasskeyModal({
               type="button"
               onClick={() => void verifyPasskey()}
               disabled={formDisabled || !passkey.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover active:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-card-nested transition-colors hover:bg-primary-hover active:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               {submitting && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               {submitting ? 'Đang xác thực…' : 'Xác nhận & Xem key'}

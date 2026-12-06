@@ -1,5 +1,7 @@
 package fit.iuh.modules.admin.interviews.service;
 
+import fit.iuh.modules.admin.audit.model.AuditAction;
+import fit.iuh.modules.admin.audit.service.AdminAuditService;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.DocumentKind;
 import fit.iuh.modules.admin.interviews.dto.AdminInterviewDtos.DocumentView;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewRepository;
@@ -11,16 +13,21 @@ import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriUtils;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -30,6 +37,7 @@ public class AdminInterviewDocuments {
     private static final Path UPLOADS = Path.of("uploads");
     private final AdminInterviewRepository interviews;
     private final S3Client s3;
+    private final AdminAuditService audit;
 
     @Value("${aws.s3.bucket:smile-interview}") private String bucket;
     @Value("${aws.region:ap-southeast-1}") private String region;
@@ -41,14 +49,26 @@ public class AdminInterviewDocuments {
                 s3Key(document.locator(), kind) != null || localPath(document.locator(), kind) != null);
     }
 
-    public OriginalFile original(UUID id, DocumentKind kind) {
+    @Transactional
+    public OriginalFile original(UUID id, DocumentKind kind, UUID actor) {
         var document = document(id, kind);
         String locator = document.locator();
+        OriginalFile result;
         String key = s3Key(locator, kind);
-        if (key != null) return s3File(key, originalName(document, kind, key));
-        var local = localPath(locator, kind);
-        if (local != null) return new OriginalFile(originalName(document, kind, local.getFileName().toString()), new FileSystemResource(local));
-        throw missingFile();
+        if (key != null) {
+            result = s3File(key, originalName(document, kind, key));
+        } else {
+            var local = localPath(locator, kind);
+            if (local == null) throw missingFile();
+            result = new OriginalFile(originalName(document, kind, local.getFileName().toString()),
+                    new FileSystemResource(local));
+        }
+        if (actor != null) {
+            audit.record(actor, AuditAction.DOWNLOAD_INTERVIEW_DOCUMENT, id,
+                    "Tải tệp gốc " + kind.name() + " của phiên phỏng vấn.",
+                    List.of(), Map.of("kind", kind.name(), "filename", result.name()));
+        }
+        return result;
     }
 
     private DocumentRow document(UUID id, DocumentKind kind) {
@@ -84,12 +104,27 @@ public class AdminInterviewDocuments {
     private static Path localPath(String locator, DocumentKind kind) {
         String prefix = "/uploads/" + directory(kind) + "/";
         if (locator == null || !locator.startsWith(prefix)) return null;
-        String filename = locator.substring(prefix.length());
-        if (filename.isBlank() || filename.contains("/") || filename.contains("\\") || filename.contains(":")) return null;
+        String relative = locator.substring(prefix.length());
+        if (relative.isBlank() || relative.contains("\\") || relative.contains(":") || relative.indexOf('\0') >= 0) {
+            return null;
+        }
+        String[] segments = relative.split("/", -1);
+        if (segments.length == 0 || segments.length > 4) return null;
         try {
-            Path root = UPLOADS.toRealPath();
-            Path path = root.resolve(directory(kind)).resolve(filename).toRealPath();
-            return path.getParent().equals(root.resolve(directory(kind))) && Files.isRegularFile(path) ? path : null;
+            Path baseDir = UPLOADS.toRealPath().resolve(directory(kind)).normalize();
+            if (!Files.isDirectory(baseDir)) return null;
+            Path resolved = baseDir;
+            for (String rawSegment : segments) {
+                String decoded = UriUtils.decode(rawSegment, StandardCharsets.UTF_8);
+                if (decoded.isBlank() || ".".equals(decoded) || "..".equals(decoded)
+                        || decoded.contains("/") || decoded.contains("\\") || decoded.contains(":")
+                        || decoded.indexOf('\0') >= 0) {
+                    return null;
+                }
+                resolved = resolved.resolve(decoded);
+            }
+            Path realPath = resolved.toRealPath();
+            return realPath.startsWith(baseDir.toRealPath()) && Files.isRegularFile(realPath) ? realPath : null;
         } catch (IOException | IllegalArgumentException ex) {
             return null;
         }

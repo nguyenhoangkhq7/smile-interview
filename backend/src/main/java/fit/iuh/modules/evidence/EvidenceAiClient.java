@@ -3,6 +3,8 @@ package fit.iuh.modules.evidence;
 import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.config.AiClientConfig;
 import fit.iuh.config.AppProperties;
+import fit.iuh.modules.admin.aipolicy.service.AiRuntimeKey;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -22,7 +24,12 @@ public class EvidenceAiClient {
     private final EvidenceJson json;
 
     public EvidenceAiClient(AppProperties properties, EvidenceJson json) {
-        this.client = AiClientConfig.createAiRestClient(properties);
+        this(properties, json, null);
+    }
+
+    @Autowired
+    public EvidenceAiClient(AppProperties properties, EvidenceJson json, AiRuntimeKey runtimeKey) {
+        this.client = AiClientConfig.createAiRestClient(properties, runtimeKey);
         this.json = json;
     }
 

@@ -39,7 +39,7 @@ export function DeleteStudyTaskDialog({ title, disabled, onConfirm, trigger }: {
       <DialogTrigger render={trigger ?? <Button type="button" variant="ghost" size="icon" aria-label="Xóa đầu việc" disabled={disabled} />}>
         {!trigger && <Trash2 aria-hidden="true" />}
       </DialogTrigger>
-      <DialogContent showCloseButton={false} initialFocus={cancel} overlayClassName="bg-slate-950/45"
+      <DialogContent showCloseButton={false} initialFocus={cancel} overlayClassName="bg-elevated/45"
         className="sm:max-w-md">
         <DialogHeader>
           <span className="mb-1 grid size-10 place-items-center rounded-xl bg-destructive/10 text-destructive">

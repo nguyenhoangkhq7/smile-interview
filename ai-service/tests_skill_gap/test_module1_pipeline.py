@@ -6,11 +6,11 @@ from tests_skill_gap.test_upgraded_architecture import SimulatedLatencyMockLLM
 from skill_gap.adapters.config import AppConfig
 
 
-def test_module1_to_module2_pipeline_endpoint(fixed_matching_result):
+def test_module1_to_module2_pipeline_endpoint(fixed_matching_result, runtime_headers):
     config = AppConfig(reference_date="2024-06-01")
     mock_llm = SimulatedLatencyMockLLM(delay_sec=0.0)
     app = create_app(llm_client=mock_llm, config=config)
-    client = TestClient(app)
+    client = TestClient(app, headers=runtime_headers)
 
     cv_text = """
     Jane Smith - DevOps Engineer

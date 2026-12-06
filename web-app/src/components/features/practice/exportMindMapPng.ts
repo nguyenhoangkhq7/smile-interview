@@ -111,14 +111,18 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context is unavailable');
 
+  const tokens = getComputedStyle(document.documentElement);
+  const themeColor = (token: string) => tokens.getPropertyValue(token).trim();
+  const resolveColor = (color: string) => color.startsWith('var(') ? themeColor(color.slice(4, -1)) : color;
+
   ctx.scale(scale, scale);
 
   // Background
-  ctx.fillStyle = '#f8f9fb';
+  ctx.fillStyle = themeColor('--bg-canvas');
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
   if (showGrid) {
-    ctx.fillStyle = '#d8c9c6';
+    ctx.fillStyle = themeColor('--chart-grid');
     for (let gx = 10; gx < canvasWidth; gx += 20) {
       for (let gy = 10; gy < canvasHeight; gy += 20) {
         ctx.beginPath();
@@ -134,7 +138,7 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
   for (const branch of branches) {
     const branchPt = getNodePoint(positions, `skill:${branch.skillId ?? ''}`, { x: skillX, y: branch.y });
     const branchStroke = branch.done === branch.nodes.length ? studyTaskTones.DONE.color : branch.tone?.lineColor ?? branch.color;
-    drawBezierEdge(ctx, rootPoint.x + rootWidth, rootPoint.y, branchPt.x, branchPt.y, branchStroke, 2.25);
+    drawBezierEdge(ctx, rootPoint.x + rootWidth, rootPoint.y, branchPt.x, branchPt.y, resolveColor(branchStroke), 2.25);
 
     for (const { task, point: defaultPoint, parentId } of branch.nodes) {
       const pt = getNodePoint(positions, `task:${task.id}`, defaultPoint);
@@ -149,7 +153,7 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
         startPt.y,
         pt.x,
         pt.y,
-        studyTaskTones[task.status].color,
+        resolveColor(studyTaskTones[task.status].color),
         1.65,
         task.status === 'TODO',
       );
@@ -162,62 +166,62 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
     const ry = rootPoint.y - 78;
     const rh = 156;
     ctx.save();
-    ctx.shadowColor = 'rgba(176, 39, 0, 0.16)';
+    ctx.shadowColor = themeColor('--overlay-scrim');
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 6;
     roundRectPath(ctx, rx, ry, rootWidth, rh, 12);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = themeColor('--bg-surface');
     ctx.fill();
     ctx.restore();
 
     roundRectPath(ctx, rx, ry, rootWidth, rh, 12);
-    ctx.strokeStyle = '#f2e9e6';
+    ctx.strokeStyle = themeColor('--border-subtle');
     ctx.lineWidth = 1;
     ctx.stroke();
 
     // Badge
     roundRectPath(ctx, rx + 16, ry + 16, 114, 20, 10);
-    ctx.fillStyle = '#fce9e3';
+    ctx.fillStyle = themeColor('--brand-orange-soft-bg');
     ctx.fill();
-    ctx.fillStyle = '#b02700';
+    ctx.fillStyle = themeColor('--brand-orange-soft-text');
     ctx.font = `700 10px ${FONT_FAMILY}`;
     ctx.fillText('● GỐC KẾ HOẠCH', rx + 24, ry + 30);
 
     // Title & Subtitle
-    ctx.fillStyle = '#141c24';
+    ctx.fillStyle = themeColor('--text-primary');
     ctx.font = `800 16px ${FONT_FAMILY}`;
     ctx.fillText(truncateText(ctx, title, rootWidth - 32), rx + 16, ry + 62);
 
     if (subtitle) {
-      ctx.fillStyle = '#735951';
+      ctx.fillStyle = themeColor('--text-secondary');
       ctx.font = `400 13px ${FONT_FAMILY}`;
       ctx.fillText(truncateText(ctx, subtitle, rootWidth - 32), rx + 16, ry + 84);
     }
 
     // Divider & Summary
-    ctx.strokeStyle = '#f1f5f9';
+    ctx.strokeStyle = themeColor('--border-subtle');
     ctx.beginPath();
     ctx.moveTo(rx + 16, ry + 100);
     ctx.lineTo(rx + rootWidth - 16, ry + 100);
     ctx.stroke();
 
-    ctx.fillStyle = '#735951';
+    ctx.fillStyle = themeColor('--text-secondary');
     ctx.font = `600 11px ${FONT_FAMILY}`;
     ctx.fillText('Tổng quan', rx + 16, ry + 120);
 
     const summaryText = tasksCount ? `${doneCount}/${tasksCount} đầu việc (${formatStudyPercent(percent)})` : 'Chưa có đầu việc';
-    ctx.fillStyle = '#b02700';
+    ctx.fillStyle = themeColor('--brand-orange-soft-text');
     ctx.font = `700 11px ${FONT_FAMILY}`;
     const summaryWidth = ctx.measureText(summaryText).width;
     ctx.fillText(summaryText, rx + rootWidth - 16 - summaryWidth, ry + 120);
 
     // Progress bar
     roundRectPath(ctx, rx + 16, ry + 130, rootWidth - 32, 6, 3);
-    ctx.fillStyle = '#e5edf9';
+    ctx.fillStyle = themeColor('--bg-recessed');
     ctx.fill();
     if (percent > 0) {
       roundRectPath(ctx, rx + 16, ry + 130, ((rootWidth - 32) * Math.min(100, percent)) / 100, 6, 3);
-      ctx.fillStyle = '#b02700';
+      ctx.fillStyle = themeColor('--brand-orange-soft-text');
       ctx.fill();
     }
   }
@@ -233,11 +237,11 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
     const branchPercent = (branch.done / branch.nodes.length) * 100;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(20, 28, 36, 0.1)';
+    ctx.shadowColor = themeColor('--overlay-scrim');
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 2;
     roundRectPath(ctx, bx, by, skillWidth, bh, 12);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = themeColor('--bg-surface');
     ctx.fill();
     ctx.restore();
 
@@ -245,16 +249,16 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
     ctx.save();
     roundRectPath(ctx, bx, by, skillWidth, bh, 12);
     ctx.clip();
-    ctx.fillStyle = borderColor;
+    ctx.fillStyle = resolveColor(borderColor);
     ctx.fillRect(bx, by, 4, bh);
     ctx.restore();
 
     // Connector dot
     ctx.beginPath();
     ctx.arc(bx, byCenter, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = themeColor('--bg-surface');
     ctx.fill();
-    ctx.strokeStyle = borderColor;
+    ctx.strokeStyle = resolveColor(borderColor);
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -262,23 +266,23 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
     const pctText = formatStudyPercent(branchPercent);
     ctx.font = `700 12px ${FONT_FAMILY}`;
     const pctWidth = ctx.measureText(pctText).width;
-    ctx.fillStyle = branch.color;
+    ctx.fillStyle = resolveColor(branch.color);
     ctx.fillText(pctText, bx + skillWidth - 14 - pctWidth, by + 26);
 
-    ctx.fillStyle = '#141c24';
+    ctx.fillStyle = themeColor('--text-primary');
     ctx.font = `700 13px ${FONT_FAMILY}`;
     ctx.fillText(truncateText(ctx, branchTitle, skillWidth - 36 - pctWidth), bx + 16, by + 26);
 
-    ctx.fillStyle = '#735951';
+    ctx.fillStyle = themeColor('--text-secondary');
     ctx.font = `400 11px ${FONT_FAMILY}`;
     ctx.fillText(`${branch.done}/${branch.nodes.length} hoàn thành`, bx + 16, by + 49);
 
     roundRectPath(ctx, bx + skillWidth - 78, by + 43, 64, 4, 2);
-    ctx.fillStyle = '#e5edf9';
+    ctx.fillStyle = themeColor('--bg-recessed');
     ctx.fill();
     if (branchPercent > 0) {
       roundRectPath(ctx, bx + skillWidth - 78, by + 43, (64 * Math.min(100, branchPercent)) / 100, 4, 2);
-      ctx.fillStyle = branch.color;
+      ctx.fillStyle = resolveColor(branch.color);
       ctx.fill();
     }
 
@@ -292,23 +296,23 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
       const statusLabel = studyTaskStatuses.find((s) => s.value === task.status)?.label ?? '';
 
       ctx.save();
-      ctx.shadowColor = 'rgba(20, 28, 36, 0.08)';
+      ctx.shadowColor = themeColor('--overlay-scrim');
       ctx.shadowBlur = 5;
       ctx.shadowOffsetY = 1;
       roundRectPath(ctx, tx, ty, leafWidth, th, 12);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = themeColor('--bg-surface');
       ctx.fill();
       ctx.restore();
 
       roundRectPath(ctx, tx, ty, leafWidth, th, 12);
-      ctx.strokeStyle = '#e2e8f0';
+      ctx.strokeStyle = themeColor('--border-subtle');
       ctx.lineWidth = 1;
       ctx.stroke();
 
       // Left status dot
       ctx.beginPath();
       ctx.arc(tx, pt.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = tone.color;
+      ctx.fillStyle = resolveColor(tone.color);
       ctx.fill();
 
       // Status badge on right
@@ -317,13 +321,13 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
       const badgeW = badgeTextW + 12;
       const badgeX = tx + leafWidth - 10 - badgeW;
       roundRectPath(ctx, badgeX, ty + 13, badgeW, 18, 9);
-      ctx.fillStyle = task.status === 'DONE' ? '#a9f3ba' : task.status === 'IN_PROGRESS' ? '#dbeafe' : '#e5edf9';
+      ctx.fillStyle = themeColor(task.status === 'DONE' ? '--brand-emerald-soft-bg' : '--bg-recessed');
       ctx.fill();
-      ctx.fillStyle = tone.color;
+      ctx.fillStyle = resolveColor(tone.color);
       ctx.fillText(statusLabel, badgeX + 6, ty + 25.5);
 
       // Task title
-      ctx.fillStyle = task.status === 'DONE' ? '#526071' : '#141c24';
+      ctx.fillStyle = task.status === 'DONE' ? themeColor('--text-secondary') : themeColor('--text-primary');
       ctx.font = `600 12px ${FONT_FAMILY}`;
       const maxTitleW = Math.max(40, badgeX - (tx + 16) - 6);
       const renderedTitle = truncateText(ctx, task.title, maxTitleW);
@@ -331,7 +335,7 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
 
       if (task.status === 'DONE') {
         const lineW = ctx.measureText(renderedTitle).width;
-        ctx.strokeStyle = '#526071';
+        ctx.strokeStyle = themeColor('--text-secondary');
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(tx + 16, ty + 22.5);

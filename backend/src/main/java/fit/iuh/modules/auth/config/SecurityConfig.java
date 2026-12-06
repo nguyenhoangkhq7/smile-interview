@@ -103,7 +103,6 @@ public class SecurityConfig {
                     .requestMatchers("/uploads/avatars/**").permitAll()
                     .requestMatchers("/actuator/health", "/api/internal/ai-runtime").permitAll()
                     .requestMatchers("/api/admin/**", "/api/v1/admin/**").hasRole("ADMIN")
-                    .requestMatchers("/api/v1/hr/**").hasRole("HR")
                     .requestMatchers("/api/v1/**", "/api/v2/**").authenticated()
                     .anyRequest().authenticated()
             )

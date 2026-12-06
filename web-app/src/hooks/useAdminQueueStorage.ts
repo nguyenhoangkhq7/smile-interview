@@ -24,19 +24,47 @@ export function useAdminQueue() {
 
   useEffect(() => {
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopPolling = false;
+
+    const scheduleNext = () => {
+      if (abort.signal.aborted || stopPolling) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      timer = setTimeout(() => void load(), refreshInterval);
+    };
+
     async function load() {
       try {
         const data = await adminQueueStorage.page(deferred, abort.signal);
-        if (!abort.signal.aborted) setValue({ key, data });
+        if (!abort.signal.aborted) {
+          setValue({ key, data });
+          scheduleNext();
+        }
       } catch (error) {
-        if (!abort.signal.aborted) setValue({ key, error: queueStorageError(error, 'Không tải được hàng đợi.') });
-      } finally {
-        if (!abort.signal.aborted) timer = setTimeout(() => void load(), refreshInterval);
+        if (!abort.signal.aborted) {
+          if (isAxiosError(error) && (error.response?.status === 401 || error.response?.status === 403)) {
+            stopPolling = true;
+          }
+          setValue({ key, error: queueStorageError(error, 'Không tải được hàng đợi.') });
+          if (!stopPolling) scheduleNext();
+        }
       }
     }
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !stopPolling && !abort.signal.aborted) {
+        clearTimeout(timer);
+        void load();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     void load();
-    return () => { abort.abort(); clearTimeout(timer); };
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      abort.abort();
+      clearTimeout(timer);
+    };
   }, [deferred, key, revision]);
 
   return {

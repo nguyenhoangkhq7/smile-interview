@@ -20,7 +20,7 @@ interface PlanHeadingProps {
 function PlanHeading({ plan }: PlanHeadingProps) {
   return (
     <div className="flex min-w-0 items-start gap-3">
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text">
         <BriefcaseBusiness size={21} aria-hidden="true" />
       </span>
       <div className="min-w-0">
@@ -40,8 +40,8 @@ interface PlanDocumentsProps {
 
 function PlanSkills({ plan }: PlanDocumentsProps) {
   return (
-    <div className="inline-flex max-w-full w-fit items-center gap-1.5 rounded-md bg-(--practice-pale) px-2.5 py-1 text-xs text-(--practice-muted)">
-      <FileText size={14} className="shrink-0 text-(--practice-primary)" aria-hidden="true" />
+    <div className="inline-flex max-w-full w-fit items-center gap-1.5 rounded-md border border-border-subtle bg-recessed px-2.5 py-1 text-xs text-text-secondary">
+      <FileText size={14} className="shrink-0 text-emerald-text" aria-hidden="true" />
       <span>{plan.skillCount} kỹ năng trong JD</span>
     </div>
   );
@@ -70,7 +70,7 @@ export function PracticePlanCard({ plan }: PracticePlanCardProps) {
         <Link
           href={`/practice/${plan.id}`}
           aria-label={`Mở kế hoạch ôn tập: ${plan.title}${plan.company ? ` · ${plan.company}` : ''}`}
-          className={cn(buttonVariants({ variant: 'outline' }), 'h-9 rounded-full border-primary bg-transparent px-4 font-semibold text-primary hover:bg-accent hover:text-accent-foreground')}
+          className={cn(buttonVariants({ variant: 'outline' }), 'h-9 rounded-full px-4 font-semibold')}
         >
           Mở kế hoạch ôn tập <ArrowRight size={16} aria-hidden="true" />
         </Link>

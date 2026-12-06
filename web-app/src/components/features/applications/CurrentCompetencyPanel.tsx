@@ -41,11 +41,11 @@ const groupLabel: Record<Group, string> = {
   met: 'Đáp ứng yêu cầu',
 };
 const groupColor: Record<Group, string> = {
-  verify: 'bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200',
-  review: 'bg-orange-50 text-orange-900 dark:bg-orange-500/15 dark:text-orange-200',
+  verify: 'bg-orange-soft text-orange-soft-text',
+  review: 'bg-orange-soft text-orange-soft-text',
   incomplete: 'bg-muted text-muted-foreground',
   unassessed: 'bg-muted text-muted-foreground',
-  met: 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200',
+  met: 'bg-emerald-soft text-emerald-soft-text',
 };
 const skillPageSize = 6;
 const genericObjectivePrefix = 'Đánh giá kiến thức thực hành ';

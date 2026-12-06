@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.modules.admin.audit.dto.AdminAuditDtos.*;
 import fit.iuh.modules.admin.audit.model.AuditAction;
 import fit.iuh.modules.admin.audit.repository.AdminAuditRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -40,13 +41,31 @@ public class AdminAuditService {
     public void record(UUID actor, AuditAction action, Object target, String summary,
                        List<Change> changes, Map<String, ?> details) {
         var request = RequestContextHolder.getRequestAttributes();
-        String peer = request instanceof ServletRequestAttributes servlet ? servlet.getRequest().getRemoteAddr() : null;
+        String peer = request instanceof ServletRequestAttributes servlet ? resolvePeerAddress(servlet.getRequest()) : null;
         try {
             audit.insert(actor, action, target.toString(), peer, summary,
                     json.writeValueAsString(changes), json.writeValueAsString(details));
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Cannot serialize audit event", ex);
         }
+    }
+
+    private static String resolvePeerAddress(HttpServletRequest request) {
+        String candidate = null;
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            int comma = forwarded.indexOf(',');
+            candidate = (comma >= 0 ? forwarded.substring(0, comma) : forwarded).strip();
+        }
+        if (candidate == null || candidate.isBlank()) {
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) candidate = realIp.strip();
+        }
+        if (candidate == null || candidate.isBlank()) {
+            candidate = request.getRemoteAddr();
+        }
+        if (candidate == null || candidate.isBlank()) return null;
+        return candidate.length() <= 64 ? candidate : candidate.substring(0, 64);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

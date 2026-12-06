@@ -96,7 +96,7 @@ export default function NewInterviewPage() {
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-gradient-to-br from-brand-orange/5 via-background to-brand-green/5 text-foreground flex flex-col font-sans">
+      <div className="min-h-screen bg-canvas text-foreground flex flex-col font-sans">
         <main className="max-w-5xl w-full mx-auto px-4 py-12 flex-1 flex flex-col justify-center">
           {/* Header */}
           <div className="mb-8 text-center space-y-2">
@@ -104,7 +104,7 @@ export default function NewInterviewPage() {
               Tạo hồ sơ ứng tuyển
             </h1>
             <p className="text-sm text-muted-foreground max-w-xl mx-auto">
-              Phân tích CV và JD một lần, sau đó phỏng vấn nhiều lượt trong cùng hồ sơ. Hồ sơ được tự động nạp vào hàng đợi HR.
+              Phân tích CV và JD một lần, sau đó phỏng vấn nhiều lượt trong cùng hồ sơ.
             </p>
             <AnalysisPushButton userId={user?.id} analyzing={analyzing && acceptedJob} key={user?.id} />
           </div>
@@ -241,7 +241,7 @@ export default function NewInterviewPage() {
 
           {ingested && !analyzing && !analysis && (
             <div className="bg-card border border-border rounded-2xl p-10 shadow-xl text-center space-y-6 animate-fade-up">
-              <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 mx-auto">
+              <span className="flex size-14 items-center justify-center rounded-full bg-emerald-soft text-emerald-soft-text mx-auto">
                 <CheckCircle size={32} />
               </span>
               <div className="space-y-1">
@@ -254,7 +254,7 @@ export default function NewInterviewPage() {
                 <Button variant="outline" onClick={handleReset}>
                   Tải lại tài liệu khác
                 </Button>
-                <Button variant="tertiary" onClick={() => handleRunAssessment(false)}>
+                <Button onClick={() => handleRunAssessment(false)}>
                   Phân tích kỹ năng
                 </Button>
               </div>
@@ -342,7 +342,7 @@ export default function NewInterviewPage() {
           {generating && (
             <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-card border border-border rounded-2xl p-8 max-w-sm w-full text-center space-y-4 shadow-2xl">
-                <div className="size-10 rounded-full border-4 border-t-amber-500 border-muted animate-spin mx-auto" />
+                <div className="size-10 rounded-full border-4 border-t-orange-soft-border border-muted animate-spin mx-auto" />
                 <h3 className="text-lg font-bold text-foreground">
                   Đang lưu hồ sơ ứng tuyển…
                 </h3>

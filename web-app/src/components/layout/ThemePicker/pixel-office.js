@@ -172,7 +172,19 @@ class LightingEngine {
 }
 
 class PixelOfficeScene {
-  constructor() {
+  constructor(styles) {
+    this.palette = {
+      monitorCore: styles.getPropertyValue('--pixel-office-monitor-core').trim().split(/\s+/).map(Number),
+      monitorEdge: styles.getPropertyValue('--pixel-office-monitor-edge').trim().split(/\s+/).map(Number),
+      lampHalo: styles.getPropertyValue('--pixel-office-lamp-halo').trim().split(/\s+/).map(Number),
+      lampGlow: styles.getPropertyValue('--pixel-office-lamp-glow').trim().split(/\s+/).map(Number),
+      lampFalloff: styles.getPropertyValue('--pixel-office-lamp-falloff').trim().split(/\s+/).map(Number),
+      lampEdge: styles.getPropertyValue('--pixel-office-lamp-edge').trim().split(/\s+/).map(Number),
+      lampCore: styles.getPropertyValue('--pixel-office-lamp-core').trim().split(/\s+/).map(Number),
+      lensShade: styles.getPropertyValue('--pixel-office-lens-shade').trim().split(/\s+/).map(Number),
+      lensHighlight: styles.getPropertyValue('--pixel-office-lens-highlight').trim().split(/\s+/).map(Number),
+      lensReflection: styles.getPropertyValue('--pixel-office-lens-reflection').trim().split(/\s+/).map(Number)
+    };
     this.width = 222;
     this.height = 120;
 
@@ -751,9 +763,9 @@ class PixelOfficeScene {
     if (ch.monitorEmission > 0.25) {
       const mAlpha = (ch.monitorEmission - 0.25) * 0.44;
       const grad = ctx.createRadialGradient(110, 55, 3, 110, 57, 34);
-      grad.addColorStop(0, `rgba(130, 183, 255, ${(mAlpha * 1.12).toFixed(3)})`);
-      grad.addColorStop(0.5, `rgba(92, 148, 240, ${(mAlpha * 0.46).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(92, 148, 240, 0)');
+      grad.addColorStop(0, MathUtils.rgbStr(this.palette.monitorCore, mAlpha * 1.12));
+      grad.addColorStop(0.5, MathUtils.rgbStr(this.palette.monitorEdge, mAlpha * 0.46));
+      grad.addColorStop(1, MathUtils.rgbStr(this.palette.monitorEdge, 0));
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       ctx.fillStyle = grad;
@@ -770,18 +782,18 @@ class PixelOfficeScene {
       ctx.globalCompositeOperation = 'screen';
 
       const outerGrad = ctx.createRadialGradient(134, 61, 3, 134, 66, 52);
-      outerGrad.addColorStop(0.00, `rgba(255, 240, 168, ${(0.84 * intensity).toFixed(3)})`);
-      outerGrad.addColorStop(0.24, `rgba(255, 214, 111, ${(0.56 * intensity).toFixed(3)})`);
-      outerGrad.addColorStop(0.54, `rgba(245, 173, 72, ${(0.25 * intensity).toFixed(3)})`);
-      outerGrad.addColorStop(0.84, `rgba(224, 128, 44, ${(0.08 * intensity).toFixed(3)})`);
-      outerGrad.addColorStop(1.00, 'rgba(224, 128, 44, 0)');
+      outerGrad.addColorStop(0.00, MathUtils.rgbStr(this.palette.lampHalo, 0.84 * intensity));
+      outerGrad.addColorStop(0.24, MathUtils.rgbStr(this.palette.lampGlow, 0.56 * intensity));
+      outerGrad.addColorStop(0.54, MathUtils.rgbStr(this.palette.lampFalloff, 0.25 * intensity));
+      outerGrad.addColorStop(0.84, MathUtils.rgbStr(this.palette.lampEdge, 0.08 * intensity));
+      outerGrad.addColorStop(1.00, MathUtils.rgbStr(this.palette.lampEdge, 0));
       ctx.fillStyle = outerGrad;
       ctx.fillRect(78, 20, 118, 98);
 
       const coneGrad = ctx.createRadialGradient(134, 68, 2, 134, 68, 17);
-      coneGrad.addColorStop(0, `rgba(255, 244, 196, ${(0.78 * intensity).toFixed(3)})`);
-      coneGrad.addColorStop(0.55, `rgba(255, 214, 111, ${(0.38 * intensity).toFixed(3)})`);
-      coneGrad.addColorStop(1, 'rgba(245, 173, 72, 0)');
+      coneGrad.addColorStop(0, MathUtils.rgbStr(this.palette.lampCore, 0.78 * intensity));
+      coneGrad.addColorStop(0.55, MathUtils.rgbStr(this.palette.lampGlow, 0.38 * intensity));
+      coneGrad.addColorStop(1, MathUtils.rgbStr(this.palette.lampFalloff, 0));
       ctx.fillStyle = coneGrad;
       ctx.fillRect(114, 52, 40, 32);
 
@@ -1090,7 +1102,7 @@ class LiquidGlassRenderer {
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(cx + 3, cy + 7, r * stretchX * 1.03, r * 1.03, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(8, 14, 32, ${(0.22 + ch.darkness * 0.24).toFixed(3)})`;
+    ctx.fillStyle = MathUtils.rgbStr(this.scene.palette.lensShade, 0.22 + ch.darkness * 0.24);
     ctx.fill();
     ctx.restore();
 
@@ -1108,15 +1120,15 @@ class LiquidGlassRenderer {
     ctx.drawImage(this.scene.canvas, srcX, srcY, srcW, srcH, cx - r * stretchX, cy - r, r * 2 * stretchX, r * 2);
 
     const rimGrad = ctx.createRadialGradient(cx, cy, r * 0.62, cx, cy, r);
-    rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    rimGrad.addColorStop(0.82, `rgba(210,232,255,${(0.18 * ch.glassReflectionIntensity).toFixed(3)})`);
-    rimGrad.addColorStop(1, `rgba(255,255,255,${(0.55 * ch.glassReflectionIntensity + 0.15).toFixed(3)})`);
+    rimGrad.addColorStop(0, MathUtils.rgbStr(this.scene.palette.lensReflection, 0));
+    rimGrad.addColorStop(0.82, MathUtils.rgbStr(this.scene.palette.lensHighlight, 0.18 * ch.glassReflectionIntensity));
+    rimGrad.addColorStop(1, MathUtils.rgbStr(this.scene.palette.lensReflection, 0.55 * ch.glassReflectionIntensity + 0.15));
     ctx.fillStyle = rimGrad;
     ctx.fillRect(cx - r * stretchX, cy - r, r * 2 * stretchX, r * 2);
 
     ctx.beginPath();
     ctx.ellipse(cx - r * 0.12, cy - r * 0.52, r * 0.52, r * 0.18, -0.18, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255,255,255,${(0.32 * ch.glassReflectionIntensity + 0.08).toFixed(3)})`;
+    ctx.fillStyle = MathUtils.rgbStr(this.scene.palette.lensReflection, 0.32 * ch.glassReflectionIntensity + 0.08);
     ctx.fill();
     ctx.restore();
   }

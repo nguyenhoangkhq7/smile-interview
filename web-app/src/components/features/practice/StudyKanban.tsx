@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { isSelfStudyTask, isStudyCriterion, recheckStateLabels, studyTaskTones, type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTrack } from './studyPlan';
 import styles from './practice.module.css';
 import { useStudyTaskDrag } from './useStudyTaskDrag';
-import { StudyRecheckQueue, StudyRecheckSelection, type StudyQueue } from './StudyRecheckQueue';
+import { StudyRecheckSelection, type StudyQueue } from './StudyRecheckQueue';
 
 type BoardStage = StudyTaskStatus | 'READY';
 const stageIcons = { TODO: Circle, IN_PROGRESS: Circle, READY: Clock3, DONE: CircleCheck };
@@ -95,7 +95,7 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
       }}
       onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onDropOnTask(event, task, 'leave'); }}
       onDrop={draggable ? event => onDropOnTask(event, task) : undefined}
-      className={cn(styles.kanbanTaskCard, 'group/card relative rounded-lg border shadow-2xs', nestTargetId === task.id && styles.kanbanNestingTarget, nestingTaskId === task.id && styles.kanbanNestedArrival)}>
+      className={cn(styles.kanbanTaskCard, 'group/card relative rounded-lg border', nestTargetId === task.id && styles.kanbanNestingTarget, nestingTaskId === task.id && styles.kanbanNestedArrival)}>
       {task.status === 'DONE' ? (
         <CircleCheck size={16} className="pointer-events-none absolute top-3 right-3 text-(--practice-green)" aria-hidden="true" />
       ) : selfStudy ? (
@@ -145,21 +145,21 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
         }}
         className={cn(styles.kanbanCard, 'block w-full min-w-0 rounded-lg py-3 pr-10 pl-3 text-left select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--practice-primary)', draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', draggingId === task.id && 'opacity-45')}>
         <span title={task.title} className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{task.title}</span>
-        {selfStudy && <span className="mt-1.5 inline-flex w-fit items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+        {selfStudy && <span className="mt-1.5 inline-flex w-fit items-center gap-1 rounded border border-border-subtle bg-recessed px-1.5 py-0.5 text-xs font-medium text-text-secondary">
           <BookOpen size={12} aria-hidden="true" /> Tự học
         </span>}
-        {!criterion && !selfStudy && <span className="mt-1.5 block text-xs text-(--practice-muted)">Thẻ cũ chưa gắn tiêu chí</span>}
+        {!criterion && !selfStudy && <span className="mt-1.5 block text-xs text-text-muted">Thẻ cũ chưa gắn tiêu chí</span>}
         {(task.skillId || task.gapNeedsConfirmation || stateLabel) && (
           <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-            {task.skillId && <span className="wrap-anywhere text-(--practice-muted)">{skillLabel(task.skillId)}</span>}
-            {verifiedAt && <span className="text-(--practice-green)">Đạt ngày {formatProfileDate(verifiedAt)}</span>}
-            {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded bg-(--practice-green-bg) px-1.5 py-0.5 text-[11px] font-medium text-(--practice-green)">Đã cải thiện</span>}
+            {task.skillId && <span className="wrap-anywhere text-text-muted">{skillLabel(task.skillId)}</span>}
+            {verifiedAt && <span className="text-emerald-soft-text">Đạt ngày {formatProfileDate(verifiedAt)}</span>}
+            {task.gapNeedsConfirmation && <span title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện" className="rounded border border-emerald-soft-border bg-emerald-soft px-1.5 py-0.5 text-[11px] font-medium text-emerald-soft-text">Đã cải thiện</span>}
             {stateLabel && <span className={cn(styles.recheckBadge, 'rounded px-1.5 py-0.5 text-xs font-medium')} data-recheck-state={state}>
               {stateLabel}
             </span>}
           </span>
         )}
-        {nestTargetId === task.id && <span aria-hidden="true" className={cn(styles.kanbanNestPlaceholder, 'mt-2 grid min-h-9 place-items-center rounded-md border border-dashed px-2 text-center text-xs font-medium text-(--practice-primary)')}>Thả để lồng thành đầu việc con</span>}
+        {nestTargetId === task.id && <span aria-hidden="true" className={cn(styles.kanbanNestPlaceholder, 'mt-2 grid min-h-9 place-items-center rounded-md border border-dashed px-2 text-center text-xs font-medium text-emerald-soft-text')}>Thả để lồng thành đầu việc con</span>}
       </button>
       {recheck && recheck.queue.eligible.filter(item => item.taskId === task.id).map(item => (
         <div key={item.checklistItemId} className="border-t px-3 py-2">
@@ -177,7 +177,7 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
               event.stopPropagation();
               setChecklistOpen((open) => !open);
             }}
-            className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 font-medium tabular-nums text-(--practice-muted) hover:bg-muted hover:text-foreground"
+            className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 font-medium tabular-nums text-text-secondary hover:bg-control-hover hover:text-text-primary"
           >
             <ListChecks size={14} aria-hidden="true" />
             <span>{completed}/{activities.length} mục checklist</span>
@@ -195,7 +195,7 @@ function StudyTaskCard({ task, children, childrenById, selectedTaskId, draggingI
                     event.stopPropagation();
                     void onToggleChecklist(task.id, item);
                   }}
-                  className="flex w-full min-w-0 cursor-pointer items-start gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:mt-0.5"
+                  className="flex w-full min-w-0 cursor-pointer items-start gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-control-hover disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:mt-0.5"
                 >
                   {item.isCompleted ? (
                     <CircleCheck size={13} className="shrink-0 text-(--practice-green)" aria-hidden="true" />
@@ -376,7 +376,6 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
               </h2>
               <span className="text-xs font-medium tabular-nums text-(--practice-muted)">{visibleCardCount} thẻ</span>
             </div>
-            {stage === 'READY' && <StudyRecheckQueue queue={queue} disabled={disabled} />}
             {columnTasks.length ? (
               <ul tabIndex={0} aria-label={`Đầu việc: ${label}`}
                 className={cn(styles.kanbanList, 'space-y-2 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2')}>
@@ -418,16 +417,16 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
                   data-insert-before={isTarget && insertion?.status === status && insertion.beforeId === null || undefined} />
               </ul>
             ) : (
-              <p className="rounded-lg border border-dashed border-(--practice-lane-border) px-2 py-4 text-center text-xs text-(--practice-muted)">
+              <p className="rounded-lg border border-dashed border-border-dropzone px-3 py-5 text-center text-xs text-text-muted">
                 {isSaving ? 'Đang chuyển…' : isTarget ? 'Thả vào đây' : hasActiveFilters ? 'Không có đầu việc phù hợp'
                   : stage === 'READY' ? 'Đánh dấu sẵn sàng trong thẻ sau khi ôn xong.'
                     : track === 'interview' && stage === 'DONE' ? 'Thẻ đạt sẽ xuất hiện ở đây.' : 'Chưa có đầu việc'}
               </p>
             )}
             {track === 'self-study' && status && (addingStatus === status ? (
-              <form className="space-y-2 rounded-lg border bg-card p-2" onSubmit={(event) => { event.preventDefault(); void addQuickTask(status); }}>
+              <form className="space-y-2 rounded-lg border border-border-subtle bg-card-nested p-2 shadow-card-nested" onSubmit={(event) => { event.preventDefault(); void addQuickTask(status); }}>
                 <Input autoFocus aria-label={`Tên đầu việc mới trong ${label}`} maxLength={160} placeholder="Tên đầu việc…" value={newTitle}
-                  onChange={(event) => setNewTitle(event.target.value)} className="h-9 bg-background px-2 text-sm shadow-none" />
+                  onChange={(event) => setNewTitle(event.target.value)} className="h-9 px-2 text-sm shadow-none" />
                 <div className="flex items-center gap-1.5">
                   <Button type="submit" size="sm" disabled={disabled || !newTitle.trim()} className="h-8">Thêm thẻ</Button>
                   <Button type="button" size="icon-sm" variant="ghost" aria-label="Hủy thêm đầu việc" onClick={() => { setAddingStatus(null); setNewTitle(''); }}><X aria-hidden="true" /></Button>
@@ -435,7 +434,7 @@ export function StudyKanban({ track, queue, tasks, selectedTaskId, disabled, has
               </form>
             ) : (
               <Button type="button" variant="ghost" disabled={disabled} onClick={() => { setAddingStatus(status); setNewTitle(''); }}
-                className="h-9 w-full justify-start px-2 text-sm text-(--practice-muted) hover:bg-card hover:text-foreground">
+                className="h-9 w-full justify-start px-2 text-sm text-text-secondary hover:bg-control-hover hover:text-text-primary">
                 <Plus size={15} aria-hidden="true" /> Thêm thẻ tự ôn
               </Button>
             ))}
