@@ -66,6 +66,7 @@ function setupProfileService(responses = {}) {
 
   const serviceMod = loadModule('services/profileService.ts', {
     '@/lib/axiosClient': axiosStub,
+    '@/store/authStore': { useAuthStore: { getState: () => ({ setAccessToken: () => {} }) } },
     '@/services/cvJdMatching': {
       documentUploadError: (err) => {
         if (err?.response?.status === 422 && err.response.data?.message) {

@@ -45,7 +45,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
 }) {
   const [customTitle, setTitle] = useState<string>();
   const [items, setItems] = useState(() => objective.criteria.filter(criterion => !coveredIds.has(criterion.criterionId)).map(criterion => ({
-    ...criterion, content: criterion.description.slice(0, 500),
+    ...criterion, content: criterion.goal.slice(0, 500),
   })));
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<Extract<StudyTaskStatus, 'TODO' | 'IN_PROGRESS'>>('TODO');
@@ -54,7 +54,7 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
   const [criterionId, setCriterionId] = useState(() => (items.find(isCriterionRecommended) ?? items[0])?.criterionId);
   const selected = items.filter(item => item.criterionId === criterionId);
   const criterion = selected[0];
-  const title = customTitle ?? (criterion ? `Ôn luyện: ${criterion.description}`.slice(0, 255) : '');
+  const title = customTitle ?? (criterion ? `Ôn luyện: ${criterion.goal}`.slice(0, 255) : '');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,20 +102,20 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
               {items.map((item, index) => <div key={item.criterionId} className="space-y-2 px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-sm">
-                    <input type="radio" name="criterion" checked={item.criterionId === criterionId} aria-label={`Ôn ${item.description}`}
+                    <input type="radio" name="criterion" checked={item.criterionId === criterionId} aria-label={`Ôn ${item.goal}`}
                       className="mt-0.5 size-4 shrink-0 accent-(--practice-primary)"
                       onChange={() => { setCriterionId(item.criterionId); setEditingId(null); }} />
-                    <span className="min-w-0 flex-1 wrap-anywhere">{item.content || item.description}</span>
+                    <span className="min-w-0 flex-1 wrap-anywhere">{item.content || item.goal}</span>
                   </label>
                   <span className="shrink-0 text-[11px] text-muted-foreground">{labels[item.kind]}</span>
                   {item.criterionId === criterionId && <Button type="button" variant="ghost" size="icon-xs"
-                    aria-label={`Sửa nội dung ${item.description}`} aria-expanded={editingId === item.criterionId}
+                    aria-label={`Sửa nội dung ${item.goal}`} aria-expanded={editingId === item.criterionId}
                     onClick={() => setEditingId(current => current === item.criterionId ? null : item.criterionId)}>
                     {editingId === item.criterionId ? <Check size={13} /> : <Pencil size={13} />}
                   </Button>}
                 </div>
                 {item.criterionId === criterionId && editingId === item.criterionId && <Input autoFocus required maxLength={500}
-                  aria-label={`Nội dung checklist ${item.description}`} value={item.content}
+                  aria-label={`Nội dung checklist ${item.goal}`} value={item.content}
                   onChange={event => setItems(current => current.map((value, i) => i === index ? { ...value, content: event.target.value } : value))} />}
               </div>)}
             </div>
@@ -124,12 +124,12 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
               <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Thông tin thêm</summary>
               <div className="mt-3 space-y-4">
                 {selected.map(item => <div key={item.criterionId} className="space-y-3 rounded-lg bg-muted/40 p-3 leading-5">
-                  <p className="font-medium">{item.content || item.description}</p>
+                  <p className="font-medium">{item.content || item.goal}</p>
                   <div className="space-y-1">
                     <p className="font-medium">Vì sao nên ôn?</p>
                     <p className="text-muted-foreground">{studyReason(item)}</p>
                   </div>
-                  {item.goal && <div className="space-y-1">
+                  {item.goal && item.content !== item.goal && <div className="space-y-1">
                     <p className="font-medium">Sau khi ôn, bạn cần làm được:</p>
                     <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
                       {studyGoals(item.goal).map((goal, index) => <li key={index}>{goal}</li>)}

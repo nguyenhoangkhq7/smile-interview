@@ -21,7 +21,6 @@ function matches(current: InterviewStartConfig, target: RoundConfig, published: 
       current.interaction_mode === target.interaction_mode
       && (current.session_purpose ?? 'ASSESSMENT') === (target.session_purpose ?? 'ASSESSMENT')
       && current.max_questions_per_objective === target.max_questions_per_objective
-      && Boolean(current.include_behavioral_in_mixed) === Boolean(target.include_behavioral_in_mixed)
       && Boolean(current.include_mastered_skills) === Boolean(target.include_mastered_skills)));
 }
 

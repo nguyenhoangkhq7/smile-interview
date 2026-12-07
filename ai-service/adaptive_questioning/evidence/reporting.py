@@ -56,16 +56,16 @@ def _study_recommendations(state: ObjectiveState) -> list[str]:
         if res is None and stagnant_gap and not had_struggle:
             gap = progress.unresolved_aspects[0].rstrip(".")
             recommendations.append(
-                f"{obj.skill_id} ({obj.claim}): Làm rõ và luyện diễn đạt sâu hơn về {c.description} — cần bổ sung: {gap}."
+                f"{obj.skill_id} ({obj.claim}): {c.at_target} Cần bổ sung: {gap}."
             )
         elif res is None or cid in state.contradictions or res.performance == "BELOW" or cid in state.assisted_criteria:
-            recommendations.append(f"{obj.skill_id} ({obj.claim}): Ưu tiên ôn luyện {c.description} — mục tiêu: {c.at_target}.")
+            recommendations.append(f"{obj.skill_id} ({obj.claim}): Ưu tiên ôn theo mục tiêu sau: {c.at_target}")
         elif used_hint and not progress.transfer_verified:
             recommendations.append(
-                f"{obj.skill_id} ({obj.claim}): Đã dùng gợi ý ở {c.description} — hãy luyện lại độc lập để vững phản xạ khi phỏng vấn thật."
+                f"{obj.skill_id} ({obj.claim}): Hãy luyện lại độc lập với yêu cầu sau: {c.at_target}"
             )
         elif had_struggle:
-            recommendations.append(f"{obj.skill_id} ({obj.claim}): Tiếp tục luyện các bài toán {c.description} để củng cố phản xạ độc lập.")
+            recommendations.append(f"{obj.skill_id} ({obj.claim}): Luyện áp dụng trong tình huống mới: {c.at_target}")
     return list(dict.fromkeys(recommendations))
 
 
@@ -82,7 +82,7 @@ def criterion_report(state: ObjectiveState, criterion: Criterion, policy: Interv
         follow_up_status = "NO_OPPORTUNITY" if state.lifecycle == "CLOSED" else "AWAITING_ANSWER"
     return CriterionReport(
         criterion_id=key, essential=criterion.essential,
-        description=cache_load_wording(criterion.description, state.objective.jd_evidence_spans),
+        at_target=cache_load_wording(criterion.at_target, state.objective.jd_evidence_spans),
         assessment=assessment,
         follow_up_status=follow_up_status,
         hinted=key in state.hinted_criteria,
@@ -311,7 +311,7 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
                         "turn_id": turn.turn_id,
                         "mode": turn.mode.value,
                         "question": turn.question.text[:280],
-                        "criterion": crit.description,
+                        "criterion": crit.at_target,
                         "above_target": crit.above_target,
                     })
                     break
@@ -321,7 +321,7 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
                     "turn_id": turn.turn_id,
                     "mode": turn.mode.value,
                     "question": turn.question.text[:360],
-                    "criterion": crit.description,
+                    "criterion": crit.at_target,
                     "at_target": crit.at_target,
                 }
                 if turn.question.coding_spec and turn.question.coding_spec.reference_solution.strip():
@@ -399,14 +399,14 @@ def _turn_reviews(snapshot: Snapshot) -> list[TurnReview]:
             excerpt = obs.response_excerpt or turn.judgment.inability_excerpt
             gaps = [part.strip() for part in obs.unresolved_aspects if part.strip()]
             if gaps:
-                step = f"Làm lại một bài về {criterion.description}. Tập trung vào {gaps[0].rstrip('.')}."
+                step = f"Luyện lại theo yêu cầu: {criterion.at_target} Tập trung vào {gaps[0].rstrip('.')}."
             elif obs.performance in {"AT_TARGET", "ABOVE"}:
-                step = f"Thử áp dụng trong tình huống mới: {criterion.description}"
+                step = f"Thử áp dụng trong tình huống mới: {criterion.at_target}"
             else:
                 step = f"Khi trả lời lại, hãy thể hiện: {criterion.at_target}"
             reason = obs.rationale
             if obs.observation == "NO_EVIDENCE" and not turn.judgment.explicit_inability:
-                reason = f"Chưa có bằng chứng cho tiêu chí {criterion.description}. {reason}"
+                reason = f"Chưa có bằng chứng cho yêu cầu sau: {criterion.at_target} {reason}"
             reference = (ref_map.get(turn.turn_id, "").strip()
                          or _default_reference_answer(criterion, obs.performance, turn=turn))
             level_up = (level_up_map.get(turn.turn_id, "").strip()

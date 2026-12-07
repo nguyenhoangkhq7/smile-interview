@@ -57,7 +57,6 @@ export function StudyGapCard({ gap, actions }: {
               {reopenedIds.has(criterion.criterionId) && <span className="text-(--practice-muted)">Có đánh giá mới</span>}
               {coveredIds.has(criterion.criterionId) && <span className="text-(--practice-muted)">Đã có thẻ</span>}
             </div>
-            {criterion.description.trim() !== objective.claim.trim() && <p className="font-medium">{criterion.description}</p>}
             {criterion.goal && <p className="leading-5 text-(--practice-muted)"><span className="font-medium">Cần làm được</span> · {criterion.goal}</p>}
             {criterion.source && criterion.source.sessionId !== source?.sessionId && (
               <Link draggable={false} className="text-xs font-medium text-(--practice-accent-text) hover:underline"

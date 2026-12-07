@@ -35,6 +35,12 @@ public class ProfileRubricSyncService {
     @Transactional
     public void syncAnalysis(UUID profileId, String inputKey, long runtimeRevision,
                              JsonNode skillsArray, JsonNode reportNode) {
+        syncAnalysis(profileId, inputKey, runtimeRevision, skillsArray, reportNode, UUID.randomUUID());
+    }
+
+    @Transactional
+    public void syncAnalysis(UUID profileId, String inputKey, long runtimeRevision,
+                             JsonNode skillsArray, JsonNode reportNode, UUID version) {
         if (profileId == null) return;
 
         // Write the report header before the guarded child rows.
@@ -43,6 +49,7 @@ public class ProfileRubricSyncService {
                 ? new ProfileAnalysisReport()
                 : profile.getAnalysisReport();
         applyReportHeader(report, inputKey, runtimeRevision, reportNode);
+        report.setVersion(version);
         profile.setAnalysisReport(report);
         profiles.flush();
 

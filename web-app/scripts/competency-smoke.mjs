@@ -20,11 +20,11 @@ function view() {
       objectives: [{ id: 'sql-task', claim: 'Chẩn đoán hiệu năng truy vấn SQL', assessment: status[phase],
         lastChecked: phase ? source(phase) : null, lastAssessment: evidence.length ? source(phase) : null,
         explanation: phase === 2 ? 'Có bằng chứng mâu thuẫn. Cần hai lượt xác nhận nhất quán về sau ở các bối cảnh độc lập để cập nhật kết luận.' : 'Đánh giá theo bằng chứng đã lưu.',
-        criteria: [{ id: 'sql-c1', description: 'Đọc và giải thích `EXPLAIN ANALYZE`', essential: true,
-          atTarget: phase ? 'Chỉ ra thao tác chiếm nhiều thời gian nhất.' : undefined,
+        criteria: [{ id: 'sql-c1', essential: true,
+          atTarget: phase ? 'Chỉ ra thao tác chiếm nhiều thời gian nhất.' : '',
           trend: phase === 2 ? 'IMPROVING' : null,
           assessment: evidence.length ? status[phase] : 'NOT_ASSESSED', lastAssessment: evidence.length ? source(phase) : null, evidence },
-        { id: 'sql-c2', description: 'Đề xuất cách đo lại sau khi tối ưu.', essential: false,
+        { id: 'sql-c2', atTarget: phase ? 'Đề xuất cách đo lại sau khi tối ưu.' : '', essential: false,
           assessment: 'NOT_ASSESSED', lastAssessment: null, evidence: [] }] }] },
     { skillId: 'java', baselineAlignment: 'MATCH', assessment: 'NOT_ASSESSED', objectives: [] }] };
 }
@@ -71,7 +71,8 @@ try {
   await text('Bổ sung');
   assert.ok(await page.$(`#competency a[href="/practice/${id}"]`));
   await page.click(sqlCriterionButton); await text('Tôi chưa biết cách đọc kế hoạch thực thi.');
-  await text('Bắt buộc'); await text('Để đạt yêu cầu'); await text('Chỉ ra thao tác chiếm nhiều thời gian nhất.');
+  await text('Bắt buộc'); await text('Để đạt yêu cầu');
+  assert.equal((await page.$eval('[role="dialog"]', e => e.innerText)).split('Chỉ ra thao tác chiếm nhiều thời gian nhất.').length, 2);
   await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find(e => e.textContent.trim() === 'Đóng').click());
   phase = 2; await click('Cập nhật'); await text('Cần kiểm chứng lại');
   await text('Lượt gần nhất đã đạt · Cần kiểm tra thêm');

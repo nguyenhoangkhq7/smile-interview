@@ -315,6 +315,12 @@ def cache_origin_load(quote: str, spans) -> bool:
 
 _CAPABILITY = re.compile(r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
                          r"knowledge of|understanding of|ability to|familiarity with", re.I)
+_KNOWLEDGE_LEVEL = r"(?:working|basic|solid|strong|good|fundamental|foundational|intermediate|practical|hands-on)"
+_KNOWLEDGE_PREFIX = re.compile(
+    rf"^(?:{_KNOWLEDGE_LEVEL}(?:\s*(?:to|-|/)\s*{_KNOWLEDGE_LEVEL})?\s+)?"
+    r"(?:knowledge of|familiarity with|understanding of)\s+",
+    re.I,
+)
 _OTHER_TEAM = re.compile(
     r"\b(?:do (?:nhóm|đội|bộ phận) [^.!?]+ phụ trách|(?:owned|managed) by (?:the )?[^.!?]+ team)\b",
     re.I,
@@ -384,9 +390,11 @@ def _task_assignments(block, review, catalog):
         return
     # Named tools sharing a single knowledge requirement are already present in
     # the skill catalog. None of their names is an independent job duty.
-    if len(named) > 1 and (prefix := re.match(r"^(?:(?:working|basic|solid|strong) )?(?:knowledge of|familiarity with)\s+", block.text, re.I)):
+    if len(named) > 1 and (prefix := _KNOWLEDGE_PREFIX.match(block.text)):
         aliases = {catalog[key] for key in named} | {key.replace("-", " ") for key in named}
-        name = "(?:" + "|".join(re.escape(s) for s in sorted(aliases, key=len, reverse=True)) + ")"
+        aliases |= {re.sub(r"\s*\([^)]+\)\s*", " ", alias).strip() for alias in aliases}
+        aliases.discard("")
+        name = "(?:" + "|".join(re.escape(s) for s in sorted(aliases, key=len, reverse=True)) + r")(?:\s*\([^)]+\))?"
         if re.fullmatch(rf"{name}(?:(?:,\s*(?:and\s+)?|\s+and\s+){name})+[.!]?", block.text[prefix.end():], re.I):
             return
     if review.kind != "TASK":

@@ -169,6 +169,19 @@ def begin(
     )
 
 
+def finish_state(snapshot: Snapshot, reason: str) -> bool:
+    snapshot.is_finished, snapshot.termination_reason = True, reason
+    snapshot.paused_remaining_seconds = None
+    for key in snapshot.queue:
+        state = snapshot.objectives[key]
+        state.lifecycle, state.stop_reason = "CLOSED", reason
+    snapshot.queue.clear()
+    had_pending = snapshot.pending_turn is not None
+    snapshot.pending_turn = None
+    snapshot.next_question_action = None
+    return had_pending
+
+
 def close(snapshot: Snapshot, reason: str, now: datetime, text: str | None = None) -> None:
     if snapshot.conversation is None:
         return

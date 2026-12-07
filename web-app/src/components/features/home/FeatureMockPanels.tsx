@@ -183,7 +183,7 @@ export function EvidenceReportPreviewPanel() {
           “Dùng Lua script hoặc pipeline trên Redis để kiểm tra ngưỡng và tăng bộ đếm nguyên tử…”
         </p>
         <p className="mt-1.5 text-[10px] text-muted-foreground">
-          Kèm Coaching tổng hợp, đáp án tham khảo cho từng câu và nút tải tài liệu ôn tập (.md).
+          Kèm Coaching tổng hợp, đáp án tham khảo cho từng câu và gợi ý nâng cấp trả lời.
         </p>
       </div>
     </Panel>

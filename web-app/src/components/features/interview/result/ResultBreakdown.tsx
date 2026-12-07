@@ -36,7 +36,7 @@ function CriterionRow({ criterion }: { criterion: Criterion }) {
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1.5 rounded-lg bg-secondary p-2.5 text-sm">
       <span className="min-w-0 basis-44 grow leading-relaxed wrap-anywhere">
-        {criterion.description}
+        {criterion.at_target ?? criterion.description}
         {criterion.essential === false && <span className="ml-2 text-xs text-muted-foreground">Bổ sung</span>}
       </span>
       <span className={cn(badgeClass, hasHint ? hintTone : skillStatuses[status].tone)}>{label}</span>

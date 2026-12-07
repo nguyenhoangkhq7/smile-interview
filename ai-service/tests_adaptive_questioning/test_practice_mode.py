@@ -181,3 +181,121 @@ def test_post_interview_report_includes_reference_answer_star_delivery_and_intro
     review = report.turn_reviews[0]
     assert review.reference_answer
     assert any("STAR" in note for note in review.delivery_notes)
+
+
+def test_prior_criteria_skip_mastered_and_optionally_skip_unmet_criteria(setup, monkeypatch):
+    provider, engine, _ = setup
+
+    def three_criteria_blueprint(context):
+        import json
+        req_id, req = next(iter(json.loads(context)["requirements"].items()))
+        return BlueprintDraft(objectives=[ObjectiveDraft(
+            requirement_id=req_id,
+            skill_id=req["skill_id"],
+            target_depth=2,
+            criteria=[
+                CriterionDraft(
+                    description="Xử lý ngoại lệ Java",
+                    expected_evidence="Phân biệt checked và unchecked exception",
+                    below_target="Nhầm lẫn loại ngoại lệ",
+                    at_target="Trình bày đúng cách xử lý ngoại lệ",
+                    above_target="Thiết kế hierarchy ngoại lệ sạch",
+                    essential=True,
+                ),
+                CriterionDraft(
+                    description="Sử dụng Collections hiệu quả",
+                    expected_evidence="Chọn đúng cấu trúc dữ liệu",
+                    below_target="Chọn sai cấu trúc",
+                    at_target="Chọn đúng Map/Set theo bài toán",
+                    above_target="Phân tích va chạm hash",
+                    essential=True,
+                ),
+                CriterionDraft(
+                    description="Quản lý bộ nhớ và GC",
+                    expected_evidence="Giải thích cơ chế thu gom rác",
+                    below_target="Hiểu sai vòng đời đối tượng",
+                    at_target="Giải thích đúng heap và tham chiếu",
+                    above_target="Tối ưu cấu hình GC",
+                    essential=True,
+                ),
+            ],
+            suitable_modes=[
+                SuitableMode(mode=Mode.CODING, criterion_indices=[0]),
+                SuitableMode(mode=Mode.TECHNICAL_EXPLANATION, criterion_indices=[1, 2]),
+            ],
+        )])
+
+    monkeypatch.setattr(provider, "blueprint", three_criteria_blueprint)
+    task_text = "Viết hàm xử lý ngoại lệ Java và giải thích quản lý bộ nhớ"
+    baseline = start(engine, [skill_with_task("java", task_text)])
+    obj = next(iter(baseline.snapshot.objectives.values())).objective
+    c1, c2, c3 = [c.criterion_id for c in obj.criteria]
+
+    # c1 failed (unmet), c2 passed (mastered), c3 not assessed yet.
+    prior_mixed = PriorAttemptContext(
+        objective_assessments={obj.objective_id: "DEMONSTRATED_BELOW_TARGET"},
+        criterion_assessments={
+            c1: "DEMONSTRATED_BELOW_TARGET",
+            c2: "DEMONSTRATED_AT_TARGET",
+        },
+    )
+    skip_unmet = engine.start(StartRequest(
+        session_id="java-skip-unmet",
+        skills=[skill_with_task("java", task_text)],
+        prior_attempts=prior_mixed,
+        config={"session_purpose": "ASSESSMENT", "include_unmet_criteria": False, "max_questions": 5},
+    ))
+    assert not skip_unmet.public.is_finished
+    assert skip_unmet.snapshot.pending_turn is not None
+    assert skip_unmet.snapshot.pending_turn.question.criterion_ids == [c3]
+    assert skip_unmet.snapshot.pending_turn.mode == Mode.TECHNICAL_EXPLANATION
+    done_skip = answer(engine, skip_unmet.snapshot, "Heap lưu object, GC thu gom các object không còn tham chiếu.")
+    assert done_skip.public.is_finished
+    assert done_skip.snapshot.objectives[obj.objective_id].stop_reason == "SUFFICIENT_EVIDENCE"
+
+    # With include_unmet_criteria=True, ask c1 and c3, still skipping already-mastered c2.
+    include_unmet = engine.start(StartRequest(
+        session_id="java-include-unmet",
+        skills=[skill_with_task("java", task_text)],
+        prior_attempts=prior_mixed,
+        config={"session_purpose": "ASSESSMENT", "include_unmet_criteria": True, "max_questions": 5},
+    ))
+    assert include_unmet.snapshot.pending_turn is not None
+    assert include_unmet.snapshot.pending_turn.question.criterion_ids == [c1]
+    assert include_unmet.snapshot.pending_turn.mode == Mode.CODING
+    after_c1 = answer(engine, include_unmet.snapshot, "Checked exception cần khai báo hoặc catch rõ ràng.")
+    assert not after_c1.public.is_finished
+    assert after_c1.snapshot.pending_turn is not None
+    assert after_c1.snapshot.pending_turn.question.criterion_ids == [c3]
+    assert after_c1.snapshot.pending_turn.mode == Mode.TECHNICAL_EXPLANATION
+    after_c3 = answer(engine, after_c1.snapshot, "Heap lưu object, GC thu gom các object không còn tham chiếu.")
+    assert after_c3.public.is_finished
+    assert c2 not in [cid for turn in after_c3.snapshot.turns for cid in turn.question.criterion_ids]
+
+    # When only unmet criteria remain (c2 and c3 mastered), include_unmet_criteria=False raises a clear message.
+    prior_only_unmet = PriorAttemptContext(
+        objective_assessments={obj.objective_id: "DEMONSTRATED_BELOW_TARGET"},
+        criterion_assessments={
+            c1: "DEMONSTRATED_BELOW_TARGET",
+            c2: "DEMONSTRATED_AT_TARGET",
+            c3: "DEMONSTRATED_AT_TARGET",
+        },
+    )
+    with pytest.raises(ValueError, match="tiêu chí chưa đạt"):
+        engine.start(StartRequest(
+            session_id="java-only-unmet-blocked",
+            skills=[skill_with_task("java", task_text)],
+            prior_attempts=prior_only_unmet,
+            config={"session_purpose": "ASSESSMENT", "include_unmet_criteria": False},
+        ))
+    only_c1 = engine.start(StartRequest(
+        session_id="java-only-unmet-allowed",
+        skills=[skill_with_task("java", task_text)],
+        prior_attempts=prior_only_unmet,
+        config={"session_purpose": "ASSESSMENT", "include_unmet_criteria": True},
+    ))
+    assert only_c1.snapshot.pending_turn is not None
+    assert only_c1.snapshot.pending_turn.question.criterion_ids == [c1]
+    finished_c1 = answer(engine, only_c1.snapshot, "Checked exception cần khai báo hoặc catch rõ ràng.")
+    assert finished_c1.public.is_finished
+    assert len(finished_c1.snapshot.turns) == 1

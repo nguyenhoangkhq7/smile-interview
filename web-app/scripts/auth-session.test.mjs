@@ -10,16 +10,38 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const src = path.resolve(import.meta.dirname, '../src');
 
-function setup(pathname = '/profile', search = '') {
+function setup(pathname = '/profile', search = '', persistedToken = null) {
   const modules = new Map();
   const storage = new Map();
+  if (persistedToken) {
+    storage.set('auth-storage', JSON.stringify({
+      state: { token: persistedToken, user: { id: '1', role: 'USER' }, isAuthenticated: true }, version: 0,
+    }));
+  }
   const timers = new Map();
+  const intervals = new Map();
   const listeners = new Map();
   const redirects = [];
-  let effect;
+  const effects = [];
+  const refreshCalls = [];
+  const heartbeatCalls = [];
+  let now = Date.now();
   let timerId = 0;
+  const events = {
+    addEventListener(name, callback) {
+      const callbacks = listeners.get(name) ?? new Set();
+      callbacks.add(callback);
+      listeners.set(name, callbacks);
+    },
+    removeEventListener(name, callback) {
+      const callbacks = listeners.get(name);
+      callbacks?.delete(callback);
+      if (!callbacks?.size) listeners.delete(name);
+    },
+  };
   const sandbox = {
-    atob, Date, process, URLSearchParams,
+    atob, process, URLSearchParams,
+    Date: class extends Date { static now() { return now; } },
     localStorage: {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
@@ -27,15 +49,17 @@ function setup(pathname = '/profile', search = '') {
     },
     window: {
       location: { pathname, search, replace: url => redirects.push(url) },
-      addEventListener: (name, callback) => listeners.set(name, callback),
-      removeEventListener: name => listeners.delete(name),
+      ...events,
     },
-    document: {
-      addEventListener: (name, callback) => listeners.set(name, callback),
-      removeEventListener: name => listeners.delete(name),
+    document: { visibilityState: 'visible', ...events },
+    fetch: async (url, options) => {
+      refreshCalls.push({ url, options });
+      return { ok: false, status: 401 };
     },
     setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; },
     clearTimeout: id => timers.delete(id),
+    setInterval: (callback, delay) => { intervals.set(++timerId, { callback, delay }); return timerId; },
+    clearInterval: id => intervals.delete(id),
   };
   function load(file) {
     if (modules.has(file)) return modules.get(file).exports;
@@ -45,7 +69,17 @@ function setup(pathname = '/profile', search = '') {
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
     }).outputText;
     const localRequire = name => {
-      if (name === 'react') return { useEffect: callback => { effect = callback; } };
+      if (name === 'react') return { useEffect: callback => { effects.push(callback); } };
+      if (name === 'next/navigation') {
+        return { usePathname: () => pathname, useRouter: () => ({ replace: url => redirects.push(url) }) };
+      }
+      if (name === 'zustand') {
+        const { createStore } = require('zustand/vanilla');
+        return { create: () => initializer => {
+          const store = createStore(initializer);
+          return Object.assign(selector => selector(store.getState()), store);
+        } };
+      }
       if (name.startsWith('.') || name.startsWith('@/')) {
         const base = name.startsWith('@/') ? path.join(src, name.slice(2)) : path.resolve(path.dirname(file), name);
         return load(base + '.ts');
@@ -63,13 +97,26 @@ function setup(pathname = '/profile', search = '') {
   const store = load(path.join(src, 'store/authStore.ts')).useAuthStore;
   const session = load(path.join(src, 'lib/authSession.ts'));
   const client = load(path.join(src, 'lib/axiosClient.ts')).default;
+  client.defaults.adapter = async config => {
+    heartbeatCalls.push(config.url);
+    return { data: {}, status: 200, config };
+  };
   const monitor = load(path.join(src, 'components/auth/AuthSessionMonitor.tsx')).default;
-  return { store, session, client, timers, listeners, redirects, storage,
-    mount: () => { monitor(); return effect(); } };
+  return { store, session, client, timers, intervals, listeners, redirects, storage, refreshCalls, heartbeatCalls,
+    now: () => now,
+    advance: ms => { now += ms; },
+    trigger: name => listeners.get(name)?.forEach(callback => callback()),
+    mount: () => {
+      monitor();
+      const unmount = effects.map(callback => callback());
+      return () => unmount.forEach(cleanup => cleanup?.());
+    },
+  };
 }
 
 const token = (exp, sub = 'user') => `e30.${Buffer.from(JSON.stringify({ exp, sub })).toString('base64url')}.signature`;
 const login = (app, jwt) => app.store.getState().login({ id: '1', role: 'USER' }, jwt);
+const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test('a notification keeps its result link through login and discards unrelated URL parameters', () => {
   const app = setup('/interview/new', '?profileId=p&jobId=j&next=elsewhere');
@@ -86,34 +133,42 @@ test('expiry decoding rejects malformed/missing expiry and honors the exact boun
   assert.equal(app.session.getTokenExpiresAt(token(123)), 123000);
 });
 
-test('restored expired token logs out immediately and clears persisted credentials', () => {
-  const app = setup();
-  login(app, token(1));
+test('restored expired token clears persisted credentials when refresh is rejected', async () => {
+  const app = setup('/profile', '', token(1));
+  assert.equal(app.store.getState().isAuthenticated, true);
   const cleanup = app.mount();
+  await flush();
+  assert.equal(app.refreshCalls.length, 1);
+  assert.match(app.refreshCalls[0].url, /\/api\/auth\/refresh$/);
+  assert.equal(app.refreshCalls[0].options.credentials, 'include');
   assert.equal(app.store.getState().isAuthenticated, false);
   assert.equal(JSON.parse(app.storage.get('auth-storage')).state.token, null);
   assert.deepEqual(app.redirects, ['/login']);
   cleanup();
 });
 
-test('idle expiry, wakeup checks, login changes and cleanup work without API calls', () => {
+test('idle refresh, wakeup heartbeat, login changes and cleanup use the same session state', async () => {
   const app = setup();
-  login(app, token(Math.floor(Date.now() / 1000) + 60));
+  login(app, token(Math.floor(app.now() / 1000) + 120));
   const cleanup = app.mount();
   assert.equal(app.timers.size, 1);
+  assert.equal(app.intervals.size, 1);
   assert.ok([...app.timers.values()][0].delay <= 60000);
-  app.listeners.get('focus')();
-  app.listeners.get('visibilitychange')();
+  app.trigger('focus');
+  app.trigger('visibilitychange');
+  await flush();
+  assert.deepEqual(app.heartbeatCalls, ['/api/auth/me']);
   assert.equal(app.timers.size, 1);
-  // Model the clock advancing to the expiration boundary.
-  const realNow = Date.now;
-  Date.now = () => realNow() + 61000;
-  try { [...app.timers.values()][0].callback(); } finally { Date.now = realNow; }
+  app.advance(61000);
+  [...app.timers.values()][0].callback();
+  await flush();
+  assert.equal(app.refreshCalls.length, 1);
   assert.equal(app.store.getState().token, null);
-  login(app, token(Math.floor(Date.now() / 1000) + 120));
+  login(app, token(Math.floor(app.now() / 1000) + 120));
   assert.equal(app.timers.size, 1);
   cleanup();
   assert.equal(app.timers.size, 0);
+  assert.equal(app.intervals.size, 0);
   assert.equal(app.listeners.size, 0);
 });
 

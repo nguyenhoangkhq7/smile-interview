@@ -1,5 +1,6 @@
 package fit.iuh.modules.application;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
 import fit.iuh.modules.evidence.*;
@@ -80,6 +81,7 @@ class CompetencyProjectionTest {
     @Test void redundantExpectedEvidenceDoesNotChangeRubricCompatibility() {
         var compact = definition("sql");
         var expanded = compact.deepCopy();
+        ((ObjectNode) compact.at("/criteria/0")).remove("description");
         var criterion = (ObjectNode) expanded.at("/criteria/0");
         criterion.set("expected_evidence", criterion.path("at_target"));
 
@@ -88,6 +90,14 @@ class CompetencyProjectionTest {
 
         criterion.put("expected_evidence", "Compare the estimated and actual row counts");
         assertThat(compatible(expanded, compact)).isFalse();
+    }
+
+    @Test void legacyJavaOopTargetShowsAnActionableExample() {
+        var criterion = json.read("""
+                {"at_target":"Thể hiện được yêu cầu «Basic to intermediate knowledge of Java and object-oriented programming (OOP).» trong câu trả lời hoặc bài làm."}
+                """);
+        assertThat(criterionTargetForDisplay(criterion)).startsWith(
+                "Giải thích một khái niệm lập trình hướng đối tượng (OOP) bằng ví dụ Java");
     }
 
     @Test void cvDiagnosisNeverBecomesAbilityAndAbsentBlueprintIsSupported() {
@@ -106,6 +116,9 @@ class CompetencyProjectionTest {
         assertThat(result.skills().getLast().assessment()).isEqualTo(NONE);
         var criterion = sql(result).objectives().getFirst().criteria().getFirst();
         assertThat(criterion.atTarget()).isEqualTo("Identify which operation uses the most time");
+        var payload = json.tree(criterion);
+        assertThat(payload.path("atTarget").asText()).isEqualTo(criterion.atTarget());
+        assertThat(payload.has("description")).isFalse();
         var evidence = criterion.evidence().getFirst();
         assertThat(evidence.source().sessionId()).isEqualTo(first.session().getId().toString());
         assertThat(evidence.responseExcerpt()).isEqualTo("EXPLAIN ANALYZE");
@@ -136,19 +149,13 @@ class CompetencyProjectionTest {
         assertThat(sql(result).objectives().getFirst().lastAssessment().attemptNumber()).isEqualTo(1);
     }
 
-    @Test void conflictingResultsNeedTwoLaterIndependentConsistentAttempts() {
+    @Test void oneIndependentPassingAttemptConfirmsRecoveryFromFailure() {
         var first = attempt(1, Map.of("sql", BELOW), "A");
         var second = attempt(2, Map.of("sql", AT), "B");
-        assertThat(sql(view(first, second)).assessment()).isEqualTo(VERIFY);
-        assertThat(sql(view(first, second)).objectives().getFirst().criteria().getFirst().trend()).isEqualTo("IMPROVING");
+        assertThat(sql(view(first, second)).assessment()).isEqualTo(AT);
+        assertThat(sql(view(first, second)).objectives().getFirst().criteria().getFirst().trend()).isNull();
         var unknown = attempt(3, Map.of("sql", INSUFFICIENT), "query C");
-        var unconfirmed = sql(view(first, second, unknown)).objectives().getFirst().criteria().getFirst();
-        assertThat(unconfirmed.assessment()).isEqualTo(VERIFY);
-        assertThat(unconfirmed.trend()).isNull();
-        var repeated = attempt(3, Map.of("sql", AT), " B  ");
-        assertThat(sql(view(first, second, repeated)).assessment()).isEqualTo(VERIFY);
-        var confirmation = attempt(4, Map.of("sql", AT), "C");
-        assertThat(sql(view(first, second, repeated, confirmation)).assessment()).isEqualTo(AT);
+        assertThat(sql(view(first, second, unknown)).assessment()).isEqualTo(AT);
     }
 
     @Test void oppositeDirectionAlsoRequiresConfirmationAndDoesNotAverageScores() {
@@ -209,12 +216,23 @@ class CompetencyProjectionTest {
         assertThat(sql(view(attempt)).assessment()).isEqualTo(VERIFY);
     }
 
-    @Test void newUnconfirmedWeaknessMustNotKeepAnObsoletePositiveConclusion() {
+    @Test void timeBudgetAfterOneWrongAnswerKeepsTheObservationWithoutConcludingFailure() {
+        var expired = attempt(2, Map.of("sql", BELOW), "query B");
+        state(expired).put("assessment", INSUFFICIENT);
+        expired.snapshot().putObject("report").put("termination_reason", "TIME_BUDGET").putArray("objectives")
+                .addObject().put("objective_id", "sql-task").putArray("criteria")
+                .addObject().put("criterion_id", "sql-c1").put("assessment", INSUFFICIENT);
+
+        var criterion = sql(view(expired)).objectives().getFirst().criteria().getFirst();
+        assertThat(criterion.assessment()).isEqualTo(INSUFFICIENT);
+        assertThat(criterion.lastAssessment()).isNull();
+        assertThat(criterion.evidence()).singleElement().satisfies(evidence ->
+                assertThat(evidence.performance()).isEqualTo("BELOW"));
+
         var first = attempt(1, Map.of("sql", AT), "A");
-        var second = attempt(2, Map.of("sql", BELOW), "B"); state(second).put("assessment", INSUFFICIENT);
-        var third = attempt(3, Map.of("sql", BELOW), "C"); state(third).put("assessment", INSUFFICIENT);
-        assertThat(sql(view(first, second)).assessment()).isEqualTo(VERIFY);
-        assertThat(sql(view(first, second, third)).assessment()).isEqualTo(INSUFFICIENT);
+        var previous = sql(view(first, expired)).objectives().getFirst().criteria().getFirst();
+        assertThat(previous.assessment()).isEqualTo(AT);
+        assertThat(previous.lastAssessment().attemptNumber()).isEqualTo(1);
     }
 
     @Test void oneVerifiedRequirementCannotClaimTheWholeSkillMeetsTheJd() {
@@ -293,7 +311,7 @@ class CompetencyProjectionTest {
         assertThat(result.timeline().get(1).essentialCriteriaMet()).isEqualTo(2);
     }
 
-    @Test void l4DesignStretchProbeGrantsAboveTargetAndImprovingVerificationShowsProgressExplanation() {
+    @Test void l4DesignStretchProbeGrantsAboveTargetAndPassingAttemptRecoversImmediately() {
         var blueprint = (ObjectNode) json.read(profile.getBlueprintJson());
         ObjectNode sqlDef = (ObjectNode) blueprint.path("objectives").get(0);
         sqlDef.put("target_depth", 4).put("extension_depth", 4);
@@ -314,8 +332,7 @@ class CompetencyProjectionTest {
         var firstFail = attempt(1, Map.of("java", BELOW), "java-A");
         var secondPass = attempt(2, Map.of("java", AT), "java-B");
         var javaObj = view(firstFail, secondPass).skills().getLast().objectives().getFirst();
-        assertThat(javaObj.assessment()).isEqualTo(VERIFY);
-        assertThat(javaObj.explanation()).contains("đang tiến bộ");
+        assertThat(javaObj.assessment()).isEqualTo(AT);
     }
 
     @Test void explicitInabilityPreservesNotDemonstratedInCompetencyProjection() {
@@ -339,10 +356,73 @@ class CompetencyProjectionTest {
         assertThat(criterion.evidence()).hasSize(1);
         assertThat(criterion.evidence().getFirst().responseExcerpt()).isEqualTo("Em không biết.");
 
-        // Subsequent AT_TARGET attempt triggers VERIFY with IMPROVING trend rather than skipping verification.
+        // Subsequent AT_TARGET attempt immediately confirms mastery after prior explicit inability.
         var improved = attempt(2, Map.of("sql", AT), "query-recovered");
         var afterImprove = view(unable, improved);
-        assertThat(sql(afterImprove).assessment()).isEqualTo(VERIFY);
-        assertThat(sql(afterImprove).objectives().getFirst().criteria().getFirst().trend()).isEqualTo("IMPROVING");
+        assertThat(sql(afterImprove).assessment()).isEqualTo(AT);
+        assertThat(sql(afterImprove).objectives().getFirst().criteria().getFirst().assessment()).isEqualTo(AT);
+    }
+
+    @Test void objectiveAndSkillPromoteToAtTargetWhenAllEssentialCriteriaPassAcrossAttempts() {
+        var blueprint = (ObjectNode) json.read("""
+                {"objectives":[{"objective_id":"java-task","skill_id":"java","claim":"Java Core","target_depth":2,
+                  "rubric_fingerprint":"java-v1","criteria":[
+                    {"criterion_id":"java-c1","description":"Exception","at_target":"Handle checked/unchecked","essential":true},
+                    {"criterion_id":"java-c2","description":"Collections","at_target":"Choose right structure","essential":true},
+                    {"criterion_id":"java-c3","description":"Memory","at_target":"Explain heap and GC","essential":true}
+                  ]}]}
+                """);
+        profile.setBlueprintJson(blueprint.toString());
+        var javaDef = blueprint.path("objectives").get(0);
+
+        // Attempt 1: c1 fails, c2 and c3 pass.
+        var a1 = multiCriteriaAttempt(1, javaDef, Map.of("java-c1", "BELOW", "java-c2", "AT_TARGET", "java-c3", "AT_TARGET"),
+                "DEMONSTRATED_BELOW_TARGET", "ctx-1");
+        View v1 = view(a1);
+        var java1 = v1.skills().stream().filter(s -> "java".equals(s.skillId())).findFirst().orElseThrow();
+        assertThat(java1.assessment()).isEqualTo(BELOW);
+        assertThat(java1.objectives().getFirst().assessment()).isEqualTo(BELOW);
+
+        // Attempt 2: only c1 is re-asked and passes (ctx-2) -> all 3 essential criteria met -> AT immediately!
+        var a2 = multiCriteriaAttempt(2, javaDef, Map.of("java-c1", "AT_TARGET"), "INSUFFICIENT_EVIDENCE", "ctx-2");
+        View v2 = view(a1, a2);
+        var java2 = v2.skills().stream().filter(s -> "java".equals(s.skillId())).findFirst().orElseThrow();
+        assertThat(java2.objectives().getFirst().criteria()).allSatisfy(c -> assertThat(c.assessment()).isEqualTo(AT));
+        assertThat(java2.objectives().getFirst().assessment()).isEqualTo(AT);
+        assertThat(java2.objectives().getFirst().lastAssessment().attemptNumber()).isEqualTo(2);
+        assertThat(java2.assessment()).isEqualTo(AT);
+    }
+
+    private Attempt multiCriteriaAttempt(int number, JsonNode objDef, Map<String, String> criterionPerfs,
+                                         String objAssessment, String context) {
+        ObjectNode snapshot = nodes().objectNode().put("is_finished", true);
+        ObjectNode state = snapshot.putObject("objectives").putObject(objDef.path("objective_id").asText());
+        state.set("objective", objDef.deepCopy());
+        state.put("assessment", objAssessment).put("turns_spent", criterionPerfs.size()).put("lifecycle", "CLOSED");
+        state.putArray("contradictions");
+        ArrayNode history = state.putArray("evidence_history");
+        ObjectNode results = state.putObject("criterion_results");
+        ArrayNode turns = snapshot.putArray("turns");
+        int idx = 0;
+        for (var entry : criterionPerfs.entrySet()) {
+            String cid = entry.getKey();
+            String perf = entry.getValue();
+            boolean ok = "AT_TARGET".equals(perf) || "ABOVE".equals(perf);
+            String turnId = "t" + number + "-" + (++idx);
+            String answer = ok ? "Grounded answer for " + cid : "Wrong answer for " + cid;
+            ObjectNode ev = nodes().objectNode().put("criterion_id", cid).put("turn_id", turnId)
+                    .put("independent", true).put("question_depth", 2).put("evidence_scope", context)
+                    .put("response_excerpt", answer).put("rationale", "Evidence for " + cid)
+                    .put("observation", ok ? "SUPPORTS" : "CONTRADICTS").put("performance", perf);
+            history.add(ev);
+            results.set(cid, ev.deepCopy());
+            ObjectNode turn = turns.addObject().put("turn_id", turnId)
+                    .put("objective_id", objDef.path("objective_id").asText()).put("answer", answer);
+            turn.putObject("question").put("text", "Question for " + cid).putArray("criterion_ids").add(cid);
+        }
+        Session session = Session.builder().id(UUID.randomUUID()).attemptNumber(number).applicationProfile(profile)
+                .status(SessionStatus.COMPLETED).stateVersion(1L)
+                .endedAt(LocalDateTime.of(2026, 11, 7, 10, number).toInstant(ZoneOffset.UTC)).build();
+        return new Attempt(session, snapshot);
     }
 }

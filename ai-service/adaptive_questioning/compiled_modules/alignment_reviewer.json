@@ -3,28 +3,28 @@
   "train": [],
   "demos": [
     {
-      "context": "{\"question\": \"Với tồn kho 5 sản phẩm, một đơn đặt 6 sản phẩm có vượt tồn kho không?\", \"criterion\": {\"criterion_id\": \"xa15:c1\", \"description\": \"Kiểm tra quy tắc biên ở mức nền tảng\", \"expected_evidence\": \"Xác định 6 vượt giới hạn 5 ở mức nền tảng.\", \"below_target\": \"Cho rằng 6 vẫn hợp lệ.\", \"at_target\": \"Khẳng định 6 vượt quá tồn kho 5.\", \"above_target\": \"Xét trường hợp biên đúng bằng 5.\", \"essential\": true}, \"action\": \"ASK_EASIER\", \"question_depth\": 1, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"VOICE\", \"probe_reason\": \"Collect initial evidence\", \"history\": [{\"question\": \"Kho còn 5, chọn đơn thử từ chối?\", \"answer\": \"Em chưa biết.\"}], \"depth_definition\": \"Foundation: recognize, define and explain fundamental concepts\"}",
+      "context": "{\"question\": \"Với tồn kho 5 sản phẩm, một đơn đặt 6 sản phẩm có vượt tồn kho không?\", \"criterion\": {\"criterion_id\": \"xa15:c1\", \"expected_evidence\": \"Xác định 6 vượt giới hạn 5 ở mức nền tảng.\", \"below_target\": \"Cho rằng 6 vẫn hợp lệ.\", \"at_target\": \"Khẳng định 6 vượt quá tồn kho 5.\", \"above_target\": \"Xét trường hợp biên đúng bằng 5.\", \"essential\": true}, \"action\": \"ASK_EASIER\", \"question_depth\": 1, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"VOICE\", \"probe_reason\": \"Collect initial evidence\", \"history\": [{\"question\": \"Kho còn 5, chọn đơn thử từ chối?\", \"answer\": \"Em chưa biết.\"}], \"depth_definition\": \"Foundation: recognize, define and explain fundamental concepts\"}",
       "review": {
         "verdict": "ALIGNED",
         "reason": "Câu hỏi bám đúng tiêu chí, độ sâu và dạng yêu cầu."
       }
     },
     {
-      "context": "{\"question\": \"Cụ thể bạn định trả mã lỗi HTTP 4xx nào khi cùng `Idempotency-Key` nhưng payload `amount` khác nhau?\", \"criterion\": {\"criterion_id\": \"xa16:c1\", \"description\": \"Chọn mã trạng thái HTTP cho xung đột idempotency\", \"expected_evidence\": \"Chọn mã 409 hoặc 422 và lý giải ngắn gọn.\", \"below_target\": \"Dùng 200 hoặc 500.\", \"at_target\": \"Chọn đúng mã 409 hoặc 422.\", \"above_target\": \"Phân biệt 409 với 400.\", \"essential\": true}, \"action\": \"CLARIFY\", \"question_depth\": 2, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"unresolved\": [\"Mã trạng thái HTTP cụ thể\"], \"history\": [{\"question\": \"Trả mã nào?\", \"answer\": \"Trả mã lỗi 4xx phù hợp.\"}], \"depth_definition\": \"Application: independently apply a concept to a concrete bounded task\"}",
+      "context": "{\"question\": \"Cụ thể bạn định trả mã lỗi HTTP 4xx nào khi cùng `Idempotency-Key` nhưng payload `amount` khác nhau?\", \"criterion\": {\"criterion_id\": \"xa16:c1\", \"expected_evidence\": \"Chọn mã 409 hoặc 422 và lý giải ngắn gọn.\", \"below_target\": \"Dùng 200 hoặc 500.\", \"at_target\": \"Chọn đúng mã 409 hoặc 422.\", \"above_target\": \"Phân biệt 409 với 400.\", \"essential\": true}, \"action\": \"CLARIFY\", \"question_depth\": 2, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"unresolved\": [\"Mã trạng thái HTTP cụ thể\"], \"history\": [{\"question\": \"Trả mã nào?\", \"answer\": \"Trả mã lỗi 4xx phù hợp.\"}], \"depth_definition\": \"Application: independently apply a concept to a concrete bounded task\"}",
       "review": {
         "verdict": "ALIGNED",
         "reason": "Câu hỏi bám đúng tiêu chí, độ sâu và dạng yêu cầu."
       }
     },
     {
-      "context": "{\"question\": \"Hãy viết hàm Python kiểm tra địa chỉ email hợp lệ có chứa ký tự `@` và dấu chấm phía sau.\", \"criterion\": {\"criterion_id\": \"xa06:c1\", \"description\": \"Chọn đầu vào kiểm thử quy tắc kiểm tra email\", \"expected_evidence\": \"Chọn một địa chỉ email không hợp lệ làm ca kiểm thử phát hiện lỗi bỏ sót.\", \"below_target\": \"Chọn địa chỉ email hợp lệ để thử ca từ chối.\", \"at_target\": \"Chọn đúng đầu vào vi phạm quy tắc định dạng.\", \"above_target\": \"Phân tích nhiều ca biên của định dạng email.\", \"essential\": true}, \"action\": \"INITIAL\", \"question_depth\": 2, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"depth_definition\": \"Application: independently apply a concept to a concrete bounded task\"}",
+      "context": "{\"question\": \"Hãy viết hàm Python kiểm tra địa chỉ email hợp lệ có chứa ký tự `@` và dấu chấm phía sau.\", \"criterion\": {\"criterion_id\": \"xa06:c1\", \"expected_evidence\": \"Chọn một địa chỉ email không hợp lệ làm ca kiểm thử phát hiện lỗi bỏ sót.\", \"below_target\": \"Chọn địa chỉ email hợp lệ để thử ca từ chối.\", \"at_target\": \"Chọn đúng đầu vào vi phạm quy tắc định dạng.\", \"above_target\": \"Phân tích nhiều ca biên của định dạng email.\", \"essential\": true}, \"action\": \"INITIAL\", \"question_depth\": 2, \"target_depth\": 2, \"mode\": \"TECHNICAL_EXPLANATION\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"depth_definition\": \"Application: independently apply a concept to a concrete bounded task\"}",
       "review": {
         "verdict": "WRONG_SKILL",
         "reason": "Câu hỏi đo kỹ năng khác thay vì hành vi của tiêu chí đang chọn."
       }
     },
     {
-      "context": "{\"question\": \"Truy vấn lọc theo `status` và sắp xếp theo `created_at` bị chậm trên bảng 5 triệu dòng. Hãy đề xuất cấu trúc chỉ mục phù hợp: dùng composite index `(status, created_at)` và giải thích lựa chọn.\", \"criterion\": {\"criterion_id\": \"xa02:c1\", \"description\": \"Thiết kế chỉ mục cho truy vấn lọc và sắp xếp\", \"expected_evidence\": \"Chọn loại chỉ mục và thứ tự cột phù hợp.\", \"below_target\": \"Chọn sai thứ tự cột.\", \"at_target\": \"Chọn composite index theo thứ tự lọc trước sắp xếp sau.\", \"above_target\": \"Phân tích chi phí ghi.\", \"essential\": true}, \"action\": \"INITIAL\", \"question_depth\": 3, \"target_depth\": 3, \"mode\": \"DESIGN\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"depth_definition\": \"Analysis & Problem Solving: investigate causes, debug and reason through alternatives\"}",
+      "context": "{\"question\": \"Truy vấn lọc theo `status` và sắp xếp theo `created_at` bị chậm trên bảng 5 triệu dòng. Hãy đề xuất cấu trúc chỉ mục phù hợp: dùng composite index `(status, created_at)` và giải thích lựa chọn.\", \"criterion\": {\"criterion_id\": \"xa02:c1\", \"expected_evidence\": \"Chọn loại chỉ mục và thứ tự cột phù hợp.\", \"below_target\": \"Chọn sai thứ tự cột.\", \"at_target\": \"Chọn composite index theo thứ tự lọc trước sắp xếp sau.\", \"above_target\": \"Phân tích chi phí ghi.\", \"essential\": true}, \"action\": \"INITIAL\", \"question_depth\": 3, \"target_depth\": 3, \"mode\": \"DESIGN\", \"interaction_mode\": \"TEXT\", \"probe_reason\": \"Collect initial evidence\", \"depth_definition\": \"Analysis & Problem Solving: investigate causes, debug and reason through alternatives\"}",
       "review": {
         "verdict": "GIVES_SOLUTION",
         "reason": "Câu hỏi tự nêu sẵn phương án hoặc đáp án cần ứng viên tự suy luận."
@@ -47,7 +47,7 @@
   "lm": null,
   "metadata": {
     "dependency_versions": {
-      "python": "3.14",
+      "python": "3.12",
       "dspy": "3.4.1",
       "cloudpickle": "3.1"
     }

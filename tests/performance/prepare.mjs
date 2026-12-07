@@ -43,16 +43,21 @@ async function draft(index) {
   return [token, profileId];
 }
 
-async function interview([token, profileId]) {
+async function interview([token, profileId], analysisVersion) {
+  if (!analysisVersion) {
+    const analysis = await api(`/api/v1/application-profiles/${profileId}/analysis`, 200, {token, json: {}});
+    analysisVersion = analysis.analysis_version;
+  }
+  if (!analysisVersion) throw new Error('Analysis response missing its version');
   const activated = await api(`/api/v1/application-profiles/${profileId}/activate`, 200, {
-    token, json: {title: 'Backend Developer', company: 'Smile Performance'},
+    token, json: {title: 'Backend Developer', company: 'Smile Performance', analysisVersion},
   });
   const sessionId = activated.attempts?.find(attempt => attempt.status === 'Not started')?.id;
   if (!sessionId) throw new Error('Activated profile does not contain a fresh interview');
   const path = `/api/v2/sessions/${sessionId}/interview`;
   const started = await api(path + '/start', 200, {token, json: {
     interaction_mode: 'TEXT', session_purpose: 'ASSESSMENT', focused_question_mode: 'CODING',
-    focus_skill_ids: ['sql'], max_questions: 3, duration_seconds: 300,
+    focus_skill_ids: ['sql'], max_questions: 3, duration_seconds: 600,
   }});
   const ready = await api(path + '/conversation', 200, {token, json: {
     request_id: randomUUID(), message_id: started.conversation?.message?.message_id,
@@ -102,7 +107,7 @@ if (mode === 'drafts' || mode === 'smoke') {
         const sql = job.result?.skills?.find(skill => skill.jd_skill_id === 'sql');
         console.log(JSON.stringify({matching: job.result?.report?.matching_score,
           degraded: job.result?.report?.degraded, sql, keys: Object.keys(job.result ?? {})}));
-        const row = await interview(rows[0]);
+        const row = await interview(rows[0], job.result?.analysis_version);
         writeCsv(interviewFile, 'token,session_id,state_version', [row]);
         break;
       }

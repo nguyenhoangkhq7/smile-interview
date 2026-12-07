@@ -23,6 +23,7 @@ public final class EvidenceDtos {
             ChecklistRef recheck,
             @JsonProperty("session_purpose") @Pattern(regexp = "ASSESSMENT|PRACTICE") String sessionPurpose,
             @JsonProperty("include_mastered_skills") Boolean includeMasteredSkills,
+            @JsonProperty("include_unmet_criteria") Boolean includeUnmetCriteria,
             @JsonProperty("include_behavioral_in_mixed") Boolean includeBehavioralInMixed,
             @JsonProperty("focus_skill_ids") @Size(max = 30) @JsonInclude(JsonInclude.Include.NON_EMPTY)
             List<@NotBlank @Size(max = 120) String> focusSkillIds) {
@@ -33,6 +34,7 @@ public final class EvidenceDtos {
             maxPerObjective = maxPerObjective == null ? DEFAULT_MAX_PER_OBJECTIVE : maxPerObjective;
             sessionPurpose = sessionPurpose == null ? "ASSESSMENT" : sessionPurpose;
             includeMasteredSkills = includeMasteredSkills != null && includeMasteredSkills;
+            includeUnmetCriteria = includeUnmetCriteria == null || includeUnmetCriteria;
             includeBehavioralInMixed = includeBehavioralInMixed != null && includeBehavioralInMixed;
             focusSkillIds = focusSkillIds == null ? List.of() : focusSkillIds.stream()
                     .filter(s -> s != null && !s.isBlank())
@@ -41,23 +43,29 @@ public final class EvidenceDtos {
                     .toList();
         }
         public Config(String mode, String focusedMode, int maxQuestions, int durationSeconds, int maxPerObjective) {
-            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, "TEXT", null, "ASSESSMENT", false, false, List.of());
+            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, "TEXT", null, "ASSESSMENT", false, true, false, List.of());
         }
         public Config(String mode, String focusedMode, int maxQuestions, int durationSeconds, Integer maxPerObjective,
                       String interactionMode, ChecklistRef recheck) {
-            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck, "ASSESSMENT", false, false, List.of());
+            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck, "ASSESSMENT", false, true, false, List.of());
         }
         public Config(String mode, String focusedMode, int maxQuestions, int durationSeconds, Integer maxPerObjective,
                       String interactionMode, ChecklistRef recheck, String sessionPurpose, Boolean includeMasteredSkills) {
-            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck, sessionPurpose, includeMasteredSkills, false, List.of());
+            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck, sessionPurpose, includeMasteredSkills, true, false, List.of());
         }
         public Config(String mode, String focusedMode, int maxQuestions, int durationSeconds, Integer maxPerObjective,
                       String interactionMode, ChecklistRef recheck, String sessionPurpose, Boolean includeMasteredSkills,
                       Boolean includeBehavioralInMixed) {
             this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck,
-                    sessionPurpose, includeMasteredSkills, includeBehavioralInMixed, List.of());
+                    sessionPurpose, includeMasteredSkills, true, includeBehavioralInMixed, List.of());
         }
-        public static Config defaults() { return new Config(null, null, 10, 900, null, "TEXT", null, "ASSESSMENT", false, false, List.of()); }
+        public Config(String mode, String focusedMode, int maxQuestions, int durationSeconds, Integer maxPerObjective,
+                      String interactionMode, ChecklistRef recheck, String sessionPurpose, Boolean includeMasteredSkills,
+                      Boolean includeBehavioralInMixed, List<String> focusSkillIds) {
+            this(mode, focusedMode, maxQuestions, durationSeconds, maxPerObjective, interactionMode, recheck,
+                    sessionPurpose, includeMasteredSkills, true, includeBehavioralInMixed, focusSkillIds);
+        }
+        public static Config defaults() { return new Config(null, null, 10, 900, null, "TEXT", null, "ASSESSMENT", false, true, false, List.of()); }
 
         @JsonIgnore
         @AssertTrue(message = "mode must agree with focused_question_mode")

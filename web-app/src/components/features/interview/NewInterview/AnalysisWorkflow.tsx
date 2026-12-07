@@ -1,4 +1,4 @@
-import { ChevronDown, Circle, CircleAlert, CircleCheck, CircleMinus, CircleQuestionMark, LoaderCircle, Workflow } from 'lucide-react';
+import { ChevronDown, Circle, CircleAlert, CircleCheck, CircleMinus, LoaderCircle, Workflow } from 'lucide-react';
 import { isCvJdMatchingScore } from '@/components/features/applications/applicationUi';
 import type { AnalysisPhase, AnalysisProgress, SkillGapReport } from '@/services/cvJdMatching';
 
@@ -42,14 +42,13 @@ const progressText: Record<AnalysisPhase, string> = {
 
 type WorkflowStage = (typeof stages)[number];
 type StageStatus = 'complete' | 'active' | 'pending' | 'unknown';
-type GnnStatus = 'complete' | 'unconfirmed' | 'skipped' | 'unavailable';
+type GnnStatus = 'complete' | 'skipped' | 'unavailable';
 
 const stepStates = {
   complete: { icon: CircleCheck, label: 'Đã hoàn tất' },
   active: { icon: LoaderCircle, label: 'Đang xử lý' },
   pending: { icon: Circle, label: 'Chờ thực hiện' },
   unknown: { icon: Circle, label: 'Chưa có trạng thái chi tiết' },
-  unconfirmed: { icon: CircleQuestionMark, label: 'Chưa có xác nhận từ báo cáo' },
   skipped: { icon: CircleMinus, label: 'Đã bỏ qua' },
   unavailable: { icon: CircleAlert, label: 'Chưa có điểm từ mô hình' },
 };
@@ -57,8 +56,8 @@ const stepStates = {
 function getGnnStatus(report?: SkillGapReport): GnnStatus {
   const method = report?.scoring?.method;
   if (method === 'WEIGHTED_COVERAGE') return 'skipped';
-  if (method !== 'GNN') return 'unconfirmed';
-  return isCvJdMatchingScore(report?.matching_score) ? 'complete' : 'unavailable';
+  if (method === 'GNN' && !isCvJdMatchingScore(report?.matching_score)) return 'unavailable';
+  return 'complete';
 }
 
 function StageChecklist({ stage, status, step, gnnStatus }: {

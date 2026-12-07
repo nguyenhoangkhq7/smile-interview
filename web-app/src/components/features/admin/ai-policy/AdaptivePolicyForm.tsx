@@ -233,7 +233,7 @@ export default function AdaptivePolicyForm({
                   <input
                     id="max_questions"
                     type="number"
-                    min={1}
+                    min={3}
                     max={40}
                     value={config.maxQuestions}
                     onChange={(e) => onUpdateField('maxQuestions', Number(e.target.value))}
@@ -254,7 +254,7 @@ export default function AdaptivePolicyForm({
                   <input
                     id="duration_seconds"
                     type="number"
-                    min={60}
+                    min={600}
                     max={7200}
                     value={config.durationSeconds}
                     onChange={(e) => onUpdateField('durationSeconds', Number(e.target.value))}

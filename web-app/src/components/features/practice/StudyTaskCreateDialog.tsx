@@ -116,7 +116,7 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, objectives = [] }
       parentTaskId: parent?.id,
       skillId: value('skill') || undefined,
       notes: value('notes') || undefined,
-      checklist: [...(criterion ? [criterion.description.slice(0, 500)] : []), ...activities],
+      checklist: [...(criterion?.goal ? [criterion.goal.slice(0, 500)] : []), ...activities],
       referenceUrl: referenceUrl ?? undefined,
       ...(objective && criterion ? criterionTaskFields(objective, criterion) : {}),
     });
@@ -146,7 +146,7 @@ function StudyTaskForm({ skillIds, onCreate, disabled, parent, objectives = [] }
                   <option value="" disabled>Chọn tiêu chí</option>
                   {objectives.map(item => <optgroup key={item.objectiveId} label={`${skillLabel(item.skillId)} · ${item.claim}`}>
                     {item.criteria.map(option => <option key={option.criterionId} value={JSON.stringify([item.objectiveId, option.criterionId])}>
-                      {option.description}
+                      {option.goal}
                     </option>)}
                   </optgroup>)}
                 </select>

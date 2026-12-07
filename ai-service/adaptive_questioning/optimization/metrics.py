@@ -127,7 +127,7 @@ def evaluate_question_semantics(context_text: str, question_text: str,
                 "mode": "independent_lm"}
     context = json.loads(context_text)
     objective = context["objective"]
-    focus = " ".join([objective["claim"], *[c["description"] + " " + c["expected_evidence"]
+    focus = " ".join([objective["claim"], *[(c.get("at_target") or c.get("description", "")) + " " + c["expected_evidence"]
                                              for c in objective["criteria"]]])
     compound = re.search(r",\s*đồng thời|và cho biết|đồng thời hãy|cũng như cho biết", question_text, re.I)
     return {"is_on_topic": bool(_tokens(focus) & _tokens(question_text)),

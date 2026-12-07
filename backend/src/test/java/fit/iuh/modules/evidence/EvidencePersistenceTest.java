@@ -12,11 +12,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.*;
 
 /** Requires a disposable PostgreSQL database; see scripts/verify-evidence-backend.ps1. */
@@ -31,6 +37,7 @@ class EvidencePersistenceTest {
     @Autowired private InterviewObjectiveAssessmentRepository assessments;
     @Autowired private fit.iuh.config.AppProperties properties;
     @Autowired private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter mvc;
+    @Autowired private PlatformTransactionManager transactions;
     private User owner;
     private UUID sessionId;
 
@@ -101,6 +108,47 @@ class EvidencePersistenceTest {
         store.completeGrading(second, transition);
         assertThat(sessions.findById(sessionId).orElseThrow().getStateVersion()).isEqualTo(3);
         assertThat(store.acceptAnswer(sessionId, answer, received).hasNonNull("submission")).isFalse();
+    }
+
+    @Test void gradingLeaseIsCommittedWhenClaimedAfterAnswerCommit() {
+        var received = Instant.now();
+        deadline(received.plusSeconds(60));
+        var lease = Duration.ofMinutes(1);
+        var job = new AtomicReference<EvidenceStore.GradingJob>();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            store.acceptAnswer(sessionId, new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "saved answer"), received);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { job.set(store.claimAnswer(lease)); }
+            });
+        });
+
+        assertThat(job.get()).isNotNull();
+        assertThat(job.get().attempt()).isEqualTo(1);
+        var session = sessions.findById(sessionId).orElseThrow();
+        assertThat(session.getGradingAttempt()).isEqualTo(1);
+        assertThat(session.getGradingDueAt()).isAfter(received);
+        assertThat(store.claimAnswer(lease)).isNull();
+    }
+
+    @Test void threeExpiredWorkerLeasesLeaveTheOriginalAnswerAvailableForManualRetry() {
+        var received = Instant.now();
+        deadline(received.plusSeconds(10));
+        store.acceptAnswer(sessionId, new EvidenceDtos.Answer(UUID.randomUUID(), "turn-1", 1, "saved answer"), received);
+        var lease = java.time.Duration.ZERO;
+        assertThat(store.claimAnswer(lease).attempt()).isEqualTo(1);
+        assertThat(store.claimAnswer(lease).attempt()).isEqualTo(2);
+        var last = store.claimAnswer(lease);
+        assertThat(last.attempt()).isEqualTo(3);
+        assertThat(store.claimAnswer(lease)).isNull();
+
+        store.completeGrading(last, input(2, null).result());
+        var session = sessions.findById(sessionId).orElseThrow();
+        assertThat(session.getGradingDueAt()).isNull();
+        assertThat(session.getGradingAttempt()).isEqualTo(3);
+        var submission = json.read(session.getPublicJson()).path("submission");
+        assertThat(submission.path("status").asText()).isEqualTo("FAILED");
+        assertThat(submission.path("candidate_response").asText()).isEqualTo("saved answer");
+        assertThat(submission.path("received_at").asText()).isEqualTo(received.toString());
     }
 
     private void deadline(Instant at) {

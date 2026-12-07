@@ -165,7 +165,7 @@ class AdminInterviewAuditExportTest {
                 .contains("Học vấn / Bằng cấp", "Đạt / Có bằng chứng CV", "Đồng ý,Không đồng ý,Cần xem lại");
         assertThat(xlsxEntries.get("xl/worksheets/sheet5.xml"))
                 .contains("PV-01", "xSplit=\"3\"", "Kỹ năng hành vi (STAR)", "Thử lại sau gợi ý",
-                        "Hạ độ khó chẩn đoán", "• Nhận biết rollback:", "Đạt: Nêu rõ rollback", "Đạt 2/3 test",
+                        "Hạ độ khó chẩn đoán", "• Đạt: Nêu rõ rollback", "Đạt 2/3 test",
                         "ht=", "5 - Rất tốt,4 - Tốt,3 - Trung bình,2 - Kém,1 - Rất kém")
                 .doesNotContain("behavioral_competency", "[criterion-a]", "Luyện tập: RETRY", NAME, EMAIL, PHONE);
 
@@ -245,7 +245,7 @@ class AdminInterviewAuditExportTest {
         assertThat(files.get("04_analysis_eligibility.csv")).contains("ELIGIBILITY", "SOURCE_CHECK");
         assertThat(files.get("06_rubric_criteria.csv")).contains("objective_strengths_json", "Hiểu cơ bản", "Nêu rõ rollback", "behavioral_competency");
         assertThat(files.get("07_interview_turns.csv")).contains("ASK_EASIER", "hidden_case_timeout").doesNotContain("\"'=SUM");
-        assertThat(files.get("08_turn_evidences.csv")).contains("skill_id", "criterion_description", "Nhận biết rollback", "NO_EVIDENCE", "DIAGNOSTIC", "false");
+        assertThat(files.get("08_turn_evidences.csv")).contains("skill_id", "criterion_description", "Nêu rõ rollback", "NO_EVIDENCE", "DIAGNOSTIC", "false");
 
         // 3. TECHNICAL_JSONL: strict snake_case NDJSON with zero duplicated CV/JD in skills[] and zero HR fields
         String jsonl = mvc.perform(get(EXPORT)

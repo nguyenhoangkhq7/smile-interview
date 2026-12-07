@@ -144,7 +144,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   const attentionTimerRef = useRef<number | null>(null);
   const [mindMapPositions, setMindMapPositions] = useState<Record<StudyTrack, MindMapPositions>>({ interview: {}, 'self-study': {} });
   const [taskFilters, setTaskFilters] = useState(emptyTaskFilters);
-  const { data, pending, error, needsRefresh, save, reload } = useStudyPlan(profile.id, initialPlan);
+  const { data, pending, error, needsRefresh, save, reload, refreshQuietly } = useStudyPlan(profile.id, initialPlan);
   const gaps = usePracticeKnowledgeGaps(profile.id);
   const { plan } = data;
   const storedTasks = data.tasks;
@@ -235,12 +235,15 @@ export function PracticePlanBoard({ profile, initialPlan }: {
 
   const gapRefresh = useRef(gaps.refresh);
   gapRefresh.current = gaps.refresh;
+  const planRefresh = useRef(refreshQuietly);
+  planRefresh.current = refreshQuietly;
   useEffect(() => {
     let lastRefresh = 0;
     const refreshGaps = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 1500) return;
       lastRefresh = Date.now();
       gapRefresh.current();
+      void planRefresh.current();
     };
     window.addEventListener('focus', refreshGaps);
     document.addEventListener('visibilitychange', refreshGaps);
@@ -403,11 +406,15 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     return Boolean(result);
   }
 
+  const selectedCriterionSuggestions = selectedTask?.gapSourceObjectiveId
+    ? knowledgeGapData?.objectiveSuggestions.find(o => o.objectiveId === selectedTask.gapSourceObjectiveId)?.criteria
+    : undefined;
   const inspector = selectedTask && <PracticeTaskInspector key={selectedTask.id} task={selectedTask} profileId={profile.id}
     disabled={disabled || queue.starting} skillIds={skillIds} onUpdate={(update) => updateTask(selectedTask, update)}
     onCreateSubtask={createTask}
     onDelete={() => deleteTask(selectedTask)}
     hasOpenSubtasks={findIncompleteDescendants(storedTasks, selectedTask.id).length > 0}
+    criterionSuggestions={selectedCriterionSuggestions}
     nextRecheck={!isSelfStudyTask(selectedTask) && queue.waiting.length > 0 && !queue.active ? () => void queue.start() : undefined}
     checklist={{
       add: async (content, sortOrder) => Boolean(await save(() => studyPlans.addChecklist(profile.id, selectedTask.id, content, sortOrder))),

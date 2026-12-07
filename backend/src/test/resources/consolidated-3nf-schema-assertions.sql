@@ -35,13 +35,20 @@ DECLARE
                         "essential": true,
                         "at_target": "Uses EXPLAIN ANALYZE",
                         "expected_evidence": "Uses EXPLAIN ANALYZE"
+                    },
+                    {
+                        "criterion_id": "c2",
+                        "description": "Compare row estimates",
+                        "essential": false,
+                        "at_target": "Explains the difference",
+                        "expected_evidence": "Explains the difference"
                     }
                 ],
                 "suitable_modes": [
                     {"mode": "DEBUGGING", "criterion_indices": [0]}
                 ],
-                "depth_evidence_spans": ["3+ years SQL tuning"],
-                "jd_evidence_spans": ["Optimize PostgreSQL queries"]
+                "depth_evidence_spans": ["3+ years SQL tuning", "Read execution plan", "compare row estimates"],
+                "jd_evidence_spans": ["Optimize PostgreSQL queries", "Compare row estimates"]
             }
         ]
     }'::jsonb;
@@ -137,14 +144,16 @@ BEGIN
         NULL;
     END;
 
-    -- 4. Verify unified rubric/blueprint round-trip & expected_evidence compaction.
+    -- 4. Verify legacy criterion input and the target-only blueprint format.
     IF store_profile_blueprint_if_absent(p1, blueprint_in) <> 1 THEN
         RAISE EXCEPTION 'Blueprint insert should return 1';
     END IF;
     IF store_profile_blueprint_if_absent(p1, blueprint_in) <> 0 THEN
         RAISE EXCEPTION 'Second blueprint insert should return 0';
     END IF;
-    IF read_profile_blueprint(p1) IS DISTINCT FROM blueprint_in THEN
+    IF read_profile_blueprint(p1) IS DISTINCT FROM (
+        blueprint_in #- '{objectives,0,criteria,0,description}' #- '{objectives,0,criteria,1,description}'
+    ) THEN
         RAISE EXCEPTION 'Blueprint round-trip mismatch: %', read_profile_blueprint(p1);
     END IF;
     IF EXISTS (
@@ -153,6 +162,19 @@ BEGIN
         WHERE o.application_profile_id = p1 AND c.expected_evidence_override IS NOT NULL
     ) THEN
         RAISE EXCEPTION 'Duplicate expected_evidence should have been compacted to NULL';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'profile_criteria'
+            AND column_name IN ('description', 'description_evidence_id')
+    ) THEN
+        RAISE EXCEPTION 'The retired criterion columns should have been removed';
+    END IF;
+    PERFORM insert_profile_blueprint_revision(p1, 0,
+        '{"objectives":[{"criteria":[{"criterion_id":"legacy","description":"Describe index usage"}]}]}'::jsonb);
+    IF read_profile_blueprint_revision(p1, 0) #>> '{objectives,0,criteria,0,at_target}'
+        IS DISTINCT FROM 'Describe index usage' THEN
+        RAISE EXCEPTION 'The only available criterion text should become the target';
     END IF;
 
     -- 5. Verify retired HR and study drill tables no longer exist.

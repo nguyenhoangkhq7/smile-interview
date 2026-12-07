@@ -419,7 +419,7 @@ def test_gap_priority_orders_equal_importance_skills_within_each_group(audit, im
     assert replanned.snapshot.pending_turn.skill_id == "spring"
 
 
-def test_focused_plan_covers_each_core_skill_with_a_compatible_task(audit, monkeypatch):
+def test_focused_plan_groups_compatible_tasks_by_skill_then_moves_to_next_skill(audit, monkeypatch):
     provider, engine, _ = audit
     spring = task_skill("Diagnose Spring login failures", "spring", priority=0.6)
     spring.job_tasks += task_skill("Diagnose Spring request latency", "spring").job_tasks
@@ -435,10 +435,37 @@ def test_focused_plan_covers_each_core_skill_with_a_compatible_task(audit, monke
         return draft
 
     monkeypatch.setattr(provider, "blueprint", prefer_short_explanations)
-    result = start(engine, [spring, sql], max_questions=2, focused_question_mode=Mode.DEBUGGING)
+    result = start(engine, [spring, sql], max_questions=5, focused_question_mode=Mode.DEBUGGING)
     planned = [result.snapshot.objectives[key].objective for key in result.snapshot.queue]
-    assert [objective.skill_id for objective in planned] == ["spring", "sql"]
-    assert planned[1].claim == "Diagnose SQL query timeouts"
+    assert [objective.skill_id for objective in planned] == ["spring", "spring", "sql"]
+    assert planned[2].claim == "Diagnose SQL query timeouts"
+
+
+def test_skill_first_groups_equal_priority_skills_and_keeps_optional_and_behavioral_after_core_required(audit):
+    _, engine, _ = audit
+    alpha = task_skill("Write Alpha handlers", "z_alpha", importance_weight=0.8, priority=0.5)
+    alpha.job_tasks += task_skill("Debug Alpha timeouts", "z_alpha").job_tasks
+    alpha_optional = task_skill("Optimize Alpha caching", "z_alpha").job_tasks[0]
+    alpha_optional.requirement_kind = "OPTIONAL"
+    alpha.job_tasks.append(alpha_optional)
+    beta = task_skill("Write Beta queries", "z_beta", importance_weight=0.8, priority=0.5)
+    beta.job_tasks += task_skill("Debug Beta locks", "z_beta").job_tasks
+    matched_zero = task_skill("Explain Zeta basics", "z_zeta", importance_weight=0.7, priority=0.0)
+
+    result = engine.start(StartRequest(
+        session_id="skill-first-order",
+        skills=[alpha, beta, matched_zero],
+        config={"max_questions": 12, "duration_seconds": 3600, "include_behavioral_in_mixed": True},
+    ))
+    planned = [result.snapshot.objectives[key].objective for key in result.snapshot.queue]
+    skill_sequence = [obj.skill_id for obj in planned]
+    # z_alpha's 2 REQUIRED tasks come together before z_beta's 2 REQUIRED tasks;
+    # z_zeta (priority 0.0, weight 0.7) comes before synthesized behavioral_competency;
+    # z_alpha's OPTIONAL task stays after all core REQUIRED tasks.
+    assert skill_sequence[:4] == ["z_alpha", "z_alpha", "z_beta", "z_beta"]
+    assert skill_sequence.index("z_zeta") < skill_sequence.index("behavioral_competency")
+    optional_idx = next(i for i, obj in enumerate(planned) if obj.requirement_kind == "OPTIONAL")
+    assert optional_idx > skill_sequence.index("z_zeta")
 
 
 def test_reallocates_supplementary_skills_in_gap_order_after_core_coverage(audit):
@@ -512,11 +539,11 @@ def test_followup_reserve_and_early_finish_reallocate_to_unasked_objectives(audi
     assert all(s.assessment == Assessment.AT for s in result.snapshot.objectives.values())
 
 
-def test_mixed_assessment_covers_verified_duties_before_using_followup_slots(audit):
+def test_mixed_assessment_finishes_active_skill_with_clarification_before_switching(audit):
     provider, engine, _ = audit
     skills = [task_skill(f"Explain the failure scenario for service {i}", f"service-{i}",
                          importance_weight=0.4, priority=(8 - i) / 10)
-              for i in range(8)]
+              for i in range(4)]
     snapshot = start(engine, skills, max_questions=10, duration_seconds=1800).snapshot
     blueprint = Blueprint(objectives=[state.objective for state in snapshot.objectives.values()])
     for row in skills:
@@ -526,16 +553,30 @@ def test_mixed_assessment_covers_verified_duties_before_using_followup_slots(aud
     for objective in blueprint.objectives:
         objective.requirement_kind = "REQUIRED"
     snapshot.objectives, snapshot.queue = plan(blueprint, skills, snapshot.config, snapshot.policy)
-    assert len(snapshot.queue) == 8
+    assert [snapshot.objectives[oid].objective.skill_id for oid in snapshot.queue] == [
+        "service-0", "service-1", "service-2", "service-3",
+    ]
     snapshot.pending_turn = None
     engine._ask(snapshot, Action.INITIAL)
+
+    # Turn 1 on service-0 is UNCLEAR -> Turn 2 immediately asks CLARIFY on service-0 (never jumps to service-1)
     provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
-    for _ in range(10):
-        snapshot = answer(engine, snapshot, "Em chỉ giải thích được một phần.").snapshot
-    assert len({turn.skill_id for turn in snapshot.turns[:8]}) == 8
-    assert all(turn.action == Action.INITIAL for turn in snapshot.turns[:8])
-    assert snapshot.turns[8].action == Action.CLARIFY
-    assert snapshot.termination_reason == "QUESTION_BUDGET"
+    snapshot = answer(engine, snapshot, "Em chỉ giải thích được một phần.").snapshot
+    assert snapshot.pending_turn.skill_id == "service-0"
+    assert snapshot.pending_turn.action == Action.CLARIFY
+
+    # Turn 2 passes service-0 -> service-0 closes, Turn 3 transitions cleanly to service-1
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
+    snapshot = answer(engine, snapshot, "Khi timeout xảy ra, em bật circuit breaker và fallback cache.").snapshot
+    assert snapshot.pending_turn.skill_id == "service-1"
+    assert snapshot.pending_turn.action == Action.INITIAL
+
+    # Legacy snapshots with persisted first_pass_required=True still deserialize cleanly
+    legacy_payload = json.loads(snapshot.model_dump_json())
+    first_obj_key = next(iter(legacy_payload["objectives"]))
+    legacy_payload["objectives"][first_obj_key]["first_pass_required"] = True
+    restored = Snapshot.model_validate(legacy_payload)
+    assert restored.objectives[first_obj_key].first_pass_required is True
 
 
 def test_ambiguous_jd_is_inferred_with_configurable_fallback_and_no_title_mapping(audit):

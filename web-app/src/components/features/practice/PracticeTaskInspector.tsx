@@ -5,6 +5,7 @@ import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import type { CriterionSuggestion } from '@/services/studyPlans';
 import styles from './practice.module.css';
 import { hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, type NewStudyTask, type StudyTask, type StudyTaskUpdate } from './studyPlan';
 import { StudyTaskChecklist, type StudyTaskChecklistActions } from './StudyTaskChecklist';
@@ -27,13 +28,14 @@ interface PracticeTaskInspectorProps {
   checklist: StudyTaskChecklistActions;
   criterionActions: StudyTaskCriterionActions;
   hasOpenSubtasks: boolean;
+  criterionSuggestions?: readonly CriterionSuggestion[];
   resources: StudyTaskResourceActions;
   onClose: () => void;
   nextRecheck?: () => void;
 }
 
 export function PracticeTaskInspector({
-  task, profileId, className, disabled, skillIds, onUpdate, onCreateSubtask, onDelete, checklist, criterionActions, hasOpenSubtasks, resources, onClose, nextRecheck,
+  task, profileId, className, disabled, skillIds, onUpdate, onCreateSubtask, onDelete, checklist, criterionActions, hasOpenSubtasks, criterionSuggestions, resources, onClose, nextRecheck,
 }: PracticeTaskInspectorProps) {
   const criteria = task.checklist.filter(isStudyCriterion);
   const activities = task.checklist.filter(item => !isStudyCriterion(item));
@@ -44,7 +46,7 @@ export function PracticeTaskInspector({
   const blockedReason = activities.some(item => !item.isCompleted) ? 'Hoàn thành các mục checklist trước.'
     : hasOpenSubtasks ? 'Hoàn thành các đầu việc con trước.' : undefined;
   const canStart = task.status === 'TODO' && (!managedCriterion || managedCriterion.recheckState === 'STUDYING');
-  const canFinishVerified = task.status !== 'DONE' && hasVerifiedStudyCriteria(task) && !blockedReason;
+  const canFinishVerified = task.status !== 'DONE' && hasVerifiedStudyCriteria(task) && !hasOpenSubtasks;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -67,8 +69,13 @@ export function PracticeTaskInspector({
           <div className="flex min-h-0 flex-col overflow-clip">
             <div className="min-h-0 divide-y overflow-y-auto overscroll-contain px-4 sm:px-5">
               {criteria.length > 0 && <div className="py-3.5">
-                <StudyTaskCriteria items={criteria} profileId={profileId} taskId={task.id} actions={criterionActions} disabled={disabled} />
+                <StudyTaskCriteria items={criteria} profileId={profileId} taskId={task.id} actions={criterionActions} disabled={disabled} suggestions={criterionSuggestions} />
               </div>}
+              {canFinishVerified && activities.some(item => !item.isCompleted) && (
+                <p role="status" className="py-2.5 text-xs text-emerald-soft-text">
+                  Tiêu chí đã được xác nhận đạt qua phỏng vấn. Bạn có thể giữ thẻ để hoàn thành tiếp checklist tự học hoặc đóng thẻ ngay.
+                </p>
+              )}
               {task.gapNeedsConfirmation && (
                 <p role="status" className="py-2.5 text-xs text-muted-foreground">Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện.</p>
               )}

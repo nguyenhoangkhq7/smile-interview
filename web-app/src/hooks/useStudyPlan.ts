@@ -33,6 +33,15 @@ export function useStudyPlan(profileId: string, initialPlan: StudyPlanView) {
     setNeedsRefresh(false);
   }
 
+  async function refreshQuietly() {
+    if (locked.current) return;
+    try {
+      await refresh();
+    } catch {
+      // Keep current plan view on background tab-focus failures.
+    }
+  }
+
   async function save<T>(action: () => Promise<T>) {
     if (needsRefresh) return null;
     return run(async () => {
@@ -47,5 +56,5 @@ export function useStudyPlan(profileId: string, initialPlan: StudyPlanView) {
     });
   }
 
-  return { data, pending, error, needsRefresh, save, reload: () => run(refresh) };
+  return { data, pending, error, needsRefresh, save, reload: () => run(refresh), refreshQuietly };
 }

@@ -63,8 +63,3 @@
 .markdown {
   --primary: var(--result-link);
 }
-
-@media print {
-  .result { background: var(--card); }
-  .panel { break-inside: avoid; }
-}

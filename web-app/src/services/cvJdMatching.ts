@@ -61,6 +61,7 @@ export interface SkillGapReport {
 
 export interface AnalyzeWithReportResponse {
   analysis_id: string;
+  analysis_version: string;
   skills: SkillGapResult[];
   report: SkillGapReport;
 }

@@ -95,6 +95,24 @@ class SkillGapJobsTest {
         assertThat(retry.forceRefresh()).isTrue();
     }
 
+    @Test void completedJobsKeepTheirOwnResultsAfterRefreshingTheProfile() throws Exception {
+        prepare();
+        var original = jobs.submit(profile, owner, false).job().job_id();
+        jobs.complete(jobs.claim(60), result());
+        var replacement = jobs.submit(profile, owner, true).job().job_id();
+        jobs.complete(jobs.claim(60), new AnalyzeWithReportResponseDto(profile.toString(), List.of(),
+                new SkillGapReportDto(null, true, null, null)));
+
+        var firstResult = jobs.status(profile, owner, original).result();
+        var refreshed = jobs.status(profile, owner, replacement).result();
+        assertThat(firstResult.path("analysis_version").asText()).isEqualTo(original.toString());
+        assertThat(firstResult.at("/report/degraded").asBoolean()).isFalse();
+        assertThat(refreshed.path("analysis_version").asText()).isEqualTo(replacement.toString());
+        assertThat(refreshed.at("/report/degraded").asBoolean()).isTrue();
+        assertThat(db.queryForObject("SELECT analysis_version FROM application_profiles WHERE id=?", UUID.class, profile))
+                .isEqualTo(replacement);
+    }
+
     @Test void reclaimedLeaseFencesOldWorkerAndChangedDocumentsInvalidateCompletion() throws Exception {
         prepare();
         var id = jobs.submit(profile, owner, false).job().job_id();

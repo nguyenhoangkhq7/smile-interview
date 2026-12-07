@@ -129,14 +129,30 @@ def source_target(quote: str, spans=()) -> str:
             return f"Giải thích cách đo {wording.rstrip('.')} tại cơ sở dữ liệu nguồn trong tình huống dùng cache."
         return (f"Thể hiện được yêu cầu «{wording}» trong bối cảnh bộ nhớ đệm và cơ sở dữ liệu nguồn. "
                 "Tải ở đây là khối lượng công việc mà các yêu cầu của ứng dụng gây ra trên cơ sở dữ liệu.")
-    return f"Thể hiện được yêu cầu «{quote}» trong câu trả lời hoặc bài làm."
+    if quote.rstrip(".").casefold() == "basic to intermediate knowledge of java and object-oriented programming (oop)":
+        return ("Giải thích một khái niệm lập trình hướng đối tượng (OOP) bằng ví dụ Java và chỉ ra "
+                "cách áp dụng khái niệm đó trong ví dụ. Có thể chọn đóng gói, kế thừa hoặc đa hình.")
+    topic = re.fullmatch(r"(?:(?:kiến thức về|hiểu biết về|knowledge of|familiarity with)\s+)?([\w+#.-]+)\.?", quote, re.I)
+    if topic:
+        return f"Giải thích cách dùng {topic[1].rstrip('.')} trong tình huống được hỏi và minh họa bằng ví dụ phù hợp."
+    return quote
 
 
 def cache_question_drift(criterion: dict, question: str, spans: list[str]) -> bool:
-    if not cache_origin_load(criterion.get("description", ""), spans):
+    if not cache_measurement_target(criterion.get("at_target", ""), spans):
         return False
     return bool(re.search(r"\b(?:bộ cài|gói cài(?: đặt)?|tệp cài|chữ ký phát hành|installer|"
                           r"tải gói PostgreSQL|quy trình ETL)\b", question, re.I))
+
+
+def cache_measurement_target(target: str, spans: list[str]) -> bool:
+    for span in spans:
+        for line in span.splitlines():
+            if cache_origin_load(line, [line]) and (
+                cache_origin_load(target, [line]) or "tải truy vấn tới" in target.casefold()
+            ):
+                return True
+    return False
 
 
 def assessable_task_outcomes(quotes: list[str]) -> list[str]:
@@ -199,8 +215,9 @@ def restore_cache_context(blueprint: Blueprint, skills: list[InterviewSkill], so
             if not obj:
                 continue
             for criterion in obj.criteria:
-                quote = criterion.description
-                if quote not in excerpt or criterion.at_target != source_target(quote) or criterion.expected_evidence != criterion.at_target:
+                quote = next((quote for quote in [*obj.depth_evidence_spans, excerpt] if quote in excerpt
+                              and criterion.at_target in (source_target(quote), legacy_source_target(quote))), None)
+                if quote is None or criterion.expected_evidence != criterion.at_target:
                     continue
                 block = next((b.text for b in blocks if b.start <= task.source_start
                               and task.source_start + len(excerpt) <= b.start + len(b.text)
@@ -223,13 +240,19 @@ def lock_task_minimum(minimum: TaskMinimum, quotes: list[str], spans=()) -> Task
     return minimum.model_copy(update={"outcomes": outcomes})
 
 
-def validate_locked_targets(objective: Objective, quotes: list[str]) -> None:
+def legacy_source_target(quote: str) -> str:
+    return f"Thể hiện được yêu cầu «{quote}» trong câu trả lời hoặc bài làm."
+
+
+def validate_locked_targets(objective: Objective, quotes: list[str], *, reuse_saved: bool = False) -> None:
     if quotes:
-        expected = [(quote, source_target(quote, objective.jd_evidence_spans),
-                     source_target(quote, objective.jd_evidence_spans)) for quote in quotes]
-        actual = [(item.description, item.at_target, item.expected_evidence)
-                  for item in objective.criteria if item.essential]
-        if actual != expected or len(objective.criteria) != len(expected):
+        if len(objective.criteria) != len(quotes) or any(
+            not item.essential or item.expected_evidence != item.at_target or (
+                item.at_target != source_target(quote, objective.jd_evidence_spans)
+                and not (reuse_saved and item.at_target == legacy_source_target(quote))
+            )
+            for item, quote in zip(objective.criteria, quotes)
+        ):
             raise ValueError("Every verified JD outcome must have its own unchanged target evidence")
 
 
@@ -264,8 +287,7 @@ def attach_locked_thresholds(entry: dict) -> bool:
     criteria = entry["criteria"]
     quotes = [item["source"] for item in entry["jd_outcomes"]]
     if not quotes or len(quotes) != len(criteria) or not all(
-        criterion["essential"] and criterion["description"] == quote
-        and criterion["at_target"] == criterion["expected_evidence"] == source_target(
+        criterion["essential"] and criterion["at_target"] == criterion["expected_evidence"] == source_target(
             quote, entry.get("requirement", {}).get("jd_evidence_spans", []))
         for criterion, quote in zip(criteria, quotes, strict=True)
     ):

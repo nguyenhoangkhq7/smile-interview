@@ -31,8 +31,8 @@ public final class AiPolicyDtos {
             @NotNull @DecimalMin("0") @DecimalMax("0.8") Double reserveFollowupFraction,
             @NotNull @Min(2) @Max(5) Integer minFailureContexts,
             @NotNull Boolean allowExtensionProbes,
-            @NotNull @Min(1) @Max(40) Integer maxQuestions,
-            @NotNull @Min(60) @Max(7200) Integer durationSeconds,
+            @NotNull @Min(3) @Max(40) Integer maxQuestions,
+            @NotNull @Min(600) @Max(7200) Integer durationSeconds,
             @NotNull @Min(1) @Max(40) Integer maxQuestionsPerObjective,
             @NotNull Boolean voiceEnabled, @NotNull Boolean simliAvatarEnabled,
             @NotNull @Min(0) @Max(1000) Integer dailyQuota) {

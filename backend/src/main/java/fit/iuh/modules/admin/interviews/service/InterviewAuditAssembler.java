@@ -11,6 +11,7 @@ import fit.iuh.modules.admin.interviews.repository.AdminInterviewAuditRepository
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewAuditRepository.ProfileRow;
 import fit.iuh.modules.admin.interviews.repository.AdminInterviewAuditRepository.SessionRow;
 import fit.iuh.modules.application.ProfileRubricSyncService;
+import fit.iuh.modules.application.CompetencyProjection;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -290,7 +291,7 @@ class InterviewAuditAssembler {
                             first(text(state, "stop_reason"), text(pubObj, "stop_reason")),
                             objAssessment, strengths, weaknesses,
                             cid, bool(crit, "essential"),
-                            privacy.redactNeutral(text(crit, "description")),
+                            privacy.redactNeutral(CompetencyProjection.criterionTargetForDisplay(crit)),
                             privacy.redactNeutral(text(crit, "below_target")),
                             privacy.redactNeutral(text(crit, "at_target")),
                             privacy.redactNeutral(text(crit, "above_target")),
@@ -375,7 +376,7 @@ class InterviewAuditAssembler {
             for (var ev : rawEvidences) {
                 JsonNode critDef = (ev.objectiveId() != null && ev.criterionId() != null)
                         ? criterionDefsByObjAndId.get(ev.objectiveId() + ":" + ev.criterionId()) : null;
-                String critDesc = critDef == null ? null : privacy.redactNeutral(text(critDef, "description"));
+                String critDesc = critDef == null ? null : privacy.redactNeutral(CompetencyProjection.criterionTargetForDisplay(critDef));
                 var updated = new EvidenceItem(
                         ev.sessionCode(), ev.sessionId(), turnIndex, ev.turnId(), ev.objectiveId(),
                         first(ev.skillId(), skillId), ev.criterionId(), critDesc, ev.isSecondary(), ev.depthRole(), ev.questionDepth(),
@@ -525,7 +526,7 @@ class InterviewAuditAssembler {
         var parts = new ArrayList<String>();
         for (JsonNode c : criteria) {
             String cid = text(c, "criterion_id");
-            String desc = privacy.redactNeutral(text(c, "description"));
+            String desc = privacy.redactNeutral(CompetencyProjection.criterionTargetForDisplay(c));
             if (desc == null && cid == null) continue;
             parts.add(cid == null ? desc : (desc == null ? cid : cid + ": " + desc));
         }
@@ -550,13 +551,11 @@ class InterviewAuditAssembler {
         if (selected.isEmpty()) return "";
         var lines = new ArrayList<String>();
         for (JsonNode c : selected) {
-            String desc = privacy.redactNeutral(text(c, "description"));
-            String at = privacy.redactNeutral(text(c, "at_target"));
+            String at = privacy.redactNeutral(CompetencyProjection.criterionTargetForDisplay(c));
             String below = privacy.redactNeutral(text(c, "below_target"));
             String above = privacy.redactNeutral(text(c, "above_target"));
             var sb = new StringBuilder();
-            if (desc != null) sb.append("• ").append(desc);
-            if (at != null) sb.append("\n  - Đạt: ").append(at);
+            if (at != null && !at.isBlank()) sb.append("• Đạt: ").append(at);
             if (below != null) sb.append("\n  - Chưa đạt: ").append(below);
             if (above != null) sb.append("\n  - Vượt chuẩn: ").append(above);
             if (!sb.isEmpty()) lines.add(sb.toString());
