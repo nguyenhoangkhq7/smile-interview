@@ -49,7 +49,7 @@ const CV_SECTION_HEADINGS = new Set([
   'thông tin thêm',
 ]);
 
-const CONTACT_LINE = /[\w.+-]+@[\w-]+\.[\w.-]+|\+?\d[\d\s().-]{6,}\d|\b(?:https?:\/\/|www\.|github|linkedin|gitlab|portfolio)\b|\|/i;
+const CONTACT_LINE = /[\w.+-]+@[\w-]+\.[\w.-]+|\+?\d[\d\s().-]{6,}\d|\b(?:https?:\/\/|www\.|github|linkedin|gitlab|portfolio)\b/i;
 const BULLET_LINE = /^[ \t]*(?:[-*•●▪‣◦]|\d+[.)])\s+/;
 
 function normalizeHeading(line: string): string {
@@ -146,4 +146,44 @@ export function hasDemonstratedTaskEvidence(tasks?: readonly JobTask[]): boolean
 export function effectiveAlignment(skill: SkillGapResult): SkillGapResult['semantic_alignment'] {
   if (skill.semantic_alignment !== 'MISSING') return skill.semantic_alignment;
   return hasDemonstratedTaskEvidence(skill.job_tasks) ? 'PARTIAL' : 'MISSING';
+}
+
+export function unifiedCvQuotes(skill: SkillGapResult): string[] {
+  const rawQuotes = [
+    ...(skill.cv_evidence_spans ?? []),
+    ...(skill.job_tasks ?? []).flatMap(task =>
+      task.cv_review && (task.cv_review.status === 'SUPPORTED' || task.cv_review.status === 'PARTIAL')
+        ? task.cv_review.evidence
+            .filter(item => item.kind === 'DEMONSTRATED')
+            .map(item => item.cv_quote)
+        : [],
+    ),
+  ];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of rawQuotes) {
+    const cleaned = formatCvQuote(raw);
+    if (!cleaned) continue;
+    const key = normalizeQuoteKey(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+export function taskVerificationPoints(tasks?: readonly JobTask[]): string[] {
+  const seen = new Set<string>();
+  const points: string[] = [];
+  for (const task of tasks ?? []) {
+    for (const raw of task.cv_review?.needs_verification ?? []) {
+      const point = raw.trim();
+      if (!point) continue;
+      const key = normalizeQuoteKey(point);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      points.push(point);
+    }
+  }
+  return points;
 }

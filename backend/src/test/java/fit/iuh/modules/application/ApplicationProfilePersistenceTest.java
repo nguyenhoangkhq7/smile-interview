@@ -221,7 +221,10 @@ class ApplicationProfilePersistenceTest {
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
         var profile = service.activate(user, draftId, activation("SQL preparation", "A"));
         UUID attemptId = profile.attempts().getFirst().id();
-        assertThat(competency.get(profile.id(), user).skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
+        var initialCompetency = competency.get(profile.id(), user);
+        assertThat(initialCompetency.skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
+        assertThat(initialCompetency.skills().getFirst().objectives().getFirst().criteria().getFirst().atTarget())
+                .isEqualTo("Identify the slow step");
         var baselineSkills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id());
         var snapshot = json.read("""
                 {"schema_version":2,"session_id":"%s","state_version":1,"is_finished":true,

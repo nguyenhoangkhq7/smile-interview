@@ -22,8 +22,7 @@ _PASSAGE_SPLIT = re.compile(
 _CONTACT_LINE = re.compile(
     r"[\w.+-]+@[\w-]+\.[\w.-]+|"
     r"(?:\+?\d[\d\s().-]{6,}\d)|"
-    r"\b(?:https?://|www\.|github|linkedin|gitlab|portfolio)\b|"
-    r"\|",
+    r"\b(?:https?://|www\.|github|linkedin|gitlab|portfolio)\b",
     re.I,
 )
 
@@ -147,9 +146,9 @@ def split_cv_passages(cv: str) -> dict[int, str]:
 
 
 def reconcile_task_evidence_alignment(results: list[SkillGapResult]) -> None:
-    """Prevent a skill from reporting MISSING when task evidence demonstrates CV support."""
+    """Merge demonstrated task quotes into cv_evidence_spans and reconcile MISSING alignment."""
     for result in results:
-        if result.jd_skill_id == JD_DUTIES_SKILL_ID or result.semantic_alignment != SemanticAlignment.MISSING:
+        if result.jd_skill_id == JD_DUTIES_SKILL_ID:
             continue
         demonstrated_quotes = list(dict.fromkeys(
             item.cv_quote.strip()
@@ -158,10 +157,16 @@ def reconcile_task_evidence_alignment(results: list[SkillGapResult]) -> None:
             for item in task.cv_review.evidence
             if item.kind == "DEMONSTRATED" and item.cv_quote.strip()
         ))
-        if demonstrated_quotes:
+        if not demonstrated_quotes:
+            continue
+        seen = {" ".join(span.split()).casefold() for span in result.cv_evidence_spans if span.strip()}
+        for quote in demonstrated_quotes:
+            key = " ".join(quote.split()).casefold()
+            if key not in seen:
+                result.cv_evidence_spans.append(quote)
+                seen.add(key)
+        if result.semantic_alignment == SemanticAlignment.MISSING:
             result.semantic_alignment = SemanticAlignment.PARTIAL
-            if not result.cv_evidence_spans:
-                result.cv_evidence_spans = demonstrated_quotes
 
 
 def compare_task_evidence(client, cv: str, results: list[SkillGapResult]) -> bool:

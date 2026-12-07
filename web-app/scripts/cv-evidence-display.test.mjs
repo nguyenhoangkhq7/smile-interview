@@ -13,9 +13,15 @@ const compiled = ts.transpileModule(source, {
 });
 const sandbox = { exports: {} };
 vm.runInNewContext(compiled.outputText, sandbox);
-const { effectiveAlignment, formatCvQuote, hasDemonstratedTaskEvidence } = sandbox.exports;
+const {
+  effectiveAlignment,
+  formatCvQuote,
+  hasDemonstratedTaskEvidence,
+  taskVerificationPoints,
+  unifiedCvQuotes,
+} = sandbox.exports;
 
-test('formatCvQuote strips leading CV header/contact noise and unwraps PDF line breaks', () => {
+test('formatCvQuote strips leading CV header/contact noise, preserves pipe tech stacks, and unwraps PDF line breaks', () => {
   const headerPolluted = [
     'NGUYỄN HOÀNG KHANG',
     'FULLSTACK DEVELOPER (INTERN)',
@@ -27,6 +33,12 @@ test('formatCvQuote strips leading CV header/contact noise and unwraps PDF line 
   assert.equal(
     formatCvQuote(headerPolluted),
     'Aspiring Backend/Fullstack Developer with hands-on experience in Java (Spring Boot) and growing exposure to JavaScript.',
+  );
+
+  const techStackWithPipes = 'Tech Stack: Java | Spring Boot | MySQL | PostgreSQL\n• Description: Productivity app.';
+  assert.equal(
+    formatCvQuote(techStackWithPipes),
+    'Tech Stack: Java | Spring Boot | MySQL | PostgreSQL\n• Description: Productivity app.',
   );
 
   const wrappedProse = 'Comfortable\nreading and applying technical documentation in English, with a solid grasp of OOP.';
@@ -75,4 +87,50 @@ test('effectiveAlignment reconciles MISSING skills that have demonstrated task e
   };
   assert.equal(hasDemonstratedTaskEvidence(unverified.job_tasks), false);
   assert.equal(effectiveAlignment(unverified), 'MISSING');
+});
+
+test('unifiedCvQuotes merges and deduplicates skill spans with demonstrated task quotes', () => {
+  const skill = {
+    jd_skill_id: 'postgresql',
+    semantic_alignment: 'MATCH',
+    cv_evidence_spans: ['• Databases: MySQL, PostgreSQL, MongoDB'],
+    job_tasks: [{
+      task_id: 'pg-1',
+      evidence_spans: ['Work with PostgreSQL and support schema changes.'],
+      cv_review: {
+        status: 'PARTIAL',
+        evidence: [
+          {
+            kind: 'DEMONSTRATED',
+            statement: 'Làm việc với MySQL và PostgreSQL.',
+            cv_quote: '• Databases: MySQL, PostgreSQL, MongoDB',
+          },
+          {
+            kind: 'DEMONSTRATED',
+            statement: 'Thảo luận về database schema.',
+            cv_quote: '• Contributed to system architecture and\ndatabase schema discussions.',
+          },
+          {
+            kind: 'LIMITATION',
+            statement: 'Chưa có kinh nghiệm production.',
+            cv_quote: 'Academic project only.',
+          },
+        ],
+        needs_verification: [
+          'Khả năng viết các truy vấn cơ bản một cách độc lập.',
+          'Khả năng viết các truy vấn cơ bản một cách độc lập.',
+          'Kinh nghiệm thay đổi schema trong môi trường sản xuất.',
+        ],
+      },
+    }],
+  };
+
+  assert.deepEqual([...unifiedCvQuotes(skill)], [
+    '• Databases: MySQL, PostgreSQL, MongoDB',
+    '• Contributed to system architecture and database schema discussions.',
+  ]);
+  assert.deepEqual([...taskVerificationPoints(skill.job_tasks)], [
+    'Khả năng viết các truy vấn cơ bản một cách độc lập.',
+    'Kinh nghiệm thay đổi schema trong môi trường sản xuất.',
+  ]);
 });

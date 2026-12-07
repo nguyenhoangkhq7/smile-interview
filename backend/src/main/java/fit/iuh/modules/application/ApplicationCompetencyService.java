@@ -28,6 +28,6 @@ public class ApplicationCompetencyService {
         }
         var attempts = sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(id);
         var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(id);
-        return projection.project(profile, skills, attempts);
+        return projection.project(profile, skills, attempts, true);
     }
 }

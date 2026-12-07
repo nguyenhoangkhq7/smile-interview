@@ -92,7 +92,7 @@ function CriterionRow({ criterion, onDetails }: {
   const targetId = useId();
   const buttonLabelId = useId();
   const target = criterion.atTarget?.trim();
-  const hasDetails = target || criterion.lastAssessment || criterion.trend || criterion.evidence.length > 0;
+  const hasDetails = Boolean(criterion.lastAssessment || criterion.trend || criterion.evidence.length > 0);
 
   return (
     <li className="min-w-0 space-y-1.5 py-3 first:pt-0 last:pb-0">
@@ -109,7 +109,7 @@ function CriterionRow({ criterion, onDetails }: {
             aria-haspopup="dialog"
             onClick={onDetails}
           >
-            <span id={buttonLabelId}>{criterion.evidence.length ? 'Xem câu trả lời' : target ? 'Xem điều kiện đạt' : 'Xem đánh giá'}</span>
+            <span id={buttonLabelId}>{criterion.evidence.length ? 'Xem câu trả lời' : 'Xem đánh giá'}</span>
             <ChevronRight size={14} aria-hidden="true" />
           </Button>
         )}
