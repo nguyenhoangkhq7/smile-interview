@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (!path.length) return proxyBackend(request, base);
   if (path.length === 1 && resources.has(path[0])) {
     const timeoutMs = path[0] === 'export-audit' ? EXPORT_TIMEOUT_MS : undefined;
-    return proxyBackend(request, base + '/' + path[0], true, timeoutMs);
+    return proxyBackend(request, base + '/' + path[0], { timeoutMs });
   }
   if (path.length === 2 && path[0] === 'export-audit' && path[1] === 'preview') {
     return proxyBackend(request, base + '/export-audit/preview');
