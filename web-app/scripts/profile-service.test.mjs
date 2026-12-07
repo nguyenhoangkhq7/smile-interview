@@ -32,6 +32,7 @@ function loadModule(relativePath, stubs = {}) {
 
 function setupProfileService(responses = {}) {
   const calls = [];
+  const accessTokens = [];
   const axiosStub = {
     __esModule: true,
     API_BASE_URL: 'http://localhost:8081',
@@ -66,6 +67,9 @@ function setupProfileService(responses = {}) {
 
   const serviceMod = loadModule('services/profileService.ts', {
     '@/lib/axiosClient': axiosStub,
+    '@/store/authStore': {
+      useAuthStore: { getState: () => ({ setAccessToken: token => accessTokens.push(token) }) },
+    },
     '@/services/cvJdMatching': {
       documentUploadError: (err) => {
         if (err?.response?.status === 422 && err.response.data?.message) {
@@ -76,7 +80,7 @@ function setupProfileService(responses = {}) {
     },
   });
 
-  return { ...serviceMod, calls };
+  return { ...serviceMod, calls, accessTokens };
 }
 
 test('resolveAvatarUrl resolves relative backend paths and ignores empty values', () => {
@@ -119,4 +123,13 @@ test('apiErrorMessage extracts 422 document validation and API error messages', 
     'Mật khẩu hiện tại không chính xác.'
   );
   assert.equal(apiErrorMessage(new Error('network'), 'fallback'), 'fallback');
+});
+
+test('changePassword saves the access token issued for the new session', async () => {
+  const path = '/api/auth/change-password';
+  const { profileService, calls, accessTokens } = setupProfileService({ [path]: { accessToken: 'new-access' } });
+  const payload = { currentPassword: 'existing-password', newPassword: 'new-password', confirmPassword: 'new-password' };
+  await profileService.changePassword(payload);
+  assert.deepEqual(calls, [['POST', path, payload]]);
+  assert.deepEqual(accessTokens, ['new-access']);
 });

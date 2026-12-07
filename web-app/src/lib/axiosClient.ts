@@ -6,6 +6,7 @@ import {
   isAccessTokenFresh,
   refreshAccessToken,
 } from './authSession';
+import { PUBLIC_SESSION_PATHS, SESSION_PATHS, SESSION_REQUEST_HEADER } from './sessionRoutes';
 
 export { API_BASE_URL };
 
@@ -13,18 +14,11 @@ interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
 
-const PUBLIC_AUTH_PATHS = [
-  '/api/auth/login',
-  '/api/auth/register',
-  '/api/auth/refresh',
-  '/api/auth/logout',
-  '/api/auth/password-setup',
-  '/api/auth/forgot-password',
-];
-
 function isPublicAuthPath(url?: string): boolean {
   if (!url) return false;
-  return PUBLIC_AUTH_PATHS.some((path) => url.includes(path));
+  return PUBLIC_SESSION_PATHS.has(url) ||
+    url.includes('/api/auth/password-setup') ||
+    url.includes('/api/auth/forgot-password');
 }
 
 const axiosClient = axios.create({
@@ -39,6 +33,11 @@ const axiosClient = axios.create({
 // Request interceptor: attach a fresh access token, refreshing silently via HttpOnly cookie when needed
 axiosClient.interceptors.request.use(
   async (config) => {
+    if (config.url && SESSION_PATHS.has(config.url)) {
+      config.baseURL = '/';
+      config.headers.set(SESSION_REQUEST_HEADER, '1');
+    }
+
     if (isPublicAuthPath(config.url)) {
       return config;
     }

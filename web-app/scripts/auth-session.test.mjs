@@ -8,18 +8,33 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
+const { NextRequest } = require('next/server');
 const src = path.resolve(import.meta.dirname, '../src');
 
-function setup(pathname = '/profile', search = '') {
+function setup(pathname = '/profile', search = '', fetch = async () => new Response(null, { status: 401 })) {
   const modules = new Map();
   const storage = new Map();
   const timers = new Map();
   const listeners = new Map();
   const redirects = [];
-  let effect;
+  const effects = [];
   let timerId = 0;
+  let now = Date.now();
+  const eventTarget = {
+    addEventListener(name, callback) {
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(callback);
+    },
+    removeEventListener(name, callback) {
+      const callbacks = listeners.get(name);
+      callbacks.delete(callback);
+      if (!callbacks.size) listeners.delete(name);
+    },
+  };
   const sandbox = {
-    atob, Date, process, URLSearchParams,
+    atob, AbortSignal, Headers, Response, URL, URLSearchParams, fetch,
+    Date: class extends Date { static now() { return now; } },
+    process: { env: { NEXT_PUBLIC_API_BASE_URL: 'https://api.smile.test' } },
     localStorage: {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
@@ -27,13 +42,14 @@ function setup(pathname = '/profile', search = '') {
     },
     window: {
       location: { pathname, search, replace: url => redirects.push(url) },
-      addEventListener: (name, callback) => listeners.set(name, callback),
-      removeEventListener: name => listeners.delete(name),
+      ...eventTarget,
     },
     document: {
-      addEventListener: (name, callback) => listeners.set(name, callback),
-      removeEventListener: name => listeners.delete(name),
+      visibilityState: 'hidden',
+      ...eventTarget,
     },
+    setInterval: () => ++timerId,
+    clearInterval: () => {},
     setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; },
     clearTimeout: id => timers.delete(id),
   };
@@ -42,10 +58,22 @@ function setup(pathname = '/profile', search = '') {
     const module = { exports: {} };
     modules.set(file, module);
     const output = ts.transpileModule(readFileSync(file, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
     }).outputText;
     const localRequire = name => {
-      if (name === 'react') return { useEffect: callback => { effect = callback; } };
+      if (name === 'react') return { useEffect: callback => effects.push(callback) };
+      if (name === 'next/navigation') return { usePathname: () => pathname, useRouter: () => ({ replace() {} }) };
+      if (name === 'zustand') {
+        return { create: () => initializer => {
+          const api = require('zustand/vanilla').createStore(initializer);
+          return Object.assign(selector => selector(api.getState()), api);
+        } };
+      }
       if (name.startsWith('.') || name.startsWith('@/')) {
         const base = name.startsWith('@/') ? path.join(src, name.slice(2)) : path.resolve(path.dirname(file), name);
         return load(base + '.ts');
@@ -64,12 +92,21 @@ function setup(pathname = '/profile', search = '') {
   const session = load(path.join(src, 'lib/authSession.ts'));
   const client = load(path.join(src, 'lib/axiosClient.ts')).default;
   const monitor = load(path.join(src, 'components/auth/AuthSessionMonitor.tsx')).default;
-  return { store, session, client, timers, listeners, redirects, storage,
-    mount: () => { monitor(); return effect(); } };
+  return {
+    store, session, client, timers, listeners, redirects, storage, load,
+    advance: ms => { now += ms; },
+    dispatch: name => { for (const callback of listeners.get(name)) callback(); },
+    mount: () => {
+      monitor();
+      const cleanups = effects.map(effect => effect());
+      return () => { for (const cleanup of cleanups) cleanup?.(); };
+    },
+  };
 }
 
 const token = (exp, sub = 'user') => `e30.${Buffer.from(JSON.stringify({ exp, sub })).toString('base64url')}.signature`;
 const login = (app, jwt) => app.store.getState().login({ id: '1', role: 'USER' }, jwt);
+const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('a notification keeps its result link through login and discards unrelated URL parameters', () => {
   const app = setup('/interview/new', '?profileId=p&jobId=j&next=elsewhere');
@@ -86,35 +123,113 @@ test('expiry decoding rejects malformed/missing expiry and honors the exact boun
   assert.equal(app.session.getTokenExpiresAt(token(123)), 123000);
 });
 
-test('restored expired token logs out immediately and clears persisted credentials', () => {
+test('restored expired access logs out after refresh rejects the session', async () => {
   const app = setup();
   login(app, token(1));
   const cleanup = app.mount();
+  await settle();
   assert.equal(app.store.getState().isAuthenticated, false);
   assert.equal(JSON.parse(app.storage.get('auth-storage')).state.token, null);
   assert.deepEqual(app.redirects, ['/login']);
   cleanup();
 });
 
-test('idle expiry, wakeup checks, login changes and cleanup work without API calls', () => {
+test('the monitor refreshes on wakeup and removes its timer and listeners on cleanup', async () => {
   const app = setup();
-  login(app, token(Math.floor(Date.now() / 1000) + 60));
+  login(app, token(Math.floor(Date.now() / 1000) + 120));
   const cleanup = app.mount();
   assert.equal(app.timers.size, 1);
   assert.ok([...app.timers.values()][0].delay <= 60000);
-  app.listeners.get('focus')();
-  app.listeners.get('visibilitychange')();
+  app.dispatch('focus');
+  app.dispatch('visibilitychange');
   assert.equal(app.timers.size, 1);
-  // Model the clock advancing to the expiration boundary.
-  const realNow = Date.now;
-  Date.now = () => realNow() + 61000;
-  try { [...app.timers.values()][0].callback(); } finally { Date.now = realNow; }
+  app.advance(120000);
+  app.dispatch('visibilitychange');
+  await settle();
   assert.equal(app.store.getState().token, null);
-  login(app, token(Math.floor(Date.now() / 1000) + 120));
+  login(app, token(Math.floor(Date.now() / 1000) + 360));
   assert.equal(app.timers.size, 1);
   cleanup();
   assert.equal(app.timers.size, 0);
   assert.equal(app.listeners.size, 0);
+});
+
+test('an expired access token is refreshed once for concurrent API requests', async () => {
+  const nextToken = token(Math.floor(Date.now() / 1000) + 3600);
+  const refreshes = [];
+  const app = setup('/profile', '', async (url, config) => {
+    refreshes.push([url, config]);
+    return Response.json({ id: '1', role: 'USER', accessToken: nextToken });
+  });
+  login(app, token(1));
+  const adapter = async config => {
+    assert.equal(config.headers.get('Authorization'), `Bearer ${nextToken}`);
+    assert.equal(app.client.getUri(config), 'https://api.smile.test/api/v1/resumes');
+    return { status: 200, data: [], headers: {}, config };
+  };
+  await Promise.all([app.client.get('/api/v1/resumes', { adapter }), app.client.get('/api/v1/resumes', { adapter })]);
+  assert.equal(refreshes.length, 1);
+  assert.equal(refreshes[0][0], '/api/auth/refresh');
+  assert.equal(refreshes[0][1].credentials, 'same-origin');
+  assert.equal(refreshes[0][1].headers['X-Smile-Session'], '1');
+  assert.equal(JSON.parse(app.storage.get('auth-storage')).state.token, nextToken);
+  assert.deepEqual(app.redirects, []);
+});
+
+test('a protected API returning 401 is retried with the refreshed access token', async () => {
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const oldToken = token(expires);
+  const newToken = token(expires + 60);
+  const app = setup('/profile', '', async () => Response.json({ id: '1', role: 'USER', accessToken: newToken }));
+  login(app, oldToken);
+  const sent = [];
+  await app.client.get('/api/v1/resumes', { adapter: async config => {
+    const authorization = config.headers.get('Authorization');
+    sent.push(authorization);
+    if (authorization === `Bearer ${oldToken}`) throw { config, response: { status: 401 } };
+    return { status: 200, data: [], headers: {}, config };
+  } });
+  assert.deepEqual(sent, [`Bearer ${oldToken}`, `Bearer ${newToken}`]);
+  assert.deepEqual(app.redirects, []);
+});
+
+test('cookie-setting auth calls use the frontend origin and preserve bearer requirements', async () => {
+  const app = setup();
+  const jwt = token(Math.floor(Date.now() / 1000) + 3600);
+  login(app, jwt);
+  for (const [action, needsBearer] of [['login', false], ['register', false], ['change-password', true], ['logout-all', true]]) {
+    const path = '/api/auth/' + action;
+    await app.client.post(path, {}, { adapter: async config => {
+      assert.equal(app.client.getUri(config), path);
+      assert.equal(config.headers.get('X-Smile-Session'), '1');
+      assert.equal(config.headers.get('Authorization'), needsBearer ? `Bearer ${jwt}` : undefined);
+      return { status: 200, data: {}, headers: {}, config };
+    } });
+  }
+});
+
+test('the auth proxy forwards the refresh cookie and returns its rotation or removal', async () => {
+  const requests = [];
+  const rotated = 'smile_refresh_token=rotated; Path=/api/auth; HttpOnly; SameSite=Lax';
+  const removed = 'smile_refresh_token=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax';
+  const app = setup('/profile', '', async (url, config) => {
+    requests.push([url.href, config.headers.get('Cookie')]);
+    const response = Response.json({}, { status: requests.length === 1 ? 200 : 401 });
+    response.headers.append('Set-Cookie', requests.length === 1 ? rotated : removed);
+    response.headers.append('Set-Cookie', 'other=ignored');
+    return response;
+  });
+  const { POST } = app.load(path.join(src, 'app/api/auth/[action]/route.ts'));
+  const context = { params: Promise.resolve({ action: 'refresh' }) };
+  const url = 'https://frontend.smile.test/api/auth/refresh';
+  const headers = { 'X-Smile-Session': '1', Cookie: 'theme=dark; smile_refresh_token=old' };
+  assert.equal((await POST(new NextRequest(url, { method: 'POST' }), context)).status, 403);
+  for (const [status, cookie] of [[200, rotated], [401, removed]]) {
+    const response = await POST(new NextRequest(url, { method: 'POST', headers }), context);
+    assert.equal(response.status, status);
+    assert.deepEqual(response.headers.getSetCookie(), [cookie]);
+  }
+  assert.deepEqual(requests, Array(2).fill(['https://api.smile.test/api/auth/refresh', 'smile_refresh_token=old']));
 });
 
 test('expired requests are canceled before reaching the server', async () => {
