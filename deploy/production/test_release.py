@@ -31,6 +31,7 @@ class ReleaseTests(unittest.TestCase):
             "remote": lambda target, phase: self.event(phase, target["web"]),
             "api_check": lambda: self.event("api"),
             "promote": lambda target: self.event("promote", target),
+            "restore_web": lambda target: self.event("restore", target),
             "web_check": lambda target: self.event("web", target),
         }.items():
             stack.enter_context(patch.object(release, name, side_effect=callback))
@@ -72,7 +73,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             release.main()
         self.assertEqual(self.events[-4:], [
-            ("activate", "dpl_old"), ("api",), ("promote", "dpl_old"), ("web", "dpl_old")])
+            ("activate", "dpl_old"), ("api",), ("restore", "dpl_old"), ("web", "dpl_old")])
         self.assertIsNone(self.saved["pending"])
 
     def test_first_failure_remains_visible(self):
@@ -89,8 +90,12 @@ class ReleaseTests(unittest.TestCase):
             release.main()
         self.assertFalse(self.events)
         os.environ["ROLLBACK_SHA"] = self.old["sha"]
+        self.saved["pending"] = dict(self.old, work="2-0")
         release.main()
-        self.assertIn(("promote", "dpl_old"), self.events)
+        self.assertEqual(self.events, [
+            ("prepare", "dpl_old"), ("activate", "dpl_old"), ("api",),
+            ("restore", "dpl_old"), ("web", "dpl_old")])
+        self.assertIsNone(self.saved["pending"])
         release.candidate.assert_not_called()
 
 
@@ -109,6 +114,23 @@ class VercelPromotionTests(unittest.TestCase):
         self.assertEqual(sent.get_method(), "POST")
         self.assertEqual(sent.get_header("Authorization"), "Bearer test-token")
         self.assertEqual(sent.data, b"{}")
+
+    def test_restore_web_skips_switch_when_domain_already_points_to_target(self):
+        with patch.dict(os.environ, {"WEB_ORIGIN": "https://smile-example.vercel.app"}), \
+                patch.object(release, "vercel_api", return_value={"deploymentId": "dpl_example"}) as request:
+            release.restore_web("dpl_example")
+
+        request.assert_called_once_with("v4/aliases/smile-example.vercel.app")
+
+    def test_restore_web_requests_instant_rollback_when_domain_points_elsewhere(self):
+        with patch.dict(os.environ, {
+            "WEB_ORIGIN": "https://smile-example.vercel.app",
+            "VERCEL_PROJECT_ID": "prj_example",
+        }), patch.object(release, "vercel_api", return_value={"deploymentId": "dpl_current"}) as request:
+            release.restore_web("dpl_example")
+
+        self.assertEqual(request.call_count, 2)
+        request.assert_called_with("v9/projects/prj_example/rollback/dpl_example", data=b"{}")
 
     def test_web_check_waits_for_the_expected_alias(self):
         missing = HTTPError("https://api.vercel.com", 404, "Not Found", None, None)
