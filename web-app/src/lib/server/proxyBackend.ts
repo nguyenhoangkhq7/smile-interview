@@ -1,6 +1,16 @@
 import type { NextRequest } from 'next/server';
 
-export async function proxyBackend(request: NextRequest, path: string, requireAuth = true, timeoutMs = 30_000) {
+interface ProxyOptions {
+  requireAuth?: boolean;
+  timeoutMs?: number;
+  forwardRefreshCookie?: boolean;
+}
+
+export async function proxyBackend(
+  request: NextRequest,
+  path: string,
+  { requireAuth = true, timeoutMs = 30_000, forwardRefreshCookie = false }: ProxyOptions = {},
+) {
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   const authorization = request.headers.get('authorization');
   if (requireAuth && !authorization) {
@@ -14,6 +24,13 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
     target.search = request.nextUrl.search;
     const outgoing = new Headers();
     if (requireAuth && authorization) outgoing.set('Authorization', authorization);
+    const cookieName = forwardRefreshCookie
+      ? process.env.JWT_REFRESH_COOKIE_NAME || 'smile_refresh_token'
+      : null;
+    if (cookieName) {
+      const cookie = request.cookies.get(cookieName);
+      if (cookie) outgoing.set('Cookie', `${cookie.name}=${encodeURIComponent(cookie.value)}`);
+    }
     const contentType = request.headers.get('content-type');
     if (contentType) outgoing.set('Content-Type', contentType);
     const forwardedFor = request.headers.get('x-forwarded-for');
@@ -32,6 +49,11 @@ export async function proxyBackend(request: NextRequest, path: string, requireAu
     for (const name of ['Content-Type', 'Content-Disposition']) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
+    }
+    if (cookieName) {
+      for (const cookie of response.headers.getSetCookie()) {
+        if (cookie.startsWith(`${cookieName}=`)) headers.append('Set-Cookie', cookie);
+      }
     }
     const body = response.status === 204 || response.status === 205 || response.status === 304
       ? null

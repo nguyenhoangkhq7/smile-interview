@@ -63,6 +63,14 @@ def promote(deployment_id):
     vercel_api(f"v10/projects/{project}/promote/{deployment_id}", data=b"{}")
 
 
+def restore_web(deployment_id):
+    if production_web_deployment() == deployment_id:
+        print(f"Vercel production domain already points to {deployment_id}", flush=True)
+        return
+    project = ENV["VERCEL_PROJECT_ID"]
+    vercel_api(f"v9/projects/{project}/rollback/{deployment_id}", data=b"{}")
+
+
 def candidate():
     sha = ENV["GITHUB_SHA"]
     release = f"{sha}-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}"
@@ -143,17 +151,20 @@ def api_check():
         raise RuntimeError("CORS preflight did not allow the production web origin")
 
 
-def web_check(expected_id):
+def production_web_deployment():
     alias_path = "v4/aliases/" + urlsplit(ENV["WEB_ORIGIN"]).hostname
+    try:
+        return vercel_api(alias_path)["deploymentId"]
+    except HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def web_check(expected_id):
     for _ in range(36):
-        try:
-            alias = vercel_api(alias_path)
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-        else:
-            if alias["deploymentId"] == expected_id:
-                break
+        if production_web_deployment() == expected_id:
+            break
         time.sleep(5)
     else:
         raise RuntimeError(f"Production domain did not point to {expected_id} within 3 minutes")
@@ -177,12 +188,15 @@ def main():
     remote(target, "prepare")
     saved["pending"] = target
     put("production/state.json", saved)
-    promotion_attempted = False
+    web_change_attempted = False
     try:
         remote(target, "activate")
         api_check()
-        promotion_attempted = True
-        promote(target["web"])
+        web_change_attempted = True
+        if rollback:
+            restore_web(target["web"])
+        else:
+            promote(target["web"])
         web_check(target["web"])
     except TimeoutError:
         raise
@@ -190,8 +204,8 @@ def main():
         if old:
             remote(old, "activate")
             api_check()
-            if promotion_attempted:
-                promote(old["web"])
+            if web_change_attempted:
+                restore_web(old["web"])
             web_check(old["web"])
             saved["pending"] = None
             put("production/state.json", saved)

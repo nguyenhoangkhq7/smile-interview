@@ -1,4 +1,5 @@
 import { useAuthStore, type User } from '../store/authStore';
+import { SESSION_REQUEST_HEADER } from './sessionRoutes';
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8081';
@@ -63,9 +64,10 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   inFlightRefresh = (async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+      const response = await fetch('/api/auth/refresh', {
         method: 'POST',
-        credentials: 'include',
+        credentials: 'same-origin',
+        headers: { [SESSION_REQUEST_HEADER]: '1' },
         cache: 'no-store',
       });
       if (!response.ok) {
@@ -112,9 +114,10 @@ export async function ensureValidAccessToken(minTtlMs = MIN_REQUEST_TTL_MS): Pro
 
 export async function performLogout(): Promise<void> {
   try {
-    await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    await fetch('/api/auth/logout', {
       method: 'POST',
-      credentials: 'include',
+      credentials: 'same-origin',
+      headers: { [SESSION_REQUEST_HEADER]: '1' },
       cache: 'no-store',
     });
   } catch {
