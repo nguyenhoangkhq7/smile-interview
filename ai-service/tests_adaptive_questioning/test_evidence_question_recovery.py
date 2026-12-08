@@ -371,7 +371,7 @@ def test_boundary_probe_asks_one_adjacent_case_only_for_discrete_inputs(field, h
 
 
 def test_draft_recovery_prerequisite_keeps_identity_open_and_uses_the_active_criterion():
-    criterion = {"description": "Thiết kế cách khôi phục đúng bản nháp khi đổi thiết bị."}
+    criterion = {"at_target": "Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác."}
     context = {
         "action": "ASK_EASIER", "interaction_mode": "TEXT", "open_draft_recovery_design": True,
         "required_question_contract": {"mode": "DESIGN", "depth": 3, "criterion_ids": ["recover"]},
@@ -444,8 +444,8 @@ def test_correct_metadata_cannot_bypass_criterion_review(setup, monkeypatch, rep
     def plan(context):
         result = blueprint(context)
         target = result.objectives[0].criteria[0]
-        target.description = criterion
-        target.expected_evidence = target.at_target = "Một đầu vào có @ nhưng thiếu tên miền."
+        target.at_target = criterion
+        target.expected_evidence = "Một đầu vào có @ nhưng thiếu tên miền."
         return result
 
     def draft(context):
@@ -466,7 +466,7 @@ def test_correct_metadata_cannot_bypass_criterion_review(setup, monkeypatch, rep
 
     def inspect(context):
         data = json.loads(context)
-        assert data["criterion"]["description"] == criterion
+        assert data["criterion"]["at_target"] == criterion
         assert data["skill_id"] == "postgresql"
         reviewed.append(data["question"])
         return review.review_question(context)

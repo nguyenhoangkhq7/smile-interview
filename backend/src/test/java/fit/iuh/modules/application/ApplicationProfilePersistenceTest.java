@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -30,6 +31,7 @@ class ApplicationProfilePersistenceTest {
     @Autowired ResumeRepository resumes;
     @Autowired JobDescriptionRepository jds;
     @Autowired EvidenceStore store;
+    @MockitoBean EvidenceAiClient ai;
     @Autowired EvidenceJson json;
     @Autowired JdbcTemplate db;
     @Autowired ApplicationCompetencyService competency;
@@ -71,10 +73,11 @@ class ApplicationProfilePersistenceTest {
     }
 
     @Test void profileAndFrozenRubricSurviveTransactionsAndConcurrentCreationReturnsOneAttempt() throws Exception {
-        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · A", "A"));
+        var request = activation("Backend · A", "A");
+        var profile = service.activate(user, draftId, request);
         assertThat(profile.attempts()).hasSize(1);
         UUID attemptId = profile.attempts().getFirst().id();
-        assertThat(service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · A", "A")).id())
+        assertThat(service.activate(user, draftId, request).id())
                 .isEqualTo(profile.id());
         assertThat(profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id())).hasSize(1);
         String payload = "{\"schema_version\":2,\"session_id\":\"" + attemptId
@@ -104,6 +107,44 @@ class ApplicationProfilePersistenceTest {
         assertThat(result.attempts().getFirst().number()).isEqualTo(2);
         assertThat(result.attempts().getFirst().answeredCount()).isZero();
         assertThat(result.attempts().getLast().status()).isEqualTo("Cancelled");
+    }
+
+    @Test void returningAfterClosingTheTabCanCreateANewAttemptAfterTheDeadline() throws Exception {
+        org.mockito.Mockito.doAnswer(call -> {
+            var original = call.<com.fasterxml.jackson.databind.node.ObjectNode>getArgument(1);
+            var closed = original.deepCopy().put("state_version", 2).put("is_finished", true);
+            closed.putArray("queue");
+            closed.putObject("report").put("termination_reason", "TIME_BUDGET");
+            return json.tree(Map.of("snapshot", closed, "public", closed));
+        }).when(ai).compute(org.mockito.ArgumentMatchers.eq("expire"), org.mockito.ArgumentMatchers.any());
+        var profile = service.activate(user, draftId, activation("SQL", null));
+        UUID abandoned = profile.attempts().getFirst().id();
+        var open = (com.fasterxml.jackson.databind.node.ObjectNode) json.read("""
+                {"schema_version":2,"session_id":"%s","state_version":1,"is_finished":false,
+                 "deadline_at":"%s","turns":[],"policy":{},"queue":["sql"],
+                 "objectives":{"sql":{"objective":{"objective_id":"sql","skill_id":"sql","target_depth":3,"criteria":[]}}}}
+                """.formatted(abandoned, Instant.now().minusSeconds(1)));
+        store.commit(new EvidenceStore.Commit(abandoned, 0, null, null, json.read("{}"),
+                json.tree(Map.of("snapshot", open, "public", open))));
+
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(webContext)
+                .addFilters(webContext.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/application-profiles/" + draftId + "/attempts")
+                .header("Authorization", "Bearer " + jwt.generateToken(user)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.number").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("Not started"));
+
+        var expired = sessions.findById(abandoned).orElseThrow();
+        assertThat(expired.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(expired.getTerminationReason()).isEqualTo("TIME_BUDGET");
+        assertThat(json.read(expired.getPublicJson()).path("is_finished").asBoolean()).isTrue();
+        assertThat(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(draftId)).hasSize(2);
+    }
+
+    private ApplicationProfileService.Activate activation(String title, String company) {
+        return new ApplicationProfileService.Activate(title, company, rubricSync.findReport(draftId).orElseThrow().getVersion());
     }
 
     @Test void prewarmRollsBackBlueprintWhenCriterionInsertFailsAndCanRetry() {
@@ -140,7 +181,9 @@ class ApplicationProfilePersistenceTest {
 
         assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isTrue();
         assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint)).isFalse();
-        assertThat(json.read(profiles.findById(profileId).orElseThrow().getBlueprintJson())).isEqualTo(blueprint);
+        var persistedBlueprint = blueprint.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) persistedBlueprint.at("/objectives/0/criteria/0")).remove("description");
+        assertThat(json.read(profiles.findById(profileId).orElseThrow().getBlueprintJson())).isEqualTo(persistedBlueprint);
         assertThat(db.queryForObject("""
                 SELECT c.expected_evidence_override FROM profile_criteria c
                 JOIN profile_objectives o ON o.id = c.profile_objective_id
@@ -176,9 +219,22 @@ class ApplicationProfilePersistenceTest {
     }
 
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
-        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("SQL preparation", "A"));
+        var objective = json.read("""
+                {"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
+                 "rubric_fingerprint":"sql-v1","target_depth":3,
+                 "depth_evidence_spans":["Inspect execution plan"],
+                 "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true,
+                   "at_target":"Identify the slow step","expected_evidence":"Identify the slow step"}]}
+                """);
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(draftId,
+                json.tree(Map.of("objectives", List.of(objective))))).isTrue();
+        var profile = service.activate(user, draftId, activation("SQL preparation", "A"));
         UUID attemptId = profile.attempts().getFirst().id();
-        assertThat(competency.get(profile.id(), user).skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
+        var initialCompetency = competency.get(profile.id(), user);
+        assertThat(initialCompetency.skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
+        assertThat(initialCompetency.skills().getFirst().objectives()).singleElement().satisfies(item ->
+                assertThat(item.criteria()).extracting(CompetencyProjection.Criterion::atTarget)
+                        .containsExactly("Identify the slow step"));
         var baselineSkills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id());
         var snapshot = json.read("""
                 {"schema_version":2,"session_id":"%s","state_version":1,"is_finished":true,
@@ -186,16 +242,13 @@ class ApplicationProfilePersistenceTest {
                  "turns":[{"turn_id":"sql-turn","objective_id":"sql-task","answer":"Use EXPLAIN ANALYZE",
                    "question":{"text":"How do you inspect a slow SQL query?"}}],
                  "objectives":{"sql-task":{
-                   "objective":{"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
-                     "rubric_fingerprint":"sql-v1","target_depth":3,
-                     "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true,
-                       "at_target":"Identify the slow step","expected_evidence":"Identify the slow step"}]},
+                   "objective":%s,
                    "assessment":"DEMONSTRATED_AT_TARGET","lifecycle":"CLOSED","turns_spent":1,"contradictions":[],
                    "evidence_history":[{"turn_id":"sql-turn","criterion_id":"sql-c1","independent":true,
                      "question_depth":3,"evidence_scope":"slow-query-a","observation":"SUPPORTS",
                      "performance":"AT_TARGET","response_excerpt":"EXPLAIN ANALYZE","rationale":"Uses a concrete verification tool"}]
                  }}}
-                """.formatted(attemptId));
+                """.formatted(attemptId, objective));
         store.commit(new EvidenceStore.Commit(attemptId, 0, null, null, json.read("{}"),
                 json.tree(Map.of("snapshot", snapshot, "public", snapshot))));
         var updated = competency.get(profile.id(), user);
@@ -225,11 +278,13 @@ class ApplicationProfilePersistenceTest {
                 .header("Authorization", "Bearer " + jwt.generateToken(user)))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].assessment").value("DEMONSTRATED_AT_TARGET"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].criteria[0].atTarget").value("Identify the slow step"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].criteria[0].description").doesNotHaveJsonPath())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.skills[0].objectives[0].lastAssessment.sessionId").value(attemptId.toString()));
     }
 
     @Test void trashedProfileSessionsAreExcludedFromUserSessionHistory() {
-        var profile = service.activate(user, draftId, new ApplicationProfileService.Activate("Backend · Trash", "A"));
+        var profile = service.activate(user, draftId, activation("Backend · Trash", "A"));
         UUID attemptId = profile.attempts().getFirst().id();
         assertThat(sessionService.getSessionsByUser(user.getId()))
                 .extracting(fit.iuh.modules.session.dto.SessionResponse::getId)

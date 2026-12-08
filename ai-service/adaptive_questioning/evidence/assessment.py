@@ -144,7 +144,10 @@ def eligible_secondary_criteria(
     ):
         return []
     primary_ids = set(turn.question.criterion_ids)
-    excluded = set(state.assisted_criteria) | set(state.hinted_criteria) | set(state.contradictions)
+    excluded = (
+        set(state.assisted_criteria) | set(state.hinted_criteria)
+        | set(state.contradictions) | set(state.skipped_criteria)
+    )
     candidates = [
         criterion for criterion in state.objective.criteria
         if criterion.criterion_id not in primary_ids
@@ -563,5 +566,6 @@ def eligible_criteria(state: ObjectiveState, *, allow_mode_switch: bool = False)
                     if idx not in seen:
                         indices.append(idx)
                         seen.add(idx)
+    excluded = set(state.assisted_criteria) | set(state.skipped_criteria)
     return [state.objective.criteria[index].criterion_id for index in indices
-            if state.objective.criteria[index].criterion_id not in state.assisted_criteria]
+            if state.objective.criteria[index].criterion_id not in excluded]

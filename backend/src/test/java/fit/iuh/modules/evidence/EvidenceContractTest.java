@@ -75,6 +75,12 @@ class EvidenceContractTest {
                 EvidenceDtos.Config.class);
         assertThat(withFocus.focusSkillIds()).containsExactly("postgresql", "redis");
         assertThat(mapper.valueToTree(withFocus).path("focus_skill_ids").size()).isEqualTo(2);
+        assertThat(withFocus.includeUnmetCriteria()).isTrue();
+        var skipUnmet = mapper.readValue(
+                legacy.replace("\"MIXED\"", "\"MIXED\",\"include_unmet_criteria\":false"),
+                EvidenceDtos.Config.class);
+        assertThat(skipUnmet.includeUnmetCriteria()).isFalse();
+        assertThat(mapper.valueToTree(skipUnmet).path("include_unmet_criteria").asBoolean()).isFalse();
     }
     @Test
     void c2ContextSurvivesJavaRoundtrip() throws Exception {

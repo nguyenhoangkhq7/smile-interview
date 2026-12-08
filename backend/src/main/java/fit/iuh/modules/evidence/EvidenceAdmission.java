@@ -13,6 +13,9 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class EvidenceAdmission {
+    static final int MIN_INTERVIEW_QUESTIONS = 3;
+    static final int MIN_INTERVIEW_DURATION_SECONDS = 600;
+
     private final AiPolicyConfigService configuration;
     private final JdbcTemplate jdbc;
 
@@ -27,6 +30,12 @@ public class EvidenceAdmission {
 
     void check(EvidenceDtos.Config requested) {
         var limits = limits();
+        if (requested.recheck() == null
+                && (requested.maxQuestions() < MIN_INTERVIEW_QUESTIONS
+                || requested.durationSeconds() < MIN_INTERVIEW_DURATION_SECONDS)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Phiên phỏng vấn yêu cầu tối thiểu 10 phút và 3 câu hỏi.");
+        }
         if (requested.maxQuestions() > limits.maxQuestions() || requested.durationSeconds() > limits.durationSeconds()
                 || requested.maxPerObjective() > limits.maxQuestionsPerObjective()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Cấu hình vượt giới hạn phỏng vấn hiện tại.");

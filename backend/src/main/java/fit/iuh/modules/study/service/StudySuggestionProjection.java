@@ -75,7 +75,7 @@ public class StudySuggestionProjection {
                 };
                 var source = ("REVIEW".equals(kind) || "VERIFY".equals(kind)) && criterion.lastAssessment() != null
                         ? criterion.lastAssessment() : activity == null ? null : activity.source();
-                criteria.add(new CriterionSuggestion(criterion.id(), criterion.description(),
+                criteria.add(new CriterionSuggestion(criterion.id(), criterion.atTarget(),
                         criterion.assessment(), kind, criterion.atTarget(), source, criterion.lastAssessment()));
             }
             suggestions.add(new ObjectiveSuggestion(skill.skillId(), objective.id(), objective.claim(),

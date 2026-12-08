@@ -3,10 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CalendarDays, Download, Printer } from 'lucide-react';
+import { ArrowLeft, CalendarDays } from 'lucide-react';
 import { formatProfileDate } from '@/components/features/applications/applicationUi';
-import { Button } from '@/components/ui/button';
-import { exportEvidenceSessionMarkdown } from '@/lib/exportUtils';
 import { finishedRecheckHref } from '@/lib/studyRecheck';
 import { cn } from '@/lib/utils';
 import { applicationProfiles } from '@/services/applicationProfiles';
@@ -36,33 +34,21 @@ function ResultHeader({ session, metadata, data }: {
         <ArrowLeft size={16} aria-hidden="true" />
         {returnHref ? 'Về checklist' : profileId ? 'Về hồ sơ ứng tuyển' : 'Về lịch sử phỏng vấn'}
       </Link>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0 space-y-2">
-          <h1 className="text-[1.875rem] leading-tight font-bold tracking-tight sm:text-4xl">Kết quả phỏng vấn</h1>
-          {title && <p className="text-base font-semibold wrap-anywhere sm:text-lg">{title}</p>}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
-            {metadata?.attemptNumber && <span>Lượt {metadata.attemptNumber}</span>}
-            {metadata?.date && (
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays size={15} aria-hidden="true" /> {formatProfileDate(metadata.date, true)}
-              </span>
-            )}
-            <span>{data.questions.length} câu trả lời</span>
-          </div>
-          {session.config.session_purpose === 'PRACTICE' && (
-            <p className="text-sm text-muted-foreground">Lượt luyện tập · Không tính vào hồ sơ năng lực</p>
+      <div className="min-w-0 space-y-2">
+        <h1 className="text-[1.875rem] leading-tight font-bold tracking-tight sm:text-4xl">Kết quả phỏng vấn</h1>
+        {title && <p className="text-base font-semibold wrap-anywhere sm:text-lg">{title}</p>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+          {metadata?.attemptNumber && <span>Lượt {metadata.attemptNumber}</span>}
+          {metadata?.date && (
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarDays size={15} aria-hidden="true" /> {formatProfileDate(metadata.date, true)}
+            </span>
           )}
+          <span>{data.questions.length} câu trả lời</span>
         </div>
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <Button type="button" variant="outline" className="h-10 bg-card px-3"
-            onClick={() => exportEvidenceSessionMarkdown(session, data, title || 'Phỏng vấn')}>
-            <Download size={16} aria-hidden="true" /> Tải tài liệu ôn tập
-          </Button>
-          <Button type="button" variant="outline" size="icon" className="size-10 bg-card"
-            onClick={() => window.print()} title="In kết quả" aria-label="In kết quả">
-            <Printer size={16} aria-hidden="true" />
-          </Button>
-        </div>
+        {session.config.session_purpose === 'PRACTICE' && (
+          <p className="text-sm text-muted-foreground">Lượt luyện tập · Không tính vào hồ sơ năng lực</p>
+        )}
       </div>
     </header>
   );

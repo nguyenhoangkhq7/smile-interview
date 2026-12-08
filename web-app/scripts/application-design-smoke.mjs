@@ -20,23 +20,23 @@ const aiObjectives = [{
   id: 'ai-review', claim: 'Đánh giá kiến thức thực hành ai_tools_usage', assessment: 'NEEDS_VERIFICATION',
   lastChecked: checked, lastAssessment: source,
   criteria: [{
-    id: 'ai-edge-case', description: 'Phát hiện lỗi logic hoặc trường hợp biên bị bỏ sót trong đoạn mã do AI gợi ý',
+    id: 'ai-edge-case',
     atTarget: 'Chỉ ra đoạn logic sai và một đầu vào cụ thể làm chương trình chạy sai.',
     essential: true, assessment: 'NEEDS_VERIFICATION', lastAssessment: source, evidence: [earlierEvidence, evidence],
   }, {
-    id: 'ai-explain', description: 'Giải thích chức năng của đoạn mã do AI gợi ý',
+    id: 'ai-explain', atTarget: 'Giải thích chức năng của đoạn mã do AI gợi ý',
     essential: true, assessment: 'DEMONSTRATED_AT_TARGET', lastAssessment: source, evidence: [],
   }, {
-    id: 'ai-test', description: 'Viết kiểm thử để phát hiện lỗi trước khi dùng đoạn mã',
+    id: 'ai-test', atTarget: 'Viết kiểm thử để phát hiện lỗi trước khi dùng đoạn mã',
     essential: true, assessment: 'DEMONSTRATED_BELOW_TARGET', lastAssessment: earlierEvidence.source, evidence: [],
   }, {
-    id: 'ai-improve', description: 'So sánh hai cách sửa lỗi và nêu điểm đánh đổi',
+    id: 'ai-improve', atTarget: 'So sánh hai cách sửa lỗi và nêu điểm đánh đổi',
     essential: false, assessment: 'NOT_ASSESSED', lastAssessment: null, evidence: [],
   }],
 }, {
   id: 'ai-privacy', claim: 'Bảo vệ dữ liệu nhạy cảm khi sử dụng công cụ AI', assessment: 'NOT_ASSESSED',
   lastChecked: null, lastAssessment: null, criteria: [{
-    id: 'ai-redact', description: 'Loại bỏ thông tin nhạy cảm trước khi gửi nội dung cho công cụ AI',
+    id: 'ai-redact', atTarget: '',
     essential: true, assessment: 'NOT_ASSESSED', lastAssessment: null, evidence: [],
   }],
 }];
@@ -45,7 +45,7 @@ const typeScriptObjective = {
   lastChecked: checked, lastAssessment: null,
   explanation: 'Đã kiểm tra nhưng chưa đủ bằng chứng để kết luận.',
   criteria: [{
-    id: 'typescript-api-interface', description: 'Xây dựng interface và type cho đối tượng dữ liệu API',
+    id: 'typescript-api-interface',
     atTarget: 'Khai báo các thuộc tính và kiểu dữ liệu phù hợp với phản hồi API.',
     essential: true, assessment: 'NOT_ASSESSED', lastAssessment: null, evidence: [],
   }],
@@ -56,7 +56,7 @@ const competency = {
     objectives: index === 0 ? aiObjectives : skillId === 'typescript' ? [typeScriptObjective] : [{ id: `${skillId}-objective`, claim: `Thực hiện công việc với ${skillId}`,
       assessment: statuses[index], lastChecked: source, lastAssessment: source,
       explanation: 'Kết luận áp dụng cho nội dung đã được kiểm tra.',
-      criteria: [{ id: `${skillId}-criterion`, description: 'Giải thích nguyên nhân và đề xuất cách kiểm chứng bằng dữ liệu thực tế.',
+      criteria: [{ id: `${skillId}-criterion`, atTarget: 'Giải thích nguyên nhân và đề xuất cách kiểm chứng bằng dữ liệu thực tế.',
         essential: true, assessment: statuses[index], lastAssessment: source, evidence: [evidence] }] }] })),
 };
 const profile = {
@@ -135,14 +135,14 @@ try {
   ]);
   const criteria = await page.$$eval(`${aiSkill} article ul > li`, elements => elements.map(e => e.innerText));
   assert.equal(criteria.length, 4);
-  assert.match(criteria[0], /Phát hiện lỗi logic[\s\S]+Cần kiểm chứng lại/);
+  assert.match(criteria[0], /Chỉ ra đoạn logic sai[\s\S]+Cần kiểm chứng lại/);
   assert.match(criteria[1], /Giải thích chức năng[\s\S]+Đạt yêu cầu/);
   assert.match(criteria[2], /Viết kiểm thử[\s\S]+Chưa đạt/);
   assert.match(criteria[3], /So sánh hai cách sửa lỗi[\s\S]+Chưa đánh giá/);
   const firstObjectiveToggle = `${aiSkill} article:first-child > header button`;
   const secondObjectiveToggle = `${aiSkill} article:last-child > header button`;
   await page.click(secondObjectiveToggle);
-  assert.match(await page.$eval(`${aiSkill} article ul > li`, e => e.innerText), /Loại bỏ thông tin nhạy cảm[\s\S]+Chưa đánh giá/);
+  assert.equal(await page.$eval(`${aiSkill} article ul > li`, e => e.innerText.trim()), 'Chưa đánh giá');
   assert.equal(await page.$eval(firstObjectiveToggle, e => e.getAttribute('aria-expanded')), 'false');
   await page.focus(firstObjectiveToggle); await page.keyboard.press('Enter');
   await page.waitForSelector(`${aiSkill} article details > summary`, { visible: true });
@@ -163,9 +163,9 @@ try {
   const typeScriptOverview = await page.$eval(`${typeScriptSkill} > summary`, e => e.innerText);
   assert.match(typeScriptOverview, /TypeScript[\s\S]+Kết quả kỹ năng · Chưa đủ bằng chứng/);
   const typeScriptCriterion = await page.$eval(`${typeScriptSkill} article ul > li`, e => e.innerText);
-  assert.equal(await page.$eval(`${typeScriptSkill} article [role="heading"]`, e => e.innerText), typeScriptObjective.criteria[0].description);
+  assert.equal(await page.$eval(`${typeScriptSkill} article [role="heading"]`, e => e.innerText), 'Thực hành · TypeScript');
   assert.match(typeScriptCriterion, /Khai báo các thuộc tính và kiểu dữ liệu phù hợp với phản hồi API\.[\s\S]+Chưa đánh giá/);
-  assert.equal(await page.$(`${typeScriptSkill} button[aria-haspopup="dialog"]`), null);
+  assert.equal(await page.$eval(`${typeScriptSkill} button[aria-haspopup="dialog"]`, e => e.textContent.trim()), 'Xem điều kiện đạt');
   await (await page.$(typeScriptSkill)).screenshot({ path: '.next/application-typescript-skill-desktop.png' });
   await page.focus('[role="tab"][aria-selected="true"]'); await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent.includes('Lịch sử phỏng vấn')), true);

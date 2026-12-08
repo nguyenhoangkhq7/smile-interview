@@ -128,7 +128,7 @@ export function useInterviewPresets(refreshKey = 0) {
     setNotice(undefined);
     try {
       if (creating) {
-        const created = await interviewPresetsApi.createCustom(labelValue.trim(), config);
+        const created = await interviewPresetsApi.createCustom(labelValue.trim(), { ...config, include_behavioral_in_mixed: false });
         setSaved(previous => [...previous, created]);
         setDrafts(previous => {
           const next = { ...previous };
@@ -144,7 +144,7 @@ export function useInterviewPresets(refreshKey = 0) {
         setNotice({ ok: true, text: `Đã tạo mẫu tùy chỉnh "${created.label ?? created.preset}" · phiên bản ${created.revision}.` });
       } else {
         const nextLabel = activeEntry?.custom ? labelValue.trim() : undefined;
-        const row = await interviewPresetsApi.publish(effectiveId, existing?.revision ?? 0, config, nextLabel);
+        const row = await interviewPresetsApi.publish(effectiveId, existing?.revision ?? 0, { ...config, include_behavioral_in_mixed: false }, nextLabel);
         setSaved(previous => [...previous.filter(item => item.preset !== effectiveId), row]);
         setDrafts(previous => {
           const next = { ...previous };

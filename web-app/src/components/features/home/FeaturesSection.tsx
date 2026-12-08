@@ -114,7 +114,7 @@ export function FeaturesSection() {
                 title="Đánh giá theo bằng chứng trích dẫn & Trọng số Core"
                 bullets={[
                   'Tính mức sẵn sàng theo trọng số Core (2×) và tách biệt phiên Luyện tập khỏi điểm chính thức',
-                  'Kèm Coaching tổng hợp, đáp án tham khảo, ghi chú trình bày & xuất tài liệu ôn tập (.md)',
+                  'Kèm Coaching tổng hợp, đáp án tham khảo, ghi chú trình bày & gợi ý ôn tập theo từng kỹ năng',
                 ]}
               >
                 Mọi kết luận năng lực đều gắn với trích đoạn câu trả lời gốc và kết quả chạy test thực tế. Trong chế

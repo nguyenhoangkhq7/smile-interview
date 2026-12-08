@@ -62,7 +62,7 @@ function RecheckSummary({ criterion }: { criterion: NonNullable<EvidenceSession[
       <h3 className="flex items-center gap-2 text-sm font-semibold text-(--result-link)">
         <ClipboardCheck size={18} aria-hidden="true" /> Tiêu chí kiểm chứng
       </h3>
-      <p className="text-base leading-relaxed font-medium wrap-anywhere">{criterion.description}</p>
+      <p className="text-base leading-relaxed font-medium wrap-anywhere">{criterion.at_target ?? criterion.description}</p>
       <p className={cn('inline-block rounded-full border px-2.5 py-1 text-xs font-semibold', skillStatuses[assessmentStatus(criterion.assessment)].tone)}>
         {assessmentLabels[criterion.assessment]}
       </p>

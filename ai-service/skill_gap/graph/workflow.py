@@ -159,7 +159,7 @@ class SkillGapWorkflow:
         logger.info("[LangGraph] Parallel branch 1B: JD requirement parsing")
         jd_skills = state.get("jd_skills", [])
         cache_parts = (
-            7,  # JD source audit contract version
+            8,  # JD source audit contract version
             active_runtime.get().revision,
             state["jd_text"],
             [(s.skill_id, s.skill_name, tuple(s.evidence_spans)) for s in jd_skills],

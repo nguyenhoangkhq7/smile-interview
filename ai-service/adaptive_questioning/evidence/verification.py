@@ -152,7 +152,7 @@ def _batch_context(candidates: list[VerificationCandidate]) -> dict:
     return {"objectives": [{
         "skill_id": item.objective.skill_id,
         "task": item.objective.claim,
-        "criteria": [{"criterion_id": criterion.criterion_id, "description": criterion.description,
+        "criteria": [{"criterion_id": criterion.criterion_id, "at_target": criterion.at_target,
                       "expected_evidence": criterion.expected_evidence} for criterion in item.criteria],
         "cv_spans": item.cv_spans,
         "project_by_span_index": {i: item.projects[q] for i, q in enumerate(item.cv_spans) if q in item.projects},

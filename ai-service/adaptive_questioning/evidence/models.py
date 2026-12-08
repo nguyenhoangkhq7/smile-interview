@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
@@ -76,6 +76,7 @@ class InterviewConfig(BaseModel):
     interaction_mode: Literal["TEXT", "VOICE"] = "TEXT"
     session_purpose: Literal["ASSESSMENT", "PRACTICE"] = "ASSESSMENT"
     include_mastered_skills: bool = False
+    include_unmet_criteria: bool = True
     include_behavioral_in_mixed: bool = False
     focus_skill_ids: list[str] = Field(default_factory=list, max_length=30)
     mode: Literal["MIXED", "FOCUSED"] = "MIXED"
@@ -134,8 +135,7 @@ class InterviewSkill(InterviewSkillContext):
     jd_task_coverage: JDTaskCoverage | None = None
 
 
-class CriterionDraft(BaseModel):
-    description: NonBlankText
+class CriterionRubric(BaseModel):
     expected_evidence: str = Field(min_length=3)
     below_target: str = Field(min_length=3)
     at_target: str = Field(min_length=3)
@@ -143,8 +143,19 @@ class CriterionDraft(BaseModel):
     essential: bool = True
 
 
-class Criterion(CriterionDraft):
+class CriterionDraft(CriterionRubric):
+    description: NonBlankText
+
+
+class Criterion(CriterionRubric):
     criterion_id: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def restore_legacy_target(cls, values: object) -> object:
+        if isinstance(values, dict) and not values.get("at_target"):
+            return {**values, "at_target": values.get("expected_evidence") or values.get("description")}
+        return values
 
 
 class SuitableMode(BaseModel):
@@ -257,6 +268,7 @@ class SessionCoaching(BaseModel):
 
 class PriorAttemptContext(BaseModel):
     objective_assessments: dict[str, str] = Field(default_factory=dict)
+    criterion_assessments: dict[str, str] = Field(default_factory=dict)
     mastered_skill_ids: set[str] = Field(default_factory=set)
     prior_question_stems: list[str] = Field(default_factory=list, max_length=20)
 
@@ -347,6 +359,7 @@ class ObjectiveState(BaseModel):
     evidence_history: list[RecordedEvidence] = Field(default_factory=list)
     assisted_criteria: list[str] = Field(default_factory=list)
     hinted_criteria: list[str] = Field(default_factory=list)
+    skipped_criteria: list[str] = Field(default_factory=list)
     criterion_results: dict[str, RecordedEvidence] = Field(default_factory=dict)
     contradictions: list[str] = Field(default_factory=list)
     criterion_progress: dict[str, CriterionProgress] = Field(default_factory=dict)
@@ -655,7 +668,7 @@ class CriterionReport(BaseModel):
     follow_up_status: Literal["AWAITING_ANSWER", "NO_OPPORTUNITY"] | None = None
     essential: bool = True
     criterion_id: str
-    description: str
+    at_target: str = Field(validation_alias=AliasChoices("at_target", "description"))
     assessment: Assessment
     hinted: bool = False
 

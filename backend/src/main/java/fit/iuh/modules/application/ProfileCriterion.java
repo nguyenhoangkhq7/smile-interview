@@ -23,9 +23,6 @@ public class ProfileCriterion {
     @Column(name = "criterion_code", columnDefinition = "text")
     private String criterionCode;
 
-    @Column(name = "description", columnDefinition = "text")
-    private String description;
-
     @Column(name = "is_essential")
     private Boolean isEssential;
 

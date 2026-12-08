@@ -111,6 +111,7 @@ erDiagram
         uuid profile_objective_id FK
         integer sort_order
         text criterion_code
+        text at_target
     }
     profile_blueprint_modes {
         uuid profile_objective_id PK, FK
@@ -370,7 +371,7 @@ Cột FK liệt kê đủ 60 ràng buộc dưới dạng `cột nguồn → bả
 | `profile_skill_task_cv_findings` | `id` | `skill_task_id → profile_skill_tasks(id)` · `CASCADE` | Nhận định `DEMONSTRATED` hoặc `LIMITATION` theo từng công việc, kèm đoạn trích CV. |
 | `profile_source_checks` | `(application_profile_id, position)` | `application_profile_id → application_profiles(id)` · `CASCADE` | Các điểm đối chiếu đoạn trích JD và CV, với trạng thái `CV_EVIDENCE`, `TRANSFERABLE` hoặc `NEEDS_VERIFICATION`. |
 | `profile_objectives` | `id` | `application_profile_id → application_profiles(id)` · `CASCADE` | Mục tiêu đánh giá và độ sâu kỳ vọng. Mã mục tiêu và thứ tự được định danh trong từng phiên bản blueprint của hồ sơ. |
-| `profile_criteria` | `id` | `profile_objective_id → profile_objectives(id)` · `CASCADE` | Tiêu chí chấm theo mục tiêu, gồm mô tả và các mốc dưới, đạt, trên kỳ vọng. `(profile_objective_id, sort_order)` là khóa đích của bảng liên kết dạng câu hỏi. |
+| `profile_criteria` | `id` | `profile_objective_id → profile_objectives(id)` · `CASCADE` | Tiêu chí chấm theo mục tiêu, gồm các mốc dưới, đạt và trên kỳ vọng. `at_target` là điều kiện dùng để hiển thị cho ứng viên. `(profile_objective_id, sort_order)` là khóa đích của bảng liên kết dạng câu hỏi. |
 | `profile_blueprint_modes` | `(profile_objective_id, mode_index)` | `profile_objective_id → profile_objectives(id)` · `CASCADE` | Dạng câu hỏi phù hợp cho mục tiêu, lưu theo thứ tự. |
 | `profile_blueprint_mode_criteria` | `(profile_objective_id, mode_index, criterion_index)` | `(profile_objective_id, mode_index) → profile_blueprint_modes(profile_objective_id, mode_index)` · `CASCADE`<br>`(profile_objective_id, criterion_index) → profile_criteria(profile_objective_id, sort_order)` · `CASCADE` | Ánh xạ dạng câu hỏi với tiêu chí và thứ tự xuất hiện. Hai FK ghép buộc dạng câu hỏi và tiêu chí thuộc cùng mục tiêu. |
 | `profile_evidence_texts` | `id` | `profile_skill_id → profile_skills(id)` · `CASCADE`<br>`cv_skill_id → profile_cv_skills(id)` · `CASCADE`<br>`eligibility_condition_id → profile_eligibility_conditions(id)` · `CASCADE`<br>`skill_task_id → profile_skill_tasks(id)` · `CASCADE`<br>`profile_objective_id → profile_objectives(id)` · `CASCADE` | Đoạn trích hoặc mô tả bằng chứng cho đúng một kỹ năng JD, kỹ năng CV, điều kiện, công việc hoặc mục tiêu. `kind` xác định loại nội dung và cột cha tương ứng. |

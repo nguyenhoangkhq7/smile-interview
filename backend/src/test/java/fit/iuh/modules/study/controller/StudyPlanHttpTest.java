@@ -98,7 +98,8 @@ class StudyPlanHttpTest {
                 [{"jd_skill_id":"sql","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1},
                  {"jd_skill_id":"java","semantic_alignment":"MISSING","job_tasks":[],"jd_evidence_spans":[],"importance_weight":1}]
                 """), json.read("{}"));
-        var activated = applicationService.activate(owner, draftId, new ApplicationProfileService.Activate("Backend", null));
+        var activated = applicationService.activate(owner, draftId, new ApplicationProfileService.Activate("Backend", null,
+                rubricSync.findReport(draftId).orElseThrow().getVersion()));
         profileId = activated.id();
         sessionId = activated.attempts().getFirst().id();
         String blueprint = "{\"objectives\":[" + OBJECTIVE + "]}";
@@ -288,7 +289,7 @@ class StudyPlanHttpTest {
         body(send("PUT", taskPath, owner, Map.of("title", "SQL", "skillId", "sql", "status", "DONE")), 422);
         body(send("POST", confirmPath, owner, Map.of("sessionId", sessionId.toString())), 409);
         var preview = body(send("GET", path + "/recheck", owner, null), 200);
-        assertThat(preview.path("description").asText()).isEqualTo("Inspect execution plan");
+        assertThat(preview.path("description").asText()).isEqualTo("Explain the plan and the chosen index");
         assertThat(preview.path("goal").asText()).isEqualTo("Explain the plan and the chosen index");
         assertThat(preview.at("/before/turns/0/answer").asText()).isEqualTo("I do not know");
         assertThat(send("GET", path + "/recheck", stranger, null).statusCode()).isEqualTo(403);
@@ -353,7 +354,7 @@ class StudyPlanHttpTest {
         assertThat(send("GET", path + "/recheck", owner, null).statusCode()).isEqualTo(409);
     }
 
-    @Test void criterionCardArchivesAfterTwoIndependentPassingRechecks() throws Exception {
+    @Test void criterionCardArchivesAfterOnePassingRecheck() throws Exception {
         saveInterview(true);
         var criterion = Map.of("content", "Đọc execution plan", "sourceCriterionId", "sql-c1", "isCompleted", true,
                 "sourceSessionId", sessionId.toString());
@@ -389,15 +390,11 @@ class StudyPlanHttpTest {
         body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", true)), 200);
 
         finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
-        assertThat(body(send("GET", "", owner, null), 200).at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("FOLLOW_UP");
-        finishRecheck(ref, "query-b", "DEMONSTRATED_AT_TARGET");
-        assertThat(body(send("GET", "", owner, null), 200).at("/progress/done").asInt()).isZero();
-        finishRecheck(ref, "query-c", "DEMONSTRATED_AT_TARGET");
         var archived = body(send("GET", "", owner, null), 200);
         assertThat(archived.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("VERIFIED");
         assertThat(archived.at("/tasks/0/task/status").asText()).isEqualTo("DONE");
         assertThat(archived.at("/progress/done").asInt()).isEqualTo(1);
-        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(3);
+        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(1);
         body(send("PUT", taskPath, owner, task("sql", "TODO")), 409);
         body(send("POST", "/tasks", owner, draft), 409);
 
@@ -418,7 +415,7 @@ class StudyPlanHttpTest {
                 assertThat(entry.at("/checklist/0/sourceSessionId").asText()).isEqualTo(regression.toString());
             }
         }
-        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(3);
+        assertThat(body(send("GET", taskPath + "/rechecks", owner, null), 200)).hasSize(1);
         assertThat(body(send("GET", "/tasks/" + reopened.path("id").asLong() + "/rechecks", owner, null), 200)).isEmpty();
     }
 
@@ -442,6 +439,72 @@ class StudyPlanHttpTest {
         assertThat(plan.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("STUDYING");
         var results = body(send("GET", "/tasks/" + ref.taskId() + "/rechecks", owner, null), 200);
         assertThat(results.at("/0/after/assessment").asText()).isEqualTo("DEMONSTRATED_BELOW_TARGET");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void normalAssessmentImmediatelyVerifiesOpenStudyCardOnPassingAttempt(boolean hasSelfStudyChecklist) throws Exception {
+        saveInterview(true);
+        var criterion = Map.of("content", "Đọc execution plan", "sourceCriterionId", "sql-c1",
+                "sourceSessionId", sessionId.toString());
+        var origin = Map.of("skillId", "sql", "objectiveId", "sql-task", "sessionId", sessionId.toString());
+        var task = body(send("POST", "/tasks", owner, Map.of("title", "SQL", "skillId", "sql", "status", "TODO",
+                "gapOrigin", origin, "checklist", List.of(criterion))), 201);
+        long taskId = task.path("id").asLong();
+        if (hasSelfStudyChecklist) {
+            body(send("POST", "/tasks/" + taskId + "/checklist", owner,
+                    Map.of("content", "Đọc lại tài liệu PostgreSQL EXPLAIN", "sortOrder", 1)), 201);
+        }
+
+        // User does NOT touch the study card, just takes normal ASSESSMENT Attempt 2 and passes sql-c1 -> verified immediately!
+        finishAssessment("query-b", "DEMONSTRATED_AT_TARGET");
+        var afterAttempt2 = body(send("GET", "", owner, null), 200);
+        assertThat(afterAttempt2.at("/tasks/0/checklist/0/recheckState").asText()).isEqualTo("VERIFIED");
+        assertThat(afterAttempt2.at("/tasks/0/checklist/0/isCompleted").asBoolean()).isTrue();
+        if (!hasSelfStudyChecklist) {
+            assertThat(afterAttempt2.at("/tasks/0/task/status").asText()).isEqualTo("DONE");
+            assertThat(afterAttempt2.at("/progress/done").asInt()).isEqualTo(1);
+        } else {
+            // Self-study checklist item must NOT be auto-ticked, and card stays open until user closes it.
+            assertThat(afterAttempt2.at("/tasks/0/checklist/1/isCompleted").asBoolean()).isFalse();
+            assertThat(afterAttempt2.at("/tasks/0/task/status").asText()).isEqualTo("TODO");
+            assertThat(afterAttempt2.at("/progress/done").asInt()).isZero();
+            // User can manually close the verified card even while self-study item remains unchecked.
+            var closed = body(send("PUT", "/tasks/" + taskId, owner, task("sql", "DONE")), 200);
+            assertThat(closed.path("status").asText()).isEqualTo("DONE");
+        }
+    }
+
+    private void finishAssessment(String scope, String assessment) {
+        boolean passed = "DEMONSTRATED_AT_TARGET".equals(assessment);
+        var run = sessions.findById(applicationService.newAttempt(profileId, owner).id()).orElseThrow();
+        var baseline = sessions.findById(sessionId).orElseThrow();
+        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(baseline.getSnapshotJson());
+        var turn = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/turns/0");
+        turn.put("answer", passed ? "Inspect the sequential scan" : "I do not know");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) turn.path("question")).put("evidence_scope", scope);
+        var objective = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.at("/objectives/sql-task");
+        objective.put("assessment", assessment);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) objective.at("/evidence_history/0"))
+                .put("evidence_scope", scope).put("observation", passed ? "SUPPORTS" : "CONTRADICTS")
+                .put("performance", passed ? "AT_TARGET" : "BELOW").put("response_excerpt", turn.path("answer").asText());
+        String report = """
+                {"is_finished":true,"report":{"objectives":[{"objective_id":"sql-task","criteria":[
+                {"criterion_id":"sql-c1","assessment":"%s"}]}]}}
+                """.formatted(assessment);
+        var config = json.read("{\"session_purpose\":\"ASSESSMENT\"}");
+        sessions.storeConfiguration(run.getId(), config.toString());
+        sessions.storePayloads(run.getId(), "{\"is_finished\":false}", "{\"is_finished\":false}");
+        run.setStateVersion(1L);
+        run.setStatus(SessionStatus.IN_PROGRESS);
+        sessions.saveAndFlush(run);
+        var visible = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(report);
+        for (var state : List.of(snapshot, visible)) {
+            state.put("schema_version", 2).put("session_id", run.getId().toString()).put("state_version", 2);
+            state.set("config", config);
+        }
+        var response = json.tree(Map.of("snapshot", snapshot, "public", visible));
+        evidenceStore.commit(new EvidenceStore.Commit(run.getId(), 1, null, null, config, response));
     }
 
     private void finishRecheck(ChecklistRef ref, String scope, String assessment) {

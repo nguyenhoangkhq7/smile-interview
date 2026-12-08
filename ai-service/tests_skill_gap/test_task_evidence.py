@@ -1,5 +1,8 @@
+from skill_gap.domain.enums import SemanticAlignment
 from skill_gap.domain.models import JobTask, SkillGapResult
-from skill_gap.services.task_evidence import IndexedFinding, TaskComparison, TaskComparisons, compare_task_evidence
+from skill_gap.services.task_evidence import (
+    IndexedFinding, TaskComparison, TaskComparisons, compare_task_evidence, split_cv_passages,
+)
 
 
 def test_task_comparison_keeps_only_source_grounded_evidence_and_marks_incomplete_review():
@@ -32,3 +35,78 @@ def test_task_comparison_keeps_only_source_grounded_evidence_and_marks_incomplet
     assert kafka.cv_review.needs_verification == ["Kiểm tra quy trình replay"]
     assert redis.cv_review.status == "UNAVAILABLE"
     assert not redis.cv_review.evidence
+
+
+def test_split_cv_passages_excludes_contact_header_and_section_headings():
+    cv = (
+        "NGUYỄN HOÀNG KHANG\n"
+        "FULLSTACK DEVELOPER (INTERN)\n"
+        "Github | LinkedIn\n"
+        "Ho Chi Minh City, Vietnam | nguyenhoangkhq7@gmail.com | +84 385 309 242\n"
+        "SUMMARY\n"
+        "Aspiring Backend/Fullstack Developer with hands-on experience in Java (Spring Boot).\n"
+        "Comfortable\nreading technical documentation in English, with a solid grasp of OOP."
+    )
+    passages = split_cv_passages(cv)
+    assert list(passages.values()) == [
+        "Aspiring Backend/Fullstack Developer with hands-on experience in Java (Spring Boot).",
+        "Comfortable\nreading technical documentation in English, with a solid grasp of OOP.",
+    ]
+    assert all("nguyenhoangkhq7@gmail.com" not in p and "SUMMARY" not in p for p in passages.values())
+
+
+def test_task_evidence_reconciles_missing_skill_when_cv_demonstrates_support():
+    cv = "EXPERIENCE\nBuilt REST APIs with Java and Spring Boot."
+    task = JobTask(task_id="java-api", required_level=3, evidence_spans=["Build REST APIs with Java."],
+                   source_outcomes=["Build REST APIs with Java."])
+    result = SkillGapResult(
+        jd_skill_id="java", semantic_alignment=SemanticAlignment.MISSING, matched_cv_skill_id=None,
+        priority=0.8, required_proficiency=3, candidate_proficiency=1,
+        is_substituted=False, gap_magnitude=1, job_tasks=[task],
+    )
+
+    class Client:
+        def complete(self, prompt, schema):
+            return TaskComparisons(tasks=[
+                TaskComparison(task_id="java-api", evidence=[
+                    IndexedFinding(kind="DEMONSTRATED", statement="Xây dựng REST API bằng Java và Spring Boot", passage_id=1),
+                ], needs_verification=["Xác minh quy mô và xử lý lỗi của API"]),
+            ])
+
+    assert not compare_task_evidence(Client(), cv, [result])
+    assert result.semantic_alignment == SemanticAlignment.PARTIAL
+    assert result.cv_evidence_spans == ["Built REST APIs with Java and Spring Boot."]
+
+
+def test_task_evidence_merges_demonstrated_quotes_into_matched_skill_and_keeps_tech_stack_pipes():
+    cv = (
+        "PROJECTS\n"
+        "Tech Stack: Java | Spring Boot | PostgreSQL\n"
+        "• Contributed to database schema discussions."
+    )
+    passages = split_cv_passages(cv)
+    assert any("Tech Stack: Java | Spring Boot | PostgreSQL" in p for p in passages.values())
+
+    task = JobTask(task_id="pg-schema", required_level=2, evidence_spans=["Support database schema changes."],
+                   source_outcomes=["Support database schema changes."])
+    result = SkillGapResult(
+        jd_skill_id="postgresql", semantic_alignment=SemanticAlignment.MATCH, matched_cv_skill_id="postgresql",
+        priority=0.2, required_proficiency=2, candidate_proficiency=2,
+        is_substituted=False, gap_magnitude=0,
+        cv_evidence_spans=["• Databases: MySQL, PostgreSQL, MongoDB"],
+        job_tasks=[task],
+    )
+
+    class Client:
+        def complete(self, prompt, schema):
+            return TaskComparisons(tasks=[
+                TaskComparison(task_id="pg-schema", evidence=[
+                    IndexedFinding(kind="DEMONSTRATED", statement="Thảo luận schema", passage_id=2),
+                ], needs_verification=["Xác minh kinh nghiệm thay đổi schema production"]),
+            ])
+
+    assert not compare_task_evidence(Client(), cv, [result])
+    assert result.cv_evidence_spans == [
+        "• Databases: MySQL, PostgreSQL, MongoDB",
+        "• Contributed to database schema discussions.",
+    ]

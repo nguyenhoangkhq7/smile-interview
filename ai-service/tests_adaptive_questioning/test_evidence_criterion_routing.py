@@ -126,7 +126,7 @@ def test_criterion_hard_limit_applies_even_when_gaps_keep_changing(setup, monkey
     assert state_of(result).stop_reason == "CRITERION_BUDGET"
 
 
-def test_three_turns_yield_to_other_skill_and_resume_without_losing_progress(setup, monkeypatch):
+def test_skill_completes_before_moving_to_next_skill_even_past_soft_limit(setup, monkeypatch):
     provider, engine, _ = setup
     gaps = partial(provider, monkeypatch)
     result = start(engine, [skill(), skill("java")])
@@ -134,15 +134,109 @@ def test_three_turns_yield_to_other_skill_and_resume_without_losing_progress(set
     for index in range(3):
         gaps[:] = [f"Unverified aspect {index}"]
         result = answer(engine, result.snapshot)
-    assert result.snapshot.pending_turn.objective_id != first_id
-    assert result.snapshot.objectives[first_id].lifecycle == "PLANNED"
+        assert result.snapshot.pending_turn.objective_id == first_id
+    assert result.snapshot.objectives[first_id].turns_spent == 3
     provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     result = answer(engine, result.snapshot)
-    assert result.snapshot.pending_turn.objective_id == first_id
-    assert result.snapshot.objectives[first_id].turns_spent == 3
+    assert result.snapshot.objectives[first_id].lifecycle == "CLOSED"
+    assert result.snapshot.objectives[first_id].assessment == Assessment.AT
+    assert result.snapshot.pending_turn.objective_id != first_id
     result = answer(engine, result.snapshot)
     assert result.public.is_finished
     assert all(s.assessment == Assessment.AT for s in result.snapshot.objectives.values())
+
+
+def test_failing_first_criterion_finishes_second_criterion_of_same_skill_before_switching(setup):
+    provider, engine, _ = setup
+    provider.criterion_count = 2
+    result = start(engine, [skill("java", importance_weight=0.9, priority=0.6),
+                            skill("sql", importance_weight=0.8, priority=0.4)], max_questions=8)
+    java_id = result.snapshot.pending_turn.objective_id
+    first_criterion = result.snapshot.pending_turn.question.criterion_ids
+
+    # Turn 1 (c1 at target): BELOW -> Turn 2 (c1 at L1 EASIER): BELOW -> c1 diagnosed failure
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    result = answer(engine, result.snapshot, "Sai kiến thức ở tiêu chí 1 mức mục tiêu")
+    assert result.snapshot.pending_turn.objective_id == java_id
+    assert result.snapshot.pending_turn.action == Action.EASIER
+    assert result.snapshot.pending_turn.question.criterion_ids == first_criterion
+
+    result = answer(engine, result.snapshot, "Vẫn sai ở câu chẩn đoán L1 của tiêu chí 1")
+    assert result.snapshot.pending_turn.objective_id == java_id
+    assert result.snapshot.pending_turn.question.criterion_ids != first_criterion
+
+    # Turn 3 (c2 of java): AT_TARGET -> java closes cleanly as BELOW_TARGET, Turn 4 moves to sql
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
+    result = answer(engine, result.snapshot, "Làm đúng hoàn toàn tiêu chí 2 của Java")
+    assert result.snapshot.objectives[java_id].lifecycle == "CLOSED"
+    assert result.snapshot.objectives[java_id].assessment == Assessment.BELOW
+    assert result.snapshot.pending_turn.skill_id == "sql"
+
+
+def test_skipping_first_criterion_advances_within_same_skill_then_switches(setup):
+    provider, engine, _ = setup
+    provider.criterion_count = 2
+    result = start(engine, [skill("java", importance_weight=0.9, priority=0.6),
+                            skill("sql", importance_weight=0.8, priority=0.4)], max_questions=8)
+    java_id = result.snapshot.pending_turn.objective_id
+    first_criterion = result.snapshot.pending_turn.question.criterion_ids
+
+    result = answer(engine, result.snapshot, "bỏ qua")
+    assert result.snapshot.pending_turn.objective_id == java_id
+    assert result.snapshot.pending_turn.question.criterion_ids != first_criterion
+
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
+    result = answer(engine, result.snapshot, "Giải thích chính xác tiêu chí 2 của Java")
+    assert result.snapshot.objectives[java_id].lifecycle == "CLOSED"
+    assert result.snapshot.pending_turn.skill_id == "sql"
+
+
+def test_extension_probe_skips_when_tight_budget_but_runs_when_budget_allows(setup, monkeypatch):
+    provider, engine, _ = setup
+    provider.criterion_count = 2
+    engine.policy = InterviewPolicy(allow_extension_probes=True)
+    original = provider.blueprint
+
+    def with_extension(context):
+        value = original(context)
+        for obj in value.objectives:
+            obj.extension_depth = 3
+        return value
+
+    monkeypatch.setattr(provider, "blueprint", with_extension)
+    skills = [
+        skill("java", importance_weight=0.9, priority=0.6),
+        skill("sql", importance_weight=0.8, priority=0.4),
+    ]
+
+    # Tight budget (max_questions=5): java uses 2 turns -> remaining=3, extension needs 2, sql needs 2 (3-2 < 2)
+    # Must skip extension cleanly (no wasted partial probe) and finish sql at target too.
+    tight = start(engine, skills, max_questions=5)
+    java_id = tight.snapshot.pending_turn.objective_id
+    tight = answer(engine, tight.snapshot)
+    tight = answer(engine, tight.snapshot)
+    assert tight.snapshot.objectives[java_id].lifecycle == "CLOSED"
+    assert tight.snapshot.objectives[java_id].assessment == Assessment.AT
+    assert tight.snapshot.objectives[java_id].stop_reason == "SUFFICIENT_EVIDENCE"
+    assert tight.snapshot.pending_turn.skill_id == "sql"
+    assert tight.snapshot.pending_turn.action == Action.INITIAL
+
+    # Ample budget (max_questions=8): java uses 2 turns -> remaining=6, extension needs 2, sql needs 2 (6-2 >= 2)
+    # Runs PROBE_DEEPER immediately on java to reach ABOVE_TARGET before switching to sql.
+    ample = start(engine, skills, max_questions=8)
+    java_id_ample = ample.snapshot.pending_turn.objective_id
+    ample = answer(engine, ample.snapshot)
+    ample = answer(engine, ample.snapshot)
+    assert ample.snapshot.pending_turn.objective_id == java_id_ample
+    assert ample.snapshot.pending_turn.action == Action.DEEPER
+    provider.performance = "ABOVE"
+    ample = answer(engine, ample.snapshot)
+    assert ample.snapshot.pending_turn.objective_id == java_id_ample
+    assert ample.snapshot.pending_turn.action == Action.DEEPER
+    ample = answer(engine, ample.snapshot)
+    assert ample.snapshot.objectives[java_id_ample].lifecycle == "CLOSED"
+    assert ample.snapshot.objectives[java_id_ample].assessment == Assessment.ABOVE
+    assert ample.snapshot.pending_turn.skill_id == "sql"
 
 
 @pytest.mark.parametrize("kind", ["multiple_ids", "numbered_requests", "multiple_questions"])

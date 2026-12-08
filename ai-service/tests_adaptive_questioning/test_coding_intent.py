@@ -117,8 +117,8 @@ def test_coding_only_covers_the_script_in_a_combined_cloud_objective(setup, monk
     def mixed_draft(context):
         draft = generate(context)
         objective = draft.objectives[0]
-        objective.criteria[0].description = "Cấu hình quyền truy cập EC2"
-        objective.criteria[1].description = "Viết script Python để thống kê các bucket S3"
+        objective.criteria[0].at_target = "Cấu hình quyền truy cập EC2"
+        objective.criteria[1].at_target = "Viết script Python để thống kê các bucket S3"
         objective.suitable_modes = [SuitableMode(mode=Mode.CODING, criterion_indices=declared_coverage)]
         return draft
 
@@ -145,7 +145,7 @@ def test_saved_s3_blueprint_repaired_on_start_and_recheck_without_model_redraft(
         result = engine.start(request)
         assert result.public.pending_turn.mode == Mode.TECHNICAL_EXPLANATION
         repaired = result.snapshot.objectives[before.objective_id].objective
-        assert repaired.criteria[0].description == before.criteria[0].description
+        assert "bucket" in repaired.criteria[0].at_target and "upload file" in repaired.criteria[0].at_target
         assert "CLI" not in repaired.criteria[0].expected_evidence
         assert repaired.criteria[0].criterion_id == before.criteria[0].criterion_id
         request.blueprint.objectives = [repaired]
@@ -160,7 +160,7 @@ def test_legacy_endpoint_task_keeps_its_behavior_after_mode_conversion(setup):
     result = engine.start(StartRequest(session_id="endpoint", skills=[case["interview_skill"]], blueprint=case["blueprint"]))
     turn = result.snapshot.pending_turn
     criterion = result.snapshot.objectives[turn.objective_id].objective.criteria[0]
-    assert "endpoint" in criterion.description and "HTTP request" in criterion.expected_evidence
+    assert "lưu trữ backend" in criterion.at_target and "HTTP request" in criterion.expected_evidence
     assert turn.mode == Mode.TECHNICAL_EXPLANATION
 
 

@@ -2,6 +2,9 @@ import axiosClient from '@/lib/axiosClient';
 import { INTERVIEW_PRESETS, type InterviewPreset } from '@/lib/interviewPresets';
 import type { InterviewLimits, InterviewStartConfig } from './evidenceInterview';
 
+export const MIN_INTERVIEW_MINUTES = 10;
+export const MIN_INTERVIEW_QUESTIONS = 3;
+
 export interface RoundConfig extends InterviewStartConfig {
   max_questions_per_objective: number;
 }
@@ -35,26 +38,31 @@ export const interviewPresetsApi = {
 };
 
 export function defaultRound(preset: InterviewPreset = INTERVIEW_PRESETS[0], limits?: InterviewLimits): RoundConfig {
-  const max = Math.min(preset.questions, limits?.maxQuestions ?? 40);
+  const max = Math.max(MIN_INTERVIEW_QUESTIONS, Math.min(preset.questions, limits?.maxQuestions ?? 40));
+  const minutes = Math.max(MIN_INTERVIEW_MINUTES, Math.min(preset.minutes, Math.floor((limits?.durationSeconds ?? 7200) / 60)));
   return {
     max_questions: max,
-    duration_seconds: Math.min(preset.minutes, Math.floor((limits?.durationSeconds ?? 7200) / 60)) * 60,
+    duration_seconds: minutes * 60,
     max_questions_per_objective: Math.min(8, max, limits?.maxQuestionsPerObjective ?? 40),
     interaction_mode: 'TEXT',
     session_purpose: 'ASSESSMENT',
     focused_question_mode: preset.focused_question_mode,
-    include_behavioral_in_mixed: max >= 4 && preset.include_behavioral_in_mixed,
+    include_behavioral_in_mixed: false,
     include_mastered_skills: false,
   };
 }
 
 export function roundError(config: RoundConfig, limits: InterviewLimits): string {
-  const valid = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
-  if (!valid(config.max_questions, limits.maxQuestions)) return 'Số câu phải từ 1 đến ' + limits.maxQuestions + '.';
+  const valid = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+  if (!valid(config.max_questions, MIN_INTERVIEW_QUESTIONS, limits.maxQuestions)) {
+    return 'Số câu phải từ ' + MIN_INTERVIEW_QUESTIONS + ' đến ' + limits.maxQuestions + '.';
+  }
   const minutes = Math.floor(limits.durationSeconds / 60);
-  if (!valid(config.duration_seconds / 60, minutes)) return 'Thời lượng phải từ 1 đến ' + minutes + ' phút.';
+  if (!valid(config.duration_seconds / 60, MIN_INTERVIEW_MINUTES, minutes)) {
+    return 'Thời lượng phải từ ' + MIN_INTERVIEW_MINUTES + ' đến ' + minutes + ' phút.';
+  }
   const perGoal = Math.min(config.max_questions, limits.maxQuestionsPerObjective);
-  if (!valid(config.max_questions_per_objective, perGoal)) return 'Số câu trên mỗi mục tiêu phải từ 1 đến ' + perGoal + '.';
+  if (!valid(config.max_questions_per_objective, 1, perGoal)) return 'Số câu trên mỗi mục tiêu phải từ 1 đến ' + perGoal + '.';
   if (config.interaction_mode === 'VOICE' && !limits.voiceEnabled) return 'Hệ thống đang tắt phỏng vấn giọng nói.';
   return '';
 }

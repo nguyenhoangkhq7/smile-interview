@@ -1,6 +1,7 @@
 """Ground blueprint identifiers and allocate a bounded, deterministic initial plan."""
 from uuid import NAMESPACE_URL, uuid5
 from collections import Counter
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import logging
@@ -14,7 +15,7 @@ from skill_gap.services.jd_source_coverage import cache_origin_load, is_other_te
 
 from .answer_scope import asks_for_past_story
 from .blueprint_scope import (
-    JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, lock_task_minimum, validate_locked_targets,
+    JDOutcome, assessable_task_outcomes, jd_outcomes_by_id, legacy_source_target, lock_task_minimum, validate_locked_targets,
     source_target, verified_task_outcomes,
 )
 from .excerpts import contains_verbatim_excerpt, verified_spans
@@ -43,6 +44,7 @@ BLUEPRINT_RECOVERY_SECONDS = 20
 BLUEPRINT_RECOVERY_CUTOFF_SECONDS = 100
 MAX_JD_DOMAIN_SUMMARY_CHARS = 300
 MASTERED_PRIOR_ASSESSMENTS = frozenset({"DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET"})
+UNMET_PRIOR_ASSESSMENTS = frozenset({"DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED", "NEEDS_VERIFICATION"})
 ALL_COMPATIBLE_SKILLS_MASTERED = "ALL_COMPATIBLE_SKILLS_MASTERED"
 
 MODE_PATTERNS: dict[str, str] = {
@@ -517,7 +519,7 @@ class BlueprintBuilder:
             if requirement.get("metric_reading"):
                 target = "Đọc đúng giá trị hoặc xu hướng của chỉ số trong tình huống được cung cấp."
                 criterion = Criterion(
-                    description=requirement["description"], expected_evidence=target, at_target=target,
+                    expected_evidence=target, at_target=target,
                     below_target="Đọc sai chiều thay đổi hoặc đưa ra kết luận trái với số liệu.",
                     above_target="Phân biệt được một biến động nhất thời với xu hướng dựa trên dữ liệu quan sát.",
                 )
@@ -826,7 +828,7 @@ class BlueprintBuilder:
         for index, offered in corrections.items():
             previous = assigned[index]
             allowed = [mode for mode in offered if mode != Mode.CODING or mode in previous]
-            explicit = explicit_outcome_mode(objective.criteria[index].description, can_code=Mode.CODING in previous)
+            explicit = explicit_outcome_mode(requirement["source_outcomes"][index], can_code=Mode.CODING in previous)
             if explicit:
                 allowed = [mode for mode in allowed if mode == explicit]
             if not allowed:
@@ -867,7 +869,7 @@ class BlueprintBuilder:
                        for index in (mode.criterion_indices or range(len(objective.criteria)))}
             criteria = [item for item in objective.criteria if item.essential]
             target = " ".join(f"{c.expected_evidence} {c.at_target}" for c in criteria)
-            minimum = " ".join(f"{c.description} {c.at_target}" for c in criteria)
+            minimum = " ".join(c.at_target for c in criteria)
             if pending[key].get("jd_skill_depth") == 1 and re.search(
                 r"\b(?:và|kèm|đồng thời|and|along with)\s+(?:(?:nêu|đưa ra|cho|mô tả|provide|give)\s+)?"
                 r"(?:(?:được|một|an?|one)\s+)*(?:ví dụ|tình huống|example|use case)\b", target, re.I
@@ -902,7 +904,7 @@ class BlueprintBuilder:
             ):
                 problems[key] = "Accept the observed result as evidence. A screenshot or video is not required."
             elif not _EXPLANATION_TASK.search(task) and any(
-                requests_code(c.description) and _EXTRA_CODE_ARTIFACT.search(c.at_target) for c in criteria
+                requests_code(c.at_target) and _EXTRA_CODE_ARTIFACT.search(c.at_target) for c in criteria
             ):
                 problems[key] = "Grade the authored artifact by its behavior. Do not require separate instructions or prose."
             elif _DISPLAY_SIZES.search(task) and not _DISPLAY_SIZE_QUOTA.search(task) and _DISPLAY_SIZE_QUOTA.search(target):
@@ -938,13 +940,11 @@ class BlueprintBuilder:
             depth_rationale="JD yêu cầu thiết kế cơ chế khôi phục khi đổi thiết bị và phân tích đánh đổi.",
             depth_evidence_spans=[requirement["description"]], estimated_seconds=default_estimated_seconds(Mode.DESIGN),
             suitable_modes=[SuitableMode(mode=Mode.DESIGN)], criteria=[
-                Criterion(description="Thiết kế cách khôi phục đúng bản nháp khi đổi thiết bị.",
-                          expected_evidence="Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác.",
+                Criterion(expected_evidence="Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác.",
                           at_target="Mô tả đường ghi và lấy lại đúng bản nháp trên thiết bị khác.",
                           below_target="Không có đường để thiết bị khác lấy đúng bản nháp.",
                           above_target="Giải thích cách luồng khôi phục xử lý bản cập nhật bị gián đoạn."),
-                Criterion(description="Phân tích đánh đổi giữa lưu trên thiết bị và lưu trên máy chủ.",
-                          expected_evidence="So sánh hai cách theo một ràng buộc liên quan và giải thích lựa chọn.",
+                Criterion(expected_evidence="So sánh hai cách theo một ràng buộc liên quan và giải thích lựa chọn.",
                           at_target="So sánh hai cách theo một ràng buộc liên quan và giải thích lựa chọn.",
                           below_target="Chỉ nêu một cách lưu hoặc không gắn lý do với ràng buộc.",
                           above_target="Nêu điều kiện cụ thể khiến lựa chọn nên thay đổi."),
@@ -963,7 +963,6 @@ class BlueprintBuilder:
             estimated_seconds=default_estimated_seconds(Mode.DEBUGGING),
             suitable_modes=[SuitableMode(mode=Mode.DEBUGGING)],
             criteria=[Criterion(
-                description="Chẩn đoán vì sao bộ lọc hiển thị mục đã bỏ chọn.",
                 expected_evidence=finding, at_target=finding,
                 below_target="Chỉ mô tả hiện tượng hoặc nêu nghi vấn về thứ tự mà chưa chỉ ra cơ chế.",
                 above_target="Giải thích thêm khi nào cùng luồng đó không gây hiển thị sai.",
@@ -983,10 +982,10 @@ class BlueprintBuilder:
             estimated_seconds=default_estimated_seconds(Mode.CODING),
             suitable_modes=[SuitableMode(mode=Mode.CODING), SuitableMode(mode=Mode.DEBUGGING, criterion_indices=[1])],
             criteria=[
-                Criterion(description="Viết truy vấn SQL cho kết quả theo yêu cầu.", expected_evidence=correct,
+                Criterion(expected_evidence=correct,
                           at_target=correct, below_target="Truy vấn không chạy được hoặc trả kết quả sai điều kiện.",
                           above_target="Giữ kết quả đúng khi xử lý thêm một ca biên và giải thích vì sao ngữ nghĩa được bảo toàn."),
-                Criterion(description="Tối ưu truy vấn mà vẫn giữ kết quả đúng.", expected_evidence=improve,
+                Criterion(expected_evidence=improve,
                           at_target=improve, below_target="Thay đổi làm sai kết quả hoặc thiếu căn cứ về cải thiện hiệu năng.",
                           above_target="So sánh lợi ích và đánh đổi của các cách tối ưu tương đương dựa trên dữ kiện của đề."),
             ],
@@ -1003,7 +1002,7 @@ class BlueprintBuilder:
     def _manual_test_criterion(surface: str) -> Criterion:
         target = f"Thực hiện các bước của ca kiểm thử {surface} và đối chiếu kết quả quan sát với kết quả mong đợi."
         return Criterion(
-            description=f"Thực thi ca kiểm thử thủ công cho {surface}.", expected_evidence=target, at_target=target,
+            expected_evidence=target, at_target=target,
             below_target="Bỏ qua thao tác cần thiết hoặc kết luận mà chưa đối chiếu kết quả quan sát với kỳ vọng.",
             above_target=(
                 "So sánh bằng chứng từ ca gốc và một biến thể chỉ đổi một điều kiện. "
@@ -1017,7 +1016,6 @@ class BlueprintBuilder:
             "và xác định kết quả đầu ra đúng với yêu cầu và vị trí của bước đó trong luồng."
         )
         criterion = Criterion(
-            description="Áp dụng một bước xử lý vào dữ liệu cụ thể trong luồng được giao.",
             expected_evidence=target, at_target=target,
             below_target="Chỉ gọi tên hoặc giải thích bước xử lý chung chung, hay đưa ra đầu ra sai với dữ liệu đề cho.",
             above_target=(
@@ -1101,7 +1099,6 @@ class BlueprintBuilder:
             objective.extension_depth = None
         modes: dict[Mode, list[int]] = {}
         for index, (criterion, outcome) in enumerate(zip(objective.criteria, minimum.outcomes, strict=True)):
-            criterion.description = outcome.action
             criterion.expected_evidence = criterion.at_target = outcome.evidence
             for mode in outcome.modes:
                 modes.setdefault(mode, []).append(index)
@@ -1127,9 +1124,9 @@ class BlueprintBuilder:
         for key, requirement in requirements.items():
             quotes = requirement.get("source_outcomes", [])
             spans = requirement["jd_evidence_spans"]
-            if key in saved and quotes and any(cache_origin_load(c.description, spans)
-                                               and (c.description not in quotes or c.at_target == source_target(c.description))
-                                               for c in saved[key].criteria):
+            if key in saved and any(cache_origin_load(quote, spans) and item.at_target in (
+                legacy_source_target(quote), source_target(quote)
+            ) for item, quote in zip(saved[key].criteria, quotes)):
                 stale.add(requirement["skill_id"])
         if stale:
             refreshed = self.build([s for s in skills if s.jd_skill_id in stale], verification_sources=sources)
@@ -1154,13 +1151,13 @@ class BlueprintBuilder:
             requirement = requirements[objective.requirement_id]
             quotes = requirement.get("source_outcomes", [])
             legacy_skill = not requirement["has_task"] and objective.depth_basis != "JD_SKILL_SCOPE"
-            legacy_task = quotes and [criterion.description for criterion in objective.criteria] != quotes
+            legacy_task = quotes and objective.depth_evidence_spans != list(dict.fromkeys(quotes))
             if reuse_saved and (legacy_skill or legacy_task):
                 if legacy_requirements is None:
                     legacy_requirements = requirements_for(skills, reuse_saved=True)
                 requirement = legacy_requirements[objective.requirement_id]
             self._ground(objective, requirement, reuse_saved=reuse_saved)
-            validate_locked_targets(objective, requirement.get("source_outcomes", []))
+            validate_locked_targets(objective, requirement.get("source_outcomes", []), reuse_saved=reuse_saved)
         return blueprint
 
     def _ground(self, objective: Objective, requirement: GroundedRequirement, *, reuse_saved: bool = False) -> None:
@@ -1179,7 +1176,7 @@ class BlueprintBuilder:
         ground_depth(objective, requirement, self.policy)
         if not reuse_saved and (topic := requirement.get("foundation_topic")):
             target = foundation_target(topic, requirement.get("foundation_process"))
-            objective.criteria = [Criterion(description=target, expected_evidence=target, at_target=target,
+            objective.criteria = [Criterion(expected_evidence=target, at_target=target,
                 below_target=f"Giải thích sai khái niệm hoặc mục đích trong phạm vi {topic}.",
                 above_target=f"Liên hệ chính xác khái niệm về {topic} với một tình huống cụ thể.")]
             objective.suitable_modes = [SuitableMode(mode=Mode.TECHNICAL_EXPLANATION)]
@@ -1204,8 +1201,8 @@ class BlueprintBuilder:
         if requirement.get("source_outcomes"):
             # Published blueprints can predate recognition of an explicit coding exercise.
             if eligible and not any(item.mode == Mode.CODING for item in objective.suitable_modes):
-                indices = [i for i, criterion in enumerate(objective.criteria)
-                           if i not in excluded and requires_authored_response(criterion.description)]
+                indices = [i for i, source in enumerate(requirement["source_outcomes"])
+                           if i < len(objective.criteria) and i not in excluded and requires_authored_response(source)]
                 if indices:
                     objective.suitable_modes.append(SuitableMode(mode=Mode.CODING, criterion_indices=indices))
             covered = {index for item in objective.suitable_modes
@@ -1236,7 +1233,7 @@ class BlueprintBuilder:
         if not remaining and len(excluded) < len(objective.criteria):
             # Some legacy mappings point only at the operational half of a compound task.
             remaining = {i for i, criterion in enumerate(objective.criteria)
-                         if i not in excluded and requests_code(criterion.description)}
+                         if i not in excluded and requests_code(criterion.at_target)}
         if remaining:
             coding.criterion_indices = sorted(remaining)
         else:
@@ -1290,34 +1287,31 @@ def synthesize_behavioral_objectives(
         (
             "incident_pressure",
             f"Xử lý sự cố kỹ thuật hoặc áp lực tiến độ trong vai trò {role}",
-            f"Trình bày một tình huống sự cố hoặc áp lực tiến độ cụ thể từ {setting} và hành động xử lý trực tiếp của bản thân theo khung STAR",
             "Nêu rõ bối cảnh (Situation/Task), hành động cá nhân cụ thể (Action) và kết quả đo được hoặc bài học rút ra (Result).",
             "Chỉ trả lời chung chung không có tình huống thật hoặc chỉ nêu việc nhóm làm mà không rõ vai trò cá nhân.",
-            "Nêu đủ tình huống cụ thể, hành động trực tiếp của bản thân và kết quả đạt được.",
+            f"Kể một sự cố hoặc áp lực tiến độ từ {setting}, nêu hành động trực tiếp và kết quả đạt được.",
             "Đánh giá rõ nguyên nhân gốc, tác động đo lường được và biện pháp phòng ngừa tái diễn.",
         ),
         (
             "team_collaboration",
             f"Phối hợp nhóm và giải quyết bất đồng quan điểm kỹ thuật cho vai trò {role}",
-            f"Mô tả một lần bất đồng giải pháp hoặc phối hợp chéo nhóm trong {setting} và cách thống nhất phương án cuối cùng",
             "Nêu rõ mâu thuẫn/ràng buộc, cách lắng nghe và lập luận của bản thân, cùng kết quả thống nhất của nhóm.",
             "Né tránh mâu thuẫn, đổ lỗi cho đồng đội hoặc không nêu cách giải quyết cụ thể.",
-            "Trình bày khách quan hai phía, cách trao đổi dựa trên dữ kiện và kết quả tích cực.",
+            f"Kể một bất đồng trong {setting}, trình bày hai phía, cách trao đổi dựa trên dữ kiện và kết quả.",
             "Chủ động xây dựng thỏa thuận đánh đổi rõ ràng và cải thiện quy trình làm việc của nhóm.",
         ),
         (
             "ownership_learning",
             f"Chủ động sở hữu đầu việc và học nhanh công nghệ mới cho vai trò {role}",
-            f"Kể một ví dụ tự nhận trách nhiệm cho đầu việc khó hoặc công nghệ mới trong {setting} để hoàn thành mục tiêu",
             "Trình bày mục tiêu ban đầu, các bước tự tìm hiểu/triển khai và kết quả thực tế bàn giao.",
             "Chỉ làm theo hướng dẫn từng bước, thiếu dẫn chứng hành động chủ động hoặc kết quả cụ thể.",
-            "Thể hiện rõ tính chủ động, kế hoạch xử lý và kết quả bàn giao cụ thể.",
+            f"Kể một đầu việc khó hoặc công nghệ mới trong {setting}. Nêu việc bạn chủ động làm, kế hoạch và kết quả bàn giao.",
             "Chủ động phát hiện rủi ro sớm, chia sẻ tài liệu hoặc nâng chất lượng cho cả nhóm.",
         ),
     ]
     selected_templates = templates[:limit] if limit is not None else templates
     objectives: list[Objective] = []
-    for slug, claim, desc, expected, below, at_target, above in selected_templates:
+    for slug, claim, expected, below, at_target, above in selected_templates:
         req_id = f"{BEHAVIORAL_FALLBACK_SKILL_ID}:{slug}"
         obj_id = str(uuid5(NAMESPACE_URL, req_id))
         objectives.append(Objective(
@@ -1333,7 +1327,6 @@ def synthesize_behavioral_objectives(
             jd_evidence_spans=[claim],
             criteria=[Criterion(
                 criterion_id=f"{obj_id}:c1",
-                description=desc,
                 expected_evidence=expected,
                 below_target=below,
                 at_target=at_target,
@@ -1357,6 +1350,7 @@ def plan(
     policy = policy or InterviewPolicy()
     by_skill = {skill.jd_skill_id: skill for skill in skills}
     prior_map = prior_attempts.objective_assessments if prior_attempts else {}
+    prior_criteria = prior_attempts.criterion_assessments if prior_attempts else {}
     focus_skills = {sid.strip() for sid in config.focus_skill_ids if sid and sid.strip()}
     aliases = covered_skill_aliases(skills)
     focus_skills = {aliases.get(skill_id, skill_id) for skill_id in focus_skills}
@@ -1392,54 +1386,96 @@ def plan(
                 importance_weight=max(policy.core_importance, 0.7) if needs_mixed_behavioral else 0.8,
             ),
         )
-    ranked = sorted(
-        source_objectives,
-        key=lambda obj: _rank(obj, by_skill[obj.skill_id], prior_map),
-    )
-    first, additional, seen = [], [], set()
-    for objective in ranked:
+    skipped_by_obj = {
+        obj.objective_id: _skipped_criteria_for(obj, config, prior_criteria, focus_skills)
+        for obj in source_objectives
+    }
+    eligible_objectives: list[Objective] = []
+    eligible_skills: set[str] = set()
+    for objective in source_objectives:
         if (focus_skills and objective.skill_id not in focus_skills
                 and not (needs_focused_behavioral and objective.skill_id == BEHAVIORAL_FALLBACK_SKILL_ID)):
-            additional.append(objective)
             continue
-        if objective.skill_id in seen or not _fits_session(objective, config):
-            additional.append(objective)
-        else:
-            first.append(objective)
-            seen.add(objective.skill_id)
+        skipped_ids, _ = skipped_by_obj[objective.objective_id]
+        if (_active_essential_indices(objective, skipped_ids)
+                and _fits_session(objective, config, skipped_ids)):
+            eligible_objectives.append(objective)
+            eligible_skills.add(objective.skill_id)
     core_skills = {
-        skill_id for skill_id in seen - mastered
+        skill_id for skill_id in eligible_skills - mastered
         if by_skill[skill_id].importance_weight >= policy.core_importance
     }
-    coverage_requirements = {
-        f"{skill.jd_skill_id}:{task.task_id or task.evidence_id(skill.jd_skill_id)}"
-        for skill in skills if skill.jd_skill_id not in mastered
-        and (not focus_skills or skill.jd_skill_id in focus_skills)
-        for task in skill.job_tasks if task.requirement_kind == "REQUIRED" and task.source_outcomes
-    } if config.mode == "MIXED" and config.session_purpose == "ASSESSMENT" else set()
-    coverage_ids = {obj.objective_id for obj in first + additional
-                    if obj.requirement_id in coverage_requirements and _fits_session(obj, config)}
-    # Stable grouping preserves the first pass across skills within each group.
     # An inferred skill can cite the same JD sentence as a concrete duty in another
-    # skill. Give the duty the first slot and keep the inferred objective available.
-    task_sources = [" ".join(span.casefold().split()) for obj in first
-                    if obj.requirement_kind == "REQUIRED" and obj.skill_id not in mastered
-                    for span in obj.jd_evidence_spans if span.strip()]
+    # skill. Give the concrete duty priority and keep the inferred objective in reserve.
+    task_sources = [
+        " ".join(span.casefold().split())
+        for obj in eligible_objectives
+        if obj.requirement_kind == "REQUIRED" and obj.skill_id not in mastered
+        for span in obj.jd_evidence_spans if span.strip()
+    ]
 
     def overlaps_required_task(obj: Objective) -> bool:
         sources = [" ".join(span.casefold().split()) for span in obj.jd_evidence_spans if span.strip()]
         return (obj.requirement_kind == "UNSPECIFIED" and bool(sources)
                 and all(any(source in task for task in task_sources) for source in sources))
 
-    ordered = sorted(first + additional, key=lambda obj: (
-        obj.objective_id not in coverage_ids,
-        obj.skill_id not in core_skills, obj.requirement_kind == "OPTIONAL", overlaps_required_task(obj),
+    ordered = sorted(source_objectives, key=lambda obj: (
+        obj.skill_id not in core_skills,
+        obj.requirement_kind == "OPTIONAL",
+        overlaps_required_task(obj),
+        _skill_rank(by_skill[obj.skill_id], deprioritize_behavioral=needs_mixed_behavioral),
+        _objective_rank(obj, prior_map),
     ))
     return _allocate(
         ordered, core_skills, config, policy, mastered,
         focus_skills=focus_skills,
         allow_synthesized_behavioral=needs_focused_behavioral,
-        coverage_ids=coverage_ids,
+        skipped_by_obj=skipped_by_obj,
+    )
+
+
+def _skipped_criteria_for(
+    objective: Objective,
+    config: InterviewConfig,
+    prior_criteria: dict[str, str],
+    focus_skills: set[str],
+) -> tuple[list[str], bool]:
+    if not prior_criteria:
+        return [], False
+    skip_mastered = (
+        not config.include_mastered_skills
+        and not (config.session_purpose == "PRACTICE" and objective.skill_id in focus_skills)
+    )
+    skip_unmet = config.session_purpose == "ASSESSMENT" and not config.include_unmet_criteria
+    skipped: list[str] = []
+    skipped_essential_unmet = False
+    for criterion in objective.criteria:
+        status = prior_criteria.get(criterion.criterion_id)
+        if skip_mastered and status in MASTERED_PRIOR_ASSESSMENTS:
+            skipped.append(criterion.criterion_id)
+        elif skip_unmet and status in UNMET_PRIOR_ASSESSMENTS:
+            skipped.append(criterion.criterion_id)
+            if criterion.essential:
+                skipped_essential_unmet = True
+    return skipped, skipped_essential_unmet
+
+
+def _active_essential_indices(objective: Objective, skipped_criteria: Collection[str] = ()) -> set[int]:
+    skipped = set(skipped_criteria)
+    return {
+        index for index, criterion in enumerate(objective.criteria)
+        if criterion.essential and criterion.criterion_id not in skipped
+    }
+
+
+def mode_covers_active(objective: Objective, mode: Mode, skipped_criteria: Collection[str] = ()) -> bool:
+    active = _active_essential_indices(objective, skipped_criteria)
+    if not active:
+        return False
+    all_indices = set(range(len(objective.criteria)))
+    return any(
+        item.mode == mode and bool(active & set(item.criterion_indices or all_indices))
+        for item in objective.suitable_modes
     )
 
 
@@ -1455,14 +1491,20 @@ def plan_recheck(blueprint: Blueprint, objective_id: str, criterion_id: str) -> 
     return {objective_id: state}, [objective_id]
 
 
-def _fits_session(objective: Objective, config: InterviewConfig) -> bool:
+def _fits_session(
+    objective: Objective, config: InterviewConfig, skipped_criteria: Collection[str] = (),
+) -> bool:
     focused_mode = config.focused_question_mode
-    compatible = focused_mode is None or any(item.mode == focused_mode for item in objective.suitable_modes)
+    if focused_mode is None:
+        compatible = any(mode_covers_active(objective, item.mode, skipped_criteria) for item in objective.suitable_modes)
+    else:
+        compatible = mode_covers_active(objective, focused_mode, skipped_criteria)
     return compatible and objective.estimated_seconds <= config.duration_seconds
 
 
-def _essential_turn_cost(objective: Objective) -> int:
-    return max(1, sum(1 for criterion in objective.criteria if criterion.essential))
+def essential_turn_cost(objective: Objective, skipped_criteria: Collection[str] = ()) -> int:
+    skipped = set(skipped_criteria)
+    return max(1, sum(1 for criterion in objective.criteria if criterion.essential and criterion.criterion_id not in skipped))
 
 
 def repeats_planned_duty(objective: Objective, planned: list[Objective]) -> bool:
@@ -1481,19 +1523,21 @@ def _allocate(
     *,
     focus_skills: set[str] | None = None,
     allow_synthesized_behavioral: bool = False,
-    coverage_ids: set[str],
+    skipped_by_obj: dict[str, tuple[list[str], bool]] | None = None,
 ) -> tuple[dict[str, ObjectiveState], list[str]]:
     states, queue, remaining = {}, [], config.duration_seconds
     mode_usage: Counter[Mode] = Counter()
     reserve = 0
     if config.max_questions_per_objective > 1 and config.max_questions >= 3:
         reserve = ceil(config.max_questions * policy.reserve_followup_fraction)
-    initial_limit = max(1, config.max_questions - reserve, min(len(coverage_ids), config.max_questions))
+    initial_limit = max(1, config.max_questions - reserve)
     planned_slots = 0
     compatible = 0
     skill_matched = 0
     queued_core_objectives = 0
     mastered_in_mode = False
+    unmet_filtered_in_mode = False
+    skipped_lookup = skipped_by_obj or {}
     for obj in objectives:
         modes = [item.mode for item in obj.suitable_modes]
         if (focus_skills and obj.skill_id not in focus_skills
@@ -1511,23 +1555,43 @@ def _allocate(
                 excluded_reason="SKILL_ALREADY_MASTERED", stop_reason="SKILL_ALREADY_MASTERED",
             )
             continue
-        mode = select_mode(obj, config, mode_usage)
-        first_pass = obj.objective_id in coverage_ids
-        state = ObjectiveState(objective=obj, first_pass_required=first_pass)
-        compatible += int(mode in modes)
+        skipped_ids, skipped_essential_unmet = skipped_lookup.get(obj.objective_id, ([], False))
+        active_essential = _active_essential_indices(obj, skipped_ids)
+        if not active_essential:
+            mode_match = config.focused_question_mode is None or config.focused_question_mode in modes
+            if skipped_essential_unmet:
+                unmet_filtered_in_mode |= mode_match
+                excluded_code = "UNMET_CRITERIA_FILTERED"
+            else:
+                mastered_in_mode |= mode_match
+                excluded_code = "SKILL_ALREADY_MASTERED"
+            states[obj.objective_id] = ObjectiveState(
+                objective=obj, lifecycle="EXCLUDED",
+                excluded_reason=excluded_code, stop_reason=excluded_code,
+                skipped_criteria=list(skipped_ids),
+            )
+            continue
+        mode = select_mode(obj, config, mode_usage, skipped_criteria=skipped_ids)
+        state = ObjectiveState(objective=obj, skipped_criteria=list(skipped_ids))
+        mode_supported = mode in modes and mode_covers_active(obj, mode, skipped_ids)
+        if not mode_supported and mode in modes:
+            if skipped_essential_unmet:
+                unmet_filtered_in_mode = True
+            elif skipped_ids:
+                mastered_in_mode = True
+        compatible += int(mode_supported)
         is_core = obj.skill_id in core_skills
         reserve_for_core = (
-            not first_pass and not is_core
+            not is_core
             and queued_core_objectives * config.max_questions_per_objective >= config.max_questions
         )
-        # The first pass budgets first questions. Essential follow-ups draw from slots left after coverage.
-        turn_cost = 1 if first_pass else _essential_turn_cost(obj)
+        turn_cost = essential_turn_cost(obj, skipped_ids)
         exceeds_slots = bool(queue) and (planned_slots + turn_cost > initial_limit)
         if (config.session_purpose == "ASSESSMENT" and obj.requirement_kind == "UNSPECIFIED"
                 and repeats_planned_duty(obj, [states[key].objective for key in queue])):
             exceeds_slots = True
         reason = _check_plan_exclusion(
-            mode, modes, exceeds_slots, obj.estimated_seconds, remaining, reserve_for_core,
+            mode_supported, exceeds_slots, obj.estimated_seconds, remaining, reserve_for_core,
         )
         if reason:
             state.lifecycle, state.excluded_reason = "EXCLUDED", reason
@@ -1542,10 +1606,15 @@ def _allocate(
     if focus_skills and not skill_matched:
         raise ValueError("Không có mục tiêu phù hợp với các kỹ năng đã chọn")
     if not compatible:
+        if unmet_filtered_in_mode:
+            raise ValueError(
+                "Các tiêu chí phù hợp còn lại đều là tiêu chí chưa đạt. "
+                "Hãy bật tùy chọn hỏi lại tiêu chí chưa đạt để tiếp tục."
+            )
         if mastered_in_mode:
             return states, queue
         available = sorted({item.mode.value for state in states.values()
-                            if state.excluded_reason not in {"SKILL_FILTER", "SKILL_ALREADY_MASTERED"}
+                            if state.excluded_reason not in {"SKILL_FILTER", "SKILL_ALREADY_MASTERED", "UNMET_CRITERIA_FILTERED"}
                             for item in state.objective.suitable_modes})
         message = "Không có mục tiêu phù hợp dạng phỏng vấn đã chọn."
         if available:
@@ -1557,43 +1626,63 @@ def _allocate(
 
 
 def _check_plan_exclusion(
-    mode: Mode,
-    modes: list[Mode],
+    mode_supported: bool,
     exceeds_slots: bool,
     estimated_seconds: int,
     remaining_seconds: int,
     reserve_for_core: bool,
 ) -> str | None:
-    if mode not in modes:
+    if not mode_supported:
         return "MODE_FILTER"
     if exceeds_slots or estimated_seconds > remaining_seconds or reserve_for_core:
         return "PLAN_BUDGET"
     return None
 
 
-def select_mode(objective: Objective, config: InterviewConfig, usage: Counter[Mode]) -> Mode:
+def select_mode(
+    objective: Objective,
+    config: InterviewConfig,
+    usage: Counter[Mode],
+    *,
+    skipped_criteria: Collection[str] = (),
+) -> Mode:
     if config.mode == "FOCUSED":
         assert config.focused_question_mode is not None
         return config.focused_question_mode
-    essential = {i for i, criterion in enumerate(objective.criteria) if criterion.essential}
+    essential = _active_essential_indices(objective, skipped_criteria)
+    all_indices = set(range(len(objective.criteria)))
     task_modes = set(task_intent_modes(objective.claim))
     ranked = sorted(enumerate(objective.suitable_modes), key=lambda entry: (
+        -int(bool(essential & set(entry[1].criterion_indices or all_indices))),
         -int(entry[1].mode in task_modes),
-        -len(essential & set(entry[1].criterion_indices or essential)), usage[entry[1].mode], entry[0],
+        -len(essential & set(entry[1].criterion_indices or all_indices)),
+        usage[entry[1].mode],
+        entry[0],
     ))
     return ranked[0][1].mode
 
 
-def _rank(
-    objective: Objective,
+def _skill_rank(
     skill: InterviewSkill,
-    prior_assessments: dict[str, str],
-) -> tuple[float, float, int, int, str]:
-    prior_status = prior_assessments.get(objective.objective_id)
+    *,
+    deprioritize_behavioral: bool = False,
+) -> tuple[int, float, float, str]:
     return (
+        int(deprioritize_behavioral and skill.jd_skill_id == BEHAVIORAL_FALLBACK_SKILL_ID),
         -skill.priority,
         -skill.importance_weight,
+        skill.jd_skill_id,
+    )
+
+
+def _objective_rank(
+    objective: Objective,
+    prior_assessments: dict[str, str],
+) -> tuple[int, int, int, str]:
+    prior_status = prior_assessments.get(objective.objective_id)
+    return (
         int(prior_status in MASTERED_PRIOR_ASSESSMENTS),
+        int(objective.requirement_kind != "REQUIRED"),
         objective.estimated_seconds,
         objective.objective_id,
     )

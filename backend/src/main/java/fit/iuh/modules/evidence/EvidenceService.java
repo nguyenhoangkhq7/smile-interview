@@ -268,6 +268,7 @@ public class EvidenceService {
             return null;
         }
         Map<String, String> objectiveAssessments = new LinkedHashMap<>();
+        Map<String, String> criterionAssessments = new LinkedHashMap<>();
         var masteredSkillIds = new LinkedHashSet<String>();
         try {
             var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.getId());
@@ -278,6 +279,12 @@ public class EvidenceService {
                     if (objective.id() != null && !objective.id().isBlank()
                             && objective.assessment() != null && !"NOT_ASSESSED".equals(objective.assessment())) {
                         objectiveAssessments.put(objective.id(), objective.assessment());
+                    }
+                    for (var criterion : objective.criteria()) {
+                        if (criterion.id() != null && !criterion.id().isBlank()
+                                && criterion.assessment() != null && !"NOT_ASSESSED".equals(criterion.assessment())) {
+                            criterionAssessments.put(criterion.id(), criterion.assessment());
+                        }
                     }
                 }
             }
@@ -310,11 +317,13 @@ public class EvidenceService {
                 }
             }
         }
-        if (objectiveAssessments.isEmpty() && priorQuestionStems.isEmpty() && masteredSkillIds.isEmpty()) {
+        if (objectiveAssessments.isEmpty() && criterionAssessments.isEmpty()
+                && priorQuestionStems.isEmpty() && masteredSkillIds.isEmpty()) {
             return null;
         }
         return Map.of(
                 "objective_assessments", objectiveAssessments,
+                "criterion_assessments", criterionAssessments,
                 "mastered_skill_ids", List.copyOf(masteredSkillIds),
                 "prior_question_stems", List.copyOf(priorQuestionStems)
         );

@@ -118,7 +118,7 @@ def turn_introduction(snapshot: Snapshot, turn: Turn) -> str:
         if turn.practice_step == "RETRY" and feedback in {"", ACKNOWLEDGMENT, INABILITY_ACKNOWLEDGMENT}:
             state = snapshot.objectives[turn.objective_id]
             criterion = next(c for c in state.objective.criteria if c.criterion_id in turn.question.criterion_ids)
-            feedback = f"Ở lần thử này, hãy tập trung vào {criterion.description.rstrip('.')}."
+            feedback = f"Ở lần thử này, hãy tập trung vào yêu cầu sau: {criterion.at_target}"
         bridge = ("Hãy thử trả lời lại câu vừa rồi sau phần góp ý."
                   if turn.practice_step == "RETRY" else "Giờ bạn thử tự giải một tình huống mới cùng mức độ nhé.")
         return "\n\n".join(part for part in (feedback, bridge) if part)

@@ -54,8 +54,16 @@ def test_cache_measurement_keeps_the_original_task_and_distinguishes_package_dow
     assert source_target(measure, [cache, measure]) == source_target(measure)
     installer = "Đo thời gian tải xuống PostgreSQL và kiểm tra checksum của bộ cài."
     assert source_target(installer, [cache + " " + installer]) == source_target(installer)
-    assert cache_question_drift({"description": expected[2]}, "Kiểm tra bộ cài thế nào?", [block.text])
-    assert not cache_question_drift({"description": installer}, "Kiểm tra bộ cài thế nào?", [installer])
+    assert cache_question_drift({"at_target": expected[2]}, "Kiểm tra bộ cài thế nào?", [block.text])
+    assert cache_question_drift({"at_target": source_target(expected[2], [block.text])}, "Kiểm tra bộ cài thế nào?", [block.text])
+    assert not cache_question_drift({"at_target": installer}, "Kiểm tra bộ cài thế nào?", [installer])
+
+
+def test_java_oop_target_asks_for_an_observable_example():
+    quote = "Basic to intermediate knowledge of Java and object-oriented programming (OOP)."
+    target = source_target(quote)
+    assert target.startswith("Giải thích một khái niệm lập trình hướng đối tượng (OOP) bằng ví dụ Java")
+    assert "Có thể chọn" in target
 
 
 def test_old_split_task_recovers_only_the_verified_parent_passage():
@@ -227,7 +235,7 @@ def test_blueprint_preserves_short_skill_as_a_verified_jd_outcome(skill_name):
     assert response.status_code == 200, response.text
     objective, = Blueprint.model_validate_json(response.content).objectives
     criterion, = objective.criteria
-    assert objective.claim == criterion.description == skill_name
+    assert objective.claim == skill_name
     assert objective.jd_evidence_spans == [skill_name]
     assert criterion.at_target == criterion.expected_evidence == source_target(skill_name)
 
@@ -254,7 +262,7 @@ def test_blueprint_skips_stored_hiring_intro_and_grounds_unsupported_coding_mode
     assert response.status_code == 200, response.text
     objective, = response.json()["objectives"]
     criterion, = objective["criteria"]
-    assert objective["claim"] == criterion["description"] == duty
+    assert objective["claim"] == duty
     assert criterion["at_target"] == source_target(duty)
     assert objective["jd_evidence_spans"] == [source]
     assert [item["mode"] for item in objective["suitable_modes"]] == ["TECHNICAL_EXPLANATION"]
@@ -292,7 +300,7 @@ def test_review_cannot_rewrite_exact_source_targets():
     assert response.status_code == 200, response.text
     objective, = response.json()["objectives"]
     criterion, = objective["criteria"]
-    assert criterion["description"] == duty
+    assert "description" not in criterion
     assert criterion["at_target"] == source_target(duty)
 
 
@@ -313,7 +321,7 @@ def test_jd_to_blueprint_keeps_both_outcomes_and_only_jd_conditions(backup_requi
     assert response.status_code == 200, response.text
     objective, = response.json()["objectives"]
     criteria = objective["criteria"]
-    assert [item["description"] for item in criteria] == outcomes
+    assert all("description" not in item for item in criteria)
     assert [item["at_target"] for item in criteria] == [source_target(quote) for quote in outcomes]
     assert all(item["at_target"] == item["expected_evidence"] for item in criteria)
     assert (BACKUP in criteria[1]["at_target"]) == backup_required
@@ -418,7 +426,7 @@ def assert_blueprint_covers(skill, task_text, outcomes, *, modes=None, split_min
     assert response.status_code == 200, response.text
     objective, = response.json()["objectives"]
     assert objective["jd_evidence_spans"] == [task_text]
-    assert [criterion["description"] for criterion in objective["criteria"]] == outcomes
+    assert all("description" not in criterion for criterion in objective["criteria"])
     assert [criterion["at_target"] for criterion in objective["criteria"]] == list(map(source_target, outcomes))
     return objective
 

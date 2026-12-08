@@ -11,7 +11,6 @@ export interface InterviewPreset {
   focused_question_mode: QuestionMode | null;
   minutes: number;
   questions: number;
-  include_behavioral_in_mixed: boolean;
 }
 
 export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
@@ -21,7 +20,6 @@ export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
     focused_question_mode: null,
     minutes: 15,
     questions: 6,
-    include_behavioral_in_mixed: true,
   },
   {
     id: 'coding',
@@ -29,7 +27,6 @@ export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
     focused_question_mode: 'CODING',
     minutes: 30,
     questions: 4,
-    include_behavioral_in_mixed: false,
   },
   {
     id: 'design',
@@ -37,7 +34,6 @@ export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
     focused_question_mode: 'DESIGN',
     minutes: 30,
     questions: 5,
-    include_behavioral_in_mixed: false,
   },
   {
     id: 'behavioral',
@@ -45,7 +41,6 @@ export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
     focused_question_mode: 'BEHAVIORAL',
     minutes: 20,
     questions: 6,
-    include_behavioral_in_mixed: false,
   },
   {
     id: 'full-mock',
@@ -53,6 +48,5 @@ export const INTERVIEW_PRESETS: readonly InterviewPreset[] = [
     focused_question_mode: null,
     minutes: 40,
     questions: 12,
-    include_behavioral_in_mixed: true,
   },
 ];

@@ -92,7 +92,7 @@ async function openSqlInterview(page: Page) {
   const sessionId = interviewPath.exec(new URL(page.url()).pathname)?.[1];
   if (!sessionId) throw new Error('Không xác định được mã phiên từ URL.');
   await page.getByRole('combobox', { name: 'Dạng phỏng vấn', exact: true }).selectOption('CODING');
-  await page.getByLabel('Thời lượng', { exact: true }).fill('5');
+  await page.getByLabel('Thời lượng', { exact: true }).fill('10');
   await page.getByLabel('Số câu hỏi', { exact: true }).fill('3');
   const sql = page.getByRole('group', { name: 'Chọn kỹ năng muốn tập trung' })
     .getByRole('button', { name: /^SQL\b/i });

@@ -455,10 +455,14 @@ def needs_indexed_assessment(data: dict[str, Any]) -> bool:
 
 
 def compact_prompt_criterion(criterion: dict[str, Any]) -> dict[str, Any]:
-    """Omit the duplicate target text from a prompt without altering the rubric."""
-    if "at_target" in criterion and criterion.get("expected_evidence") == criterion["at_target"]:
-        return {key: value for key, value in criterion.items() if key != "expected_evidence"}
-    return criterion
+    """Use the target from current rubrics and normalize older saved prompt examples."""
+    compact = dict(criterion)
+    legacy = compact.pop("description", None)
+    if not compact.get("at_target") and (target := compact.get("expected_evidence") or legacy):
+        compact["at_target"] = target
+    if compact.get("at_target") and compact.get("expected_evidence") == compact["at_target"]:
+        compact.pop("expected_evidence")
+    return compact
 
 
 def build_question_inputs(context: str) -> tuple[str, dict[str, str]]:
@@ -543,7 +547,7 @@ def build_judge_stage1_inputs(context: str) -> dict[str, str]:
     criteria = objective.get("criteria", [])
     target_depth = objective.get("target_depth")
     if requirements and q_depth and target_depth and q_depth < target_depth:
-        criteria = [{"criterion_id": item["criterion_id"], "description": "Evaluate the prerequisite asked now."}
+        criteria = [{"criterion_id": item["criterion_id"], "at_target": "Evaluate the prerequisite asked now."}
                     for item in criteria]
         target_depth = q_depth
 

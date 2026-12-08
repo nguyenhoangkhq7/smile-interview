@@ -5,6 +5,7 @@ import fit.iuh.modules.application.*;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.evidence.EvidenceDtos.ChecklistRef;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.EvidenceStore.AssessmentFinished;
 import fit.iuh.modules.evidence.EvidenceStore.RecheckFinished;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.repository.SessionRepository;
@@ -80,7 +81,7 @@ public class StudyPlanService {
         var profile = ownedProfile(profileId, user, false);
         var attempts = interviewAttempts(profile, null);
         var skills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profileId);
-        var result = projection.project(profile, skills, attempts);
+        var result = projection.project(profile, skills, attempts, true);
         return new KnowledgeGaps(result.completedAttempts(),
                 result.skills().stream().filter(skill -> "DEMONSTRATED_BELOW_TARGET".equals(skill.assessment())).toList(),
                 result.skills().stream().filter(skill -> switch (skill.assessment()) {
@@ -107,8 +108,7 @@ public class StudyPlanService {
                 .filter(Session::hasStartedInterview)
                 .map(run -> criterionAttempt(run, target.path("objective_id").asText(), target.path("criterion_id").asText()))
                 .orElse(null);
-        return new RecheckPreview(target.path("description").asText(), before,
-                before != null && !before.turns().isEmpty() ? resolved.goal() : null);
+        return new RecheckPreview(resolved.goal(), before, resolved.goal());
     }
 
     @Transactional(readOnly = true)
@@ -160,12 +160,11 @@ public class StudyPlanService {
         var target = new LinkedHashMap<String, Object>();
         target.put("source_session_id", sourceIdStr);
         target.put("criterion_id", item.sourceCriterionId());
-        target.put("description", criterion.path("description").asText());
         target.put("objective_id", task.gapSourceObjectiveId());
         target.put("rubric_fingerprint", definition.path("rubric_fingerprint").asText(json.hash(definition)));
         target.put("source_questions", questions);
         target.put("source_scopes", scopes);
-        return new RecheckTarget(json.tree(target), criterion.path("at_target").asText(null), item.recheckState());
+        return new RecheckTarget(json.tree(target), CompetencyProjection.criterionTargetForDisplay(criterion), item.recheckState());
     }
 
     private static void collectRecheckCases(JsonNode snapshot, StudyTask task, StudyTaskChecklistItem item,
@@ -209,6 +208,70 @@ public class StudyPlanService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Tiêu chí cần có kết quả đạt yêu cầu trước khi xác nhận.");
         }
         return completeVerifiedItem(planId, ref);
+    }
+
+    @EventListener
+    public void recordAssessmentOutcome(AssessmentFinished event) {
+        var run = event.session();
+        if (run.getApplicationProfile() == null || !run.hasStartedInterview()) return;
+        var snapshot = json.read(run.getSnapshotJson());
+        var visible = json.read(run.getPublicJson());
+        if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()
+                || "PRACTICE".equalsIgnoreCase(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"))) {
+            return;
+        }
+        var profile = profiles.lockById(run.getApplicationProfile().getId()).orElse(null);
+        if (profile == null) return;
+        var plan = repository.findActive(profile.getId()).orElse(null);
+        if (plan == null) return;
+        var tasksById = repository.tasks(plan.id()).stream()
+                .collect(Collectors.toMap(StudyTask::id, task -> task));
+        var openItems = repository.checklist(plan.id()).stream()
+                .filter(item -> item.sourceCriterionId() != null
+                        && item.recheckState() != null
+                        && item.recheckState() != RecheckState.VERIFIED)
+                .filter(item -> {
+                    var task = tasksById.get(item.taskId());
+                    return task != null && task.gapSourceObjectiveId() != null && !"DONE".equals(task.status());
+                })
+                .toList();
+        if (openItems.isEmpty()) return;
+
+        var criteriaByKey = new HashMap<String, CompetencyProjection.Criterion>();
+        for (var skill : competency(profile, null).skills()) {
+            for (var objective : skill.objectives()) {
+                for (var criterion : objective.criteria()) {
+                    criteriaByKey.put(objective.id() + ":" + criterion.id(), criterion);
+                }
+            }
+        }
+        String runId = run.getId().toString();
+        for (var item : openItems) {
+            var task = tasksById.get(item.taskId());
+            var criterion = criteriaByKey.get(task.gapSourceObjectiveId() + ":" + item.sourceCriterionId());
+            if (criterion == null || criterion.lastAssessment() == null
+                    || !runId.equals(criterion.lastAssessment().sessionId())) {
+                continue;
+            }
+            var ref = new ChecklistRef(task.id(), item.id());
+            if (hasPassed(criterion.assessment())) {
+                completeVerifiedItem(plan.id(), ref);
+            } else if ("NEEDS_VERIFICATION".equals(criterion.assessment()) && !"DECLINING".equals(criterion.trend())) {
+                if (item.recheckState() != RecheckState.FOLLOW_UP) {
+                    repository.setRecheckState(ref.taskId(), ref.checklistItemId(), RecheckState.FOLLOW_UP);
+                }
+                startStudyIfNeeded(plan.id(), repository.tasks(plan.id()), ref.taskId());
+            } else if ("DECLINING".equals(criterion.trend())
+                    || Set.of("DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED").contains(criterion.assessment())) {
+                if (item.recheckState() != RecheckState.STUDYING) {
+                    repository.setRecheckState(ref.taskId(), ref.checklistItemId(), RecheckState.STUDYING);
+                }
+                var currentTasks = repository.tasks(plan.id());
+                if (currentTasks.stream().anyMatch(t -> t.id() == ref.taskId() && !"TODO".equals(t.status()))) {
+                    moveToEnd(plan.id(), currentTasks, ref.taskId(), "TODO");
+                }
+            }
+        }
     }
 
     @EventListener
@@ -472,8 +535,7 @@ public class StudyPlanService {
     private void requireTaskReady(long planId, List<StudyTask> tasks, long taskId) {
         if (tasks.stream().anyMatch(task -> task.id() == taskId && !"DONE".equals(task.status()))) {
             var items = repository.checklist(planId).stream().filter(item -> item.taskId() == taskId).toList();
-            boolean managed = items.stream().anyMatch(item -> item.recheckState() != null);
-            if (items.stream().anyMatch(item -> !item.isCompleted() && (managed || item.sourceCriterionId() != null))) {
+            if (items.stream().anyMatch(item -> !item.isCompleted() && (item.recheckState() != null || item.sourceCriterionId() != null))) {
                 throw incompleteCriteria();
             }
         }

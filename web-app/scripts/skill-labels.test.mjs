@@ -30,7 +30,7 @@ test('prefers explicit names, preserves technical brands and formats Unicode IDs
   assert.equal(skillLabel('ai_tools_usage'), 'Sử dụng công cụ AI');
   assert.equal(skillLabel('english_reading'), 'Đọc hiểu tiếng Anh');
   assert.equal(skillLabel('golang'), 'Golang');
-  assert.equal(skillLabel('thị-trường-chứng-khoán'), 'thị trường chứng khoán');
+  assert.equal(skillLabel('thị-trường-chứng-khoán'), 'Thị trường chứng khoán');
   assert.equal(skillLabel('C++'), 'C++');
 });
 
@@ -59,6 +59,6 @@ test('formats extracted names and evidence without losing technical casing or Vi
 });
 
 test('does not guess accents from an ambiguous or unrelated quote', () => {
-  assert.equal(skillLabel('m-y', null, ['máy và mây']), 'm y');
-  assert.equal(skillLabel('th-tr-ng-ch-ng-kho-n', null, ['Không có thông tin tương ứng.']), 'th tr ng ch ng kho n');
+  assert.equal(skillLabel('m-y', null, ['máy và mây']), 'M Y');
+  assert.equal(skillLabel('th-tr-ng-ch-ng-kho-n', null, ['Không có thông tin tương ứng.']), 'Th Tr Ng Ch Ng Kho N');
 });

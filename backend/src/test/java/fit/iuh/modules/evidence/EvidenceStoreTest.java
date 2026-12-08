@@ -178,4 +178,30 @@ class EvidenceStoreTest {
         publishingStore.acceptAnswer(sessionId, answer, java.time.Instant.parse("2026-12-01T00:00:00Z"));
         assertThat(published).containsExactly(new GradingQueuedEvent(sessionId));
     }
+
+    @Test void finishingNormalAssessmentPublishesAssessmentFinishedEventOnceAndSkipsPractice() {
+        var published = new java.util.ArrayList<Object>();
+        var publishingStore = new EvidenceStore(sessions, commands, json,
+                mock(EvidenceAdmission.class), projectionSync, rubricSync, published::add);
+
+        var run = existing(1);
+        when(sessions.lockById(sessionId)).thenReturn(Optional.of(run));
+        publishingStore.commit(commit(1, 2));
+        assertThat(published).hasSize(1);
+        assertThat(published.getFirst()).isInstanceOf(EvidenceStore.AssessmentFinished.class);
+
+        // Subsequent commit after already ended (e.g. CLOSING -> FINISHED) must not re-fire.
+        publishingStore.commit(commit(2, 3));
+        assertThat(published).hasSize(1);
+
+        // Practice session must not publish AssessmentFinished.
+        published.clear();
+        var practiceRun = existing(1);
+        when(sessions.lockById(sessionId)).thenReturn(Optional.of(practiceRun));
+        var base = commit(1, 2);
+        var practiceConfig = json.read("{\"session_purpose\":\"PRACTICE\"}");
+        publishingStore.commit(new EvidenceStore.Commit(base.sessionId(), 1, base.requestId(), base.requestHash(),
+                practiceConfig, base.result()));
+        assertThat(published).isEmpty();
+    }
 }

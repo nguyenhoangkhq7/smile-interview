@@ -29,6 +29,7 @@ class ApplicationProfileServiceTest {
         profile.setId(UUID.randomUUID()); profile.setUserId(owner.getId());
         profile.setStatus(ApplicationProfile.STATUS_ACTIVE);
         profile.setRoleTitle("Backend");
+        profile.setAnalysisReport(ProfileAnalysisReport.builder().version(UUID.randomUUID()).build());
         profile.setResume(Resume.builder().id(UUID.randomUUID()).userId(owner.getId()).fileName("cv.pdf").rawText("CV").build());
         profile.setJobDescription(JobDescription.builder().id(UUID.randomUUID()).userId(owner.getId()).title("JD").rawText("JD text").build());
         when(rubricSync.hasAnalysis(profile.getId())).thenReturn(true);
@@ -42,7 +43,7 @@ class ApplicationProfileServiceTest {
         draft.setStatus(ApplicationProfile.STATUS_DRAFT);
         when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
         when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
-        var request = new ApplicationProfileService.Activate("Company A", "A");
+        var request = new ApplicationProfileService.Activate("Company A", "A", draft.getAnalysisReport().getVersion());
         var result = service.activate(owner, draft.getId(), request);
         assertThat(result.title()).isEqualTo("Company A");
         assertThat(draft.isDraft()).isFalse();
@@ -71,6 +72,20 @@ class ApplicationProfileServiceTest {
         when(sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId())).thenReturn(List.of(fresh, old));
         assertThat(service.newAttempt(profile.getId(), owner).id()).isEqualTo(created.id());
         verify(sessions, times(1)).save(any());
+    }
+
+    @Test void activatingAnOlderAnalysisKeepsTheProfileAsADraft() {
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+
+        assertThatThrownBy(() -> service.activate(owner, draft.getId(),
+                new ApplicationProfileService.Activate("Backend", null, UUID.randomUUID())))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode().value()).isEqualTo(409));
+        assertThat(draft.isDraft()).isTrue();
+        verifyNoInteractions(sessions);
     }
 
     @Test void runningAttemptBlocksAnotherAndOtherUsersCannotAccess() {
@@ -110,7 +125,7 @@ class ApplicationProfileServiceTest {
         when(rubricSync.reconstructReportNode(unanalyzedDraft.getId())).thenReturn(null);
         when(profiles.lockById(unanalyzedDraft.getId())).thenReturn(Optional.of(unanalyzedDraft));
         when(rubricSync.reconstructSkillsNode(unanalyzedDraft.getId())).thenReturn((ArrayNode) json.read("[]"));
-        var request = new ApplicationProfileService.Activate("Profile", null);
+        var request = new ApplicationProfileService.Activate("Profile", null, null);
         assertThatThrownBy(() -> service.activate(owner, unanalyzedDraft.getId(), request))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(422));
         assertThatThrownBy(() -> service.activate(User.builder().id(UUID.randomUUID()).build(), unanalyzedDraft.getId(), request))
@@ -126,7 +141,8 @@ class ApplicationProfileServiceTest {
                 [{"jd_skill_id":"sql","job_tasks":[],"importance_weight":1,"jd_task_coverage":"INCOMPLETE"}]
                 """));
 
-        assertThatThrownBy(() -> service.activate(owner, draft.getId(), new ApplicationProfileService.Activate("Profile", null)))
+        assertThatThrownBy(() -> service.activate(owner, draft.getId(), new ApplicationProfileService.Activate("Profile", null,
+                draft.getAnalysisReport().getVersion())))
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
                     assertThat(error.getStatusCode().value()).isEqualTo(422);
                     assertThat(error.getReason()).contains("Chưa xác minh đủ nhiệm vụ");

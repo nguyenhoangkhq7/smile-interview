@@ -58,3 +58,14 @@ def test_dockerfile_base_optional_tech_and_split_sql_task():
     for skill in skills.values():
         for task in skill.tasks:
             assert jd.startswith(task.evidence_text, task.source_start)
+
+
+def test_multi_skill_range_knowledge_requirement_is_not_promoted_to_job_task():
+    jd = "Requirements\n- Basic to intermediate knowledge of Java and object-oriented programming (OOP)."
+    catalog = {"java": "Java", "oop": "Object-Oriented Programming (OOP)"}
+    blocks = source_blocks(jd)
+    reviews = {b.start: SourceBlockReview(start=b.start, kind="SKILL_ONLY") for b in blocks}
+    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, reasoning="test", required_level=2) for k in catalog])
+    skills = {r.jd_skill_id: r for r in apply_jd_coverage(parsed, SourceCoverage(blocks, reviews, catalog)).requirements}
+    assert not skills["java"].tasks
+    assert not skills["oop"].tasks

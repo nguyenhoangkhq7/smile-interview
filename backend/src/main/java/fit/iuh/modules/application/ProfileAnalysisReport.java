@@ -8,6 +8,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 @Embeddable
 @Getter
@@ -45,6 +46,9 @@ public class ProfileAnalysisReport {
 
     @Column(name = "analysis_analyzed_at")
     private Instant analyzedAt;
+
+    @Column(name = "analysis_version")
+    private UUID version;
 
     public boolean isDegraded() {
         return Boolean.TRUE.equals(degraded);

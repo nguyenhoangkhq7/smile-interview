@@ -127,7 +127,9 @@ try {
   await visit('/applications/candidate#documents');
   await page.waitForSelector(`${summary} [data-cv-skill]`);
   const profileSummary = await page.$eval(summary, element => element.innerText);
-  assert.doesNotMatch(profileSummary, /77%|INTERNAL_AUDIT|PROBE_DEPTH|P_JD|P_CV|Priority/);
+  assert.match(profileSummary, /77%/);
+  assert.match(profileSummary, /Mức phù hợp CV–JD/);
+  assert.doesNotMatch(profileSummary, /INTERNAL_AUDIT|PROBE_DEPTH|P_JD|P_CV|Priority/);
   assert.equal(await page.$eval(`${summary} [data-cv-skill]`, element => element.dataset.cvSkill), 'spring_boot');
   assert.match(await page.$eval('[data-cv-skill="spring_boot"]', element => element.innerText), /Có yêu cầu bắt buộc/);
   assert.doesNotMatch(await page.$eval('[data-cv-skill="docker"]', element => element.innerText), /Có yêu cầu bắt buộc/);

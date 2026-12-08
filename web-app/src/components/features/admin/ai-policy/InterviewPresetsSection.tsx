@@ -7,18 +7,19 @@ import { Input } from '@/components/ui/input';
 import { modeLabels } from '@/lib/interviewPresets';
 import { useInterviewPresets } from '@/hooks/useInterviewPresets';
 import { questionModes, type QuestionMode } from '@/services/evidenceInterview';
+import { MIN_INTERVIEW_MINUTES, MIN_INTERVIEW_QUESTIONS } from '@/services/interviewPresetsApi';
 
 const fieldClass = 'flex flex-col gap-1.5 text-xs font-semibold text-text-secondary';
 const selectClass = 'h-10 w-full rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-normal text-text-primary disabled:opacity-60';
 
-function NumberField({ label, value, max, change }: { label: string; value: number; max: number; change: (value: number) => void }) {
+function NumberField({ label, value, min = 1, max, change }: { label: string; value: number; min?: number; max: number; change: (value: number) => void }) {
   return (
     <label className={fieldClass}>
       {label}
       <Input
         className={selectClass}
         type="number"
-        min={1}
+        min={min}
         max={max}
         step={1}
         value={value || ''}
@@ -144,7 +145,7 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
                 update({
                   ...config,
                   focused_question_mode: mode,
-                  include_behavioral_in_mixed: mode === null && config.include_behavioral_in_mixed,
+                  include_behavioral_in_mixed: false,
                 });
               }}
             >
@@ -188,18 +189,20 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
           <NumberField
             label="Thời lượng (phút)"
             value={config.duration_seconds / 60}
+            min={MIN_INTERVIEW_MINUTES}
             max={Math.floor(limits.durationSeconds / 60)}
             change={n => update({ ...config, duration_seconds: n * 60 })}
           />
           <NumberField
             label="Số câu tối đa"
             value={config.max_questions}
+            min={MIN_INTERVIEW_QUESTIONS}
             max={limits.maxQuestions}
             change={n =>
               update({
                 ...config,
                 max_questions: n,
-                include_behavioral_in_mixed: n >= 4 && config.include_behavioral_in_mixed,
+                include_behavioral_in_mixed: false,
               })
             }
           />
@@ -210,17 +213,6 @@ export default function InterviewPresetsSection({ refreshKey = 0 }: { refreshKey
             change={n => update({ ...config, max_questions_per_objective: n })}
           />
 
-          {!config.focused_question_mode && config.max_questions >= 4 && (
-            <label className="flex items-center gap-2 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm sm:col-span-full">
-              <input
-                type="checkbox"
-                className="accent-primary"
-                checked={!!config.include_behavioral_in_mixed}
-                onChange={e => update({ ...config, include_behavioral_in_mixed: e.target.checked })}
-              />
-              Kèm câu hỏi hành vi (STAR) trong vòng tổng hợp
-            </label>
-          )}
           {config.session_purpose === 'PRACTICE' && (
             <label className="flex items-center gap-2 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm sm:col-span-full">
               <input
