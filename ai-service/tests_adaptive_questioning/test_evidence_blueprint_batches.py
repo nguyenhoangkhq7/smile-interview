@@ -90,7 +90,8 @@ def test_blueprint_endpoint_uses_cv_work_for_an_inferred_skill(source_kind):
     assert result.status_code == 200, result.text
     objective, = result.json()["objectives"]
     assert objective["claim"] == claim
-    assert objective["criteria"][0]["description"] == description
+    assert "description" not in objective["criteria"][0]
+    assert objective["criteria"][0]["at_target"] == target
     assert objective["jd_evidence_spans"] == ["Có kiến thức Java."]
     assert objective["target_depth"] == 1 and objective["depth_evidence_spans"] == [claim]
     assert "cv_evidence_spans" not in objective
@@ -148,7 +149,7 @@ def test_dspy_blueprint_draft_omits_fields_owned_by_the_builder():
     assert objective.jd_evidence_spans == [description]
     assert objective.criteria[0].criterion_id == f"{objective.objective_id}:c1"
     assert objective.target_depth == 3
-    assert objective.criteria[0].description == standard["outcomes"][0]["action"]
+    assert "description" not in objective.criteria[0].model_dump()
     assert objective.criteria[0].at_target == standard["outcomes"][0]["evidence"]
     assert objective.criteria[0].expected_evidence == objective.criteria[0].at_target
 
@@ -186,7 +187,7 @@ def test_blueprint_endpoint_keeps_six_extracted_jd_outcomes():
 
     assert response.status_code == 200, response.text
     objective, = response.json()["objectives"]
-    assert [criterion["description"] for criterion in objective["criteria"]] == [outcome["action"] for outcome in outcomes]
+    assert [criterion["at_target"] for criterion in objective["criteria"]] == [outcome["evidence"] for outcome in outcomes]
     assert explicit_task_outcomes(task) == topics
 
 
@@ -519,9 +520,7 @@ def test_manual_test_rubric_uses_a_controlled_variant_for_higher_evidence(allow_
 
     assert objective.target_depth == 2 and objective.extension_depth == (3 if allow_extension else None)
     assert [item.mode for item in objective.suitable_modes] == [Mode.TECHNICAL_EXPLANATION]
-    assert [item.description for item in objective.criteria] == [
-        "Thực thi ca kiểm thử thủ công cho web.", "Thực thi ca kiểm thử thủ công cho API.",
-    ]
+    assert "web" in objective.criteria[0].at_target and "API" in objective.criteria[1].at_target
     for criterion in objective.criteria:
         assert criterion.expected_evidence == criterion.at_target
         assert "biến thể chỉ đổi một điều kiện" in criterion.above_target
@@ -614,7 +613,7 @@ def test_metric_reading_uses_the_named_tool_clause_and_still_requires_review():
     class Reviewer(ScriptedProvider):
         def review_blueprint(self, context, keys):
             entry, = json.loads(context)["entries"]
-            assert entry["objective"]["criteria"][0]["description"] == "Đọc metric Prometheus/Grafana"
+            assert entry["objective"]["criteria"][0]["at_target"].startswith("Đọc đúng giá trị hoặc xu hướng")
             return {}
 
         def blueprint(self, context):

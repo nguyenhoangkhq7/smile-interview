@@ -11,10 +11,21 @@ const require = createRequire(import.meta.url);
 const { NextRequest } = require('next/server');
 const src = path.resolve(import.meta.dirname, '../src');
 
-function setup(pathname = '/profile', search = '', fetch = async () => new Response(null, { status: 401 })) {
+function setup(pathname = '/profile', search = '', {
+  fetch = async () => new Response(null, { status: 401 }),
+  persistedToken = null,
+  visibilityState = 'hidden',
+} = {}) {
   const modules = new Map();
   const storage = new Map();
+  if (persistedToken) {
+    storage.set('auth-storage', JSON.stringify({
+      state: { token: persistedToken, user: { id: '1', role: 'USER' }, isAuthenticated: true },
+      version: 0,
+    }));
+  }
   const timers = new Map();
+  const intervals = new Set();
   const listeners = new Map();
   const redirects = [];
   const effects = [];
@@ -45,11 +56,11 @@ function setup(pathname = '/profile', search = '', fetch = async () => new Respo
       ...eventTarget,
     },
     document: {
-      visibilityState: 'hidden',
+      visibilityState,
       ...eventTarget,
     },
-    setInterval: () => ++timerId,
-    clearInterval: () => {},
+    setInterval: () => { intervals.add(++timerId); return timerId; },
+    clearInterval: id => intervals.delete(id),
     setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; },
     clearTimeout: id => timers.delete(id),
   };
@@ -93,7 +104,7 @@ function setup(pathname = '/profile', search = '', fetch = async () => new Respo
   const client = load(path.join(src, 'lib/axiosClient.ts')).default;
   const monitor = load(path.join(src, 'components/auth/AuthSessionMonitor.tsx')).default;
   return {
-    store, session, client, timers, listeners, redirects, storage, load,
+    store, session, client, timers, intervals, listeners, redirects, storage, load,
     advance: ms => { now += ms; },
     dispatch: name => { for (const callback of listeners.get(name)) callback(); },
     mount: () => {
@@ -124,10 +135,18 @@ test('expiry decoding rejects malformed/missing expiry and honors the exact boun
 });
 
 test('restored expired access logs out after refresh rejects the session', async () => {
-  const app = setup();
-  login(app, token(1));
+  const refreshes = [];
+  const app = setup('/profile', '', {
+    persistedToken: token(1),
+    fetch: async (url, { credentials }) => {
+      refreshes.push([url, credentials]);
+      return new Response(null, { status: 401 });
+    },
+  });
+  assert.equal(app.store.getState().isAuthenticated, true);
   const cleanup = app.mount();
   await settle();
+  assert.deepEqual(refreshes, [['/api/auth/refresh', 'same-origin']]);
   assert.equal(app.store.getState().isAuthenticated, false);
   assert.equal(JSON.parse(app.storage.get('auth-storage')).state.token, null);
   assert.deepEqual(app.redirects, ['/login']);
@@ -154,12 +173,39 @@ test('the monitor refreshes on wakeup and removes its timer and listeners on cle
   assert.equal(app.listeners.size, 0);
 });
 
+test('the monitor checks the session on focus and refreshes before idle expiry', async () => {
+  const heartbeats = [];
+  const app = setup('/profile', '', { visibilityState: 'visible' });
+  const expires = Math.floor(Date.now() / 1000) + 120;
+  login(app, token(expires));
+  app.client.defaults.adapter = async config => {
+    heartbeats.push(config.url);
+    return { status: 200, data: {}, headers: {}, config };
+  };
+  const cleanup = app.mount();
+  assert.equal(app.intervals.size, 1);
+  app.dispatch('focus');
+  app.dispatch('visibilitychange');
+  await settle();
+  assert.deepEqual(heartbeats, ['/api/auth/me']);
+
+  app.advance(61000);
+  const [refreshTimer] = app.timers.values();
+  refreshTimer.callback();
+  await settle();
+  assert.equal(app.store.getState().token, null);
+  cleanup();
+  assert.equal(app.intervals.size, 0);
+});
+
 test('an expired access token is refreshed once for concurrent API requests', async () => {
   const nextToken = token(Math.floor(Date.now() / 1000) + 3600);
   const refreshes = [];
-  const app = setup('/profile', '', async (url, config) => {
-    refreshes.push([url, config]);
-    return Response.json({ id: '1', role: 'USER', accessToken: nextToken });
+  const app = setup('/profile', '', {
+    fetch: async (url, config) => {
+      refreshes.push([url, config]);
+      return Response.json({ id: '1', role: 'USER', accessToken: nextToken });
+    },
   });
   login(app, token(1));
   const adapter = async config => {
@@ -180,7 +226,9 @@ test('a protected API returning 401 is retried with the refreshed access token',
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const oldToken = token(expires);
   const newToken = token(expires + 60);
-  const app = setup('/profile', '', async () => Response.json({ id: '1', role: 'USER', accessToken: newToken }));
+  const app = setup('/profile', '', {
+    fetch: async () => Response.json({ id: '1', role: 'USER', accessToken: newToken }),
+  });
   login(app, oldToken);
   const sent = [];
   await app.client.get('/api/v1/resumes', { adapter: async config => {
@@ -212,12 +260,14 @@ test('the auth proxy forwards the refresh cookie and returns its rotation or rem
   const requests = [];
   const rotated = 'smile_refresh_token=rotated; Path=/api/auth; HttpOnly; SameSite=Lax';
   const removed = 'smile_refresh_token=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax';
-  const app = setup('/profile', '', async (url, config) => {
-    requests.push([url.href, config.headers.get('Cookie')]);
-    const response = Response.json({}, { status: requests.length === 1 ? 200 : 401 });
-    response.headers.append('Set-Cookie', requests.length === 1 ? rotated : removed);
-    response.headers.append('Set-Cookie', 'other=ignored');
-    return response;
+  const app = setup('/profile', '', {
+    fetch: async (url, config) => {
+      requests.push([url.href, config.headers.get('Cookie')]);
+      const response = Response.json({}, { status: requests.length === 1 ? 200 : 401 });
+      response.headers.append('Set-Cookie', requests.length === 1 ? rotated : removed);
+      response.headers.append('Set-Cookie', 'other=ignored');
+      return response;
+    },
   });
   const { POST } = app.load(path.join(src, 'app/api/auth/[action]/route.ts'));
   const context = { params: Promise.resolve({ action: 'refresh' }) };

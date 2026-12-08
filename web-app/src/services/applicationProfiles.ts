@@ -10,7 +10,7 @@ export interface CompetencyEvidence {
 }
 export interface CompetencyCriterion {
   trend?: 'IMPROVING' | 'DECLINING' | null;
-  id: string; description: string; essential: boolean; atTarget?: string; assessment: CompetencyStatus;
+  id: string; essential: boolean; atTarget?: string; assessment: CompetencyStatus;
   lastAssessment: CompetencySource | null; evidence: CompetencyEvidence[];
 }
 export interface CompetencyObjective {
@@ -130,8 +130,8 @@ export const applicationProfiles = {
   async restore(id: string): Promise<void> {
     await axiosClient.post(`${base}/${encodeURIComponent(id)}/restore`);
   },
-  async activate(id: string, title: string, company: string): Promise<ApplicationProfile> {
-    return (await axiosClient.post(`${base}/${encodeURIComponent(id)}/activate`, { title, company })).data;
+  async activate(id: string, input: { title: string; company: string; analysisVersion: string }): Promise<ApplicationProfile> {
+    return (await axiosClient.post(`${base}/${encodeURIComponent(id)}/activate`, input)).data;
   },
   async newAttempt(id: string): Promise<InterviewAttempt> {
     return (await axiosClient.post(`${base}/${id}/attempts`)).data;

@@ -13,7 +13,6 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.provider_routing import ERROR_CODE_SLOT_EXHAUSTED, ProviderUnavailable, prewarm_scope
-from skill_gap.services.jd_source_coverage import cache_origin_load
 
 from .assessment import (TERMINAL, apply_judgment, criterion_action, criterion_resolved, eligible_criteria,
                          eligible_secondary_criteria, mode_for_criterion, next_action,
@@ -35,17 +34,17 @@ from .models import (
     StartRequest, StoredQuestion, TransitionRequest, TransitionResult, Turn, TurnClarification,
 )
 from . import lifecycle
-from .blueprint_scope import cache_load_wording, cache_question_drift, restore_cache_context
+from .blueprint_scope import cache_load_wording, cache_measurement_target, cache_question_drift, restore_cache_context
 from .planning import (
     ALL_COMPATIBLE_SKILLS_MASTERED, BEHAVIORAL_FALLBACK_SKILL_ID, BlueprintBuilder,
-    asks_for_remediation, async_filter_diagnosis, diagnosis_only, open_draft_recovery_design, plan, plan_recheck,
-    select_mode, repeats_planned_duty,
+    asks_for_remediation, async_filter_diagnosis, diagnosis_only, essential_turn_cost, mode_covers_active,
+    open_draft_recovery_design, plan, plan_recheck, select_mode, repeats_planned_duty,
 )
 from .depth import DEPTH_DEFINITIONS, question_depth
 from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
 from .mode_strategy import judge_guidance_for, question_guidance_for
 from .policy_config import InterviewPolicy
-from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for
+from .criterion_progress import progress_for
 from .conversation import (
     MAX_FEEDBACK_LENGTH,
     MAX_PRACTICE_FEEDBACK_LENGTH,
@@ -739,7 +738,7 @@ class EvidenceWorkflow:
 
     def _generate_clarification(self, snapshot: Snapshot, turn: Turn, kind: str, question_text: str) -> str:
         state = snapshot.objectives[turn.objective_id]
-        criteria = [c.description for c in state.objective.criteria if c.criterion_id in turn.question.criterion_ids]
+        criteria = [c.at_target for c in state.objective.criteria if c.criterion_id in turn.question.criterion_ids]
         payload: dict[str, object] = {
             "kind": kind,
             "mode": turn.mode.value,
@@ -1065,20 +1064,23 @@ class EvidenceWorkflow:
         allow_mode_switch = snapshot.config.mode == "MIXED"
         # Budgets are checked before routing can request another model generation.
         action = None if capped else next_action(state, turn, snapshot.policy, allow_mode_switch=allow_mode_switch)
-        sufficient = state.assessment in TERMINAL
+        essential_ids = {c.criterion_id for c in state.objective.criteria if c.essential}
+        active_essential = [
+            key for key in eligible_criteria(state, allow_mode_switch=allow_mode_switch)
+            if key in essential_ids
+        ]
+        all_active_resolved = bool(active_essential) and all(
+            criterion_resolved(state, key, snapshot.policy) for key in active_essential
+        )
+        sufficient = state.assessment in TERMINAL or (
+            bool(state.skipped_criteria) and not state.contradictions and all_active_resolved
+        )
+        if action == Action.DEEPER and self._should_skip_extension(snapshot, state, active_essential):
+            action = None
         if action is None:
             reason = "LOCAL_BUDGET" if capped else self._criterion_stop_reason(state)
             state.lifecycle, state.stop_reason = "CLOSED", "SUFFICIENT_EVIDENCE" if sufficient else reason
             snapshot.queue.pop(0)
-            action = Action.INITIAL
-        elif self._should_yield(snapshot, state, action):
-            state.lifecycle = "PLANNED"
-            snapshot.queue.append(snapshot.queue.pop(0))
-            snapshot.queue.sort(key=lambda key: (
-                not (snapshot.objectives[key].first_pass_required and not snapshot.objectives[key].turns_spent),
-                snapshot.objectives[key].assessment in TERMINAL,
-                snapshot.objectives[key].turns_spent,
-            ) if state.first_pass_required else (snapshot.objectives[key].turns_spent,))
             action = Action.INITIAL
         if not snapshot.queue:
             self._reallocate(snapshot)
@@ -1108,32 +1110,30 @@ class EvidenceWorkflow:
         if state.practice_step:
             state.active_criterion_id = key
 
-    def _should_yield(self, snapshot: Snapshot, state: ObjectiveState, action: Action | None = None) -> bool:
-        if len(snapshot.queue) < 2:
+    def _should_skip_extension(
+        self, snapshot: Snapshot, state: ObjectiveState, active_essential: list[str],
+    ) -> bool:
+        pending_next = [
+            snapshot.objectives[key] for key in snapshot.queue[1:]
+            if not snapshot.objectives[key].turns_spent
+        ]
+        if not pending_next:
+            pending_next = [
+                candidate for candidate in self._reserve_candidates(snapshot)
+                if candidate.objective.requirement_kind != "OPTIONAL"
+            ][:1]
+        if not pending_next:
             return False
-        queued = [snapshot.objectives[key] for key in snapshot.queue[1:]]
-        if any(other.first_pass_required and not other.turns_spent for other in queued):
-            return True
-        if action == Action.DEEPER and state.first_pass_required and any(
-                other.first_pass_required and other.assessment not in TERMINAL for other in queued):
-            return True
-        last = snapshot.turns[-1]
-        key = state.active_criterion_id
-        if (key in last.question.criterion_ids and progress_for(state, key).turns_spent == 1
-                and state.assessment == Assessment.INSUFFICIENT
-                and action in {Action.CLARIFY, Action.EASIER, Action.FOLLOW_UP, Action.VERIFY}):
-            return False
-        reserve = len(snapshot.queue) - 1
-        available = snapshot.config.max_questions - len(snapshot.turns)
-        reserved_seconds = sum(snapshot.objectives[key].objective.estimated_seconds for key in snapshot.queue[1:])
-        time_remaining = self._remaining(snapshot)
-        other_turns = [other.turns_spent for other in queued]
-        if min(other_turns) == 0 and (available <= reserve or time_remaining <= reserved_seconds):
-            return True
-        # Do not interrupt an immediate code-repair, STAR follow-up, or contradiction verification mid-flow.
-        if action in {Action.CLARIFY, Action.VERIFY}:
-            return False
-        return state.turns_spent >= CRITERION_SOFT_LIMIT and min(other_turns) < state.turns_spent
+        remaining_questions = snapshot.config.max_questions - len(snapshot.turns)
+        extension_turns = max(1, sum(
+            1 for key in active_essential
+            if not progress_for(state, key).stop_reason and not progress_for(state, key).deeper_spent
+        ))
+        needed_for_rest = sum(
+            essential_turn_cost(other.objective, other.skipped_criteria)
+            for other in pending_next
+        )
+        return remaining_questions - extension_turns < needed_for_rest
 
     @staticmethod
     def _criterion_stop_reason(state: ObjectiveState) -> str:
@@ -2108,7 +2108,7 @@ class EvidenceWorkflow:
         objective["criteria"] = [c.model_dump(mode="json") for c in state.objective.criteria if c.criterion_id in target_ids]
         spans = state.objective.jd_evidence_spans
         objective["claim"] = cache_load_wording(objective["claim"], spans)
-        if any(cache_origin_load(c["description"], spans) for c in objective["criteria"]):
+        if any(cache_measurement_target(c["at_target"], spans) for c in objective["criteria"]):
             objective["jd_evidence_spans"] = spans
         return objective
 
@@ -2125,39 +2125,39 @@ class EvidenceWorkflow:
         state.active_criterion_id = candidates[0]
         return [candidates[0]]
 
-    def _reallocate(self, snapshot: Snapshot) -> str | None:
+    def _reserve_candidates(self, snapshot: Snapshot) -> list[ObjectiveState]:
         remaining = self._remaining(snapshot)
         candidates = [state for state in snapshot.objectives.values() if state.excluded_reason == "PLAN_BUDGET"]
         if snapshot.config.session_purpose == "ASSESSMENT":
             covered = [state.objective for state in snapshot.objectives.values() if state.turns_spent]
             candidates.sort(key=lambda s: (
-                not s.first_pass_required,
                 s.objective.requirement_kind == "OPTIONAL", repeats_planned_duty(s.objective, covered),
                 s.objective.requirement_kind == "UNSPECIFIED",
             ))
+        usage = Counter(t.mode for t in snapshot.turns)
+        eligible: list[ObjectiveState] = []
         for state in candidates:
-            if state.objective.estimated_seconds <= remaining:
-                modes = [item.mode for item in state.objective.suitable_modes]
-                usage = Counter(t.mode for t in snapshot.turns)
-                mode = select_mode(state.objective, snapshot.config, usage)
-                if mode not in modes:
-                    continue
-                state.selected_mode = mode
-                state.excluded_reason, state.lifecycle = None, "PLANNED"
-                snapshot.queue.append(state.objective.objective_id)
-                return state.objective.objective_id
+            if state.objective.estimated_seconds > remaining:
+                continue
+            modes = [item.mode for item in state.objective.suitable_modes]
+            mode = select_mode(state.objective, snapshot.config, usage, skipped_criteria=state.skipped_criteria)
+            if mode in modes and mode_covers_active(state.objective, mode, state.skipped_criteria):
+                eligible.append(state)
+        return eligible
+
+    def _reallocate(self, snapshot: Snapshot) -> str | None:
+        usage = Counter(t.mode for t in snapshot.turns)
+        for state in self._reserve_candidates(snapshot):
+            state.selected_mode = select_mode(
+                state.objective, snapshot.config, usage, skipped_criteria=state.skipped_criteria,
+            )
+            state.excluded_reason, state.lifecycle = None, "PLANNED"
+            snapshot.queue.append(state.objective.objective_id)
+            return state.objective.objective_id
         return None
 
     def _finish(self, snapshot: Snapshot, reason: str) -> Snapshot:
-        snapshot.is_finished, snapshot.termination_reason = True, reason
-        snapshot.paused_remaining_seconds = None
-        for key in snapshot.queue:
-            state = snapshot.objectives[key]
-            state.lifecycle, state.stop_reason = "CLOSED", reason
-        snapshot.queue.clear()
-        had_pending = snapshot.pending_turn is not None
-        snapshot.pending_turn = None
-        snapshot.next_question_action = None
+        had_pending = lifecycle.finish_state(snapshot, reason)
         with self._prewarm_lock:
             self._clear_session_prewarm_locked(snapshot.session_id)
 

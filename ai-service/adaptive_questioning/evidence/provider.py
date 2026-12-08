@@ -252,6 +252,8 @@ class SkillApplicationsSignature(dspy.Signature):
     personal experience or additional technologies. Accept any equivalent correct approach.
     Copy a short exact source_excerpt from the supplied JD, CV or description that supports this choice.
     Use the configured depth. Write the observable action and its three anchors in Vietnamese.
+    Write at_target as a standalone, candidate-facing instruction naming the action and observable result.
+    An optional example can clarify a knowledge requirement. Keep equally valid examples and approaches open.
     at_target is the single minimum sufficient result. below_target describes a concrete failure;
     above_target handles a harder instance of that same result. Choose one mode that elicits this
     evidence. Use CODING only when coding_allowed is true. If extensions are enabled and the harder

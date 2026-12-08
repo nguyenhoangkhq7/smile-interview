@@ -475,6 +475,29 @@ def test_stop_after_deadline_preserves_time_budget_reason(setup):
     assert engine.stop(initial.snapshot).public.report.termination_reason == "TIME_BUDGET"
 
 
+def test_automatic_expiry_preserves_the_wrong_answer_and_inconclusive_criterion(setup, monkeypatch):
+    provider, engine, now = setup
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    attempt = answer(engine, start(engine).snapshot, "A full table scan always uses an index.")
+    assert not attempt.public.is_finished
+
+    def no_model_call(*args, **kwargs):
+        pytest.fail("Expiry must not wait for a model call")
+
+    monkeypatch.setattr("adaptive_questioning.evidence.routes.workflow", no_model_call)
+    now[0] += timedelta(hours=1)
+    app = FastAPI()
+    app.include_router(router)
+    response = TestClient(app).post("/api/v2/interview/expire", json=attempt.snapshot.model_dump(mode="json"))
+
+    assert response.status_code == 200, response.text
+    expired = response.json()["public"]
+    assert expired["is_finished"]
+    assert expired["report"]["termination_reason"] == "TIME_BUDGET"
+    assert expired["turns"] == attempt.public.model_dump(mode="json")["turns"]
+    assert expired["report"]["objectives"][0]["criteria"][0]["assessment"] == Assessment.INSUFFICIENT
+
+
 def test_blocked_hint_keeps_next_answer_independent(setup, monkeypatch):
     provider, engine, _ = setup
     provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"

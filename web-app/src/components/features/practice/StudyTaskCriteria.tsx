@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useStudyTaskRechecks } from '@/hooks/useStudyTaskRechecks';
 import { canRecheck, checklistAnchor } from '@/lib/studyRecheck';
 import { cn } from '@/lib/utils';
+import type { CriterionSuggestion } from '@/services/studyPlans';
 import { ChecklistRecheckResult } from './ChecklistRecheckResult';
 import { recheckStateLabels, type StudyChecklistItem } from './studyPlan';
 
@@ -16,19 +17,30 @@ export interface StudyTaskCriterionActions {
   activeItemId?: number;
 }
 
-export function StudyTaskCriteria({ items, actions, disabled, profileId, taskId }: {
+export function StudyTaskCriteria({ items, actions, disabled, profileId, taskId, suggestions }: {
   items: readonly StudyChecklistItem[];
   actions: StudyTaskCriterionActions;
   disabled: boolean;
   profileId: string;
   taskId: number;
+  suggestions?: readonly CriterionSuggestion[];
 }) {
   const rechecks = useStudyTaskRechecks(profileId, taskId, actions.confirm);
+  const byCriterionId = new Map((suggestions ?? []).map(item => [item.criterionId, item]));
   return (
     <section aria-label="Tiêu chí cần đạt" className="space-y-2">
       <h3 className="flex items-center gap-2 text-sm font-semibold"><Target size={15} className="text-(--practice-accent-text)" aria-hidden="true" /> Tiêu chí cần đạt</h3>
       <ul className="grid gap-2">
-        {items.map(item => <StudyCriterion key={item.id} item={item} rechecks={rechecks} actions={actions} disabled={disabled} />)}
+        {items.map(item => (
+          <StudyCriterion
+            key={item.id}
+            item={item}
+            rechecks={rechecks}
+            actions={actions}
+            disabled={disabled}
+            suggestion={item.sourceCriterionId ? byCriterionId.get(item.sourceCriterionId) : undefined}
+          />
+        ))}
       </ul>
       {rechecks.request.state.status === 'error' && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
         Không tải được kết quả kiểm chứng.
@@ -38,11 +50,12 @@ export function StudyTaskCriteria({ items, actions, disabled, profileId, taskId 
   );
 }
 
-function StudyCriterion({ item, rechecks, actions, disabled }: {
+function StudyCriterion({ item, rechecks, actions, disabled, suggestion }: {
   item: StudyChecklistItem;
   rechecks: ReturnType<typeof useStudyTaskRechecks>;
   actions: StudyTaskCriterionActions;
   disabled: boolean;
+  suggestion?: CriterionSuggestion;
 }) {
   const { returnTarget, request, error } = rechecks;
   const anchor = checklistAnchor(item.id);
@@ -52,6 +65,24 @@ function StudyCriterion({ item, rechecks, actions, disabled }: {
   const [latest, ...previous] = itemResults;
   const returnedResult = returned && itemResults.find(result => result.after.sessionId === returnTarget.sessionId);
   const legacy = !item.recheckState && Boolean(item.sourceCriterionId);
+  const syncedAttempt = suggestion?.lastAssessment && suggestion.lastAssessment.sessionId !== latest?.after.sessionId
+    && suggestion.lastAssessment.attemptNumber > (item.sourceAttemptNumber ?? 0)
+    ? suggestion.lastAssessment
+    : null;
+  const syncedStatusNote = syncedAttempt && item.recheckState === 'VERIFIED'
+    && (suggestion?.assessment === 'DEMONSTRATED_AT_TARGET' || suggestion?.assessment === 'DEMONSTRATED_ABOVE_TARGET')
+    ? {
+        tone: 'border-emerald-soft-border bg-emerald-soft text-emerald-soft-text',
+        text: `Đã xác nhận đạt ở Phỏng vấn Lượt ${syncedAttempt.attemptNumber}.`,
+        attempt: syncedAttempt,
+      }
+    : syncedAttempt && item.recheckState === 'FOLLOW_UP' && suggestion?.assessment === 'NEEDS_VERIFICATION'
+      ? {
+          tone: 'border-orange-soft-border bg-orange-soft text-orange-soft-text',
+          text: `Phỏng vấn Lượt ${syncedAttempt.attemptNumber} đã trả lời đạt — cần xác nhận thêm 1 tình huống mới để khóa trạng thái Đạt.`,
+          attempt: syncedAttempt,
+        }
+      : null;
 
   return (
     <li id={anchor} tabIndex={-1} className={cn('space-y-2 rounded-lg border border-border-subtle bg-recessed p-3',
@@ -72,6 +103,18 @@ function StudyCriterion({ item, rechecks, actions, disabled }: {
         {item.sourceAttemptNumber ? `Nguồn · Lượt ${item.sourceAttemptNumber}` : 'Xem phỏng vấn nguồn'}
         <ArrowUpRight size={12} aria-hidden="true" />
       </Link>}
+      {syncedStatusNote && (
+        <div role="status" className={cn('space-y-1 rounded-md border px-2.5 py-2 text-xs', syncedStatusNote.tone)}>
+          <p className="font-medium leading-relaxed">{syncedStatusNote.text}</p>
+          <Link
+            href={`/interview/session/${encodeURIComponent(syncedStatusNote.attempt.sessionId)}/result`}
+            className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
+          >
+            Xem kết quả Lượt {syncedStatusNote.attempt.attemptNumber}
+            <ArrowUpRight size={12} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
       {latest && <ChecklistRecheckResult key={latest.after.sessionId} result={latest} latest completed={item.isCompleted}
         disabled={disabled}
         onConfirm={legacy ? () => void rechecks.confirm(item.id, latest.after.sessionId) : undefined} />}

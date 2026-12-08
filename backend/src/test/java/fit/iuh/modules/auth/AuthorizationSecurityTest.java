@@ -156,7 +156,8 @@ class AuthorizationSecurityTest {
                 """), json.read("{\"matching_score\":0.75,\"degraded\":false}"));
 
         profileIdA = profileService.activate(userA, draftId,
-                new ApplicationProfileService.Activate("Profile A", "Acme Corp")).id();
+                new ApplicationProfileService.Activate("Profile A", "Acme Corp",
+                        rubricSync.findReport(draftId).orElseThrow().getVersion())).id();
     }
 
     @AfterEach

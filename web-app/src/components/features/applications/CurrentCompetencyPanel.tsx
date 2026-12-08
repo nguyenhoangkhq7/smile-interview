@@ -74,11 +74,6 @@ function SourceLink({ source, children }: { source: CompetencySource; children: 
   );
 }
 
-function criterionTarget(criterion: CompetencyCriterion) {
-  const target = criterion.atTarget?.trim();
-  return target === criterion.description.trim() ? undefined : target;
-}
-
 function CriterionStatus({ criterion }: { criterion: CompetencyCriterion }) {
   if (criterion.assessment !== 'NEEDS_VERIFICATION' || !criterion.trend) {
     return <Status value={criterion.assessment} criterion />;
@@ -90,23 +85,18 @@ function CriterionStatus({ criterion }: { criterion: CompetencyCriterion }) {
   );
 }
 
-function CriterionRow({
-  criterion, onDetails, targetAsDescription = false,
-}: {
+function CriterionRow({ criterion, onDetails }: {
   criterion: CompetencyCriterion;
   onDetails: () => void;
-  targetAsDescription?: boolean;
 }) {
-  const descriptionId = useId();
+  const targetId = useId();
   const buttonLabelId = useId();
-  const target = criterionTarget(criterion);
-  const hasDetails = (!targetAsDescription && target) || criterion.lastAssessment || criterion.trend || criterion.evidence.length > 0;
+  const target = criterion.atTarget?.trim();
+  const hasDetails = Boolean(criterion.lastAssessment || criterion.trend || criterion.evidence.length > 0);
 
   return (
     <li className="min-w-0 space-y-1.5 py-3 first:pt-0 last:pb-0">
-      <div id={descriptionId}>
-        <MarkdownContent className="text-sm! leading-relaxed!" content={targetAsDescription && target ? target : criterion.description} />
-      </div>
+      {target && <div id={targetId}><MarkdownContent className="text-sm! leading-relaxed!" content={target} /></div>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <CriterionStatus criterion={criterion} />
         {!criterion.essential && <span className="text-xs text-muted-foreground">Bổ sung</span>}
@@ -115,11 +105,11 @@ function CriterionRow({
             variant="ghost"
             size="sm"
             className="min-h-8 px-2 text-xs text-brand-green"
-            aria-labelledby={`${buttonLabelId} ${descriptionId}`}
+            aria-labelledby={target ? `${buttonLabelId} ${targetId}` : buttonLabelId}
             aria-haspopup="dialog"
             onClick={onDetails}
           >
-            <span id={buttonLabelId}>{criterion.evidence.length ? 'Xem câu trả lời' : target && !targetAsDescription ? 'Xem điều kiện đạt' : 'Xem đánh giá'}</span>
+            <span id={buttonLabelId}>{criterion.evidence.length ? 'Xem câu trả lời' : 'Xem đánh giá'}</span>
             <ChevronRight size={14} aria-hidden="true" />
           </Button>
         )}
@@ -180,9 +170,7 @@ function ObjectiveDetails({
   const detailsId = useId();
   const claim = objective.claim.trim();
   const generic = [skillId, skillName].some(name => claim === genericObjectivePrefix + name);
-  const onlyCriterion = objective.criteria.length === 1 ? objective.criteria[0] : undefined;
-  const concreteGoal = generic && onlyCriterion?.essential && criterionTarget(onlyCriterion) ? onlyCriterion : undefined;
-  const title = concreteGoal?.description ?? (generic ? `Thực hành · ${skillName}` : claim || 'Chưa có mô tả mục tiêu.');
+  const title = generic ? `Thực hành · ${skillName}` : claim || 'Chưa có mô tả mục tiêu.';
 
   return (
     <article aria-labelledby={titleId} className="min-w-0">
@@ -202,10 +190,10 @@ function ObjectiveDetails({
           <>
             {objective.criteria.length ? (
               <div className="my-3 max-w-3xl rounded-lg bg-muted/45 px-4 py-3">
-                <p className="mb-2 text-xs font-semibold text-muted-foreground">{concreteGoal ? 'Tiêu chí để đạt yêu cầu' : 'Tiêu chí phỏng vấn'}</p>
+                <p className="mb-2 text-xs font-semibold text-muted-foreground">Tiêu chí phỏng vấn</p>
                 <ul role="list" className="divide-y divide-border/70" aria-label="Tiêu chí và kết quả phỏng vấn">
                   {objective.criteria.map(criterion => (
-                    <CriterionRow key={criterion.id} criterion={criterion} targetAsDescription={Boolean(concreteGoal)} onDetails={() => onCriterion(criterion.id)} />
+                    <CriterionRow key={criterion.id} criterion={criterion} onDetails={() => onCriterion(criterion.id)} />
                   ))}
                 </ul>
               </div>
@@ -254,23 +242,20 @@ function SkillObjectives({
 }
 
 function CriterionContent({ criterion }: { criterion: CompetencyCriterion }) {
-  const atTarget = criterionTarget(criterion);
+  const atTarget = criterion.atTarget?.trim();
 
   return (
     <div className="max-h-[60dvh] space-y-5 overflow-y-auto overscroll-contain pr-1">
       <div className="space-y-2 rounded-xl bg-muted/40 p-3.5">
-        <MarkdownContent className="font-medium" content={criterion.description} />
+        {atTarget && <div className="space-y-1">
+          <p className="text-xs font-semibold">Để đạt yêu cầu</p>
+          <MarkdownContent className="font-medium" content={atTarget} />
+        </div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <CriterionStatus criterion={criterion} />
           <span>{criterion.essential ? 'Bắt buộc' : 'Bổ sung'}</span>
           {criterion.lastAssessment && <span>Lượt {criterion.lastAssessment.attemptNumber}</span>}
         </div>
-        {atTarget && (
-          <div className="space-y-1">
-            <p className="text-xs font-semibold">Để đạt yêu cầu</p>
-            <MarkdownContent className="text-sm! text-muted-foreground" content={atTarget} />
-          </div>
-        )}
         {criterion.assessment === 'NEEDS_VERIFICATION' && criterion.trend && (
           <p className="text-xs leading-relaxed text-muted-foreground">
             Các lượt phỏng vấn cho kết quả khác nhau. Cần kiểm tra lại tiêu chí này trong một tình huống khác để kết luận.

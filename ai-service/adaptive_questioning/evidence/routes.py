@@ -1,6 +1,7 @@
 """Internal V2 compute API. Only the backend owns persisted snapshots."""
 import logging
 import os
+from datetime import datetime, timezone
 from threading import Lock
 from time import monotonic
 
@@ -10,6 +11,7 @@ from app.ai_runtime import ERROR_CODE_HEADER, active
 from app.provider_routing import ProviderUnavailable, interview_backup
 
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
+from . import lifecycle
 from .code_runner import CodeRunnerError, PreviewJob
 from .models import (
     Blueprint, BlueprintRequest, CandidateIntentRequest, CandidateIntentResult, ClarifyRequest,
@@ -19,6 +21,7 @@ from .models import (
 )
 from .provider import DSPyAssessmentProvider
 from .policy_config import configured_policy
+from .reporting import public_session
 from .workflow import EvidenceWorkflow
 from .errors import BlueprintUnavailableError, JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError
 from .telemetry import event, session_id
@@ -130,6 +133,21 @@ def next_question(payload: NextQuestionRequest, request: Request):
 @router.post("/stop", response_model=TransitionResult)
 def stop(payload: Snapshot, request: Request):
     return execute(workflow(request).stop, payload)
+
+
+@router.post("/expire", response_model=TransitionResult)
+def expire(payload: Snapshot) -> TransitionResult:
+    return execute(expire_interview, payload)
+
+
+def expire_interview(snapshot: Snapshot) -> TransitionResult:
+    updated = snapshot.model_copy(deep=True)
+    if not updated.is_finished:
+        reason = "TIME_BUDGET"
+        lifecycle.finish_state(updated, reason)
+        lifecycle.close(updated, reason, datetime.now(timezone.utc))
+    updated.state_version += 1
+    return TransitionResult(snapshot=updated, public=public_session(updated))
 
 
 @router.post("/conversation", response_model=TransitionResult)

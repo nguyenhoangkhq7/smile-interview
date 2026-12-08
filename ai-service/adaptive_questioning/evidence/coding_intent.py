@@ -82,10 +82,10 @@ def coding_task(requirement: GroundedRequirement) -> bool:
 
 def operational_criteria(criteria: list[Criterion]) -> set[int]:
     """Separate operational work from an explicitly authored deliverable in a mixed rubric."""
-    if len(criteria) < 2 or not any(requests_code(c.description) for c in criteria):
+    if len(criteria) < 2 or not any(requests_code(c.at_target) for c in criteria):
         return set()
     return {i for i, c in enumerate(criteria)
-            if _NON_CODING_CRITERION.search(c.description.strip()) and not requests_code(c.description)}
+            if _NON_CODING_CRITERION.search(c.at_target.strip()) and not requests_code(c.at_target)}
 
 
 def adapt_coding_rubric(criterion: Criterion) -> None:
@@ -93,13 +93,8 @@ def adapt_coding_rubric(criterion: Criterion) -> None:
     def demands_submission(text: str) -> bool:
         return requests_code(text) or bool(_COMMAND.search(text))
 
-    if not any(map(demands_submission, (criterion.description, criterion.expected_evidence, criterion.at_target))):
+    if not any(map(demands_submission, (criterion.expected_evidence, criterion.at_target))):
         return
-    if demands_submission(criterion.description):
-        # Keep the concrete outcome in e.g. "Viết script ... để kiểm tra quyền truy cập".
-        parts = re.split(r"\s+(?:để|in order to|to)\s+", criterion.description, maxsplit=1, flags=re.I)
-        outcome = parts[1] if len(parts) == 2 and len(parts[1]) >= 3 else criterion.description
-        criterion.description = f"Giải thích cách thực hiện nhiệm vụ sau: {outcome}"
     if demands_submission(criterion.expected_evidence):
         purpose = re.split(r"\s+(?:để|in order to|to)\s+", criterion.expected_evidence, maxsplit=1, flags=re.I)
         behavior = purpose[-1] if len(purpose) == 2 else re.sub(
@@ -107,7 +102,7 @@ def adapt_coding_rubric(criterion: Criterion) -> None:
             "", criterion.expected_evidence, flags=re.I,
         )
         if not behavior.strip() or demands_submission(behavior):
-            behavior = criterion.description
+            behavior = "nhiệm vụ trong tình huống và cách kiểm tra kết quả"
         criterion.expected_evidence = f"Giải thích cách thực hiện: {behavior}"
     criterion.below_target = "Chọn sai thao tác hoặc không xác định được kết quả cần đạt."
     if demands_submission(criterion.at_target):

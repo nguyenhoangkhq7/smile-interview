@@ -197,7 +197,7 @@ def _draft_recovery_probe(context: dict[str, object]) -> tuple[str, str] | None:
     if context["interaction_mode"] != "TEXT" or not context.get("open_draft_recovery_design"):
         return None
     criteria = context["objective"].get("criteria", [])
-    if len(criteria) != 1 or not criteria[0]["description"].startswith("Thiết kế cách khôi phục đúng bản nháp"):
+    if len(criteria) != 1 or not criteria[0].get("at_target", "").startswith("Mô tả đường ghi và lấy lại đúng bản nháp"):
         return None
     contract = context["required_question_contract"]
     if context["action"] == Action.CLARIFY and contract["depth"] == 4:
@@ -477,7 +477,7 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
         task = re.split(r"(?<=[.!?])\s+|\n+", question.text)
         if (any(_DATABASE_PERMISSION.search(part) for part in task if "?" in part or
                 re.search(r"\b(?:hãy|bạn sẽ|explain|describe|which|grant)\b", part, re.I))
-                and not any(_DATABASE_PERMISSION.search(c.get("description", "")) for c in criteria)):
+                and not any(_DATABASE_PERMISSION.search(c.get("at_target", "")) for c in criteria)):
             errors.append("Assess access to the S3 object or prefix. Do not require database privileges.")
     if question.mode == Mode.TECHNICAL_EXPLANATION:
         task = question.text.split("\n\n")[-1]
@@ -528,7 +528,7 @@ def _mismatched_native_ui_platform(text: str, context: dict[str, object]) -> str
     criteria = context.get("objective", {}).get("criteria", [])
     if not criteria:
         return None
-    expected = " ".join(criteria[0].get(key, "") for key in ("description", "expected_evidence"))
+    expected = " ".join(criteria[0].get(key, "") for key in ("at_target", "expected_evidence"))
     platforms = [name for name, rule in _NATIVE_UI.items() if rule.search(expected)]
     if len(platforms) != 1:
         return None

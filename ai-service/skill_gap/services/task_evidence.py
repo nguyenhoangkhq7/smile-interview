@@ -10,10 +10,21 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from skill_gap.domain.models import JobTask, SkillGapResult, TaskCvFinding, TaskEvidenceReview
+from matching_cv.app.services.section_tagger import CV_SECTION_ALIASES, find_section_spans, normalize_line
+from skill_gap.domain.enums import SemanticAlignment
+from skill_gap.domain.models import JD_DUTIES_SKILL_ID, JobTask, SkillGapResult, TaskCvFinding, TaskEvidenceReview
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 8
+_PASSAGE_SPLIT = re.compile(
+    r"(?<=[.!?])\s+|\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*•●▪‣◦]|\d+[.)])\s+)"
+)
+_CONTACT_LINE = re.compile(
+    r"[\w.+-]+@[\w-]+\.[\w.-]+|"
+    r"(?:\+?\d[\d\s().-]{6,}\d)|"
+    r"\b(?:https?://|www\.|github|linkedin|gitlab|portfolio)\b",
+    re.I,
+)
 
 
 class IndexedFinding(BaseModel):
@@ -66,10 +77,14 @@ Use DEMONSTRATED for any substantive part the candidate directly performed, even
 missing. For example, writing the consumer supports part of a consumer design duty even when delivery
 guarantees, offset ownership and replay remain unverified. A lab deployment is partial evidence when
 the JD asks about deployment and a different environment; report the environment limitation separately.
-A skill name, job title, tool list or a claim about a team's work does not establish personal execution.
+A skill name, job title, tool list, general summary self-claim (e.g., "solid grasp of X" or
+"hands-on experience in Y" without concrete project actions or outcomes), or a claim about a team's
+work does not establish personal execution or verified depth. Never write "được xác nhận" for a
+summary self-claim, and always add a concrete needs_verification point to verify practical application.
 Use LIMITATION only for explicit restrictions or ambiguities in the quoted CV. Do not infer poor skill,
 poor ownership or inadequate documentation from silence. Record unproven requirements as questions.
-Each finding selects exactly one supplied passage_id and describes only what that passage says.
+Each finding selects exactly one supplied passage_id and MUST state only facts explicitly written inside
+that exact passage—never combine details from another passage into its statement.
 Read adjacent passages and create separate findings when each passage supplies different details.
 Put each unverified material mechanism, responsibility or result in needs_verification. Mentioning an
 activity does not establish how it was done. For example, describing a unique key and concurrent tests
@@ -95,10 +110,68 @@ Data:
         task.cv_review = TaskEvidenceReview(status="UNAVAILABLE")
 
 
+def _is_header_noise(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if _CONTACT_LINE.search(stripped):
+        return True
+    if normalize_line(stripped) in CV_SECTION_ALIASES:
+        return True
+    # Drop short non-sentence header lines (candidate name, role title, location).
+    return not re.search(r"[.!?]$", stripped) and len(stripped.split()) < 8
+
+
+def split_cv_passages(cv: str) -> dict[int, str]:
+    """Split CV text into clean verbatim passages without merging header/contact blocks."""
+    sections = find_section_spans(cv, "CV")
+    has_named_sections = any(s.name not in {"header", "unknown"} for s in sections)
+    chunks: list[str] = []
+    for section in sections:
+        body = cv[section.start:section.end]
+        if section.heading_text and section.name != "unknown":
+            _, sep, rest = body.partition("\n")
+            body = rest if sep else ""
+        if section.name == "header" and has_named_sections:
+            kept = [line for line in body.splitlines() if not _is_header_noise(line)]
+            body = "\n".join(kept)
+        if not body.strip():
+            continue
+        for part in _PASSAGE_SPLIT.split(body):
+            cleaned = part.strip()
+            if not cleaned or normalize_line(cleaned) in CV_SECTION_ALIASES:
+                continue
+            chunks.append(cleaned)
+    return dict(enumerate(chunks, 1))
+
+
+def reconcile_task_evidence_alignment(results: list[SkillGapResult]) -> None:
+    """Merge demonstrated task quotes into cv_evidence_spans and reconcile MISSING alignment."""
+    for result in results:
+        if result.jd_skill_id == JD_DUTIES_SKILL_ID:
+            continue
+        demonstrated_quotes = list(dict.fromkeys(
+            item.cv_quote.strip()
+            for task in result.job_tasks
+            if task.cv_review and task.cv_review.status in {"SUPPORTED", "PARTIAL"}
+            for item in task.cv_review.evidence
+            if item.kind == "DEMONSTRATED" and item.cv_quote.strip()
+        ))
+        if not demonstrated_quotes:
+            continue
+        seen = {" ".join(span.split()).casefold() for span in result.cv_evidence_spans if span.strip()}
+        for quote in demonstrated_quotes:
+            key = " ".join(quote.split()).casefold()
+            if key not in seen:
+                result.cv_evidence_spans.append(quote)
+                seen.add(key)
+        if result.semantic_alignment == SemanticAlignment.MISSING:
+            result.semantic_alignment = SemanticAlignment.PARTIAL
+
+
 def compare_task_evidence(client, cv: str, results: list[SkillGapResult]) -> bool:
     tasks = [task for result in results for task in result.job_tasks if task.source_outcomes]
-    passages = dict(enumerate((part.strip() for part in re.split(r"(?<=[.!?])\s+|\n\s*\n", cv)
-                              if part.strip()), 1))
+    passages = split_cv_passages(cv)
     if tasks:
         with ThreadPoolExecutor(max_workers=2) as executor:
             batches = [
@@ -107,4 +180,5 @@ def compare_task_evidence(client, cv: str, results: list[SkillGapResult]) -> boo
             ]
             for batch in batches:
                 batch.result()
+        reconcile_task_evidence_alignment(results)
     return any(task.cv_review and task.cv_review.status == "UNAVAILABLE" for task in tasks)

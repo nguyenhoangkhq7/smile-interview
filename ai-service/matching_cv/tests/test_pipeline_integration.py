@@ -93,11 +93,12 @@ async def test_integration_real_backend_pdfs_similarity_enriched():
     # 5. Graph construction verification
     assert res.graph is not None
     assert res.graph.graph_mode == "similarity_enriched"
-    assert res.graph.node_counts["cv"] == 1
-    assert res.graph.node_counts["jd"] == 1
+    assert res.graph.node_counts["resume"] == 1
+    assert res.graph.node_counts["job"] == 1
     assert res.graph.node_counts["skill"] > 0
     assert res.graph.edge_counts["total"] > 0
-    assert res.graph.edge_counts.get("similar_to_candidate", 0) > 0
+    assert res.graph.edge_counts["resume__has_skill__skill"] > 0
+    assert res.graph.edge_counts["job__requires_skill__skill"] > 0
     assert res.graph.integrity["is_valid"] is True
     assert len(res.graph.integrity["errors"]) == 0
 

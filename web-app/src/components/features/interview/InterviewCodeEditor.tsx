@@ -12,12 +12,12 @@ import {
   LoaderCircle,
   Play,
   RotateCcw,
-  Sparkles,
   Terminal,
   X,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   type CodingLanguage,
   type PublicCodingSpec,
@@ -232,6 +232,7 @@ export function InterviewCodeEditor({
             <div className="relative shrink-0">
               <select
                 aria-label="Ngôn ngữ lập trình"
+                title={langMeta.shortHint}
                 className="h-7 appearance-none rounded-md border border-border/80 bg-background pr-6 pl-2.5 text-xs font-semibold text-foreground outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 value={language}
                 disabled={disabled || readOnly || Boolean(questionLanguage)}
@@ -275,23 +276,41 @@ export function InterviewCodeEditor({
               />
             </button>
           ) : isSemanticOnly ? (
-            <span
-              className="inline-flex min-w-0 items-center gap-1 truncate rounded-md bg-orange-soft px-2 py-0.5 text-[11px] font-semibold text-orange-soft-text"
-              title={`Lượt này chấm ngữ nghĩa cho ${nonSandboxLabel}. Bạn có thể viết code rồi gửi câu trả lời.`}
-            >
-              <span className="truncate">{nonSandboxLabel} · Chấm ngữ nghĩa</span>
-              <Info size={12} aria-hidden="true" className="hidden shrink-0 opacity-75 sm:inline" />
-            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    tabIndex={0}
+                    className="inline-flex min-w-0 cursor-help items-center gap-1 truncate rounded-md bg-orange-soft px-2 py-0.5 text-[11px] font-semibold text-orange-soft-text outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                }
+              >
+                <span className="truncate">{nonSandboxLabel} · Chấm ý tưởng</span>
+                <Info size={12} aria-hidden="true" className="shrink-0 opacity-75" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="leading-relaxed">
+                Lượt này không chạy test tự động cho {nonSandboxLabel}. Nếu mã không chạy được, bạn cứ nộp bài — hệ thống sẽ chấm dựa trên ý tưởng và logic của bạn.
+              </TooltipContent>
+            </Tooltip>
           ) : (
-            <span
-              className="inline-flex min-w-0 items-center gap-1 truncate rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-              title={`Chạy thử tự do · AI chấm ngữ nghĩa. ${langMeta.shortHint}`}
-            >
-              <span className="truncate">
-                {codingSpec?.entry_point ? `Hàm ${codingSpec.entry_point}()` : 'Tự do · Chấm ngữ nghĩa'}
-              </span>
-              <Info size={12} aria-hidden="true" className="hidden shrink-0 opacity-75 sm:inline" />
-            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    tabIndex={0}
+                    className="inline-flex min-w-0 cursor-help items-center gap-1 truncate rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                }
+              >
+                <span className="truncate">
+                  {codingSpec?.entry_point ? `Hàm ${codingSpec.entry_point}() · Chấm ý tưởng` : 'Chấm ý tưởng'}
+                </span>
+                <Info size={12} aria-hidden="true" className="shrink-0 opacity-75" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="leading-relaxed">
+                Bạn có thể chạy thử tự do để kiểm tra. Nếu mã không chạy được, cứ nộp bài — hệ thống sẽ chấm dựa trên ý tưởng và logic mã nguồn của bạn.
+              </TooltipContent>
+            </Tooltip>
           )}
         </div>
 
@@ -312,17 +331,15 @@ export function InterviewCodeEditor({
               type="button"
               aria-pressed={autocompleteOn}
               disabled={disabled}
-              aria-label="Gợi ý mã"
               title={autocompleteOn ? 'Tắt gợi ý mã · Ctrl+Space để mở danh sách' : 'Bật gợi ý mã'}
               onClick={() => setAutocompleteOn(prev => !prev)}
-              className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+              className={`inline-flex h-7 cursor-pointer items-center rounded-md border px-2 text-[11px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                 autocompleteOn
                   ? 'border-brand-green/35 bg-brand-green/10 text-brand-green'
                   : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >
-              <Sparkles size={12} aria-hidden="true" />
-              <span className="hidden sm:inline">Gợi ý</span>
+              Gợi ý mã
             </button>
           )}
           {codingSpec?.starter_code && !readOnly && (

@@ -345,6 +345,8 @@ class EvidenceServiceTest {
         var priorAttempts = payloadCaptor.getValue().path("prior_attempts");
         assertThat(priorAttempts.path("objective_assessments").path("obj-sql").asText())
                 .isEqualTo(expectedAssessment);
+        assertThat(priorAttempts.path("criterion_assessments").path("c1").asText(""))
+                .isEqualTo("INSUFFICIENT_EVIDENCE".equals(expectedAssessment) ? "" : expectedAssessment);
         assertThat(priorAttempts.path("mastered_skill_ids"))
                 .isEqualTo(json.read(mastered ? "[\"sql\"]" : "[]"));
         assertThat(priorAttempts.path("prior_question_stems").get(0).asText())

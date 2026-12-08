@@ -18,20 +18,20 @@
             "extension_depth": 4,
             "criteria": [
               {
-                "description": "Đọc kết quả EXPLAIN để khoanh vùng nút thắt truy vấn",
                 "expected_evidence": "Chỉ ra dấu hiệu full table scan và filesort trong kế hoạch thực thi.",
                 "below_target": "Không đọc được nguyên nhân chậm từ các cột của EXPLAIN.",
                 "at_target": "Xác định đúng điểm nghẽn quét bảng và sắp xếp từ EXPLAIN.",
                 "above_target": "Ước lượng mức độ giảm I/O và đánh đổi bộ nhớ.",
-                "essential": true
+                "essential": true,
+                "description": "Đọc kết quả EXPLAIN để khoanh vùng nút thắt truy vấn"
               },
               {
-                "description": "Thiết kế chỉ mục khớp điều kiện lọc và sắp xếp",
                 "expected_evidence": "Đề xuất cấu trúc chỉ mục và thứ tự cột phù hợp với truy vấn.",
                 "below_target": "Chọn sai thứ tự cột khiến chỉ mục không hỗ trợ lọc và sắp xếp.",
                 "at_target": "Đặt cột lọc bằng trước cột sắp xếp hoặc phạm vi.",
                 "above_target": "Đánh giá chi phí cập nhật B-tree ở tần suất ghi cao và điều chỉnh chiến lược chỉ mục.",
-                "essential": true
+                "essential": true,
+                "description": "Thiết kế chỉ mục khớp điều kiện lọc và sắp xếp"
               }
             ],
             "suitable_modes": [
@@ -69,12 +69,12 @@
             "extension_depth": null,
             "criteria": [
               {
-                "description": "Thiết kế khóa chống trùng và lưu trạng thái nhất quán khi client retry",
                 "expected_evidence": "Dùng khóa theo yêu cầu kèm kiểm soát đồng thời để trả lại kết quả cũ mà không trừ tiền lặp.",
                 "below_target": "Để mỗi lần retry tạo giao dịch mới hoặc chỉ lưu trạng thái trên RAM một instance.",
                 "at_target": "Dùng định danh theo request và khóa nguyên tử ở kho dùng chung để trả kết quả nhất quán.",
                 "above_target": "Xử lý hết thời gian lưu khóa và sai khác payload kèm mã HTTP phù hợp.",
-                "essential": true
+                "essential": true,
+                "description": "Thiết kế khóa chống trùng và lưu trạng thái nhất quán khi client retry"
               }
             ],
             "suitable_modes": [
@@ -105,7 +105,7 @@
   "lm": null,
   "metadata": {
     "dependency_versions": {
-      "python": "3.14",
+      "python": "3.12",
       "dspy": "3.4.1",
       "cloudpickle": "3.1"
     }

@@ -61,13 +61,13 @@ try {
     }
     if (path.endsWith('/analysis')) {
       if (url.searchParams.get('forceRefresh') !== 'true')
-        return send({ analysis_id: 'prepared', skills, report: analysis });
+        return send({ analysis_id: 'prepared', analysis_version: 'fixture-cached-version', skills, report: analysis });
       analysisCalls++;
       return send({ job_id: 'fixture-job', status: 'PENDING', result: null }, 202);
     }
     if (path.endsWith('/analysis/fixture-job')) return send({
       job_id: 'fixture-job', status: jobReady ? 'SUCCEEDED' : jobStatus, phase: jobPhase, step: jobStep,
-      result: jobReady ? { analysis_id: 'prepared', skills, report: analysis } : null,
+      result: jobReady ? { analysis_id: 'prepared', analysis_version: 'fixture-job', skills, report: analysis } : null,
     });
     if (path === '/api/v1/application-profiles/drafts') return send([]);
     if (path.endsWith('/activate') && request.method() === 'POST') {
@@ -193,6 +193,7 @@ try {
   await click('Lưu hồ sơ ứng tuyển'); await text('Năng lực hiện tại theo JD');
   assert.equal(creationPayload.title, 'Backend Developer');
   assert.equal(creationPayload.company, 'Công ty A');
+  assert.equal(creationPayload.analysisVersion, 'fixture-job');
   await click('Bắt đầu lượt 1'); await text('Chuẩn bị phỏng vấn');
   await click('Bắt đầu phỏng vấn'); await page.waitForSelector('textarea');
   await click('Kết thúc phiên'); await text('Kết thúc lượt phỏng vấn?');

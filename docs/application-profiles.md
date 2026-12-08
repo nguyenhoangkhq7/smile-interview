@@ -16,7 +16,7 @@ API yêu cầu JWT:
 | DELETE | `/api/v1/application-profiles/drafts/{id}` | Xóa bản nháp (`DRAFT`) |
 | POST | `/api/v1/application-profiles/{id}/analysis` | Gửi job phân tích CV/JD cho hồ sơ nháp |
 | GET | `/api/v1/application-profiles/{id}/analysis/{jobId}` | Trạng thái và kết quả job phân tích |
-| POST | `/api/v1/application-profiles/{id}/activate` | Kích hoạt hồ sơ nháp với `{title, company?}` và mở lượt 1 |
+| POST | `/api/v1/application-profiles/{id}/activate` | Kích hoạt hồ sơ nháp với `{title, company?, analysisVersion}` và mở lượt 1. `analysisVersion` lấy từ `analysis_version` của kết quả phân tích đã xem |
 | GET | `/api/v1/application-profiles/{id}` | Bản phân tích và lịch sử các lượt |
 | GET | `/api/v1/application-profiles/{id}/competency` | Năng lực hiện tại theo bằng chứng đã lưu |
 | POST | `/api/v1/application-profiles/{id}/attempts` | Tạo lượt hoặc trả lại lượt chưa bắt đầu |

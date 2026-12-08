@@ -17,6 +17,7 @@ export interface InterviewStartConfig {
   interaction_mode: InteractionMode;
   session_purpose?: SessionPurpose;
   include_mastered_skills?: boolean;
+  include_unmet_criteria?: boolean;
   include_behavioral_in_mixed?: boolean;
   focus_skill_ids?: string[];
   focused_question_mode: QuestionMode | null;
@@ -135,7 +136,7 @@ export interface ObjectiveReport {
   stop_reason: string | null;
   strengths: string[]; weaknesses: string[]; study_recommendations?: string[];
   evidence: PublicEvidence[];
-  criteria?: { criterion_id: string; description: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean; follow_up_status?: 'AWAITING_ANSWER' | 'NO_OPPORTUNITY' | null }[];
+  criteria?: { criterion_id: string; at_target?: string; description?: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean; follow_up_status?: 'AWAITING_ANSWER' | 'NO_OPPORTUNITY' | null }[];
 }
 export interface TurnReview {
   answer_points?: { check: string; status: 'PRESENT' | 'INCORRECT' | 'MISSING' | 'NOT_ASKED'; excerpt: string }[];
@@ -151,7 +152,7 @@ export interface TurnReview {
 }
 export interface EvidenceReport {
   turn_reviews?: TurnReview[];
-  recheck_criterion?: { description: string; assessment: Assessment } | null;
+  recheck_criterion?: { at_target?: string; description?: string; assessment: Assessment } | null;
   termination_reason: string | null;
   objectives: ObjectiveReport[];
   coaching?: SessionCoaching | null;

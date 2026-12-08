@@ -59,7 +59,8 @@ public class ApplicationProfileService {
         this(profiles, sessions, rubricSync, json, null);
     }
 
-    public record Activate(@NotBlank @Size(max = 200) String title, @Size(max = 200) String company) {}
+    public record Activate(@NotBlank @Size(max = 200) String title, @Size(max = 200) String company,
+                           UUID analysisVersion) {}
     public record Draft(UUID id, String title, String roleTitle, String cvFilename, String jdTitle,
                         Instant createdAt, boolean analyzed) {}
     public record Attempt(UUID id, int number, String status, Instant startedAt,
@@ -88,6 +89,10 @@ public class ApplicationProfileService {
         }
         if (EvidenceInputs.hasIncompleteJdCoverage(skillsNode)) {
             throw error(HttpStatus.UNPROCESSABLE_ENTITY, "Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ.");
+        }
+        if (request.analysisVersion() == null || profile.getAnalysisReport() == null
+                || !request.analysisVersion().equals(profile.getAnalysisReport().getVersion())) {
+            throw error(HttpStatus.CONFLICT, "Bản phân tích đã thay đổi. Hãy tải kết quả mới nhất rồi lưu hồ sơ.");
         }
         profile.setTitle(request.title().trim());
         profile.setCompany(request.company() == null ? null : request.company().trim());

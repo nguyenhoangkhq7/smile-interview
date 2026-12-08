@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback, type ChangeEvent, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { isAxiosError } from 'axios';
 import axiosClient from '@/lib/axiosClient';
 import { cvJdMatchingService, documentUploadError, type AnalysisProgress, type AnalyzeWithReportResponse, type DocumentField } from '@/services/cvJdMatching';
 import { historyService } from '@/services/historyService';
@@ -171,6 +172,7 @@ export function useNewInterview() {
         if (pendingJobKey) {
           try { sessionStorage.removeItem(pendingJobKey); } catch { /* Storage is optional. */ }
         }
+        return result;
       } catch (err) {
         if (request.signal.aborted) return;
         const error = err as Error;
@@ -434,14 +436,33 @@ export function useNewInterview() {
   const handleStartInterview = useCallback(async () => {
     const targetProfileId = sessionId || analysis?.analysis_id;
     if (!targetProfileId) return;
+    if (!analysis?.analysis_version) {
+      setApiError('Hãy tải lại bản phân tích trước khi lưu hồ sơ.');
+      return;
+    }
     setGenerating(true);
     setApiError(null);
     try {
-      const profile = await applicationProfiles.activate(targetProfileId, profileTitle.trim() || roleTitle, company.trim());
+      const profile = await applicationProfiles.activate(targetProfileId, {
+        title: profileTitle.trim() || roleTitle,
+        company: company.trim(),
+        analysisVersion: analysis.analysis_version,
+      });
       router.push(`/applications/${profile.id}`);
-    } catch (cause) { setApiError(interviewError(cause)); }
+    } catch (cause) {
+      if (!isAxiosError(cause) || cause.response?.status !== 409) {
+        setApiError(interviewError(cause));
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('jobId');
+      window.history.replaceState(null, '', url);
+      if (await handleRunAssessment(false, targetProfileId)) {
+        toast.info('Bản phân tích đã được cập nhật. Hãy xem lại trước khi lưu hồ sơ.');
+      }
+    }
     finally { setGenerating(false); }
-  }, [analysis?.analysis_id, router, sessionId, profileTitle, company, roleTitle]);
+  }, [analysis, router, sessionId, profileTitle, company, roleTitle, handleRunAssessment]);
 
   const handleUploadAndIngest = useCallback(async () => {
     if (uploading || cvError || jdError) return;

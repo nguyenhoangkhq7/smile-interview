@@ -43,7 +43,7 @@ public class SkillGapJobs {
     private String pipelineVersion;
 
     record Input(String cv, String jd, UUID profileId, JsonNode skills, JsonNode report,
-                 String cachedKey, long cachedRevision, boolean fixed) {}
+                 String cachedKey, long cachedRevision, UUID analysisVersion, boolean fixed) {}
     public record Status(UUID job_id, String status, JsonNode result, Phase phase, String step) {}
     public record Submission(JsonNode cached, Status job) {}
     record Claim(UUID id, UUID profile, UUID owner, String key, int attempt, UUID token, long runtimeRevision,
@@ -55,6 +55,7 @@ public class SkillGapJobs {
                    coalesce(d.raw_text, '') AS jd,
                    p.id AS profile_id,
                    p.analysis_input_key AS cached_key,
+                   p.analysis_version,
                    coalesce(p.analysis_runtime_revision, 0) AS cached_revision,
                    (p.analysis_analyzed_at IS NOT NULL) AS has_report,
                    p.status = 'ACTIVE' AS fixed
@@ -75,6 +76,7 @@ public class SkillGapJobs {
                         report,
                         rs.getString("cached_key"),
                         rs.getLong("cached_revision"),
+                        rs.getObject("analysis_version", UUID.class),
                         rs.getBoolean("fixed")
                 );
             }, profile, owner)
@@ -111,9 +113,10 @@ public class SkillGapJobs {
             }
             return new Submission(null, job);
         }
-        if (!refresh && in.skills() != null && in.report() != null &&
+        if (!refresh && in.skills() != null && in.report() != null && in.analysisVersion() != null &&
                 (in.fixed() || revision == in.cachedRevision() && (in.cachedKey() == null || key.equals(in.cachedKey())))) {
-            var cached = json.createObjectNode().put("analysis_id", profile.toString());
+            var cached = json.createObjectNode().put("analysis_id", profile.toString())
+                    .put("analysis_version", in.analysisVersion().toString());
             cached.set("skills", in.skills());
             cached.set("report", in.report());
             if (cached.path("skills").isArray() && cached.path("report").isObject()
@@ -131,7 +134,8 @@ public class SkillGapJobs {
     @Transactional(readOnly = true)
     public Status status(UUID profile, UUID owner, UUID job) {
         return db.query("""
-            SELECT j.id, j.application_profile_id, j.status,
+            SELECT j.id, j.status,
+                   CASE WHEN j.status = 'SUCCEEDED' THEN read_skill_gap_payload(j.id, 'RESULT') END AS result,
                    NULLIF(coalesce(j.phase_override, skill_gap_step_phase(j.step)), 'UNSPECIFIED') AS phase, j.step
             FROM skill_gap_jobs j
             WHERE j.id = ? AND j.application_profile_id = ? AND application_profile_owner(j.application_profile_id) = ?
@@ -141,17 +145,18 @@ public class SkillGapJobs {
 
     private Status statusRow(ResultSet rs, int row) throws SQLException {
         UUID jobId = rs.getObject("id", UUID.class);
-        UUID profileId = rs.getObject("application_profile_id", UUID.class);
         String status = rs.getString("status");
         String phase = "RUNNING".equals(status) ? rs.getString("phase") : null;
         JsonNode analysis = null;
         if ("SUCCEEDED".equals(status)) {
-            JsonNode reportNode = rubricSync.reconstructReportNode(profileId);
-            if (reportNode != null) {
-                var resultNode = json.createObjectNode().put("analysis_id", profileId.toString());
-                resultNode.set("skills", rubricSync.reconstructSkillsNode(profileId));
-                resultNode.set("report", reportNode);
-                analysis = resultNode;
+            String payload = rs.getString("result");
+            if (payload != null) {
+                try {
+                    analysis = json.readValue(payload, com.fasterxml.jackson.databind.node.ObjectNode.class)
+                            .put("analysis_version", jobId.toString());
+                } catch (JsonProcessingException ex) {
+                    throw new SQLException("Invalid saved analysis result", ex);
+                }
             }
         }
         return new Status(jobId, status, analysis, phase == null ? null : Phase.valueOf(phase),
@@ -244,7 +249,7 @@ public class SkillGapJobs {
             SELECT EXISTS (SELECT 1 FROM application_profiles WHERE id = ? AND resume_owner(resume_id) = ? AND status = 'DRAFT')
             """, Boolean.class, job.profile(), job.owner()));
         if (draftOwned) {
-            rubricSync.syncAnalysis(job.profile(), job.key(), job.runtimeRevision(), skillsNode, reportNode);
+            rubricSync.syncAnalysis(job.profile(), job.key(), job.runtimeRevision(), skillsNode, reportNode, job.id());
         }
         db.update("""
             INSERT INTO analysis_push_deliveries(job_id, subscription_id)

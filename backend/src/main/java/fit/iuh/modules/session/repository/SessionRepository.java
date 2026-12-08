@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -57,6 +58,21 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
     default Optional<Session> lockNextSubmission() {
         return lockNextSubmissionId().flatMap(this::findById);
     }
+
+    @Query(value = """
+            SELECT id FROM interview_sessions
+            WHERE status = 'IN_PROGRESS' AND grading_due_at IS NULL AND expires_at <= :now
+            ORDER BY expires_at, id LIMIT 16
+            """, nativeQuery = true)
+    List<UUID> findExpiredInterviews(@Param("now") Instant now);
+
+    @Query(value = """
+            SELECT id FROM interview_sessions
+            WHERE application_profile_id = :profileId AND application_profile_owner(:profileId) = :owner
+                AND status = 'IN_PROGRESS' AND grading_due_at IS NULL AND expires_at <= :now
+            """, nativeQuery = true)
+    Optional<UUID> findExpiredProfileInterview(@Param("profileId") UUID profileId, @Param("owner") UUID owner,
+                                               @Param("now") Instant now);
 
     @Transactional
     @Query(value = """

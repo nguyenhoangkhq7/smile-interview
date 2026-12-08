@@ -2,6 +2,7 @@ package fit.iuh.modules.application;
 
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.InterviewExpiry;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -14,6 +15,7 @@ public class ApplicationProfileController {
     private final ApplicationProfileService service;
     private final EvidenceJson json;
     private final ApplicationCompetencyService competency;
+    private final InterviewExpiry expiry;
     @GetMapping
     public String list(@AuthenticationPrincipal User user) { return json.tree(service.list(user)).toString(); }
     @GetMapping("/trash")
@@ -29,7 +31,10 @@ public class ApplicationProfileController {
     public String activate(@PathVariable UUID id, @AuthenticationPrincipal User user,
             @Valid @RequestBody ApplicationProfileService.Activate request) { return json.tree(service.activate(user, id, request)).toString(); }
     @GetMapping("/{id}")
-    public String get(@PathVariable UUID id, @AuthenticationPrincipal User user) { return json.tree(service.get(id, user)).toString(); }
+    public String get(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        expiry.closeExpiredForProfile(id, user.getId());
+        return json.tree(service.get(id, user)).toString();
+    }
     @GetMapping("/{id}/documents")
     public String documents(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return json.tree(service.documents(id, user)).toString();
@@ -50,6 +55,7 @@ public class ApplicationProfileController {
     }
     @PostMapping("/{id}/attempts")
     public String newAttempt(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        expiry.closeExpiredForProfile(id, user.getId());
         return json.tree(service.newAttempt(id, user)).toString();
     }
 }

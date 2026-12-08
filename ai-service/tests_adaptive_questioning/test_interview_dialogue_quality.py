@@ -27,7 +27,6 @@ def test_shipping_threshold_dialogue(setup, response, expected, live):
     objective = initial.objectives[turn.objective_id].objective
     objective.claim = "Kiểm thử quy tắc miễn phí vận chuyển ở giá trị biên."
     criterion = objective.criteria[0]
-    criterion.description = "Chọn ca kiểm thử phát hiện việc loại nhầm giá trị đúng ngưỡng."
     criterion.expected_evidence = criterion.at_target = "Chọn đơn đúng 500.000 đồng và mong đợi miễn phí."
     criterion.below_target = "Cho rằng đơn đúng ngưỡng vẫn chịu phí."
     criterion.above_target = "Phân biệt lỗi loại nhầm ngưỡng với lỗi làm tròn tiền."

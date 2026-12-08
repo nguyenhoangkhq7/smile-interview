@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -23,6 +24,8 @@ import java.util.UUID;
 
 @Service
 public class EvidenceStore {
+    private static final int MAX_GRADING_ATTEMPTS = 3;
+    private static final Duration PAUSED_EXPIRY = Duration.ofMinutes(10);
     private static final Set<String> FOCUSED_MODES = Set.of(
             "CODING", "DEBUGGING", "DESIGN", "TECHNICAL_EXPLANATION", "BEHAVIORAL"
     );
@@ -36,6 +39,7 @@ public class EvidenceStore {
     private final ApplicationEventPublisher events;
 
     public record RecheckFinished(Session session, EvidenceDtos.ChecklistRef ref) {}
+    public record AssessmentFinished(Session session) {}
 
     @Autowired
     public EvidenceStore(SessionRepository sessions,
@@ -65,6 +69,24 @@ public class EvidenceStore {
 
     public record Commit(UUID sessionId, long expectedVersion, UUID requestId,
                          String requestHash, JsonNode config, JsonNode result) {}
+
+    static boolean isExpired(Session session, Instant now) {
+        return session.getStatus() == SessionStatus.IN_PROGRESS && session.hasStartedInterview()
+                && session.getGradingDueAt() == null && session.getExpiresAt() != null
+                && !session.getExpiresAt().isAfter(now);
+    }
+
+    @Transactional
+    public void expire(Commit input) {
+        Session session = sessions.lockById(input.sessionId()).orElse(null);
+        if (session == null || session.getStateVersion() != input.expectedVersion() || !isExpired(session, Instant.now())) return;
+        JsonNode visible = input.result().path("public");
+        if (!visible.path("is_finished").asBoolean() || !input.result().path("snapshot").path("is_finished").asBoolean()
+                || !"TIME_BUDGET".equals(visible.path("report").path("termination_reason").asText())) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI did not close the expired interview");
+        }
+        commit(input);
+    }
 
     static final class BlueprintChanged extends ResponseStatusException {
         BlueprintChanged() {
@@ -151,38 +173,50 @@ public class EvidenceStore {
 
     public record GradingJob(UUID sessionId, long version, int attempt, JsonNode payload, JsonNode config) {}
 
-    @Transactional
+    // The grading event can arrive after the answer transaction has committed but before its cleanup.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public GradingJob claimAnswer(Duration lease) {
-        return sessions.lockNextSubmission().map(session -> {
-            JsonNode submission = json.read(session.getPublicJson()).path("submission");
-            ObjectNode payload = (ObjectNode) submission.deepCopy();
-            payload.remove("status");
-            payload.remove("turn");
-            payload.set("snapshot", json.read(session.getSnapshotJson()));
-            payload.put("expected_state_version", session.getStateVersion()).put("defer_question", true);
-            session.setGradingAttempt(session.getGradingAttempt() + 1);
-            session.setGradingDueAt(Instant.now().plus(lease));
-            sessions.save(session);
-            return new GradingJob(session.getId(), session.getStateVersion(), session.getGradingAttempt(),
-                    payload, json.read(session.getConfigJson()));
-        }).orElse(null);
+        Session session;
+        while ((session = sessions.lockNextSubmission().orElse(null)) != null) {
+            if (session.getGradingAttempt() < MAX_GRADING_ATTEMPTS) return leaseAnswer(session, lease);
+            markGradingFailed(session);
+        }
+        return null;
+    }
+
+    private GradingJob leaseAnswer(Session session, Duration lease) {
+        ObjectNode payload = json.read(session.getPublicJson()).path("submission").deepCopy();
+        payload.remove(List.of("status", "turn"));
+        payload.set("snapshot", json.read(session.getSnapshotJson()));
+        payload.put("expected_state_version", session.getStateVersion()).put("defer_question", true);
+        session.setGradingAttempt(session.getGradingAttempt() + 1);
+        session.setGradingDueAt(Instant.now().plus(lease));
+        sessions.save(session);
+        return new GradingJob(session.getId(), session.getStateVersion(), session.getGradingAttempt(),
+                payload, json.read(session.getConfigJson()));
     }
 
     @Transactional
     public void gradingFailed(GradingJob job) {
         Session session = sessions.lockById(job.sessionId()).orElse(null);
-        if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()) return;
-        if (job.attempt() < 3) {
+        if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()
+                || session.getGradingDueAt() == null) return;
+        if (job.attempt() < MAX_GRADING_ATTEMPTS) {
             session.setGradingDueAt(Instant.now().plusSeconds(job.attempt() * 5L));
             sessions.save(session);
             return;
         }
+        markGradingFailed(session);
+    }
+
+    private void markGradingFailed(Session session) {
         ObjectNode visible = (ObjectNode) json.read(session.getPublicJson());
         ((ObjectNode) visible.path("submission")).put("status", "FAILED");
         session.setPublicJson(visible.toString());
         session.setGradingDueAt(null);
+        session.setExpiresAt(Instant.now().plus(PAUSED_EXPIRY));
         sessions.storePayloads(session.getId(), null, session.getPublicJson());
-        sessions.save(session);
+        sessions.saveAndFlush(session);
     }
 
     @Transactional
@@ -201,6 +235,7 @@ public class EvidenceStore {
             if (cached != null) return cached;
         }
         boolean started = session.hasStartedInterview();
+        boolean alreadyFinished = session.getEndedAt() != null;
         if (input.expectedVersion() == 0 && started) return sameStart(session, input.config());
         if (session.getStateVersion() != input.expectedVersion()) throw conflict("State changed; refresh the interview");
         validateTransition(input);
@@ -224,10 +259,15 @@ public class EvidenceStore {
         Long responsePayloadId = sessions.storePayloads(session.getId(), session.getSnapshotJson(), session.getPublicJson());
         sessions.save(session);
         if (input.requestId() != null) saveReceipt(input, responsePayloadId);
-        var recheck = normalizedConfig(input.config()).path("recheck");
-        if (session.getEndedAt() != null && recheck.isObject()) {
-            events.publishEvent(new RecheckFinished(session,
-                    new EvidenceDtos.ChecklistRef(recheck.path("taskId").asLong(), recheck.path("checklistItemId").asLong())));
+        var normalized = normalizedConfig(input.config());
+        var recheck = normalized.path("recheck");
+        if (!alreadyFinished && session.getEndedAt() != null) {
+            if (recheck.isObject()) {
+                events.publishEvent(new RecheckFinished(session,
+                        new EvidenceDtos.ChecklistRef(recheck.path("taskId").asLong(), recheck.path("checklistItemId").asLong())));
+            } else if (!"PRACTICE".equalsIgnoreCase(normalized.path("session_purpose").asText("ASSESSMENT"))) {
+                events.publishEvent(new AssessmentFinished(session));
+            }
         }
         return json.read(session.getPublicJson());
     }
@@ -251,6 +291,7 @@ public class EvidenceStore {
         }
         if (!normalized.hasNonNull("session_purpose")) normalized.put("session_purpose", "ASSESSMENT");
         if (!normalized.hasNonNull("include_mastered_skills")) normalized.put("include_mastered_skills", false);
+        if (!normalized.hasNonNull("include_unmet_criteria")) normalized.put("include_unmet_criteria", true);
         if (!normalized.hasNonNull("include_behavioral_in_mixed")) normalized.put("include_behavioral_in_mixed", false);
         JsonNode focusSkills = normalized.get("focus_skill_ids");
         if (focusSkills == null || focusSkills.isNull() || (focusSkills.isArray() && focusSkills.isEmpty())) {
@@ -346,6 +387,13 @@ public class EvidenceStore {
         session.setPublicJson(visibleNode.toString());
         session.setGradingDueAt(null);
         session.setGradingAttempt(0);
+        session.setExpiresAt(finished ? null : expiryAt(visibleNode));
+    }
+
+    private static Instant expiryAt(JsonNode visible) {
+        if (visible.hasNonNull("paused_remaining_seconds")) return Instant.now().plus(PAUSED_EXPIRY);
+        String deadline = visible.path("deadline_at").asText(null);
+        return deadline == null ? null : Instant.parse(deadline);
     }
 
     private void saveReceipt(Commit input, Long responsePayloadId) {

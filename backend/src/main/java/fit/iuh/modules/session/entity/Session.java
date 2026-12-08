@@ -90,6 +90,9 @@ public class Session {
     @Column(name = "grading_due_at")
     private Instant gradingDueAt;
 
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     @Column(name = "grading_attempt", nullable = false)
     @Builder.Default
     private int gradingAttempt = 0;

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { studyPlans } from '@/services/studyPlans';
-import { applicationProfiles } from '@/services/applicationProfiles';
+import { applicationProfiles, type CurrentCompetency } from '@/services/applicationProfiles';
 import { Input } from '@/components/ui/input';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { InterviewLimits, InterviewStartConfig, QuestionMode, SessionPurpose, defaultConfig, evidenceInterview, questionModes } from '@/services/evidenceInterview';
@@ -13,6 +13,7 @@ import { recheckChecklistHref, type RecheckRef } from '@/lib/studyRecheck';
 import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
 import { modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
+import { MIN_INTERVIEW_MINUTES, MIN_INTERVIEW_QUESTIONS } from '@/services/interviewPresetsApi';
 import { PublishedRoundPicker } from './PublishedRoundPicker';
 export { modeLabels } from '@/lib/interviewPresets';
 
@@ -21,6 +22,16 @@ interface FocusableSkill {
   label: string;
   isCore: boolean;
 }
+
+const UNMET_CRITERION_STATUSES = new Set([
+  'DEMONSTRATED_BELOW_TARGET',
+  'NOT_DEMONSTRATED',
+  'NEEDS_VERIFICATION',
+]);
+const UNASSESSED_CRITERION_STATUSES = new Set([
+  'NOT_ASSESSED',
+  'INSUFFICIENT_EVIDENCE',
+]);
 
 const interactionOptions = [
   {
@@ -50,7 +61,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const [config, setConfig] = useState<InterviewStartConfig>(() => recheck ? {
     ...defaultConfig, max_questions: 3, max_questions_per_objective: 3, duration_seconds: 300,
     interaction_mode: query.get('channel') === 'VOICE' ? 'VOICE' : 'TEXT', recheck: { taskId, checklistItemId },
-  } : { ...defaultConfig, include_behavioral_in_mixed: true });
+  } : { ...defaultConfig });
   const loadPreview = useCallback((signal: AbortSignal) => recheck && profileId
     ? studyPlans.recheckPreview(profileId, taskId, checklistItemId, signal) : Promise.resolve(null),
     [profileId, recheck, taskId, checklistItemId]);
@@ -60,10 +71,16 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const [limits, setLimits] = useState<InterviewLimits>();
   const [ready, setReady] = useState(false);
   const [availableSkills, setAvailableSkills] = useState<FocusableSkill[]>([]);
+  const [competency, setCompetency] = useState<CurrentCompetency | null>(null);
+  const [includeUnmetChoice, setIncludeUnmetChoice] = useState<boolean | null>(null);
   const maxQuestions = limits?.maxQuestions ?? 40;
   const maxMinutes = Math.floor((limits?.durationSeconds ?? 7200) / 60);
-  const invalidLimits = config.max_questions < 1 || config.max_questions > maxQuestions
-    || config.duration_seconds < 60 || config.duration_seconds > maxMinutes * 60;
+  const minQuestions = recheck ? 1 : Math.min(MIN_INTERVIEW_QUESTIONS, maxQuestions);
+  const minMinutes = recheck ? 1 : Math.min(MIN_INTERVIEW_MINUTES, maxMinutes);
+  const durationMinutes = config.duration_seconds / 60;
+  const invalidDuration = !Number.isInteger(durationMinutes) || durationMinutes < minMinutes || durationMinutes > maxMinutes;
+  const invalidQuestions = !Number.isInteger(config.max_questions) || config.max_questions < minQuestions || config.max_questions > maxQuestions;
+  const invalidLimits = invalidDuration || invalidQuestions;
 
   useEffect(() => {
     if (recheck || !profileId) return;
@@ -91,12 +108,17 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
         setAvailableSkills(deduped);
       })
       .catch(() => {});
+    void applicationProfiles.competency(profileId, ac.signal)
+      .then(data => {
+        if (!ac.signal.aborted && data) setCompetency(data);
+      })
+      .catch(() => {});
     return () => ac.abort();
   }, [profileId, recheck]);
 
   const applyPreset = (preset: InterviewPreset) => {
-    const minutes = Math.max(1, Math.min(preset.minutes, maxMinutes));
-    const questions = Math.max(1, Math.min(preset.questions, maxQuestions));
+    const minutes = Math.max(minMinutes, Math.min(preset.minutes, maxMinutes));
+    const questions = Math.max(minQuestions, Math.min(preset.questions, maxQuestions));
     setConfig(previous => {
       const next: InterviewStartConfig = {
         ...previous,
@@ -105,7 +127,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
         focused_question_mode: preset.focused_question_mode,
         duration_seconds: minutes * 60,
         max_questions: questions,
-        include_behavioral_in_mixed: preset.focused_question_mode === null ? preset.include_behavioral_in_mixed : false,
+        include_behavioral_in_mixed: false,
         include_mastered_skills: false,
       };
       delete next.max_questions_per_objective;
@@ -117,6 +139,31 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   };
 
   const selectedFocusSkills = config.focus_skill_ids ?? [];
+  const { unmetCriteriaCount, unassessedCriteriaCount } = (() => {
+    if (!competency || competency.completedAttempts <= 0) {
+      return { unmetCriteriaCount: 0, unassessedCriteriaCount: 0 };
+    }
+    const focusSet = selectedFocusSkills.length > 0 ? new Set(selectedFocusSkills) : null;
+    let unmet = 0;
+    let unassessed = 0;
+    for (const skill of competency.skills) {
+      if (focusSet && !focusSet.has(skill.skillId)) continue;
+      for (const objective of skill.objectives) {
+        for (const criterion of objective.criteria) {
+          if (!criterion.essential) continue;
+          if (UNMET_CRITERION_STATUSES.has(criterion.assessment)) unmet++;
+          else if (UNASSESSED_CRITERION_STATUSES.has(criterion.assessment)) unassessed++;
+        }
+      }
+    }
+    return { unmetCriteriaCount: unmet, unassessedCriteriaCount: unassessed };
+  })();
+  const showUnmetToggle = !recheck
+    && (config.session_purpose ?? 'ASSESSMENT') === 'ASSESSMENT'
+    && config.focused_question_mode !== 'BEHAVIORAL'
+    && unmetCriteriaCount > 0;
+  const mustIncludeUnmet = showUnmetToggle && unassessedCriteriaCount === 0;
+  const includeUnmetChecked = mustIncludeUnmet ? true : (includeUnmetChoice ?? false);
   const toggleFocusSkill = (skillId: string) => {
     setConfig(previous => {
       const current = previous.focus_skill_ids ?? [];
@@ -169,8 +216,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
         <div className="space-y-3">
           <section className="rounded-lg border bg-muted/25 p-3">
             <h2 className="text-xs font-semibold text-muted-foreground">Tiêu chí cần đạt</h2>
-            <p className="mt-1 text-sm font-semibold">{preview.description}</p>
-            {preview.goal?.trim() && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{preview.goal}</p>}
+            <p className="mt-1 whitespace-pre-line text-sm font-semibold">{preview.goal}</p>
           </section>
           <RecheckAttemptEvidence attempt={preview.before} label="Trước khi ôn" empty="Chưa có câu trả lời cho tiêu chí này." />
         </div>
@@ -284,13 +330,34 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
               <span>Bao gồm cả các kỹ năng đã từng đạt ở lượt trước (ôn tổng duyệt)</span>
             </label>
           )}
+          {showUnmetToggle && (
+            <label className={`flex items-start gap-2.5 rounded-lg border bg-muted/20 px-3.5 py-2.5 text-sm ${mustIncludeUnmet ? 'cursor-default' : 'cursor-pointer'}`}>
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-brand-green"
+                disabled={busy || mustIncludeUnmet}
+                checked={includeUnmetChecked}
+                onChange={e => setIncludeUnmetChoice(e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <span className="block font-medium text-foreground">
+                  Hỏi lại cả {unmetCriteriaCount} tiêu chí chưa đạt
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {mustIncludeUnmet
+                    ? 'Các tiêu chí còn lại trong phạm vi đã chọn đều là tiêu chí chưa đạt nên sẽ tự động được hỏi lại.'
+                    : 'Bỏ chọn để tập trung phỏng vấn các tiêu chí chưa được đánh giá trước.'}
+                </span>
+              </span>
+            </label>
+          )}
         </fieldset>
       )}
 
       {!recheck && <div className="space-y-4 rounded-xl border bg-muted/25 p-4 sm:p-5">
         <PublishedRoundPicker config={config} limits={limits} busy={busy || !ready}
           apply={round => setConfig(previous => {
-            const next: InterviewStartConfig = { ...previous, ...round };
+            const next: InterviewStartConfig = { ...previous, ...round, include_behavioral_in_mixed: false };
             if (round.focused_question_mode === 'BEHAVIORAL') {
               delete next.focus_skill_ids;
             }
@@ -311,7 +378,6 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
                   setConfig({
                     ...config,
                     focused_question_mode: nextFocus,
-                    include_behavioral_in_mixed: nextFocus === null ? (config.include_behavioral_in_mixed ?? true) : false,
                   });
                 }}
               >
@@ -326,12 +392,13 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
             <span className="text-sm font-medium text-foreground">Thời lượng (phút)</span>
             <Input
               aria-label="Thời lượng"
+              aria-invalid={invalidDuration || undefined}
               className="h-10 bg-background px-3 tabular-nums"
               type="number"
-              min={1}
+              min={minMinutes}
               max={maxMinutes}
               disabled={busy}
-              value={config.duration_seconds / 60}
+              value={durationMinutes || ''}
               onChange={e => setConfig({ ...config, duration_seconds: Number(e.target.value) * 60 })}
             />
           </label>
@@ -340,28 +407,26 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
             <span className="text-sm font-medium text-foreground">Tối đa số câu hỏi</span>
             <Input
               aria-label="Số câu hỏi"
+              aria-invalid={invalidQuestions || undefined}
               className="h-10 bg-background px-3 tabular-nums"
               type="number"
-              min={1}
+              min={minQuestions}
               max={maxQuestions}
               disabled={busy}
-              value={config.max_questions}
+              value={config.max_questions || ''}
               onChange={e => setConfig({ ...config, max_questions: Number(e.target.value) })}
             />
           </label>
         </div>
 
-        {config.focused_question_mode === null && config.max_questions >= 4 && (
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-xs text-foreground">
-            <input
-              type="checkbox"
-              className="size-4 accent-brand-orange"
-              disabled={busy}
-              checked={Boolean(config.include_behavioral_in_mixed)}
-              onChange={e => setConfig({ ...config, include_behavioral_in_mixed: e.target.checked })}
-            />
-            <span>Kèm 1 câu tình huống &amp; hành vi (STAR) ngay cả khi JD thuần kỹ thuật</span>
-          </label>
+        {invalidLimits && (
+          <p role="alert" className="text-xs font-medium text-destructive">
+            {invalidDuration && invalidQuestions
+              ? `Thời lượng phải từ ${minMinutes} đến ${maxMinutes} phút và số câu hỏi phải từ ${minQuestions} đến ${maxQuestions} câu.`
+              : invalidDuration
+                ? `Thời lượng phải từ ${minMinutes} đến ${maxMinutes} phút.`
+                : `Số câu hỏi phải từ ${minQuestions} đến ${maxQuestions} câu.`}
+          </p>
         )}
 
         {(config.focused_question_mode === 'CODING' || config.focused_question_mode === 'DESIGN')
@@ -425,8 +490,19 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
           <Clock3 size={15} aria-hidden="true" className="shrink-0" />
           Lần phỏng vấn đầu tiên có thể mất vài phút để chuẩn bị câu hỏi.
         </p>}
-        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || invalidLimits || (recheck && !preview?.description)} onClick={() => onStart(recheck && !limits?.voiceEnabled
-          ? { ...config, interaction_mode: 'TEXT' } : config)}>
+        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || invalidLimits || (recheck && !preview?.goal)} onClick={() => {
+          if (recheck && !limits?.voiceEnabled) {
+            onStart({ ...config, interaction_mode: 'TEXT' });
+            return;
+          }
+          if (showUnmetToggle) {
+            onStart({ ...config, include_unmet_criteria: includeUnmetChecked });
+            return;
+          }
+          const next = { ...config };
+          delete next.include_unmet_criteria;
+          onStart(next);
+        }}>
           {busy ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />}
           {busy ? 'Đang chuẩn bị mục tiêu và câu hỏi…' : recheck ? 'Bắt đầu kiểm chứng' : 'Bắt đầu phỏng vấn'}
         </Button>
