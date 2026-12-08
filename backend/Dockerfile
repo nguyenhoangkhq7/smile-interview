@@ -2,12 +2,15 @@
 FROM eclipse-temurin:21-jdk AS builder
 WORKDIR /app
 
+ARG MAVEN_CENTRAL_URL=https://maven-central.storage-download.googleapis.com/maven2
+
 COPY --chmod=0755 mvnw .
 COPY .mvn .mvn
 COPY pom.xml .
 COPY src src
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    ./mvnw -B -DskipTests package
+    MVNW_REPOURL="${MAVEN_CENTRAL_URL%/}" \
+    ./mvnw -B --settings .mvn/docker-settings.xml -DskipTests package
 
 # Stage 2: Runtime stage
 FROM eclipse-temurin:21-jre
