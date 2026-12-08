@@ -21,6 +21,7 @@ compose=(docker compose -p smile-production -f deploy/docker-compose.staging.yml
 
 case "${1:?prepare or activate}" in
 prepare)
+    echo 'Prepare: checking certificates, configuration, and the model checkpoint'
     [[ -s $RDS_CA_BUNDLE && -s /etc/letsencrypt/live/$API_HOST/fullchain.pem ]]
     [[ -s /etc/letsencrypt/live/$API_HOST/privkey.pem ]]
     mkdir -p backend ai-service "$GNN_CHECKPOINT_DIR"
@@ -30,7 +31,7 @@ prepare)
     done
     # Only accept the team's pinned model before touching live containers.
     if [[ ! -f $GNN_CHECKPOINT_DIR/$filename ]]; then
-        aws s3 cp "s3://$RELEASE_BUCKET/models/$checksum/$filename" "$GNN_CHECKPOINT_DIR/download"
+        aws s3 cp --no-progress "s3://$RELEASE_BUCKET/models/$checksum/$filename" "$GNN_CHECKPOINT_DIR/download"
         (cd "$GNN_CHECKPOINT_DIR"; echo "$checksum  download" | sha256sum -c -)
         chmod 644 "$GNN_CHECKPOINT_DIR/download"
         mv "$GNN_CHECKPOINT_DIR/download" "$GNN_CHECKPOINT_DIR/$filename"
@@ -40,15 +41,20 @@ prepare)
     sed -i "s/api-staging\.example\.com/$API_HOST/g" deploy/nginx/staging.conf
     chmod 644 deploy/nginx/staging.conf
     registry=${BACKEND_IMAGE%%/*}
+    echo 'Prepare: pulling release images'
     aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
     "${compose[@]}" config --quiet
-    "${compose[@]}" pull
+    # Avoid downloading and unpacking multiple service images on the host at once.
+    "${compose[@]}" --parallel 1 pull --quiet
+    docker pull --quiet "$CODE_RUNNER_IMAGE"
+    echo 'Prepare: checking AI routing and GNN inference'
     "${compose[@]}" run --rm --no-deps -T --entrypoint python ai-service -m app.provider_routing
     "${compose[@]}" run --rm --no-deps -T --entrypoint python ai-service - < deploy/production/smoke-gnn.py
-    docker pull "$CODE_RUNNER_IMAGE"
+    echo 'Prepare: checking the code runner and backend configuration'
     "${compose[@]}" run --rm --no-deps -T --entrypoint python code-runner -c \
         'from server import ExecuteRequest, _execute; result = _execute(ExecuteRequest(language="python", code="print(7)")); assert result.stdout.strip() == "7", result.compile_error'
     "${compose[@]}" run --rm --no-deps --entrypoint sh backend -ec 'test -n "$JWT_SECRET" && test -n "$SPRING_DATASOURCE_USERNAME" && test -n "$SPRING_DATASOURCE_PASSWORD"'
+    echo 'Prepare: warming the SBERT cache'
     "${compose[@]}" run --rm --no-deps -T ai-service python -c \
         'from matching_cv.app.core.config import settings; from matching_cv.app.core.model_loader import model_loader; model_loader.load_model(settings.STAGE3_MODEL_NAME, revision=settings.STAGE3_MODEL_REVISION)'
     # Check TLS files/config even on the first release, before backend DNS exists.
