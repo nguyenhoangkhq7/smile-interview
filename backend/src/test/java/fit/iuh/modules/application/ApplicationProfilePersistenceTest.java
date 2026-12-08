@@ -219,12 +219,22 @@ class ApplicationProfilePersistenceTest {
     }
 
     @Test void competencyUpdatesFromCommittedInterviewAndIsAvailableThroughAuthenticatedHttp() throws Exception {
+        var objective = json.read("""
+                {"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
+                 "rubric_fingerprint":"sql-v1","target_depth":3,
+                 "depth_evidence_spans":["Inspect execution plan"],
+                 "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true,
+                   "at_target":"Identify the slow step","expected_evidence":"Identify the slow step"}]}
+                """);
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(draftId,
+                json.tree(Map.of("objectives", List.of(objective))))).isTrue();
         var profile = service.activate(user, draftId, activation("SQL preparation", "A"));
         UUID attemptId = profile.attempts().getFirst().id();
         var initialCompetency = competency.get(profile.id(), user);
         assertThat(initialCompetency.skills().getFirst().assessment()).isEqualTo("NOT_ASSESSED");
-        assertThat(initialCompetency.skills().getFirst().objectives().getFirst().criteria().getFirst().atTarget())
-                .isEqualTo("Identify the slow step");
+        assertThat(initialCompetency.skills().getFirst().objectives()).singleElement().satisfies(item ->
+                assertThat(item.criteria()).extracting(CompetencyProjection.Criterion::atTarget)
+                        .containsExactly("Identify the slow step"));
         var baselineSkills = profileSkills.findByApplicationProfileIdOrderBySortOrderAscIdAsc(profile.id());
         var snapshot = json.read("""
                 {"schema_version":2,"session_id":"%s","state_version":1,"is_finished":true,
@@ -232,17 +242,13 @@ class ApplicationProfilePersistenceTest {
                  "turns":[{"turn_id":"sql-turn","objective_id":"sql-task","answer":"Use EXPLAIN ANALYZE",
                    "question":{"text":"How do you inspect a slow SQL query?"}}],
                  "objectives":{"sql-task":{
-                   "objective":{"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",
-                     "rubric_fingerprint":"sql-v1","target_depth":3,
-                      "depth_evidence_spans":["Inspect execution plan"],
-                     "criteria":[{"criterion_id":"sql-c1","description":"Inspect execution plan","essential":true,
-                       "at_target":"Identify the slow step","expected_evidence":"Identify the slow step"}]},
+                   "objective":%s,
                    "assessment":"DEMONSTRATED_AT_TARGET","lifecycle":"CLOSED","turns_spent":1,"contradictions":[],
                    "evidence_history":[{"turn_id":"sql-turn","criterion_id":"sql-c1","independent":true,
                      "question_depth":3,"evidence_scope":"slow-query-a","observation":"SUPPORTS",
                      "performance":"AT_TARGET","response_excerpt":"EXPLAIN ANALYZE","rationale":"Uses a concrete verification tool"}]
                  }}}
-                """.formatted(attemptId));
+                """.formatted(attemptId, objective));
         store.commit(new EvidenceStore.Commit(attemptId, 0, null, null, json.read("{}"),
                 json.tree(Map.of("snapshot", snapshot, "public", snapshot))));
         var updated = competency.get(profile.id(), user);
