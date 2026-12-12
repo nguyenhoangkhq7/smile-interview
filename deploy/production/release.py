@@ -101,6 +101,10 @@ class RemoteFailure(RuntimeError):
     pass
 
 
+class SsmWorkerTimeout(RemoteFailure):
+    pass
+
+
 def remote(target, operation):
     work = target["work"]
     if not re.fullmatch(r"[0-9]+-[0-9]+", work):
@@ -115,6 +119,18 @@ def remote(target, operation):
                    "echo " + shlex.quote(target["bundle_sha256"] + "  release.tgz") + " | sha256sum -c -",
                    "tar -xzf release.tgz"]
     script += [f"cd {directory}", "bash deploy/production/host.sh " + operation]
+    try:
+        run_ssm(script, operation)
+    except SsmWorkerTimeout:
+        if operation != "prepare":
+            raise
+        # Prepare can repeat under the host lock before any release is activated.
+        print("SSM worker stopped responding during prepare. Retrying once in 30 seconds.", flush=True)
+        time.sleep(30)
+        run_ssm(script, operation)
+
+
+def run_ssm(script, operation):
     instance = ENV["EC2_INSTANCE_ID"]
     cmd = aws("ssm", "send-command", "--document-name", "AWS-RunShellScript", "--instance-ids", instance,
               "--timeout-seconds", "120", "--parameters",
@@ -124,16 +140,23 @@ def remote(target, operation):
     deadline = time.monotonic() + 2900
     while time.monotonic() < deadline:
         try:
-            rows = json.loads(aws("ssm", "list-command-invocations", "--command-id", cmd)).get("CommandInvocations", [])
+            rows = json.loads(aws("ssm", "list-command-invocations", "--command-id", cmd,
+                                  "--details", "--output", "json")).get("CommandInvocations", [])
         except subprocess.CalledProcessError:
             # A polling failure says nothing about the command still running on EC2.
             time.sleep(10)
             continue
         if rows:
-            status = rows[0]["Status"]
+            invocation = rows[0]
+            status = invocation["Status"]
             if status == "Success":
                 return
             if status not in {"Pending", "InProgress", "Delayed", "Cancelling"}:
+                worker_error = "document process failed unexpectedly: ipc messaging received timeout signal"
+                if status == "Failed" and any(worker_error in plugin.get("Output", "").lower()
+                                              for plugin in invocation.get("CommandPlugins", [])):
+                    raise SsmWorkerTimeout(f"SSM {operation} {cmd} lost contact with the document worker. "
+                                           "Check the EC2 SSM Agent and kernel logs.")
                 raise RemoteFailure(f"SSM {operation} {cmd} ended with {status}")
         time.sleep(5)
     raise TimeoutError(f"Verify SSM command {cmd} before recovering the pending release")
