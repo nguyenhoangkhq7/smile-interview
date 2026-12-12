@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart3, BrainCircuit, Layers, LayoutDashboard, ScrollText, Users, Video } from 'lucide-react';
+import { ClipboardCheck, BarChart3, BrainCircuit, Layers, LayoutDashboard, ScrollText, Users, Video } from 'lucide-react';
 import { WorkspaceSidebar, workspaceNavClass } from '@/components/layout/WorkspaceSidebar';
 import { ADMIN_NAV_ITEMS } from '../data/dashboardOptions';
 import type { AdminSectionKey } from '../types';
@@ -17,6 +17,7 @@ const icons = {
   'bao-cao-thong-ke': BarChart3,
   'nguoi-dung': Users,
   'phien-phong-van': Video,
+  'kiem-dinh-ai': ClipboardCheck,
   'hang-doi-va-luu-tru': Layers,
   'ai-va-chinh-sach': BrainCircuit,
   'nhat-ky-quan-tri': ScrollText,
