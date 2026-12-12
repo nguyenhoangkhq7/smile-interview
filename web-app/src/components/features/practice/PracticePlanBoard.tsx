@@ -15,11 +15,10 @@ import { useStudyPlan } from '@/hooks/useStudyPlan';
 import { useStudyRecheckQueue } from '@/hooks/useStudyRecheckQueue';
 import { cn } from '@/lib/utils';
 import { isRecheckHistory } from '@/lib/studyRecheck';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isCriterionRecommended, studyPlans, type ObjectiveSuggestion, type PracticeProfile, type StudyPlanView } from '@/services/studyPlans';
 import {
-  hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, studyTrackForTask,
-  type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate, type StudyTrack,
+  hasVerifiedStudyCriteria, isSelfStudyTask, isStudyCriterion, stageForTask, studyDropPolicy, type BoardStage,
+  type NewStudyTask, type StudyChecklistItem, type StudyTask, type StudyTaskStatus, type StudyTaskUpdate,
 } from './studyPlan';
 import { StudyTaskCreateDialog } from './StudyTaskCreateDialog';
 import { PracticeMindMap } from './PracticeMindMap';
@@ -39,9 +38,9 @@ const toolbarSummary = cn(toolbarButton, 'list-none [&::-webkit-details-marker]:
 const toolbarPopup = 'absolute inset-x-0 top-full z-40 mt-2 rounded-xl border border-border-strong bg-surface shadow-popover sm:right-0 sm:left-auto';
 
 type PlanView = 'kanban' | 'mind-map';
-type TaskFilterState = { query: string; skillId: string; improvementOnly: boolean; checklistOpenOnly: boolean };
+type TaskFilterState = { kind: string; query: string; skillId: string; improvementOnly: boolean; checklistOpenOnly: boolean };
 
-const emptyTaskFilters: TaskFilterState = { query: '', skillId: '', improvementOnly: false, checklistOpenOnly: false };
+const emptyTaskFilters: TaskFilterState = { kind: '', query: '', skillId: '', improvementOnly: false, checklistOpenOnly: false };
 const noTaskSkill = '__unassigned__';
 
 function normalizeTaskSearch(value: string) {
@@ -51,11 +50,6 @@ function normalizeTaskSearch(value: string) {
 const planViews = [
   { value: 'kanban', label: 'Bảng', Icon: LayoutGrid },
   { value: 'mind-map', label: 'Mind Map', Icon: Network },
-] as const;
-
-const studyTracks = [
-  { value: 'interview', label: 'Theo kết quả phỏng vấn' },
-  { value: 'self-study', label: 'Tự ôn' },
 ] as const;
 
 function KnowledgeGaps({ profile, request, items, actions }: {
@@ -132,8 +126,6 @@ export function PracticePlanBoard({ profile, initialPlan }: {
 }) {
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(() =>
     typeof window === 'undefined' ? null : Number(new URLSearchParams(window.location.search).get('task')) || null);
-  const [preferredTrack, setPreferredTrack] = useState<StudyTrack | null>(() =>
-    studyTrackForTask(initialPlan.tasks.find(task => task.id === selectedTaskId)));
   const [gapDraft, setGapDraft] = useState<{ objective: ObjectiveSuggestion; coveredIds: ReadonlySet<string> } | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const filtersDetailsRef = useRef<HTMLDetailsElement>(null);
@@ -142,7 +134,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   const [attentionTaskIds, setAttentionTaskIds] = useState<ReadonlySet<number>>(() => new Set());
   const [focusRequest, setFocusRequest] = useState<{ taskId: number; seq: number } | null>(null);
   const attentionTimerRef = useRef<number | null>(null);
-  const [mindMapPositions, setMindMapPositions] = useState<Record<StudyTrack, MindMapPositions>>({ interview: {}, 'self-study': {} });
+  const [mindMapPositions, setMindMapPositions] = useState<MindMapPositions>({});
   const [taskFilters, setTaskFilters] = useState(emptyTaskFilters);
   const { data, pending, error, needsRefresh, save, reload, refreshQuietly } = useStudyPlan(profile.id, initialPlan);
   const gaps = usePracticeKnowledgeGaps(profile.id);
@@ -154,8 +146,8 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   const isMindMap = view === 'mind-map';
   const knowledgeGapData = gaps.state.status === 'ready' ? gaps.state.data : null;
   const hasAssessment = !profile.jdOnly && Boolean(knowledgeGapData?.completedAttempts);
-  const track = profile.jdOnly ? 'self-study' : preferredTrack ?? (hasAssessment ? 'interview' : 'self-study');
-  const studyScopeAction = hasAssessment ? 'Ôn theo kết quả phỏng vấn' : profile.jdOnly
+  const dropReason = studyDropPolicy(storedTasks, queue.active?.target.taskId);
+  const studyScopeAction = hasAssessment ? 'Gợi ý ôn tập' : profile.jdOnly
     ? 'Xem kỹ năng trong JD' : gaps.state.status === 'error' ? 'Xem trạng thái đánh giá' : 'Xem cách bắt đầu phỏng vấn';
   const recommendedObjectives = knowledgeGapData?.objectiveSuggestions.filter(objective => objective.criteria.some(isCriterionRecommended)) ?? [];
   const improvementSkillIds = new Set([
@@ -197,8 +189,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     )),
   }));
   const selectedTask = tasks.find(task => task.id === selectedTaskId);
-  const viewTasks = tasks.filter(task => studyTrackForTask(task) === track
-    && (track === 'self-study' || task.status !== 'DONE' || (!isMindMap && isRecheckHistory(task))));
+  const viewTasks = tasks.filter(task => isSelfStudyTask(task) || task.status !== 'DONE' || isRecheckHistory(task));
   const query = normalizeTaskSearch(taskFilters.query);
   const skillOptions = [...new Set(viewTasks.flatMap((task) => task.skillId ? [task.skillId] : []))]
     .sort((a, b) => skillLabel(a).localeCompare(skillLabel(b), 'vi'));
@@ -213,6 +204,10 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     return false;
   }
   const matchingTasks = viewTasks.filter((task) => {
+    if (taskFilters.kind === 'self' && !isSelfStudyTask(task)) return false;
+    if (taskFilters.kind === 'interview' && isSelfStudyTask(task)) return false;
+    if (taskFilters.kind === 'pending' && (isSelfStudyTask(task) || hasVerifiedStudyCriteria(task))) return false;
+    if (taskFilters.kind === 'verified' && !hasVerifiedStudyCriteria(task)) return false;
     if (query && !normalizeTaskSearch(task.title).includes(query)) return false;
     if (taskFilters.skillId === noTaskSkill && task.skillId) return false;
     if (selectedSkillIds && !hasSkillInTaskLineage(task, selectedSkillIds)) return false;
@@ -230,7 +225,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     }
   }
   const visibleTasks = viewTasks.filter((task) => visibleTaskIds.has(task.id));
-  const advancedFilterCount = [taskFilters.skillId, taskFilters.improvementOnly, taskFilters.checklistOpenOnly].filter(Boolean).length;
+  const advancedFilterCount = [taskFilters.kind, taskFilters.skillId, taskFilters.improvementOnly, taskFilters.checklistOpenOnly].filter(Boolean).length;
   const hasActiveTaskFilters = Boolean(query || advancedFilterCount);
 
   const gapRefresh = useRef(gaps.refresh);
@@ -310,21 +305,12 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     };
   }, [selectedTaskId]);
 
-  function selectTrack(next: StudyTrack) {
-    setPreferredTrack(next);
-    if (next !== track) {
-      setTaskFilters(emptyTaskFilters);
-      setFocusRequest(null);
-    }
-  }
-
   async function createTask(task: NewStudyTask) {
     const result = await save(() => studyPlans.createTask(profile.id, task));
     if (result) {
-      selectTrack(task.gapOrigin || task.checklistOrigins?.some(item => item.sourceCriterionId) ? 'interview' : 'self-study');
+      setTaskFilters(emptyTaskFilters);
       setSelectedTaskId(null);
       if (isMindMap) {
-        setTaskFilters(emptyTaskFilters);
         setFocusRequest({ taskId: result.value.id, seq: Date.now() });
       }
     }
@@ -346,23 +332,19 @@ export function PracticePlanBoard({ profile, initialPlan }: {
   }
 
   function openTask(taskId: number | null) {
-    const targetTrack = studyTrackForTask(storedTasks.find(task => task.id === taskId));
-    if (targetTrack) selectTrack(targetTrack);
     setSelectedTaskId(taskId);
   }
 
   function guardParentDone(task: StudyTask, nextStatus?: StudyTaskStatus): boolean {
     if (nextStatus !== 'DONE') return true;
     if (task.status !== 'DONE' && !isSelfStudyTask(task) && !hasVerifiedStudyCriteria(task)) {
-      toast.error('Thẻ chuyển sang Đã kiểm chứng đạt khi kết quả kiểm chứng xác nhận đạt tiêu chí.');
+      toast.error('Cần kiểm chứng đạt trước khi hoàn thành thẻ.');
       return false;
     }
     const incomplete = findIncompleteDescendants(storedTasks, task.id);
     if (incomplete.length === 0) return true;
     toast.error('Hoàn thành các đầu việc con trước khi đánh dấu đầu việc cha là đã xong.');
     setSelectedTaskId(null);
-    const childTrack = studyTrackForTask(incomplete[0]);
-    if (childTrack) selectTrack(childTrack);
     setTaskFilters(emptyTaskFilters);
     setAttentionTaskIds(new Set(incomplete.map((item) => item.id)));
     if (attentionTimerRef.current !== null) window.clearTimeout(attentionTimerRef.current);
@@ -379,7 +361,17 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     return Boolean(result);
   }
 
-  async function moveTask(task: StudyTask, status: StudyTaskStatus, beforeTaskId?: number | null) {
+  async function moveTask(task: StudyTask, status: BoardStage, beforeTaskId?: number | null) {
+    const reason = dropReason(task, status);
+    if (reason) {
+      toast.error(reason);
+      return false;
+    }
+    if (status === 'READY' || stageForTask(task) === 'READY') {
+      const item = task.checklist.find(isStudyCriterion);
+      if (!item) return false;
+      return Boolean(await save(() => studyPlans.updateChecklist(profile.id, task.id, item, status === 'READY')));
+    }
     if (!guardParentDone(task, status)) return false;
     if (beforeTaskId === undefined) return updateTask(task, { status });
     const result = await save(() => studyPlans.moveTask(profile.id, task.id, status, beforeTaskId));
@@ -444,13 +436,10 @@ export function PracticePlanBoard({ profile, initialPlan }: {
     onClose={() => setSelectedTaskId(null)} />;
 
   const scopeDialog = (
-    <Dialog open={scopeOpen} onOpenChange={open => {
-      if (open && hasAssessment && !isMindMap) selectTrack('interview');
-      setScopeOpen(open);
-    }}>
-      <DialogTrigger render={<Button type="button" size="lg" variant={hasAssessment ? 'default' : 'outline'}
+    <Dialog open={scopeOpen} onOpenChange={setScopeOpen}>
+      <DialogTrigger render={<Button type="button" size="lg" variant="outline"
         className="h-auto min-h-9 max-w-full py-1.5 whitespace-normal text-left" />}>
-        <Radar size={16} aria-hidden="true" /> {studyScopeAction}
+        <Radar size={16} aria-hidden="true" /> {studyScopeAction}{hasAssessment && criterionCounts.remaining > 0 && ` (${criterionCounts.remaining})`}
       </DialogTrigger>
       <DialogContent showCloseButton={false} className={cn(styles.taskDialog,
         'flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0', hasAssessment && 'sm:max-w-3xl')}>
@@ -495,28 +484,25 @@ export function PracticePlanBoard({ profile, initialPlan }: {
 
   const kanban = (
     <div className="space-y-3">
-      <StudyKanban key={track} track={track} queue={queue} tasks={visibleTasks} selectedTaskId={selectedTaskId}
+      <StudyKanban dropReason={dropReason} queue={queue} tasks={visibleTasks} selectedTaskId={selectedTaskId}
         onCreate={createTask} onSelect={openTask} onMove={moveTask} onChangeParent={changeTaskParent}
         onToggleChecklist={toggleChecklistItem} completedTaskId={completedTaskId} attentionTaskIds={attentionTaskIds}
         disabled={disabled} hasActiveFilters={hasActiveTaskFilters} />
-      {track === 'interview' && (
-        <StudyTaskHistory title="Thẻ cũ đã đóng" tasks={legacyHistory} profileId={profile.id} onOpen={openTask} />
-      )}
+      {!hasActiveTaskFilters && <StudyTaskHistory title="Thẻ cũ đã đóng" tasks={legacyHistory} profileId={profile.id} onOpen={openTask} />}
     </div>
   );
 
   const currentView = isMindMap ? (
     <section aria-label="Mind Map" className={styles.mindMapWorkspace}>
       <PracticeMindMap
-        key={track}
+        dropReason={dropReason}
         title={plan.title}
         subtitle={profile.jdOnly ? '' : profile.roleTitle}
         tasks={viewTasks}
-        track={track}
-        positions={mindMapPositions[track]}
-        onPosition={(id, point) => setMindMapPositions(current => ({ ...current, [track]: { ...current[track], [id]: point } }))}
-        onResetPositions={() => setMindMapPositions(current => ({ ...current, [track]: {} }))}
-        gaps={track === 'interview' ? knowledgeGapData ?? undefined : undefined}
+        positions={mindMapPositions}
+        onPosition={(id, point) => setMindMapPositions(current => ({ ...current, [id]: point }))}
+        onResetPositions={() => setMindMapPositions({})}
+        gaps={knowledgeGapData ?? undefined}
         selectedTaskId={selectedTaskId}
         onSelect={openTask}
         disabled={disabled}
@@ -549,17 +535,15 @@ export function PracticePlanBoard({ profile, initialPlan }: {
           <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight wrap-anywhere sm:text-xl">{plan.title}</h1>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {(track === 'interview' || !hasAssessment) && scopeDialog}
-          {track === 'self-study' && <StudyTaskCreateDialog skillIds={skillIds} onCreate={createTask} disabled={disabled} />}
+          {scopeDialog}
+          <StudyTaskCreateDialog skillIds={skillIds} onCreate={createTask} disabled={disabled} />
           <StudyPlanOverview tasks={storedTasks} description={plan.description}
             interviewContext={profile.jdOnly ? undefined : describeInterviewTrack(gaps, criterionCounts)}
             application={profile.jdOnly ? undefined : { href: `/applications/${profile.id}`, label: profile.roleTitle || 'Xem hồ sơ ứng tuyển' }} />
         </div>
       </header>
 
-      <Tabs value={track} onValueChange={value => {
-        if (value === 'self-study' || value === 'interview') selectTrack(value);
-      }} className="gap-3">
+      <div className="space-y-3">
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-semibold tracking-tight">Đầu việc</h2>
@@ -578,13 +562,6 @@ export function PracticePlanBoard({ profile, initialPlan }: {
               ))}
             </div>
           </div>
-          {!profile.jdOnly && (
-            <TabsList aria-label="Luồng ôn luyện" className={cn(styles.segmentedControl, 'group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start rounded-lg border sm:w-fit')}>
-              {studyTracks.map(({ value, label }) => (
-                <TabsTrigger key={value} value={value} className={cn(styles.segmentedOption, 'min-h-8 rounded-md px-3 whitespace-normal data-active:border-transparent data-active:bg-segmented-active data-active:font-medium data-active:text-text-primary data-active:shadow-xs sm:flex-none sm:whitespace-nowrap')}>{label}</TabsTrigger>
-              ))}
-            </TabsList>
-          )}
           <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:w-auto">
             <div role="search" aria-label="Tìm và lọc đầu việc" className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 sm:flex-none">
               <div className="relative min-w-0 flex-1 sm:w-56">
@@ -605,6 +582,20 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                   Lọc{advancedFilterCount > 0 && <span className="rounded bg-surface px-1.5 text-xs tabular-nums text-emerald-soft-text">{advancedFilterCount}</span>}
                 </summary>
                 <div className={cn(toolbarPopup, 'space-y-3 p-3 text-sm sm:w-64')}>
+                  {!profile.jdOnly && (
+                    <label className="grid gap-1.5 font-medium">
+                      Loại thẻ
+                      <select aria-label="Loại thẻ" value={taskFilters.kind}
+                        onChange={event => setTaskFilters(current => ({ ...current, kind: event.target.value }))}
+                        className="h-9 w-full rounded-lg border border-border-strong bg-input-bg px-2 font-normal text-text-primary">
+                        <option value="">Tất cả thẻ</option>
+                        <option value="self">Tự ôn</option>
+                        <option value="interview">Từ kết quả phỏng vấn</option>
+                        <option value="pending">Cần kiểm chứng</option>
+                        <option value="verified">Đã kiểm chứng</option>
+                      </select>
+                    </label>
+                  )}
                   <div className="grid gap-1.5">
                     <label htmlFor="practice-skill-filter" className="font-medium">Kỹ năng</label>
                     <select
@@ -619,7 +610,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                     </select>
                   </div>
                   <div className="grid gap-2">
-                    {!profile.jdOnly && track === 'interview' && (
+                    {!profile.jdOnly && (
                       <label className="flex min-h-7 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed has-disabled:opacity-60">
                         <input
                           type="checkbox"
@@ -644,7 +635,7 @@ export function PracticePlanBoard({ profile, initialPlan }: {
                 </div>
               </details>
             </div>
-            {isMindMap && track === 'interview' && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
+            {isMindMap && !profile.jdOnly && <StudyRecheckQueue queue={queue} disabled={disabled} onOpen={openTask} />}
           </div>
         </div>
         {hasActiveTaskFilters && (
@@ -655,28 +646,24 @@ export function PracticePlanBoard({ profile, initialPlan }: {
             </Button>
           </div>
         )}
-        {profile.jdOnly ? currentView : studyTracks.map(({ value }) => (
-          <TabsContent key={value} value={value} className="space-y-3">
-            {track === value && value === 'interview' && knowledgeGapData && skillIds.length > 0 && (
-              <section aria-label="Phạm vi đánh giá" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm">
-                <p className="text-text-secondary">
-                  Đã kiểm tra <strong className="text-text-primary tabular-nums">{skillIds.length - notAssessedCount}/{skillIds.length}</strong> kỹ năng
-                </p>
-                {notAssessedCount > 0 && (
-                  <Link
-                    href={`/applications/${profile.id}?skillFilter=unassessed#competency`}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-sm font-medium text-(--practice-accent-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    Xem {notAssessedCount} kỹ năng chưa đánh giá <ArrowRight size={14} aria-hidden="true" />
-                  </Link>
-                )}
-              </section>
+        {!profile.jdOnly && hasAssessment && knowledgeGapData && skillIds.length > 0 && (
+          <section aria-label="Phạm vi đánh giá" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm">
+            <p className="text-text-secondary">
+              Đã kiểm tra <strong className="text-text-primary tabular-nums">{skillIds.length - notAssessedCount}/{skillIds.length}</strong> kỹ năng
+            </p>
+            {notAssessedCount > 0 && (
+              <Link
+                href={`/applications/${profile.id}?skillFilter=unassessed#competency`}
+                className="inline-flex min-h-8 items-center gap-1 rounded-sm font-medium text-(--practice-accent-text) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Xem {notAssessedCount} kỹ năng chưa đánh giá <ArrowRight size={14} aria-hidden="true" />
+              </Link>
             )}
-            {track === value && currentView}
-          </TabsContent>
-        ))}
-      </Tabs>
-      {isMindMap && track === 'interview' && (
+          </section>
+        )}
+        {currentView}
+      </div>
+      {isMindMap && !profile.jdOnly && !hasActiveTaskFilters && (
         <div className="space-y-3">
           <StudyTaskHistory title="Lịch sử kiểm chứng đạt" tasks={history} profileId={profile.id} onOpen={openTask} />
           <StudyTaskHistory title="Thẻ cũ đã đóng" tasks={legacyHistory} profileId={profile.id} onOpen={openTask} />

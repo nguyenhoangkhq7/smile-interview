@@ -187,6 +187,16 @@ public class StudyPlanRepository {
                 .param("plan", planId).param("task", taskId).query(Boolean.class).single();
     }
 
+    public boolean isRecheckRunning(long itemId) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM interview_configurations c
+                    JOIN interview_sessions s ON s.id = c.session_id
+                    WHERE c.recheck_checklist_item_id = :item AND s.status = 'IN_PROGRESS'
+                )
+                """).param("item", itemId).query(Boolean.class).single();
+    }
+
     public boolean isInterviewTask(long taskId) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM study_tasks related WHERE related.id = :task AND %s)
