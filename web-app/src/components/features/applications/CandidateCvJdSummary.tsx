@@ -278,7 +278,7 @@ function JdComparison({ skills, report, view = 'analysis' }: SummaryProps) {
   return <div className="space-y-4" aria-label="Kết quả đối chiếu CV và mô tả công việc">
     <div className="flex items-center gap-4 rounded-xl border border-emerald-soft-border bg-emerald-soft px-4 py-3">
       <p className="shrink-0 text-3xl font-semibold tabular-nums text-emerald-soft-text">{hasScore ? `${Math.round(score * 100)}%` : '—'}</p>
-      <div className="min-w-0"><p className="text-sm font-medium">Mức phù hợp CV–JD</p><p className="mt-0.5 text-xs leading-5 text-muted-foreground">{hasScore ? 'Ước tính từ tài liệu, chưa phải kết quả đánh giá qua phỏng vấn.' : 'Chưa có điểm phù hợp từ tài liệu.'}</p></div>
+      <div className="min-w-0"><p className="text-sm font-medium">Mức phù hợp CV–JD</p><p className="mt-0.5 text-xs leading-5 text-muted-foreground">{hasScore ? 'Điểm ước tính mức tương đồng giữa CV và JD. Hãy xem riêng từng điều kiện bắt buộc và kết quả phỏng vấn.' : 'Chưa có điểm phù hợp từ tài liệu.'}</p></div>
     </div>
     {!profileView && report?.degraded && <p role="status" className="rounded-lg bg-orange-soft px-3 py-2 text-xs leading-5 text-orange-soft-text">Một phần phân tích chưa đầy đủ. Bạn có thể kiểm tra tài liệu hoặc phân tích lại.</p>}
     {showControls && <div className="flex flex-wrap items-center justify-between gap-3">

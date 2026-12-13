@@ -289,6 +289,15 @@ def covered_skill_aliases(skills: list[InterviewSkill]) -> dict[str, str]:
     return aliases
 
 
+def _prefer_supported_choice(requirement: GroundedRequirement, skill: InterviewSkill) -> None:
+    if (skill.semantic_alignment != "MATCH" or not skill.matched_cv_skill_name
+            or not re.search(r"\b(?:or|hoặc)\b", skill.jd_skill_name, re.I)):
+        return
+    # The label stays disjunctive. Only the example is personalized.
+    if requirement["description"].startswith("Đánh giá kiến thức thực hành "):
+        requirement["description"] += f" (chọn một, ưu tiên {skill.matched_cv_skill_name} trong CV)"
+
+
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
     *, reuse_saved: bool = False,
@@ -330,6 +339,7 @@ def requirements_for(
                     requirements[key]["description"] = " ".join(outcomes)
             if not task and not reuse_saved:
                 scope_skill_requirement(requirements[key], skill_display)
+                _prefer_supported_choice(requirements[key], skill)
             if not task and skill.semantic_alignment != "MISSING" and verification_sources:
                 cv_spans = verified_spans(skill.cv_evidence_spans, verification_sources.cv)
                 if cv_spans:

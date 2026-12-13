@@ -30,6 +30,14 @@ def fallback_requirements(turn: Turn, state: ObjectiveState) -> list[EvidenceReq
     criterion_id = turn.question.criterion_ids[0]
     criterion = next(c for c in state.objective.criteria if c.criterion_id == criterion_id)
     anchor = criterion.above_target if turn.action == Action.DEEPER else criterion.at_target
+    # A code OR pseudocode example is a choice of representation, not a waiver of execution.
+    if (re.search(r"\b(?:test class|lớp kiểm thử)\b", anchor, re.I)
+            and re.search(r"\b(?:test method|phương thức kiểm thử)\b", anchor, re.I)
+            and re.search(r"\b(?:chạy|thực thi|run|execute)\b", anchor, re.I)
+            and not re.search(r"(?:class|lớp)\s+(?:or|hoặc)\s+", anchor, re.I)):
+        return freeze_requirements(["Khai báo lớp kiểm thử đúng framework.",
+                                    "Viết phương thức kiểm thử cho hành vi được hỏi.",
+                                    "Nêu cách chạy kiểm thử với framework đã chọn."])
     return freeze_requirements([anchor])
 
 

@@ -2,6 +2,7 @@ package fit.iuh.modules.admin.interviews.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import fit.iuh.modules.evidence.PublicFeedback;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -116,8 +117,12 @@ public class AdminInterviewService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         var state = read(source.publicJson());
         var transcript = v2Transcript(state, state.path("report").path("objectives"));
+        var reviews = new HashMap<String, JsonNode>();
+        for (var review : state.at("/report/turn_reviews")) {
+            reviews.put(review.path("turn_id").asText(), review);
+        }
         var questions = transcript.turns().stream()
-                .map(turn -> new QualityQuestion(turn.question(), turn.skill())).toList();
+                .map(turn -> qualityQuestion(turn, reviews.get(turn.id()))).toList();
         String skillsJson = source.profileId() != null
                 ? rubricSync.reconstructSkillsNode(source.profileId()).toString()
                 : source.draftSkillsJson();
@@ -126,6 +131,23 @@ public class AdminInterviewService {
                 : null;
         return new QualityInput(source.cv(), source.jd(), skillsJson, reportJson,
                 interactionMode(read(source.configJson()), source.interactionMode()), questions);
+    }
+
+    // Send only diagnostic flags, never the candidate's answer or the raw judge output.
+    private static QualityQuestion qualityQuestion(Turn turn, JsonNode review) {
+        boolean technical = PublicFeedback.invalid(turn.feedback())
+                || turn.evidence().stream().anyMatch(item -> PublicFeedback.invalid(item.rationale()));
+        boolean incomplete = false;
+        if (review != null) {
+            technical |= PublicFeedback.invalid(text(review, "reason"));
+            for (var point : review.path("answer_points")) {
+                String status = point.path("status").asText();
+                incomplete |= "MISSING".equals(status) || "INCORRECT".equals(status);
+            }
+        }
+        boolean passed = turn.evidence().size() == 1 && ("AT_TARGET".equals(turn.evidence().getFirst().performance())
+                || "ABOVE_TARGET".equals(turn.evidence().getFirst().performance()));
+        return new QualityQuestion(turn.question(), turn.skill(), technical, passed && incomplete);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -147,7 +169,7 @@ public class AdminInterviewService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy phiên phỏng vấn."));
         var row = source.session();
         var config = read(row.configJson());
-        var state = read(source.publicJson());
+        var state = PublicFeedback.clean(read(source.publicJson()));
         boolean hasState = source.publicJson() != null;
         boolean finalized = (row.status() == InterviewStatus.COMPLETED || row.status() == InterviewStatus.ANOMALY)
                 && (!hasState || state.path("is_finished").isBoolean() && state.path("is_finished").asBoolean());

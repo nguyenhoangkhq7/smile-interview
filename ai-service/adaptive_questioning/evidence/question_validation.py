@@ -451,13 +451,18 @@ def question_form_errors(
     return errors
 
 
+def repeats_source(text: str, source: str) -> bool:
+    words = re.findall(r"\w+", text.casefold())
+    prior = re.findall(r"\w+", source.casefold())
+    threshold = 0.76 if min(len(words), len(prior)) >= 30 else 0.87
+    return SequenceMatcher(None, words, prior, autojunk=False).ratio() >= threshold
+
+
 def _hard_contract_errors(question: Question, context: dict[str, object]) -> list[str]:
     contract = context["required_question_contract"]
     errors: list[str] = []
     if "recheck_sources" in context:
-        words = re.findall(r"\w+", question.text.casefold())
-        near_source = any(SequenceMatcher(None, words, re.findall(r"\w+", source.casefold()), autojunk=False).ratio() >= 0.87
-                          for source in context["recheck_sources"])
+        near_source = any(repeats_source(question.text, source) for source in context["recheck_sources"])
         scope = " ".join(question.evidence_scope.casefold().split())
         source_scopes = {" ".join(s.casefold().split()) for s in context["source_scopes"] if s}
         if near_source:

@@ -32,6 +32,7 @@ from .answer_scope import asks_for_past_story
 from .code_runner import CodingSpec
 from .errors import MissingQuestionMaterial
 from .excerpts import evidence_passages, source_excerpt, source_lines
+from .feedback_text import public_reason
 from .models import (
     BlueprintDraft, BlueprintReview, CandidateIntent, CandidateIntentResult, CriterionDraft, DialogueMessage,
     Judgment, Mode, ObjectiveDraft, Question,
@@ -112,8 +113,12 @@ class VerifyAnswerChecks(dspy.Signature):
     When original_question is supplied, the narrower question retains its original evidence standard.
     If the original asks for what the candidate personally did in a real incident, a plan for what they
     would do leaves that check MISSING even when the interviewer rephrased it hypothetically.
+    Write a short final Vietnamese rationale only. Never include scratch work, schema keys, or serialized checks.
+    When production_requirement_id is given, only that ID requires real production experience.
+    Evaluate the other technical checks independently. Accept a correct hypothetical solution for them.
     When requires_actual_experience is true, set evidence_form to ACTUAL only for evidence explicitly
-    reported as done or observed by the candidate. Use HYPOTHETICAL for a proposed plan and UNCLEAR
+    reported as done or observed by the candidate. For production experience the action must have been
+    performed in a real production context. Simulations or classroom examples are not production. Use HYPOTHETICAL for a proposed plan and UNCLEAR
     when the text does not establish whether the candidate did it.
     Distinguish stating a method from justifying it correctly. Test causal claims against a counterexample:
     a false assertion about why the method works or its effect is INCORRECT for the corresponding check,
@@ -245,6 +250,12 @@ class SkillApplication(BaseModel):
 class SkillApplicationsSignature(dspy.Signature):
     """Write one practical rubric per named skill. Return each exact requirement_id once.
 
+    Test the named skill itself. A framework is not interchangeable with its language. If both Java
+    and Spring Boot appear, assess a Java decision (types, collections, exceptions, concurrency) for Java,
+    and framework mechanisms only for Spring Boot. Avoid duplicate targets for neighboring skills.
+    Treat "or" choices as a single qualification. Accept any one listed option. Prefer the one already
+    evidenced in the CV. When production experience is explicitly required, ask for a real operational
+    example, distinguish it from theoretical knowledge and avoid inventing prior work.
     These are skill qualifications without a separately verified job task. Select ONE observable
     use of this skill in the supplied JD context. Use relevant verified CV work to choose the case.
     A CV skill list is only a mention. For SQL used in an API, for example, assess obtaining the data
@@ -1105,7 +1116,9 @@ class DSPyAssessmentProvider:
         if data.get("request_required_checks"):
             signature = signature.with_updated_fields("review", type_=AlignmentReviewWithChecks).append_instructions(
                 "For ALIGNED, include required_checks in review: 1–4 short Vietnamese conditions for a correct "
-                "answer to the actual question. List each required part separately, including an explanation, "
+                "answer to the actual question. Never combine independent deliverables into one check. For "
+                "a test class, method, assertion and execution, list the requested items separately. "
+                "Preserve equivalent OR alternatives within the same check. Include an explanation, "
                 "each independently observable boundary or constraint if the task includes several. Include a "
                 "fix, trade-off, or recovery condition only if required. For ASK_EASIER judge the prerequisite "
                 "alone and omit the original, harder target. For PROBE_DEEPER check only the extension task. "
@@ -1147,7 +1160,8 @@ class DSPyAssessmentProvider:
             proposed_pass = (judgment.observations[0].observation == "SUPPORTS"
                              or (judgment.requirement_checks and all(c.status == "PRESENT"
                                                                     for c in judgment.requirement_checks)))
-            if (technical and proposed_pass) or ((technical or mode == "BEHAVIORAL") and len(requirements) > 1):
+            if (data.get("requires_actual_experience") or (technical and proposed_pass)
+                    or ((technical or mode == "BEHAVIORAL") and len(requirements) > 1)):
                 self._verify_answer_checks(data, judgment)
         if needs_indexed_assessment(data) and judgment.requirement_checks is None:
             self._confirm_missing_evidence(data, judgment)
@@ -1163,13 +1177,18 @@ class DSPyAssessmentProvider:
                    "clarifications": data.get("turn_clarifications", []),
                    "criterion": data.get("objective", {}).get("criteria", []),
                    "answer_passages": dict(enumerate(passages, 1))}
+        production_id = data.get("production_requirement_id")
+        if data.get("requires_actual_experience"):
+            payload["requires_actual_experience"] = True
+            if production_id is not None:
+                payload["production_requirement_id"] = production_id
         if turn.get("mode") == "BEHAVIORAL" and turn.get("action") == "CLARIFY":
             scope = turn["question"].get("evidence_scope")
             original = next((prior["question"] for prior in data.get("prior_turns", [])
                              if scope and prior.get("evidence_scope") == scope), None)
             if original:
                 payload["original_question"] = original
-                payload["requires_actual_experience"] = asks_for_past_story(original)
+                payload["requires_actual_experience"] = bool(data.get("requires_actual_experience") or asks_for_past_story(original))
         review = self._structured("judge.verify_checks", self.answer_check_verifier, encode_context(payload),
                                   lm=self.judge_deep_lm, runtime=live_runtime)
         if sorted(c.requirement_id for c in review.checks) != sorted(r["requirement_id"] for r in scoped):
@@ -1183,7 +1202,8 @@ class DSPyAssessmentProvider:
             if item is None:
                 checks.append(RequirementCheck(requirement_id=key, status="NOT_ASKED"))
                 continue
-            if (payload.get("requires_actual_experience") and item.status == "PRESENT"
+            if (payload.get("requires_actual_experience") and production_id in (None, key)
+                    and item.status == "PRESENT"
                     and item.evidence_form != "ACTUAL"):
                 checks.append(RequirementCheck(requirement_id=key, status="MISSING"))
                 unsupported_history = True
@@ -1195,8 +1215,6 @@ class DSPyAssessmentProvider:
                                            response_excerpt=passages[item.passage - 1] if substantive else ""))
         judgment.requirement_checks = checks
         obs = judgment.observations[0]
-        obs.rationale = ("Câu trả lời chưa có bằng chứng về việc ứng viên đã trực tiếp thực hiện "
-                         "phần được hỏi trong tình huống thực tế." if unsupported_history else review.rationale)
         incorrect = next((c for c in checks if c.status == "INCORRECT"), None)
         if incorrect:
             obs.observation, obs.performance = "CONTRADICTS", "BELOW"
@@ -1211,6 +1229,16 @@ class DSPyAssessmentProvider:
             present = next((item for item in checks if item.status == "PRESENT"), None)
             obs.observation, obs.performance = ("UNCLEAR" if present else "NO_EVIDENCE"), "UNDETERMINED"
             obs.response_excerpt, obs.response_line_range = (present.response_excerpt if present else ""), None
+
+        obs.rationale = public_reason(review.rationale, obs.performance)
+        if unsupported_history:
+            obs.rationale = ("Câu trả lời chưa có bằng chứng về việc ứng viên đã trực tiếp thực hiện "
+                             "phần được hỏi trong tình huống thực tế.")
+        if (production_id is not None and not incorrect
+                and any(item.requirement_id == production_id and item.status == "MISSING" for item in checks)
+                and any(item.status == "PRESENT" for item in checks)):
+            obs.rationale = ("Bạn đã thể hiện kiến thức kỹ thuật trong tình huống giả định. "
+                             "Chưa đủ bằng chứng để xác nhận kinh nghiệm trực tiếp trên hệ thống production.")
 
     def _confirm_missing_evidence(self, data: dict, judgment: Judgment) -> None:
         turn = data["turn"]

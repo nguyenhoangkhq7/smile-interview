@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
@@ -230,7 +230,15 @@ class Blueprint(BaseModel):
     objectives: list[Objective] = Field(min_length=1, max_length=100)
 
 
-class Observation(BaseModel):
+class _Explanation(BaseModel):
+    @field_validator("rationale", check_fields=False)
+    @classmethod
+    def safe_explanation(cls, value: str, info) -> str:
+        from .feedback_text import public_reason
+        return public_reason(value, info.data.get("performance", ""))
+
+
+class Observation(_Explanation):
     criterion_id: str
     response_excerpt: str = ""
     response_line_range: tuple[int, int] | None = Field(
@@ -242,7 +250,7 @@ class Observation(BaseModel):
     unresolved_aspects: list[str] = Field(default_factory=list)
 
 
-class _EvidenceBase(BaseModel):
+class _EvidenceBase(_Explanation):
     turn_id: str
     criterion_id: str
     response_excerpt: str = ""
@@ -264,6 +272,13 @@ class SessionCoaching(BaseModel):
     turn_reference_answers: dict[str, str] = Field(default_factory=dict)
     turn_level_up_tips: dict[str, str] = Field(default_factory=dict)
     turn_delivery_notes: dict[str, list[str]] = Field(default_factory=dict)
+
+
+    @field_validator("overall_summary", "introduction_feedback", "top_strengths", "priority_gaps", "actionable_study_steps")
+    @classmethod
+    def readable_coaching(cls, value):
+        from .feedback_text import coaching_text
+        return [coaching_text(item) for item in value] if isinstance(value, list) else coaching_text(value)
 
 
 class PriorAttemptContext(BaseModel):

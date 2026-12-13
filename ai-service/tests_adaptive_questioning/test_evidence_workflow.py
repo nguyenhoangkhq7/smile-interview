@@ -703,3 +703,43 @@ def test_api_start_reuses_saved_task_paraphrase_only_with_same_jd_quotes(setup, 
         result = response.json()
         assert result["public"]["pending_turn"]["objective_id"] == objective.objective_id
         assert result["snapshot"]["objectives"][objective.objective_id]["objective"] == objective.model_dump(mode="json")
+
+def test_broad_round_reserves_unseen_core_skills_before_a_third_probe(setup):
+    provider, engine, _ = setup
+    provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
+    result = start(engine, [skill(k) for k in ("java", "sql", "kafka", "testing", "docker")],
+                   max_questions=6, duration_seconds=1500)
+    for _ in range(6):
+        if result.public.is_finished:
+            break
+        result = answer(engine, result.snapshot)
+    ids = [t.objective_id for t in result.snapshot.turns]
+    assert len(ids) == 6 and len(set(ids)) >= 4
+    assert len(set(ids[:3])) >= 2
+
+
+def test_explicit_production_is_not_inferred_from_hypothetical_question(setup):
+    from adaptive_questioning.evidence.coverage_policy import requires_production
+    _, engine, _ = setup
+    result = start(engine, [skill("kafka")])
+    state = next(iter(result.snapshot.objectives.values()))
+    state.objective.jd_evidence_spans = ["Production experience with Apache Kafka for asynchronous events."]
+    assert requires_production(state)
+    state.objective.jd_evidence_spans = ["Familiarity with Kafka. Operate an application in production."]
+    assert not requires_production(state)
+
+
+def test_class_method_and_execution_are_independent_obligations(setup):
+    from adaptive_questioning.evidence.requirements import fallback_requirements
+    _, engine, _ = setup
+    initial = start(engine)
+    turn = initial.snapshot.pending_turn
+    state = initial.snapshot.objectives[turn.objective_id]
+    state.objective.criteria[0].at_target = "Khai báo test class, test method và cách chạy với mã giả hoặc mã cụ thể."
+    assert len(fallback_requirements(turn, state)) == 3
+
+def test_long_recheck_rejects_cosmetic_edits_but_accepts_a_new_decision():
+    from adaptive_questioning.evidence.question_validation import repeats_source
+    shared = "Bạn thiết kế API liệt kê các đơn hàng có phân trang, sắp xếp theo thời gian tạo. Hãy nêu route, phương thức HTTP, tham số và cấu trúc phản hồi "
+    assert repeats_source(shared + "khi trang rỗng với 20 bản ghi.", shared + "nếu không có dữ liệu ở trang 30.")
+    assert not repeats_source("Cần thay đổi gì để tránh mất bản ghi khi chèn đơn hàng trong lúc duyệt?", shared)

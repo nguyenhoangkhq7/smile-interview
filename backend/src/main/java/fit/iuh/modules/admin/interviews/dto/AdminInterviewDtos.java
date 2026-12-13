@@ -39,7 +39,9 @@ public final class AdminInterviewDtos {
                                String mode, List<QualityQuestion> questions) {
         @Override public String toString() { return "QualityInput[redacted]"; }
     }
-    public record QualityQuestion(String text, String skill) {}
+    public record QualityQuestion(String text, String skill, boolean technicalFeedback, boolean conflictingResult) {
+        public QualityQuestion(String text, String skill) { this(text, skill, false, false); }
+    }
     public record QualityFinding(String status, String code, String detail, String skill, Integer turn, String excerpt) {}
     public record QualitySection(int total, List<QualityFinding> findings) {}
     public record QualityReview(QualitySection matching, QualitySection questions) {}

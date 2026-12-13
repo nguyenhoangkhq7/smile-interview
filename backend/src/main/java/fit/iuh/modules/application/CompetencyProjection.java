@@ -190,7 +190,7 @@ public class CompetencyProjection {
                         String key = sessionIdStr + ":" + evidence.path("turn_id").asText() + ":" + criterionId;
                         criterion.evidence.put(key, new Evidence(source, evidence.path("turn_id").asText(),
                                 turn.path("question").path("text").asText(), evidence.path("response_excerpt").asText(),
-                                evidence.path("rationale").asText(), evidence.path("performance").asText()));
+                                fit.iuh.modules.evidence.PublicFeedback.safe(evidence.path("rationale").asText()), evidence.path("performance").asText()));
                     }
                     if (accepted.isEmpty()) continue;
                     boolean contradictory = contains(state.path("contradictions"), criterionId);

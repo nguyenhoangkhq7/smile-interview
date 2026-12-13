@@ -4,7 +4,8 @@ WITH profile_skill_rows AS (
            ps.semantic_alignment AS alignment
     FROM application_profiles p
     JOIN profile_skills ps ON ps.application_profile_id = p.id
-    WHERE coalesce(p.analysis_analyzed_at, p.created_at) >= :start
+    WHERE ps.skill_code <> 'jd-source-duties'
+      AND coalesce(p.analysis_analyzed_at, p.created_at) >= :start
       AND coalesce(p.analysis_analyzed_at, p.created_at) < :end AND p.deleted_at IS NULL
 ), analyses AS (
     SELECT * FROM profile_skill_rows
@@ -18,7 +19,8 @@ WITH profile_skill_rows AS (
            a.skill_code AS skill_id, a.assessment
     FROM interview_sessions s
     JOIN interview_objective_assessments a ON a.session_id = s.id
-    WHERE s.ended_at >= :start AND s.ended_at < :end
+    WHERE a.skill_code <> 'jd-source-duties'
+      AND s.ended_at >= :start AND s.ended_at < :end
       AND s.status IN ('COMPLETED', 'STOPPED_EARLY', 'CANCELLED')
 ), candidates AS (
     SELECT user_id FROM analyses WHERE user_id IS NOT NULL AND alignment IN ('MATCH', 'PARTIAL', 'MISSING')
