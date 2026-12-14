@@ -78,7 +78,7 @@ server:
 
 app:
   interview:
-    calibration-enabled: ${INTERVIEW_CALIBRATION_ENABLED:false}
+    calibration-enabled: ${INTERVIEW_CALIBRATION_ENABLED:true}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
 

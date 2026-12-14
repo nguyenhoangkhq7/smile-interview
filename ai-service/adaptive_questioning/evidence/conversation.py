@@ -1,12 +1,14 @@
-"""Optional feedback before the next question, with human-readable skill transitions."""
+"""Candidate-facing feedback policy, skill display formatting, and general phrasing guards."""
 from collections.abc import Sequence
 import re
+
 from .models import InterviewSkillContext, Snapshot, Turn
 
 MAX_FEEDBACK_LENGTH = 420
 MAX_PRACTICE_FEEDBACK_LENGTH = 550
 ACKNOWLEDGMENT = "Cảm ơn bạn, mình đã ghi nhận câu trả lời."
 INABILITY_ACKNOWLEDGMENT = "Cảm ơn bạn đã chia sẻ."
+
 _SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 _MIN_TRIMMED_FEEDBACK_CHARS = 20
 _ASSESSMENT_FEEDBACK_REQUEST = re.compile(
@@ -15,6 +17,15 @@ _ASSESSMENT_FEEDBACK_REQUEST = re.compile(
     r"(?:bạn|em|anh|chị)\s+(?:cần|nên|thử)\b|"
     r"(?:bạn|em|anh|chị)\s+có thể\s+(?:cho|chia sẻ|giải thích|mô tả|nêu|trình bày)\b|"
     r"(?:cho|chia sẻ|giải thích|mô tả|nêu)\s+(?:mình|tôi|thêm|rõ|cụ thể))\b",
+    re.IGNORECASE,
+)
+_PAST_STORY = re.compile(
+    r"\b(?:kể (?:lại |về )?(?:một|lần)|(?:tell|describe)\b.+\b(?:a time|an experience))",
+    re.IGNORECASE,
+)
+_HELP_REQUEST = re.compile(
+    r"(?:giúp|hộ|cho|gợi ý).{0,30}(?:trả lời|đáp án|lời giải|cách giải)|"
+    r"(?:đáp án|lời giải).{0,18}(?:là gì|đi)|(?:give|tell|show|help) .{0,24}(?:answer|solution)",
     re.IGNORECASE,
 )
 
@@ -48,6 +59,30 @@ _KNOWN_ACRONYMS = {
     "jwt": "JWT",
     "oauth2": "OAuth2",
 }
+
+
+def asks_for_past_story(text: str) -> bool:
+    return bool(_PAST_STORY.search(text or ""))
+
+
+def asks_for_answer(text: str) -> bool:
+    return bool(_HELP_REQUEST.search(text or ""))
+
+
+def feedback_policy_instruction(session_purpose: str | None) -> str:
+    """Single source of truth for candidate-facing feedback rules shared by DSPy Judge and runtime."""
+    if session_purpose == "PRACTICE":
+        return (
+            f"PRACTICE feedback: 1-2 constructive Vietnamese sentences (<= {MAX_PRACTICE_FEEDBACK_LENGTH} chars) "
+            "noting what was right and ONE concrete technical gap or edge case to watch out for, "
+            "without pasting a full code solution or leaking hidden test inputs."
+        )
+    return (
+        f"ASSESSMENT feedback: at most ONE neutral Vietnamese sentence (<= {MAX_FEEDBACK_LENGTH} chars) "
+        "acknowledging only a concrete detail the candidate stated (or '' when no detail to acknowledge, "
+        f"or '{INABILITY_ACKNOWLEDGMENT}' for bare inability). Never praise, evaluate, correct, identify "
+        "omissions, ask a question, instruct the candidate what to do next, or hint at a solution."
+    )
 
 
 def format_skill_slug(skill_id: str) -> str:
@@ -119,8 +154,11 @@ def turn_introduction(snapshot: Snapshot, turn: Turn) -> str:
             state = snapshot.objectives[turn.objective_id]
             criterion = next(c for c in state.objective.criteria if c.criterion_id in turn.question.criterion_ids)
             feedback = f"Ở lần thử này, hãy tập trung vào yêu cầu sau: {criterion.at_target}"
-        bridge = ("Hãy thử trả lời lại câu vừa rồi sau phần góp ý."
-                  if turn.practice_step == "RETRY" else "Giờ bạn thử tự giải một tình huống mới cùng mức độ nhé.")
+        bridge = (
+            "Hãy thử trả lời lại câu vừa rồi sau phần góp ý."
+            if turn.practice_step == "RETRY"
+            else "Giờ bạn thử tự giải một tình huống mới cùng mức độ nhé."
+        )
         return "\n\n".join(part for part in (feedback, bridge) if part)
     if previous.skill_id != turn.skill_id:
         skill_label = display_skill_name(turn.skill_id, snapshot.skills)

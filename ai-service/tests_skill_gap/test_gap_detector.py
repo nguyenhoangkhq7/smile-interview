@@ -11,7 +11,7 @@ class MockLLMClient:
 def test_gap_detector_layers():
     config = AppConfig()
     llm = MockLLMClient()
-    detector = GapDetector(llm_client=llm, config=config)
+    detector = GapDetector(config=config)
     
     # 1. Semantic alignment test
     assert detector.compute_semantic_alignment(0.9, verified_equivalent=True) == SemanticAlignment.MATCH
@@ -84,7 +84,7 @@ def test_gap_detector_layers():
 def test_substitution_at_floor_boundary():
     config = AppConfig()
     llm = MockLLMClient()
-    detector = GapDetector(llm_client=llm, config=config)
+    detector = GapDetector(config=config)
 
     # Xác nhận floor_threshold = 0.40 từ config
     assert config.thresholds.floor_threshold == pytest.approx(0.40, 1e-9)

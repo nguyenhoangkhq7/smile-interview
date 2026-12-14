@@ -4,9 +4,9 @@ from itertools import product
 
 import pytest
 
-from adaptive_questioning.evidence.dspy_modules import build_question_inputs
+from adaptive_questioning.evidence.dspy_modules import build_calibrated_question_payload
 from adaptive_questioning.evidence.models import Action, Mode
-from adaptive_questioning.evidence.question_calibration import question_pattern, task_realization
+from adaptive_questioning.evidence.question_calibration import _EXAMPLES, question_pattern
 from test_calibrated_blueprint import Provider
 from test_calibrated_interview import start
 from test_evidence_workflow import answer
@@ -17,10 +17,16 @@ def prompt(depth, difficulty, *, action="INITIAL", mode="TECHNICAL_EXPLANATION",
     if difficulty is not None:
         contract.update(difficulty=difficulty, task_features="Giữ nguyên dữ kiện của rubric.")
     context = dict(action=action, required_question_contract=contract, **extra)
-    _, fields = build_question_inputs(json.dumps(context))
-    payload = json.loads(fields["question_contract"])
-    assert payload["required_question_contract"] == contract
-    return payload
+    _, payload = build_calibrated_question_payload(context)
+    qc = payload["question_contract"]
+    assert qc["required_question_contract"] == contract
+    return qc
+
+
+def test_l1_d3_example_is_distinct_from_l1_d2():
+    # P2 #6 regression: L1xD3 must not duplicate L1xD2.
+    assert _EXAMPLES[1][1] != _EXAMPLES[1][2]
+    assert len(set(_EXAMPLES[1])) == 3
 
 
 @pytest.mark.parametrize("depth,difficulty", list(product(range(1, 5), range(1, 4))))
@@ -32,12 +38,10 @@ def test_one_action_and_one_complexity_across_the_3_tier_matrix(depth, difficult
     assert len({item["visible_complexity"] for item in row}) == 3
     assert len({item["required_response"] for item in col}) == 4
     assert len({item["visible_complexity"] for item in col}) == 1
-    assert pattern["realization"] == task_realization(depth, difficulty)
-    assert len({item["realization"] for item in row}) == 3
-    assert len({item["realization"] for item in col}) == 4
     neighbor = pattern["contrast_only"]
     assert abs(neighbor["difficulty"] - difficulty) == 1
     assert neighbor["example"] == row[neighbor["difficulty"] - 1]["example_at_requested_difficulty"]
+    assert neighbor["example"] != pattern["example_at_requested_difficulty"]
 
 
 @pytest.mark.parametrize("mode", [m for m in Mode if m != Mode.BEHAVIORAL])
@@ -59,11 +63,11 @@ def test_spoken_opening_does_not_request_optional_code_or_architecture(mode):
     state.selected_mode = state.objective.suitable_modes[0].mode = mode
     ctx = engine._question_context(snapshot, Action.INITIAL)
     assert "Spoken facts only" in ctx["question_guidance"]
-    for phrase in ("optionally populate", "architectural decision", "typed pseudocode"):
+    for phrase in ("optionally populate", "typed pseudocode"):
         assert phrase not in ctx["question_guidance"]
 
 
-def test_no_technical_example_for_legacy_clarification_or_behavioral():
+def test_no_technical_example_for_missing_difficulty_clarification_or_behavioral():
     assert "question_pattern" not in prompt(2, None)
     assert "question_pattern" not in prompt(3, 2, action=Action.CLARIFY)
     assert "question_pattern" not in prompt(2, 3, mode=Mode.BEHAVIORAL)
@@ -86,8 +90,8 @@ def test_diagnostic_uses_actual_difficulty_after_routing():
     generate = provider.question
 
     def capture(context):
-        _, fields = build_question_inputs(context)
-        captured.append(json.loads(fields["question_contract"]))
+        _, payload = build_calibrated_question_payload(json.loads(context))
+        captured.append(payload["question_contract"])
         return generate(context)
 
     provider.question = capture
@@ -95,6 +99,6 @@ def test_diagnostic_uses_actual_difficulty_after_routing():
     assert snapshot.pending_turn.action == Action.SIMPLIFY
     pattern = captured[-1]["question_pattern"]
     assert pattern["required_response"] == prompt(3, 2)["question_pattern"]["required_response"]
-    assert pattern["realization"] == task_realization(3, 2)
+    assert pattern["visible_complexity"] == prompt(3, 2)["question_pattern"]["visible_complexity"]
     assert "design_standard" not in captured[-1]
     assert "difficulty_profile" not in captured[-1]["required_question_contract"]

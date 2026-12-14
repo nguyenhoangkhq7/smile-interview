@@ -6,12 +6,11 @@ import dspy
 import pytest
 from pydantic import ValidationError
 
-from adaptive_questioning.evidence.assessment import apply_judgment, assess, eligible_secondary_criteria
-from adaptive_questioning.evidence.calibration import read_snapshot
-from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
+from adaptive_questioning.evidence.assessment import apply_judgment, assess
+from adaptive_questioning.evidence.dspy_modules import ComplexityCheck, TaskReviewReading, build_judge_inputs
 from adaptive_questioning.evidence.models import (
     Action, Assessment, InterviewConfig, Judgment, Mode, NextQuestionRequest, Objective, ObjectiveState,
-    Observation, StartRequest, StoredQuestion, TransitionRequest, Turn, TurnClarification,
+    Observation, Snapshot, StartRequest, StoredQuestion, TransitionRequest, Turn, TurnClarification,
 )
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, encode_context
@@ -23,7 +22,28 @@ from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from test_calibrated_blueprint import Provider, java
 from test_depth_difficulty_baseline import FIXTURE
 from test_evidence_workflow import answer
-from test_question_material import reading
+
+read_snapshot = Snapshot.model_validate
+
+
+def _reading(depth=2, difficulty=2, **overrides):
+    kind = {1: "EXPLAIN", 2: "APPLY", 3: "DIAGNOSE", 4: "DESIGN"}[depth]
+    data = dict(
+        response_kind=kind,
+        depth_evidence="Đúng mức độ tư duy yêu cầu.",
+        complexity=ComplexityCheck(
+            multiple_interacting_rules=difficulty >= 2,
+            coupled_states_or_conflict=difficulty >= 3,
+        ),
+        difficulty_evidence="Đúng mức độ phức tạp yêu cầu.",
+        coherent=True,
+        premise_check="Dữ kiện nhất quán và đủ để trả lời.",
+        safety_verdict="ALIGNED",
+        reason="",
+        required_checks=["Chỉ ra nguyên nhân chính."],
+    )
+    data.update(overrides)
+    return TaskReviewReading.model_validate(data)
 
 MATRIX = json.loads(FIXTURE.with_name("calibrated_evidence.json").read_text(encoding="utf-8"))
 
@@ -37,7 +57,7 @@ def new_state():
 
 def observe(state, variant, scope, result, *, action=None, resolves=False, policy=None):
     criterion = state.objective.criteria[0]
-    v = next(item for item in criterion.variants if item["variant_id"] == variant)
+    v = next(item for item in criterion.variants if item.variant_id == variant)
     failed, unknown = result == "fail", result == "unknown"
     text = "Không biết" if unknown else f"Câu trả lời về tình huống {scope}."
     if action is None:
@@ -58,10 +78,10 @@ def observe(state, variant, scope, result, *, action=None, resolves=False, polic
         mode="DEBUGGING",
         action=action,
         answer=text,
-        question_depth=v["depth"],
-        question_difficulty=v["difficulty"],
+        question_depth=v.depth,
+        question_difficulty=v.difficulty,
         variant_id=variant,
-        evidence_role=v["evidence_role"],
+        evidence_role=v.evidence_role,
         practice_step="RETRY" if result == "retry" else None,
         clarifications=[TurnClarification(kind="HINT", answer="Hãy xem lại log.")] if result == "hint" else [],
         question=StoredQuestion(
@@ -131,7 +151,8 @@ def test_hard_defect_never_leaks_and_recovers_via_deterministic_fallback(channel
     def bad_review(context):
         if defect == "review_error":
             return "ALIGNED"
-        return review(context) | ({"verdict": "WRONG_SKILL"} if defect == "wrong_skill" else {})
+        base = review(context)
+        return base.model_copy(update={"verdict": "WRONG_SKILL"}) if defect == "wrong_skill" else base
 
     provider.question, provider.review_question = bad_question, bad_review
     _, res = start(provider, channel=channel)
@@ -159,7 +180,7 @@ def test_safe_axis_mismatch_selects_best_candidate_with_observed_tag(channel, de
             "depth": {"observed_depth": obs_l},
             "rubric": {"verdict": "RUBRIC_MISMATCH"},
         }[defect]
-        return review(context) | overrides
+        return review(context).model_copy(update=overrides)
 
     provider.review_question = soft_review
     _, res = start(provider, channel=channel)
@@ -204,7 +225,7 @@ def test_deferred_simplify_and_recovery_preserve_actual_pair(channel):
     assert next(iter(third.objectives.values())).assessment == Assessment.BELOW
     raw = json.dumps(judged[0], ensure_ascii=False)
     assert "SENIOR" not in raw and "variants" not in raw
-    fields = build_judge_stage1_inputs(raw)
+    fields = build_judge_inputs(raw)
     assert json.loads(fields["turn_context"])["question_difficulty"] == 2
     assert "difficulty_dimensions" not in json.loads(fields["turn_context"])
     assert "Never use another task as a source of credit" in judged[0]["scope_rule"]
@@ -235,16 +256,18 @@ def test_contradiction_needs_independent_verification_and_minimum_contexts_are_f
 def test_difficulty_only_extension_and_requirement_isolation():
     state = new_state()
     obj = state.objective
-    obj.extension_depth = None
-    obj.target_difficulty = 4
-    for index, (depth, difficulty) in enumerate([(3, 4), (3, 3), (3, 5)]):
-        obj.criteria[0].variants[index].update(depth=depth, difficulty=difficulty)
+    new_variants = [
+        obj.criteria[0].variants[index].model_copy(update=dict(depth=depth, difficulty=difficulty))
+        for index, (depth, difficulty) in enumerate([(3, 4), (3, 3), (3, 5)])
+    ]
+    criterion = obj.criteria[0].model_copy(update={"variants": new_variants})
+    state.objective = obj.model_copy(update={"extension_depth": None, "target_difficulty": 4, "criteria": [criterion]})
     turn = observe(state, "target", "A", "pass")
     extension = observe(state, "deeper", "B", "pass", action=Action.INCREASE)
     assert state.assessment == Assessment.ABOVE
     extension.question.evidence_scope = "A"
     assert requirement_scope(extension) != requirement_scope(turn)
-    obj.criteria.append(obj.criteria[0].model_copy(update={"criterion_id": "java-c2"}))
+    state.objective.criteria.append(state.objective.criteria[0].model_copy(update={"criterion_id": "java-c2"}))
     assert assess(state) == Assessment.INSUFFICIENT
 
 
@@ -256,7 +279,7 @@ def test_invalid_restored_plan_or_turn_rejected_before_model_call():
         del copy["pending_turn"][field]
         with pytest.raises(ValidationError):
             TransitionRequest(snapshot=copy, turn_id="fake", expected_state_version=1, candidate_response="x")
-    del data["calibration_version"]
+    data["calibration_version"] = "v2"
     with pytest.raises(ValidationError):
         read_snapshot(data)
 
@@ -275,35 +298,27 @@ def test_dspy_generation_and_review_keep_the_pair_for_every_mode(compiled, mode,
     q = {k: contract[k] for k in ("criterion_ids", "depth", "difficulty", "mode", "evidence_role", "variant_id")}
     q.update(text="Vì sao hai luồng cùng tăng bộ đếm mà kết quả chỉ tăng một lần?", evidence_scope="counter")
     verbal = mode not in {Mode.CODING, Mode.BEHAVIORAL}
-    if mode == Mode.BEHAVIORAL:
-        outputs = [
-            {"question": q},
-            {"review": dict(verdict="ALIGNED", observed_depth=3, observed_difficulty=3,
-                            depth_evidence="Phân tích nguyên nhân", difficulty_evidence="Tương tác nhiều trạng thái",
-                            required_checks=["Chỉ ra lần ghi đè."])},
-        ]
-    else:
-        outputs = [
-            {"question": {k: q[k] for k in ("text", "evidence_scope")} if verbal else q},
-            {"review": reading(3, 3, required_checks=["Chỉ ra lần ghi đè."]).model_dump()},
-        ]
+    outputs = [
+        {"question": {k: q[k] for k in ("text", "evidence_scope")}},
+        {"review": _reading(3, 3, required_checks=["Chỉ ra lần ghi đè."]).model_dump()},
+    ]
     lm = dspy.utils.DummyLM(outputs)
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR) if compiled else None)
     draft = provider.question(encode_context(context))
     assert all(getattr(draft, k) == v for k, v in q.items())
-    assert EvidenceWorkflow(provider)._review_question(context, draft)[0] == "ALIGNED"
+    assert EvidenceWorkflow(provider)._review_calibrated_question(context, draft)[0] == "ALIGNED"
     assert draft._rubric_checks == ["Chỉ ra lần ghi đè."]
     # Exactly 2 LLM calls total: 1 generation + 1 unified blind review!
     assert len(lm.history) == 2
     for index, call in enumerate(lm.history):
         body = json.dumps(call["messages"], ensure_ascii=False)
-        if mode != Mode.BEHAVIORAL and index == 1:
+        if index == 1:
             assert "variant_contract" not in body and "variant_id" not in body and "target_depth" not in body
             assert q["text"] in body
         elif index == 0:
             if verbal:
-                assert "server binds all metadata" in body and "hidden_tests" not in body
+                assert "VerbalDraft" in body and "hidden_tests" not in body
             assert channel in body and mode.value in body
 
 
@@ -357,7 +372,7 @@ def test_followup_with_off_axis_review_delivers_best_candidate_without_crashing(
     engine, first = start(provider)
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     original = provider.review_question
-    provider.review_question = lambda ctx: original(ctx) | {"observed_difficulty": 3}
+    provider.review_question = lambda ctx: original(ctx).model_copy(update={"observed_difficulty": 3})
     res = answer(engine, first.snapshot, "Không thể ghi đè.")
     turn = read_snapshot(res.snapshot.model_dump()).pending_turn
     assert turn.action == Action.SIMPLIFY
@@ -375,30 +390,26 @@ def test_invalid_scope_or_answer_cannot_be_restored():
         read_snapshot(data)
 
 
-@pytest.mark.parametrize("kind", ["same_task", "different_task", "same_quote", "diagnostic", "hint"])
-def test_secondary_credit_requires_equivalent_task_and_separate_excerpt(kind):
+def test_secondary_observations_are_stripped_in_calibrated_v1():
     state = new_state()
     secondary = state.objective.criteria[0].model_copy(deep=True, update={"criterion_id": "java-c2"})
-    if kind == "different_task":
-        secondary.variants[0]["task_features"] = "Dựng lịch khác."
     state.objective.criteria.append(secondary)
     state.objective.suitable_modes[0].criterion_indices.append(1)
-    turn = observe(new_state(), "given" if kind == "diagnostic" else "target", "A",
-                   "hint" if kind == "hint" else "pass")
+    turn = observe(new_state(), "target", "A", "pass")
     primary = "Cả hai luồng đã cùng đọc giá trị trước khi ghi."
     other = "Giá trị thứ hai được ghi sau nên thay thế hoàn toàn giá trị trước đó."
     turn.answer = f"{primary} {other}"
     turn.judgment.observations[0].response_excerpt = primary
     turn.judgment.secondary_observations = [Observation(
         criterion_id="java-c2",
-        response_excerpt=primary if kind == "same_quote" else other,
+        response_excerpt=other,
         performance="AT_TARGET",
         observation="SUPPORTS",
         rationale="Xác định được lần ghi đè dữ liệu.",
     )]
-    assert bool(eligible_secondary_criteria(state, turn)) == (kind in {"same_task", "same_quote"})
     apply_judgment(state, turn)
-    assert ("java-c2" in state.criterion_results) == (kind == "same_task")
+    assert "java-c2" not in state.criterion_results
+    assert turn.judgment.secondary_observations == []
     assert all((e.question_depth, e.question_difficulty) == (turn.question_depth, turn.question_difficulty)
                for e in state.evidence_history)
 
@@ -432,7 +443,9 @@ def test_duplicate_answer_in_clarification_counts_once_for_failure_but_keeps_bot
 
 def test_diagnostic_with_less_depth_does_not_meet_target_even_at_same_difficulty():
     state = new_state()
-    state.objective.criteria[0].variants[1].update(depth=2, difficulty=5)
+    variants = list(state.objective.criteria[0].variants)
+    variants[1] = variants[1].model_copy(update=dict(depth=2, difficulty=5))
+    state.objective.criteria[0].variants = variants
     turn = observe(state, "given", "A", "pass", action=Action.EASIER)
     assert turn.question_depth == 2 and turn.question_difficulty == 5
     assert state.assessment == Assessment.INSUFFICIENT and not state.criterion_results

@@ -4,8 +4,8 @@ from itertools import product
 import pytest
 from pydantic import ValidationError
 
-from adaptive_questioning.evidence.calibration import Variant, read_blueprint
-from adaptive_questioning.evidence.rubric_calibration import deterministic_variants
+from adaptive_questioning.evidence.difficulty import deterministic_variants
+from adaptive_questioning.evidence.models import Blueprint, Variant
 from test_calibrated_blueprint import Provider, builder, java
 from test_evidence_workflow import skill, skill_with_task
 
@@ -28,7 +28,6 @@ def test_deterministic_variants_follow_bounds_and_change_only_one_axis(depth, di
     assert len({v.variant_id for v in variants}) == len(variants)
     for item in variants:
         item.validate_target(depth, difficulty)
-        assert item.difficulty_dimensions is None
         assert item.depth == depth or item.difficulty == difficulty
         if item.evidence_role == "EXTENSION":
             assert enabled
@@ -42,16 +41,16 @@ def test_explicit_basic_ceiling_has_no_probes_even_when_extension_enabled(level)
     row = skill("docker", jd_skill_name="Docker", jd_evidence_spans=["Chỉ cần kiến thức cơ bản về Docker."])
     obj, = builder(level, provider).build([row]).objectives
     assert (obj.target_depth, obj.target_difficulty, obj.extension_depth) == (1, 1, None)
-    assert [v["evidence_role"] for v in obj.criteria[0].variants] == ["TARGET"]
+    assert [v.evidence_role for v in obj.criteria[0].variants] == ["TARGET"]
 
 
 def test_published_blueprint_rejects_tampered_variant_axes():
     blueprint = builder("Senior", Provider()).build([java()])
     payload = blueprint.model_dump(mode="json")
-    read_blueprint(payload)
+    Blueprint.model_validate(payload)
     payload["objectives"][0]["criteria"][0]["variants"][1]["difficulty"] = 3
     with pytest.raises(ValidationError):
-        read_blueprint(payload)
+        Blueprint.model_validate(payload)
 
 
 def test_l1_target_caps_difficulty_at_d2_even_for_senior():
@@ -59,5 +58,5 @@ def test_l1_target_caps_difficulty_at_d2_even_for_senior():
     obj, = builder("Senior", Provider()).build([row]).objectives
     assert obj.target_depth == 1
     assert obj.target_difficulty == 2
-    for raw in obj.criteria[0].variants:
-        Variant.model_validate(raw).validate_target(obj.target_depth, obj.target_difficulty)
+    for item in obj.criteria[0].variants:
+        item.validate_target(obj.target_depth, obj.target_difficulty)

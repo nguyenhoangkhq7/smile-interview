@@ -9,7 +9,7 @@ from skill_gap.domain.models import (
 )
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
 from skill_gap.baselines.base import (
     BaselineInput,
     BaselineMethod,
@@ -138,7 +138,7 @@ class RawDurationBaseline(BaselineMethod):
         self._config = config or AppConfig()
         self._llm_client = llm_client
         self._raw_estimator = RawDurationEstimator(config=self._config)
-        self._orchestrator = SkillGapOrchestrator(
+        self._orchestrator = SkillGapWorkflow(
             llm_client=self._llm_client,
             config=self._config,
             estimator=self._raw_estimator,

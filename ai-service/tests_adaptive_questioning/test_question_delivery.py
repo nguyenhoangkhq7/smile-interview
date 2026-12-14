@@ -4,21 +4,25 @@ import json
 
 import pytest
 
-from adaptive_questioning.evidence.calibration import read_snapshot
-from adaptive_questioning.evidence.code_runner import LocalSubprocessCodeRunner
-from adaptive_questioning.evidence.difficulty import feasible_difficulty
+from adaptive_questioning.evidence.difficulty import (
+    deterministic_profile,
+    deterministic_variants,
+    feasible_difficulty,
+)
 from adaptive_questioning.evidence.errors import ProviderUnavailableError
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, InterviewConfig, Mode, StartRequest, TransitionRequest,
+    Action, Assessment, InterviewConfig, Mode, Snapshot, StartRequest, TransitionRequest,
 )
 from adaptive_questioning.evidence.planning import requirements_for
 from adaptive_questioning.evidence.question_reserve import deterministic_fallback_question
-from adaptive_questioning.evidence.rubric_calibration import deterministic_profile, deterministic_variants
 from adaptive_questioning.evidence.seniority import resolve_seniority
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
+from local_code_runner import LocalSubprocessCodeRunner
 from test_calibrated_blueprint import Provider
 from test_calibrated_interview import start
 from test_evidence_workflow import answer, skill_with_task
+
+read_snapshot = Snapshot.model_validate
 
 
 FEASIBLE_CELLS = sorted({
@@ -148,7 +152,7 @@ def test_hard_failures_never_leak_rejected_draft_and_fall_back_safely(failure):
         if failure == "review_outage":
             raise ProviderUnavailableError("offline", status=429)
         verdict = "WRONG_SKILL" if failure == "wrong_skill" else "GIVES_SOLUTION"
-        return Provider.review_question(provider, raw) | {"verdict": verdict}
+        return Provider.review_question(provider, raw).model_copy(update={"verdict": verdict})
 
     provider.question, provider.review_question = question, review
     turn = EvidenceWorkflow(provider).start(_request_for(1, 2, mode=Mode.TECHNICAL_EXPLANATION, channel="TEXT")).snapshot.pending_turn
@@ -168,7 +172,7 @@ def test_best_of_two_selects_lower_loss_candidate_and_preserves_psychometric_gua
     ])
     base_q, base_r = provider.question, provider.review_question
     provider.question = lambda raw: base_q(raw).model_copy(update={"text": next(drafts)})
-    provider.review_question = lambda raw: base_r(raw) | next(reviews)
+    provider.review_question = lambda raw: base_r(raw).model_copy(update=next(reviews))
 
     engine, initial = start(provider)
     turn = read_snapshot(initial.snapshot.model_dump()).pending_turn

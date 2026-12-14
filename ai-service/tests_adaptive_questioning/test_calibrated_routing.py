@@ -79,7 +79,7 @@ def test_both_diagnostics_have_separate_budgets_and_return_to_target():
 def test_prefer_constant_d_and_do_not_infer_a_gap_without_quote():
     state = new_state()
     variants = state.objective.criteria[0].variants
-    variants.extend([dict(variants[1], depth=2, difficulty=d, variant_id=str(d)) for d in (3, 5)])
+    variants.extend([variants[1].model_copy(update=dict(depth=2, difficulty=d, variant_id=str(d))) for d in (3, 5)])
     turn = observe(state, "target", "A", "fail")
     turn.judgment.gap_cause = "PREREQUISITE"
     assert next_action(state, turn) == Action.EASIER
@@ -105,11 +105,14 @@ def test_exhausted_diagnostics_and_criterion_budget_do_not_loop():
 def test_extension_direction_is_deterministic_and_limited(depth_extension, expected):
     state = new_state()
     obj = state.objective
-    obj.target_difficulty, obj.extension_depth = 4, depth_extension
-    rows = obj.criteria[0].variants
-    for row in rows:
-        row["difficulty"] -= 1
-    rows.insert(0, dict(rows[-1], depth=3, difficulty=5, variant_id="harder"))
+    rows = [row.model_copy(update={"difficulty": row.difficulty - 1}) for row in obj.criteria[0].variants]
+    rows.insert(0, rows[-1].model_copy(update=dict(depth=3, difficulty=5, variant_id="harder")))
+    criterion = obj.criteria[0].model_copy(update={"variants": rows})
+    state.objective = obj.model_copy(update={
+        "target_difficulty": 4,
+        "extension_depth": depth_extension,
+        "criteria": [criterion],
+    })
     turn = observe(state, "target", "A", "pass")
     assert next_action(state, turn, InterviewPolicy(allow_extension_probes=False)) is None
     assert next_action(state, turn) == expected

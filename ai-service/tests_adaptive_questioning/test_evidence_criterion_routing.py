@@ -30,6 +30,7 @@ def partial(provider, monkeypatch):
 
 def test_one_criterion_per_turn_until_all_three_are_verified(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 3
     contexts = []
     original = provider.question
@@ -53,6 +54,7 @@ def test_one_criterion_per_turn_until_all_three_are_verified(setup, monkeypatch)
 
 def test_a_single_criterion_can_take_four_turns_with_narrowing_gaps(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     gaps = partial(provider, monkeypatch)
     result = start(engine)
     criterion = result.snapshot.pending_turn.question.criterion_ids
@@ -72,6 +74,7 @@ def test_a_single_criterion_can_take_four_turns_with_narrowing_gaps(setup, monke
 
 def test_clarifications_and_diagnostics_are_available_for_each_criterion(setup):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     result = start(engine)
     for index in range(2):
@@ -93,6 +96,7 @@ def test_clarifications_and_diagnostics_are_available_for_each_criterion(setup):
 
 def test_stagnation_switches_criteria_and_does_not_fail_candidate(setup):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     result = start(engine)
@@ -128,6 +132,7 @@ def test_criterion_hard_limit_applies_even_when_gaps_keep_changing(setup, monkey
 
 def test_skill_completes_before_moving_to_next_skill_even_past_soft_limit(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     gaps = partial(provider, monkeypatch)
     result = start(engine, [skill(), skill("java")])
     first_id = result.snapshot.pending_turn.objective_id
@@ -148,6 +153,7 @@ def test_skill_completes_before_moving_to_next_skill_even_past_soft_limit(setup,
 
 def test_failing_first_criterion_finishes_second_criterion_of_same_skill_before_switching(setup):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     result = start(engine, [skill("java", importance_weight=0.9, priority=0.6),
                             skill("sql", importance_weight=0.8, priority=0.4)], max_questions=8)
@@ -175,6 +181,7 @@ def test_failing_first_criterion_finishes_second_criterion_of_same_skill_before_
 
 def test_skipping_first_criterion_advances_within_same_skill_then_switches(setup):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     result = start(engine, [skill("java", importance_weight=0.9, priority=0.6),
                             skill("sql", importance_weight=0.8, priority=0.4)], max_questions=8)
@@ -199,8 +206,8 @@ def test_extension_probe_skips_when_tight_budget_but_runs_when_budget_allows(set
 
     def with_extension(context):
         value = original(context)
-        for obj in value.objectives:
-            obj.extension_depth = 3
+        for obj in value:
+            obj["extension_depth"] = 3
         return value
 
     monkeypatch.setattr(provider, "blueprint", with_extension)
@@ -279,12 +286,13 @@ def test_public_projection_does_not_modify_snapshot(setup):
 
 
 def test_criterion_hard_limit_is_not_below_soft_limit():
-    from adaptive_questioning.evidence.criterion_progress import CRITERION_SOFT_LIMIT, MAX_TURNS_PER_CRITERION
+    from adaptive_questioning.evidence.assessment import CRITERION_SOFT_LIMIT, MAX_TURNS_PER_CRITERION
     assert MAX_TURNS_PER_CRITERION >= CRITERION_SOFT_LIMIT
 
 
 def test_soft_limit_covers_unasked_criterion_before_returning_to_deep_probe(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     gaps = partial(provider, monkeypatch)
     result = start(engine)
@@ -309,7 +317,7 @@ def test_extension_is_requested_separately_for_each_criterion(setup, monkeypatch
 
     def blueprint(context):
         value = original(context)
-        value.objectives[0].extension_depth = 3
+        value[0]["extension_depth"] = 3
         return value
 
     monkeypatch.setattr(provider, "blueprint", blueprint)

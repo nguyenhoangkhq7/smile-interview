@@ -1,34 +1,31 @@
 """
-FastAPI REST API endpoints for Module 2 (Skill-Gap Detection):
-  - POST /api/v1/skill-gap/analyze
-  - POST /api/v1/skill-gap/analyze-with-report
+FastAPI REST API endpoints and runtime factory for Module 2 (Skill-Gap Detection).
 """
 
 import os
 import uuid
 from threading import Lock
 
+from fastapi import APIRouter, Request, status
+
 from app.ai_runtime import active, credential, model_value
 from app.provider_routing import background_key
 from app.stage_checkpoint import StageCheckpointStore
-from fastapi import APIRouter, Request, status
-
 from skill_gap.adapters.config import load_config
 from skill_gap.adapters.llm_client import DSPyLLMClient
 from skill_gap.api.schemas import (
     AnalyzeSkillGapRequest,
     AnalyzeWithReportResponse,
 )
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
 
 router = APIRouter(prefix="/api/v1/skill-gap", tags=["Skill-Gap Detection V2.0"])
-
 
 _orchestrator_lock = Lock()
 _skill_gap_checkpoints = StageCheckpointStore()
 
 
-def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
+def _get_orchestrator(request: Request) -> SkillGapWorkflow:
     revision = active.get().revision
     if revision:
         with _orchestrator_lock:
@@ -42,7 +39,7 @@ def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
                 )
                 entry = (
                     revision,
-                    SkillGapOrchestrator(
+                    SkillGapWorkflow(
                         llm_client=client, config=config, checkpoint_store=_skill_gap_checkpoints
                     ),
                 )
@@ -51,7 +48,7 @@ def _get_orchestrator(request: Request) -> SkillGapOrchestrator:
     if not hasattr(request.app.state, "orchestrator"):
         config = load_config()
         llm_client = DSPyLLMClient(model=config.llm.model)
-        request.app.state.orchestrator = SkillGapOrchestrator(
+        request.app.state.orchestrator = SkillGapWorkflow(
             llm_client=llm_client,
             config=config,
             checkpoint_store=_skill_gap_checkpoints,
@@ -70,10 +67,9 @@ def analyze_skill_gap(
     payload: AnalyzeSkillGapRequest,
     request: Request,
 ) -> AnalyzeWithReportResponse:
-    orchestrator = _get_orchestrator(request)
-
+    workflow = _get_orchestrator(request)
     analysis_id = payload.analysis_id or str(uuid.uuid4())
-    gap_results, report = orchestrator.run_pipeline_with_report(
+    gap_results, report = workflow.run_pipeline_with_report(
         cv_text=payload.cv_text,
         jd_text=payload.jd_text,
         cv_skills=payload.cv_skills,
@@ -81,9 +77,4 @@ def analyze_skill_gap(
         match_results=payload.match_results,
         analysis_id=analysis_id,
     )
-
-    return AnalyzeWithReportResponse(
-        analysis_id=analysis_id,
-        skills=gap_results,
-        report=report,
-    )
+    return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=gap_results, report=report)

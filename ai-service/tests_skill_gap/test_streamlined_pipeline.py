@@ -36,7 +36,7 @@ def test_measurement_scale_invariance():
     """
     config = AppConfig()
     mock_llm = MockLLM()
-    detector = GapDetector(llm_client=mock_llm, config=config)
+    detector = GapDetector(config=config)
 
     # Case A: Low required level
     req_a = [JDRequirement(jd_skill_id="skill_a", required_level=2.0, reasoning="Junior")]
@@ -71,7 +71,7 @@ def test_grounded_context_penalty_and_deterministic_priority():
     """
     config = AppConfig()
     mock_llm = MockLLM()
-    detector = GapDetector(llm_client=mock_llm, config=config)
+    detector = GapDetector(config=config)
 
     # Case 1: Shortfall triggers PROBE_DEPTH and deterministic priority
     req1 = [JDRequirement(jd_skill_id="k8s", required_level=4.0, reasoning="Senior")]

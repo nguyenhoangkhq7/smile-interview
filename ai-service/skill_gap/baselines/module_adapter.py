@@ -1,7 +1,7 @@
 from typing import List
 
 from skill_gap.domain.models import SkillGapResult
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
 from skill_gap.baselines.base import (
     BaselineInput,
     BaselineMethod,
@@ -52,7 +52,7 @@ class ProposedModuleBaseline(BaselineMethod):
     Allows running the full proposed module alongside other baselines under the same interface.
     """
 
-    def __init__(self, orchestrator: SkillGapOrchestrator, name: str = "proposed_module") -> None:
+    def __init__(self, orchestrator: SkillGapWorkflow, name: str = "proposed_module") -> None:
         self._orchestrator = orchestrator
         self._name = name
         self._produces = frozenset(

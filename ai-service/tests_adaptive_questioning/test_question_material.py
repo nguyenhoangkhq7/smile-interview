@@ -1,20 +1,17 @@
-"""Tests for single-call blind observation & safety review plus deterministic premise checks."""
+"""Tests for single-call blind observation & safety review in Pure Calibrated V1."""
 import json
-from types import SimpleNamespace
 
+import dspy
 import pytest
 from pydantic import ValidationError
 
-from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
-from adaptive_questioning.evidence.question_material import (
+from adaptive_questioning.evidence.dspy_modules import (
     ComplexityCheck,
-    Observation,
+    TaskAxisObservation as Observation,
     TaskReviewReading,
-    axis_verdict,
-    false_removal_premise,
-    inconsistent_index_claim,
-    visible_task,
 )
+from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.question_calibration import axis_verdict, visible_task
 
 
 def complexity(tier: int) -> dict:
@@ -24,9 +21,15 @@ def complexity(tier: int) -> dict:
     }
 
 
-def reading(depth: int = 3, difficulty: int = 2, *, coherent: bool = True,
-            safety_verdict: str = "ALIGNED", reason: str = "",
-            required_checks: list[str] | None = None) -> TaskReviewReading:
+def reading(
+    depth: int = 3,
+    difficulty: int = 2,
+    *,
+    coherent: bool = True,
+    safety_verdict: str = "ALIGNED",
+    reason: str = "",
+    required_checks: list[str] | None = None,
+) -> TaskReviewReading:
     kind = {1: "EXPLAIN", 2: "APPLY", 3: "DIAGNOSE", 4: "DESIGN"}[depth]
     return TaskReviewReading(
         response_kind=kind,
@@ -80,7 +83,7 @@ def test_missing_or_coerced_evidence_fails_closed(key, value):
         observation(**{key: value})
 
 
-def test_observer_never_gets_target_axes_private_checks_or_earlier_answers():
+def test_visible_task_hides_target_axes_and_secrets_while_preserving_action_context():
     payload = dict(
         question="Bước nào sai?",
         skill_id="python",
@@ -89,12 +92,14 @@ def test_observer_never_gets_target_axes_private_checks_or_earlier_answers():
         action="CLARIFY",
         history=[
             {"question": "unrelated"},
-            {"question": "Gốc", "answer": "secret-answer", "difficulty": 3},
+            {"question": "Gốc", "answer": "prior-candidate-reply", "difficulty": 3},
         ],
+        clarification_focus={"criterion_id": "c1", "missing_details": ["thiếu trường hợp biên"]},
         variant_contract={"depth": 3, "difficulty": 3, "variant_id": "target", "task_features": "secret-feature"},
         target_depth=3,
-        criterion={"criterion_id": "c1", "description": "Gỡ lỗi", "at_target": "Chỉ ra lỗi"},
+        criterion={"criterion_id": "c1", "at_target": "Chỉ ra lỗi"},
         cv_evidence=["private-cv"],
+        verification_context={"jd_excerpt": "Gỡ lỗi Python", "detail_to_verify": "Dự án A"},
         probe_reason="secret-probe",
         coding_spec=dict(
             language="python",
@@ -106,12 +111,23 @@ def test_observer_never_gets_target_axes_private_checks_or_earlier_answers():
         ),
     )
     visible = visible_task(payload)
-    assert set(visible) == {"question", "skill_id", "mode", "interaction_mode", "action", "criterion", "material", "original_question"}
-    assert visible["original_question"] == "Gốc" and visible["material"]["sample_tests"]
+    # CLARIFY preserves original_question, candidate_prior_answer, and clarification_focus to check grounding
+    assert visible["original_question"] == "Gốc"
+    assert visible["candidate_prior_answer"] == "prior-candidate-reply"
+    assert visible["clarification_focus"]["missing_details"] == ["thiếu trường hợp biên"]
+    assert visible["material"]["sample_tests"]
     text = json.dumps(visible)
-    for private in ("reference_solution", "hidden_tests", "secret-answer", "secret-feature", "private-cv",
+    for private in ("reference_solution", "hidden_tests", "secret-feature", "private-cv",
                     "secret-probe", "secret-hidden", "secret-solution", "variant_id", "target_depth", "difficulty"):
         assert private not in text
+
+    # INITIAL preserves verification_context & cv_evidence but never prior answers or target axes
+    initial_visible = visible_task(payload | {"action": "INITIAL"})
+    assert "verification_context" in initial_visible and "cv_evidence" in initial_visible
+    assert "original_question" not in initial_visible and "candidate_prior_answer" not in initial_visible
+    assert "variant_id" not in json.dumps(initial_visible) and "target_depth" not in json.dumps(initial_visible)
+
+    # FOLLOW_UP omits original_question and clarification_focus
     assert "original_question" not in visible_task(payload | {"action": "FOLLOW_UP"})
 
 
@@ -124,21 +140,21 @@ def test_observer_never_gets_target_axes_private_checks_or_earlier_answers():
     (True, 2, "ALIGNED", "ALIGNED"),
 ])
 def test_single_call_technical_review_combines_safety_and_blind_axes(coherent, observed_d, safety, expected):
-    provider = object.__new__(DSPyAssessmentProvider)
-    provider.alignment_lm = None
-    calls = []
-
-    def predict(op, module, context, **kwargs):
-        calls.append((op, json.loads(context)))
-        return SimpleNamespace(review=reading(3, observed_d, coherent=coherent, safety_verdict=safety, reason="chi tiết"))
-
-    provider._structured = predict
-    data = dict(question="Vì sao giá trị bị mất?", skill_id="java", mode="DEBUGGING",
-                variant_contract={"depth": 3, "difficulty": 2})
+    lm = dspy.utils.DummyLM([
+        {"review": reading(3, observed_d, coherent=coherent, safety_verdict=safety, reason="chi tiết").model_dump()},
+    ])
+    lm.adapter = dspy.JSONAdapter()
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=None)
+    data = dict(
+        question="Vì sao giá trị bị mất?",
+        skill_id="java",
+        mode="DEBUGGING",
+        variant_contract={"depth": 3, "difficulty": 2},
+    )
     result = provider.review_question(json.dumps(data))
     assert result.verdict == expected
-    assert len(calls) == 1 and calls[0][0] == "alignment"
-    assert "variant_contract" not in calls[0][1]
+    assert len(lm.history) == 1
+    assert "variant_contract" not in json.dumps(lm.history[0]["messages"], ensure_ascii=False)
     if safety == "ALIGNED" and coherent:
         assert result.required_checks == ["Chỉ ra nguyên nhân gốc"]
 
@@ -171,41 +187,3 @@ def test_coupled_states_takes_priority_over_two_rules():
     assert ComplexityCheck(multiple_interacting_rules=True, coupled_states_or_conflict=False).difficulty() == 2
     assert ComplexityCheck(multiple_interacting_rules=False, coupled_states_or_conflict=True).difficulty() == 3
     assert ComplexityCheck(multiple_interacting_rules=True, coupled_states_or_conflict=True).difficulty() == 3
-
-
-@pytest.mark.parametrize("source", ["List.of", "Arrays.asList"])
-@pytest.mark.parametrize("values,removed,wrong", [
-    ('"A","B"', "A", True),
-    ('"A","B","C"', "B", True),
-    ('"A","B","C"', "A", False),
-    ('"An","Binh","Cuong"', "Binh", True),
-    ('"A","A","B"', "A", False),
-])
-def test_regression_java_fail_fast_claim(source, values, removed, wrong):
-    code = f'List<String> xs = new ArrayList<>({source}({values})); ' \
-           f'for (String x : xs) {{if (x.equals("{removed}")) xs.remove(x);}}'
-    assert false_removal_premise("Mã ném ra ConcurrentModificationException. " + code) is wrong
-    assert not false_removal_premise("Mã không ném ConcurrentModificationException. " + code)
-    assert not false_removal_premise("Mã có ném ConcurrentModificationException không? " + code)
-
-
-@pytest.mark.parametrize("text", [
-    'ArrayList [A, B, C], vòng for-each xóa "B" khi gặp, thực tế ném ConcurrentModificationException.',
-    'ArrayList ["A","B","C"], dùng for-each và xs.remove("B") thì ném ConcurrentModificationException.',
-    'xs=new ArrayList<>();xs.add("A");xs.add("B");xs.add("C"); for(String z:xs) if(z.equals("B")) '
-    'xs.remove(z); thực tế ném ConcurrentModificationException.',
-])
-def test_unsupported_java_premise_in_prose_and_incremental_initialization(text):
-    assert false_removal_premise(text)
-    assert not false_removal_premise(text.replace("ném ", "không ném "))
-
-
-@pytest.mark.parametrize("tail,invalid", [
-    ("nhưng get(0) lại trả về A.", True),
-    ("và get(2) trả về B.", False),
-    ("nhưng get(3) trả về B.", True),
-    ("nhưng get(0) lại trả về A?", False),
-    ("sau đó xóa C và get(0) trả về A.", False),
-])
-def test_literal_read_consistency(tail, invalid):
-    assert inconsistent_index_claim("Danh sách thành [C, A, B] " + tail) is invalid

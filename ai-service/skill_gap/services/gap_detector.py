@@ -5,7 +5,7 @@ from skill_gap.domain.models import (
     ExtractedCVSkill, JobBlock, SpanMapping, UNASSIGNED_JOB_ID, MAX_PARTIAL_TRANSFER,
 )
 from skill_gap.adapters.config import AppConfig
-from skill_gap.adapters.llm_client import LLMClient
+
 
 class GapDetector:
     """
@@ -15,8 +15,7 @@ class GapDetector:
     2. Linear Scale Normalization: gap = max(0, P_JD - s * P_CV) / 4.0, invariant to scale level.
     3. Deterministic Priority: w_j * (P_JD / 5.0) * gap_magnitude.
     """
-    def __init__(self, llm_client: Optional[LLMClient] = None, config: Optional[AppConfig] = None):
-        self.llm_client = llm_client
+    def __init__(self, config: Optional[AppConfig] = None):
         self.config = config or AppConfig()
 
     def compute_semantic_alignment(self, soft_match: float, *, verified_equivalent: bool = False) -> SemanticAlignment:

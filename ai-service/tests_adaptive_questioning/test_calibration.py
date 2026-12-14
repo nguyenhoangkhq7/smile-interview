@@ -6,11 +6,11 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from adaptive_questioning.evidence.calibration import (
-    CalibratedBlueprint, CalibratedSnapshot, Variant, read_blueprint, read_snapshot,
-)
-from adaptive_questioning.evidence.models import Blueprint, Snapshot
+from adaptive_questioning.evidence.models import Blueprint, Snapshot, Variant
 from test_depth_difficulty_baseline import BASELINE
+
+read_blueprint = Blueprint.model_validate
+read_snapshot = Snapshot.model_validate
 
 
 def variant(role="TARGET", depth=3, difficulty=5, anchor="Phân tích trình tự thực thi."):
@@ -80,21 +80,20 @@ def test_extension_can_change_only_complexity_or_use_l4_stretch():
         Variant(**variant("EXTENSION", 3, 5)).validate_target(3, 5)
 
 
-def test_legacy_shape_and_defaults_are_preserved():
+def test_legacy_uncalibrated_payloads_are_rejected():
     legacy = BASELINE["legacy_snapshot"]
-    loaded = read_snapshot(legacy)
-    assert type(loaded) is Snapshot
-    assert loaded.model_dump() == Snapshot.model_validate(legacy).model_dump()
+    with pytest.raises(ValidationError):
+        read_snapshot(legacy)
     payload = {"objectives": [legacy["objectives"]["java-task"]["objective"]]}
-    assert type(read_blueprint(payload)) is Blueprint
-    assert "target_difficulty" not in read_blueprint(payload).model_dump()["objectives"][0]
+    with pytest.raises(ValidationError):
+        read_blueprint(payload)
 
 
 def test_round_trip_and_frozen_targets(blueprint, snapshot):
     bp = read_blueprint(blueprint)
     restored = read_snapshot(snapshot)
-    assert isinstance(bp, CalibratedBlueprint)
-    assert isinstance(restored, CalibratedSnapshot)
+    assert isinstance(bp, Blueprint)
+    assert isinstance(restored, Snapshot)
     assert restored.schema_version == 2
     assert restored.objectives["java-task"].objective == bp.objectives[0]
     assert read_blueprint(json.loads(bp.model_dump_json())) == bp
@@ -117,9 +116,6 @@ def test_unknown_versions_cannot_fall_back(version, blueprint, snapshot):
     for payload, reader in [(blueprint, read_blueprint), (snapshot, read_snapshot)]:
         payload["calibration_version"] = version
         with pytest.raises(ValidationError):
-            reader(payload)
-        del payload["calibration_version"]
-        with pytest.raises(ValueError):
             reader(payload)
 
 
@@ -180,13 +176,13 @@ def test_jd_limits_need_a_quote_in_the_objective(blueprint):
     read_blueprint(blueprint)
 
 
-def test_legacy_reader_cannot_silently_drop_variants():
+def test_uncalibrated_record_with_partial_variants_is_rejected():
     data = deepcopy(BASELINE["legacy_snapshot"])
     obj = data["objectives"]["java-task"]["objective"]
     obj["criteria"][0]["variants"] = [variant()]
-    with pytest.raises(ValueError, match="version"):
+    with pytest.raises(ValidationError):
         read_blueprint({"objectives": [obj]})
-    with pytest.raises(ValueError, match="version"):
+    with pytest.raises(ValidationError):
         read_snapshot(data)
 
 

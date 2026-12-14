@@ -1,0 +1,56 @@
+{
+  "compare": {
+    "traces": [],
+    "train": [],
+    "demos": [
+      {
+        "context": "{\"cv_passages\": {\"1\": \"Xây dựng REST API đặt hàng bằng Spring Boot và PostgreSQL cho 2.000 người dùng nội bộ.\", \"2\": \"Thành thạo Kafka, Redis và Docker.\"}, \"tasks\": [{\"task_id\": \"t1\", \"jd_passage\": \"Xây dựng API đặt hàng bằng Spring Boot và xử lý idempotency khi gửi trùng yêu cầu\", \"outcomes\": [\"Xây dựng API đặt hàng bằng Spring Boot\", \"xử lý idempotency khi gửi trùng yêu cầu\"]}, {\"task_id\": \"t2\", \"jd_passage\": \"Thiết kế cơ chế consumer Kafka xử lý retry và dead-letter queue\", \"outcomes\": [\"Thiết kế cơ chế consumer Kafka xử lý retry và dead-letter queue\"]}]}",
+        "result": {
+          "tasks": [
+            {
+              "task_id": "t1",
+              "evidence": [
+                {
+                  "kind": "DEMONSTRATED",
+                  "statement": "Ứng viên đã trực tiếp xây dựng REST API đặt hàng bằng Spring Boot.",
+                  "passage_id": 1
+                }
+              ],
+              "needs_verification": [
+                "Chưa có bằng chứng về cách xử lý idempotency khi nhận yêu cầu trùng lặp."
+              ]
+            },
+            {
+              "task_id": "t2",
+              "evidence": [],
+              "needs_verification": [
+                "CV chỉ liệt kê Kafka mà chưa nêu kinh nghiệm thiết kế consumer, retry hay dead-letter queue."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "signature": {
+      "instructions": "Compare each numbered JD duty independently against numbered verbatim CV passages.\n\nRules:\n- Return exactly one TaskComparison per supplied task_id. Write findings and needs_verification in Vietnamese.\n- DEMONSTRATED: substantive part the candidate directly performed (even if other parts remain unproven).\n- LIMITATION: explicit restriction or environment mismatch stated in the quoted CV passage.\n- A skill list, job title, generic summary self-claim, or team-only claim never proves personal execution; add concrete needs_verification.\n- Every finding must cite one exact passage_id and state only facts written inside that passage.\n- Leave needs_verification empty ONLY when the CV directly supports every stated part of the JD duty. Do not add criteria outside the JD.",
+      "fields": [
+        {
+          "prefix": "Context:",
+          "description": "JSON with numbered cv_passages and JD tasks (task_id, jd_passage, outcomes)"
+        },
+        {
+          "prefix": "Result:",
+          "description": "Grounded per-task CV findings and remaining verification points"
+        }
+      ]
+    },
+    "lm": null
+  },
+  "metadata": {
+    "dependency_versions": {
+      "python": "3.14",
+      "dspy": "3.4.1",
+      "cloudpickle": "3.1"
+    }
+  }
+}

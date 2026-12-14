@@ -145,19 +145,19 @@ def test_blueprint_examples_validate_offline_and_with_semantic_teacher():
     examples = get_blueprint_examples("all")
     for ex in examples:
         assert set(ex.inputs().keys()) == {"context"}
-        assert blueprint_evaluation_metric(ex, dspy.Prediction(blueprint=ex.blueprint)) == 0.7
+        assert blueprint_evaluation_metric(ex, dspy.Prediction(objectives=ex.objectives)) == 0.7
 
     sample = examples[0]
     teacher = dspy.utils.DummyLM([
         {"atomic_criteria": True, "grounded_anchors": True, "rationale": "Atomic Vietnamese criteria"},
         {"atomic_criteria": False, "grounded_anchors": True, "rationale": "Bundled criteria"},
     ])
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=sample.blueprint), lm=teacher) == 1.0
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=sample.blueprint), lm=teacher) == 0.0
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=sample.objectives), lm=teacher) == 1.0
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=sample.objectives), lm=teacher) == 0.0
 
-    wrong_depth = sample.blueprint.model_copy(deep=True)
-    wrong_depth.objectives[0].target_depth = 4
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=wrong_depth)) == 0.0
+    wrong_depth = [obj.model_copy(deep=True) for obj in sample.objectives]
+    wrong_depth[0].target_depth = 4
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=wrong_depth)) == 0.0
 
 
 def test_extended_dialogues_pair_valid_judgment_and_next_question():

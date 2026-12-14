@@ -36,7 +36,7 @@ public class ApplicationProfileService {
     private final ProfileRubricSyncService rubricSync;
     private final EvidenceJson json;
     private final EvidenceAiClient ai;
-    @org.springframework.beans.factory.annotation.Value("${app.interview.calibration-enabled:false}")
+    @org.springframework.beans.factory.annotation.Value("${app.interview.calibration-enabled:true}")
     private boolean calibrationEnabled;
 
     @Autowired

@@ -2,8 +2,8 @@
 import pytest
 from pydantic import ValidationError
 
-from adaptive_questioning.evidence.depth_policy import resolve_depth
-from adaptive_questioning.evidence.difficulty import DifficultyLimit, feasible_difficulty, resolve_difficulty
+from adaptive_questioning.evidence.depth import resolve_depth
+from adaptive_questioning.evidence.difficulty import feasible_difficulty, resolve_difficulty
 from adaptive_questioning.evidence.planning import requirements_for
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.seniority import RoleSeniority as Level, resolve_seniority
@@ -172,20 +172,11 @@ def test_no_proficiency_or_cv_conversion():
         assert resolve_depth(requirement, Level.FRESHER) == decision
 
 
-def test_difficulty_bounds_need_sources_and_a_nonempty_intersection():
+def test_difficulty_bounds_floor_raises_intern_on_system_interaction():
     scope = "Tự xử lý nhiều thành phần tương tác trong hệ thống."
     floor = resolve_difficulty(Level.INTERN, scope)
     assert (floor.target_difficulty, floor.difficulty_basis) == (3, "JD_CONSTRAINT")
     assert resolve_difficulty(Level.SENIOR, scope).target_difficulty == 3
-    limit = DifficultyLimit(maximum=2, quote="hệ thống")
-    with pytest.raises(ValueError, match="Conflicting"):
-        resolve_difficulty(Level.INTERN, scope, (limit,))
-    with pytest.raises(ValueError, match="quote"):
-        resolve_difficulty(Level.SENIOR, "other scope", (limit,))
-    with pytest.raises(ValidationError):
-        DifficultyLimit(minimum=3, maximum=2, quote="abc")
-    with pytest.raises(ValidationError):
-        DifficultyLimit(minimum=True, quote="abc")
 
 
 def test_optional_and_basic_are_distinct_from_a_closed_basic_limit():

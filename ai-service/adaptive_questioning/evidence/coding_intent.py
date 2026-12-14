@@ -86,28 +86,3 @@ def operational_criteria(criteria: list[Criterion]) -> set[int]:
         return set()
     return {i for i, c in enumerate(criteria)
             if _NON_CODING_CRITERION.search(c.at_target.strip()) and not requests_code(c.at_target)}
-
-
-def adapt_coding_rubric(criterion: Criterion) -> None:
-    """A legacy CLI/SDK submission should be assessable as an operational walkthrough."""
-    def demands_submission(text: str) -> bool:
-        return requests_code(text) or bool(_COMMAND.search(text))
-
-    if not any(map(demands_submission, (criterion.expected_evidence, criterion.at_target))):
-        return
-    if demands_submission(criterion.expected_evidence):
-        purpose = re.split(r"\s+(?:để|in order to|to)\s+", criterion.expected_evidence, maxsplit=1, flags=re.I)
-        behavior = purpose[-1] if len(purpose) == 2 else re.sub(
-            r"^(?:viết|write)\s+(?:(?:đoạn|một|the|a)\s+)?(?:mã nguồn|code|script)\s+",
-            "", criterion.expected_evidence, flags=re.I,
-        )
-        if not behavior.strip() or demands_submission(behavior):
-            behavior = "nhiệm vụ trong tình huống và cách kiểm tra kết quả"
-        criterion.expected_evidence = f"Giải thích cách thực hiện: {behavior}"
-    criterion.below_target = "Chọn sai thao tác hoặc không xác định được kết quả cần đạt."
-    if demands_submission(criterion.at_target):
-        criterion.at_target = criterion.expected_evidence
-    else:
-        criterion.at_target = f"Giải thích các bước để đạt kết quả: {criterion.at_target}"
-    if demands_submission(criterion.above_target):
-        criterion.above_target = "Giải thích cách xử lý một ràng buộc hoặc sai sót cụ thể của tình huống."

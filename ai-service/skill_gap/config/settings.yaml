@@ -17,12 +17,13 @@ context_weights:
   list_only: 0.3
   ambiguous: 0.5
 
-milestones_months:
-  0: 1.0
-  6: 2.0
-  18: 3.0
-  36: 4.0
-  60: 5.0
+normalization:
+  milestones_months:
+    0: 1.0
+    6: 2.0
+    18: 3.0
+    36: 4.0
+    60: 5.0
 
 # reference_date may be pinned explicitly for reproducible experiments.
 recency_years_threshold: 3.0

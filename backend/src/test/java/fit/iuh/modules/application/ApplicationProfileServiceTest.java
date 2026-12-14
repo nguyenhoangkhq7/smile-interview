@@ -48,6 +48,13 @@ class ApplicationProfileServiceTest {
         return enabled;
     }
 
+    @Test void calibrationEnabledDefaultsToTrueInConfigurationBinding() throws Exception {
+        var field = ApplicationProfileService.class.getDeclaredField("calibrationEnabled");
+        var annotation = field.getAnnotation(org.springframework.beans.factory.annotation.Value.class);
+        assertThat(annotation).isNotNull();
+        assertThat(annotation.value()).isEqualTo("${app.interview.calibration-enabled:true}");
+    }
+
     @Test void resolvesFullJdBeforePrewarmAndKeepsTheInitialLevel() {
         var enabled = calibratedService();
         var profile = profile();

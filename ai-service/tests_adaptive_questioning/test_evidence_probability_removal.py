@@ -3,8 +3,8 @@ import json
 
 import pytest
 
+from adaptive_questioning.evidence.dspy_modules import CalibratedJudgeSignature
 from adaptive_questioning.evidence.models import Assessment, Judgment, ObjectiveState, Snapshot
-from adaptive_questioning.evidence.provider import JudgeSignature
 from test_evidence_workflow import setup, start, answer
 
 
@@ -28,7 +28,7 @@ def test_judge_contract_requires_only_evidence_fields(setup):
     assert "raw_belief" not in Judgment.model_fields
     assert "tag" not in Judgment.model_fields
     assert "belief" not in ObjectiveState.model_fields
-    assert "belief" not in JudgeSignature.instructions.lower()
+    assert "belief" not in CalibratedJudgeSignature.instructions.lower()
     assert_no_probability_fields(Judgment.model_json_schema())
     assert_no_probability_fields(Snapshot.model_json_schema())
 

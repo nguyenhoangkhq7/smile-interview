@@ -1,4 +1,9 @@
-"""Concise 3-tier prompt calibration for calibrated V1 questions (L1–L4 × D1–D3)."""
+"""Calibrated V1 (L1–L4 × D1–D3) prompt patterns, mode guidance, and blind task review helpers."""
+from __future__ import annotations
+
+import os
+
+from .code_runner import CodingSpec
 from .models import Action, Mode
 
 _ACTION = {
@@ -41,7 +46,7 @@ _EXAMPLES = {
     1: (
         "Trong hàng chờ phát vé theo thứ tự FIFO, cơ chế lấy vé kiểu chặn hoạt động như thế nào khi hàng đang trống?",
         "Trong hàng chờ vừa có mức ưu tiên vừa có thời điểm đăng ký, cơ chế ưu tiên ổn định xác định thứ tự phát vé thế nào khi hai yêu cầu trùng mức ưu tiên?",
-        "Trong hàng chờ vừa có mức ưu tiên vừa có thời điểm đăng ký, cơ chế ưu tiên ổn định xác định thứ tự phát vé thế nào khi hai yêu cầu trùng mức ưu tiên?",
+        "Trong hệ thống hàng chờ phân tán vừa đặt giới hạn bộ nhớ cục bộ vừa cam kết giao dịch không mất thông điệp khi node khởi động lại, điều kiện nào khiến cam kết nhất quán theo thứ tự bị phá vỡ?",
     ),
     2: (
         "Hàng chờ trả về 0 khi hết vé. Hiện hàng còn đúng 1 vé mã 8; sau hai lần gọi lấy vé liên tiếp, kết quả của từng lần là gì?",
@@ -75,14 +80,13 @@ def _tier(difficulty: int) -> int:
     return 3
 
 
-def task_realization(depth: int, difficulty: int, *, profiled: bool = False) -> str:
-    if not 1 <= difficulty <= 5:
-        raise ValueError("Expected D1–D5")
-    return _REALIZATION[depth][_tier(difficulty) - 1]
+def supports_easier_drop(mode: Mode) -> bool:
+    """Behavioral STAR stories probe missing STAR elements rather than dropping to L1 theory."""
+    return mode != Mode.BEHAVIORAL
 
 
 def axis_revision(question, review, contract: dict) -> dict:
-    """Concise repair guidance for a single retry when L or D missed."""
+    """Concise repair guidance for a retry when L or D missed."""
     depth, difficulty = contract["depth"], contract["difficulty"]
     tier = _tier(difficulty)
     observed = review.observed_difficulty
@@ -103,18 +107,8 @@ def axis_revision(question, review, contract: dict) -> dict:
     }
 
 
-def retry_guidance(previous: dict | None, current: dict, *, profiled: bool = False) -> str:
-    if not previous or not current:
-        return ""
-    depth, difficulty = current["depth"]["target"], current["difficulty"]["target"]
-    return (
-        f"Sửa lại câu hỏi với tình huống rõ ràng hơn, giữ đúng kỹ năng và tiêu chí. "
-        f"{_ACTION[depth]} {_DIFFICULTY_EDIT[_tier(difficulty)]}"
-    )
-
-
 def question_pattern(contract: dict, action: str) -> dict | None:
-    """Compact authoring guide for the selected variant."""
+    """Compact authoring guide for the selected calibrated variant."""
     if "difficulty" not in contract or action == Action.CLARIFY or contract["mode"] == Mode.BEHAVIORAL:
         return None
     depth, difficulty = contract["depth"], contract["difficulty"]
@@ -138,3 +132,147 @@ def question_pattern(contract: dict, action: str) -> dict | None:
             "Yêu cầu kết quả cụ thể hoặc bước xử lý bằng lời trên dữ liệu đã cho; không yêu cầu nộp mã nguồn."
         )
     return pattern
+
+
+def question_guidance_for(
+    *,
+    mode: Mode,
+    action: Action,
+    interaction_mode: str,
+    depth: int,
+    has_history: bool,
+    prior_coding_partial_failure: bool = False,
+    prior_coding_zero_pass: bool = False,
+) -> list[str]:
+    """Focused, non-redundant mode guidance for calibrated question generation."""
+    parts: list[str] = []
+    if action == Action.VERIFY:
+        parts.append(
+            "Present both conflicting claims neutrally and ask which decision applies in one discriminating case and why."
+        )
+    elif action == Action.EASIER:
+        parts.append(
+            "Test one concrete prerequisite of the preceding task without revealing its solution or switching topic."
+        )
+    if mode == Mode.BEHAVIORAL:
+        if not has_history and action == Action.INITIAL:
+            parts.append(
+                "Ask for one concrete past experience (work, internship, coursework, or personal project) "
+                "eliciting Situation/Task, personal Action, and measurable Result."
+            )
+        elif action in {Action.CLARIFY, Action.FOLLOW_UP}:
+            parts.append(
+                "Stay grounded in the candidate's own story from history and probe ONE missing STAR element "
+                "(personal Action, measurable Result, or concrete lesson). If no real story was given yet, "
+                "invite one comparable example from work, coursework, or a personal project."
+            )
+        elif action == Action.DEEPER:
+            parts.append(
+                "Build on the candidate's story to probe root-cause reflection, systemic prevention, or team-level impact."
+            )
+    elif mode == Mode.CODING:
+        if action == Action.CLARIFY and (prior_coding_partial_failure or prior_coding_zero_pass):
+            parts.append(
+                "The previous code failed automated checks. Keep the exact same problem and ask the candidate "
+                "to trace and fix the failing edge/logic case without revealing hidden inputs or the fix."
+            )
+        elif interaction_mode == "TEXT" and action != Action.CLARIFY:
+            parts.append(
+                "Name the function signature or table columns and expected behavior in natural Vietnamese. "
+                "Keep starter_code, sample_tests, hidden_tests, and verified reference_solution strictly in coding_spec."
+            )
+    elif mode == Mode.DEBUGGING:
+        if action == Action.CLARIFY and (prior_coding_partial_failure or prior_coding_zero_pass):
+            parts.append("Keep the exact same buggy scenario and ask the candidate to adjust their failing fix without hints.")
+        elif not has_history:
+            parts.append("Provide the concrete buggy snippet/query/log AND explicit intended behavior inline.")
+    elif mode == Mode.DESIGN and not has_history:
+        parts.append("Frame one bounded architectural decision with explicit constraints and ask for the decision plus its trade-off.")
+
+    if interaction_mode == "VOICE":
+        parts.append("Spoken facts only (<= 75 words). No code blocks, tables, or visual references.")
+
+    if mode in {Mode.CODING, Mode.DEBUGGING} and os.getenv("CODE_RUNNER_COMPILED") == "true":
+        parts.append(
+            "Compiled sandbox also supports standalone Java (Main.java), C++20 (nlohmann/json), and Go (package main) "
+            "using empty entry_point/setup_sql, plain stdin input_data, and exact stdout expected_output."
+        )
+    return parts
+
+
+def judge_guidance_for(
+    mode: Mode,
+    *,
+    coding_passed: int | None = None,
+    coding_total: int | None = None,
+) -> str:
+    """Concise mode-specific evaluation axes for the Calibrated Judge."""
+    if mode == Mode.CODING:
+        if coding_total is not None and coding_total > 0 and coding_passed is not None:
+            if coding_passed < coding_total:
+                return (
+                    "CODING with failed automated tests: acknowledge valid approach fairly and pinpoint "
+                    "the exact failing logic/boundary defect without leaking hidden test inputs."
+                )
+            return (
+                "CODING with all tests passing: verify time/space complexity, edge cases, and code clarity against at_target."
+            )
+        return "CODING semantic evaluation: trace normal and edge cases and verify complexity against at_target."
+    if mode == Mode.BEHAVIORAL:
+        return (
+            "BEHAVIORAL STAR evaluation: verify Situation/Task, personal Action (not just team effort), "
+            "and measurable Result/lesson; name any missing STAR element in unresolved_aspects."
+        )
+    if mode == Mode.DESIGN:
+        return "DESIGN evaluation: check stated constraints/assumptions, mechanism/data flow, failure modes, and trade-offs."
+    if mode == Mode.DEBUGGING:
+        return "DEBUGGING evaluation: verify root-cause diagnosis accounts for the observed symptom (and fix/verification if asked)."
+    return "TECHNICAL_EXPLANATION evaluation: verify accurate underlying mechanism and practical implications at question_depth."
+
+
+def visible_task(data: dict) -> dict:
+    """Allowlist fields for blind axis + fit review. Never leak target L/D or seniority."""
+    visible: dict = {
+        "question": data["question"],
+        "skill_id": data.get("skill_id", ""),
+        "mode": data.get("mode", ""),
+        "interaction_mode": data.get("interaction_mode", "TEXT"),
+        "action": data.get("action", "INITIAL"),
+    }
+    criterion = data.get("criterion")
+    if isinstance(criterion, dict):
+        visible["criterion"] = {
+            k: v for k, v in criterion.items()
+            if k in {"criterion_id", "at_target", "expected_evidence"}
+        }
+    if data.get("coding_spec"):
+        visible["material"] = CodingSpec.model_validate(data["coding_spec"]).to_public().model_dump()
+    if data.get("action") == "CLARIFY" and data.get("history"):
+        last = data["history"][-1]
+        visible["original_question"] = last.get("question", "")
+        if last.get("answer"):
+            visible["candidate_prior_answer"] = str(last["answer"])[:600]
+        if data.get("clarification_focus"):
+            visible["clarification_focus"] = data["clarification_focus"]
+    if data.get("action") == "INITIAL":
+        if data.get("verification_context"):
+            visible["verification_context"] = data["verification_context"]
+        if data.get("cv_evidence"):
+            visible["cv_evidence"] = data["cv_evidence"]
+    if data.get("source_questions"):
+        visible["source_questions"] = data["source_questions"]
+    return visible
+
+
+def axis_verdict(observation, contract: dict) -> tuple[str, str]:
+    if not observation.coherent:
+        return "UNANSWERABLE", observation.premise_check
+    if contract.get("mode") == Mode.BEHAVIORAL or contract.get("mode") == "BEHAVIORAL":
+        return "ALIGNED", ""
+    if observation.observed_depth != contract["depth"]:
+        return "WRONG_DEPTH", observation.depth_evidence
+    target_d = min(3, max(1, contract["difficulty"]))
+    difference = observation.observed_difficulty - target_d
+    if difference:
+        return ("TOO_HARD" if difference > 0 else "TOO_EASY"), observation.difficulty_evidence
+    return "ALIGNED", ""
