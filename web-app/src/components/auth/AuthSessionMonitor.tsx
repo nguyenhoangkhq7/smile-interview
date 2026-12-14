@@ -21,7 +21,7 @@ export default function AuthSessionMonitor() {
   const user = useAuthStore((state) => state.user);
 
   useEffect(() => {
-    if (isAuthenticated && user?.role === 'ADMIN' && pathname && pathname !== '/setup-password' && !pathname.startsWith('/admin')) {
+    if (isAuthenticated && user?.role === 'ADMIN' && pathname && pathname !== '/setup-password' && !pathname.startsWith('/admin') && pathname !== '/hr-review') {
       router.replace('/admin');
     }
   }, [isAuthenticated, user, pathname, router]);

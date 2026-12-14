@@ -1,6 +1,6 @@
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import type { KnowledgeGaps } from '@/services/studyPlans';
-import { formatStudyPercent, studyTaskStatuses, studyTaskTones, type StudyTask } from './studyPlan';
+import { formatStudyPercent, boardStages, stageForTask, studyTaskTones, type StudyTask } from './studyPlan';
 import type { MindMapNodeId, MindMapPoint, MindMapPositions } from './useMindMapPosition';
 
 export interface ExportMindMapBranch {
@@ -153,7 +153,7 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
         startPt.y,
         pt.x,
         pt.y,
-        resolveColor(studyTaskTones[task.status].color),
+        resolveColor(studyTaskTones[stageForTask(task)].color),
         1.65,
         task.status === 'TODO',
       );
@@ -292,8 +292,8 @@ export async function exportMindMapToPng(params: ExportMindMapParams): Promise<v
       const tx = pt.x;
       const th = 44;
       const ty = pt.y - th / 2;
-      const tone = studyTaskTones[task.status];
-      const statusLabel = studyTaskStatuses.find((s) => s.value === task.status)?.label ?? '';
+      const tone = studyTaskTones[stageForTask(task)];
+      const statusLabel = boardStages.find((s) => s.value === stageForTask(task))?.label ?? '';
 
       ctx.save();
       ctx.shadowColor = themeColor('--overlay-scrim');

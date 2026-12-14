@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from app.provider_routing import ERROR_CODE_SLOT_EXHAUSTED, ProviderUnavailable, prewarm_scope
 
+from .coverage_policy import original_checks, production_check, requires_production, reserve_core_slot, untouched_core
 from .assessment import (TERMINAL, apply_judgment, criterion_action, criterion_resolved, eligible_criteria,
                          eligible_secondary_criteria, mode_for_criterion, next_action,
                          sanitize_secondary_observations, standalone_inability, validate_judgment)
@@ -854,6 +855,7 @@ class EvidenceWorkflow:
         if turn.mode == Mode.DEBUGGING and diagnosis_only(state.objective.claim):
             turn.evidence_requirements = [item for item in turn.evidence_requirements
                                           if not asks_for_remediation(item.check)]
+        production_id = production_check(turn, state)
         prior_requirements = prior_demonstrated_requirements(turn, state)
         objective = self._prompt_objective(state, ids)
         clarification_criterion = self._clarification_criterion(snapshot, turn, state)
@@ -868,6 +870,8 @@ class EvidenceWorkflow:
             "answer_lines": [{"line": index, "text": text} for index, text in
                              enumerate((turn.answer or "").splitlines(), start=1)],
             "assessment_requirements": turn.evidence_requirements,
+            "requires_actual_experience": production_id is not None,
+            "production_requirement_id": production_id,
             "scope_rule": "Accept any alternative allowed by the criterion. A grounded real example can satisfy "
                           "a code-or-scenario anchor. Do not invent checks beyond the actual question.",
             "assess_single_anchor": (
@@ -1077,6 +1081,16 @@ class EvidenceWorkflow:
         )
         if action == Action.DEEPER and self._should_skip_extension(snapshot, state, active_essential):
             action = None
+        if action is not None and reserve_core_slot(snapshot, state, action):
+            candidate = self._next_unseen_core(snapshot)
+            if candidate:
+                state.lifecycle = "PLANNED"
+                snapshot.queue.append(snapshot.queue.pop(0))
+                snapshot.queue.remove(candidate)
+                snapshot.queue.insert(0, candidate)
+                snapshot.next_question_action = Action.INITIAL
+                event("coverage.deferred", answered=len(snapshot.turns))
+                return
         if action is None:
             reason = "LOCAL_BUDGET" if capped else self._criterion_stop_reason(state)
             state.lifecycle, state.stop_reason = "CLOSED", "SUFFICIENT_EVIDENCE" if sufficient else reason
@@ -1356,7 +1370,9 @@ class EvidenceWorkflow:
                         focus = EvidenceWorkflow._clarification_focus(previous, turn.question.criterion_ids[0])
                         turn.clarification_requirement_id = focus.get("missing_evidence_id")
                 return
-        turn.evidence_requirements = freeze_requirements(question._rubric_checks) or fallback_requirements(turn, state)
+        turn.evidence_requirements = (original_checks(snapshot, turn)
+                                      or freeze_requirements(question._rubric_checks)
+                                      or fallback_requirements(turn, state))
 
     def _prepared_clarification(self, context: dict[str, object], snapshot: Snapshot) -> Question | None:
         if context["action"] != Action.CLARIFY or snapshot.recheck_target or not snapshot.turns:
@@ -1610,7 +1626,9 @@ class EvidenceWorkflow:
             context["recheck_sources"] = target.source_questions
             self._apply_source_scopes(context, target.source_scopes, covered_scopes)
             guidance_parts.append("Use a genuinely different concrete case and a new evidence_scope distinct from "
-                                  "source_scopes/covered_scopes, preserving the rubric. "
+                                  "source_scopes/covered_scopes, preserving the rubric. Change the inputs and a "
+                                  "decision the candidate must make, not just names or numbers. If a resource is "
+                                  "fixed by the rubric, change the constraint or failure case. "
                                   "Set requires_code=true only if the task requires written code. "
                                   "In VOICE the candidate can type code and optionally explain it aloud.")
         if turn_mode in (Mode.CODING, Mode.DEBUGGING):
@@ -1640,6 +1658,13 @@ class EvidenceWorkflow:
                 "device switch grounded in the candidate's work. Leave authentication and storage open. "
                 "Do not add a second task about interrupted saves, conflict resolution or a latency SLA."
             )
+        if requires_production(state) and turn_mode in (Mode.TECHNICAL_EXPLANATION, Mode.BEHAVIORAL):
+            guidance_parts.append("JD explicitly requires production experience. Ask for one actual action and observable "
+                                  "outcome in a real deployment. If none, invite a hypothetical explanation and make "
+                                  "clear that it demonstrates knowledge only.")
+        if action == Action.FOLLOW_UP and history_turns and history_turns[-1].action == Action.EASIER:
+            guidance_parts.append("Return to the original target. Keep all original deliverables in scope, especially "
+                                  "the parts that were previously missing or incorrect.")
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         if action == Action.INITIAL:
@@ -2145,9 +2170,19 @@ class EvidenceWorkflow:
                 eligible.append(state)
         return eligible
 
-    def _reallocate(self, snapshot: Snapshot) -> str | None:
+    def _next_unseen_core(self, snapshot: Snapshot) -> str | None:
+        planned = untouched_core(snapshot)
+        if planned:
+            return planned
+        asked = {snapshot.objectives[t.objective_id].objective.skill_id for t in snapshot.turns}
+        core = {s.jd_skill_id for s in snapshot.skills if s.importance_weight >= snapshot.policy.core_importance}
+        return self._reallocate(snapshot, only_skills=core - asked)
+
+    def _reallocate(self, snapshot: Snapshot, *, only_skills: set[str] | None = None) -> str | None:
         usage = Counter(t.mode for t in snapshot.turns)
         for state in self._reserve_candidates(snapshot):
+            if only_skills is not None and state.objective.skill_id not in only_skills:
+                continue
             state.selected_mode = select_mode(
                 state.objective, snapshot.config, usage, skipped_criteria=state.skipped_criteria,
             )

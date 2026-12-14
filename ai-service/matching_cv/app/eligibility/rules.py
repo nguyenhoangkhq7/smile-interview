@@ -3,7 +3,14 @@ from datetime import datetime
 import operator
 import re
 
-from .models import Decision, Education, Experience, GPA, Grade, Period, Study
+from .criteria import academic, certification, exam_rank
+from .models import (
+    AcademicStatus, Certification, Decision, Education, Experience, GPA, Grade, Language,
+    LanguageScore, Period, Study,
+)
+from .policy import durations, lower_bound_only
+from .scope import supports_environment, supports_period, technology_groups
+from .work_history import is_ongoing
 
 COMPARE = {">": operator.gt, ">=": operator.ge, "=": operator.eq, "<=": operator.le, "<": operator.lt}
 Outcome = tuple[Decision, str]
@@ -170,34 +177,107 @@ def confirmed_months(records: list[Period]) -> int:
     return max(counted, sequential_months(records))
 
 
-def experience(condition: Experience, records: list[Period]) -> Outcome:
-    if condition.requires_prior_practice and condition.domain and condition.months is None and not condition.operator:
-        if any(r.relevance == "confirmed" for r in records):
-            return "met", f"CV có bằng chứng trực tiếp về kinh nghiệm {condition.domain}."
-        return unknown(f"CV chưa xác nhận ứng viên trực tiếp đảm nhiệm công việc {condition.domain}.")
-    if not condition.operator or condition.months is None or not condition.domain:
-        return unknown("JD chưa đủ thông tin để so sánh thời lượng kinh nghiệm.")
-    relevant = [r for r in records if r.relevance == "confirmed"]
-    totals = {r.months for r in relevant if r.scope == "explicit_domain_total" and r.months is not None}
-    lower = confirmed_months([r for r in relevant if r.scope == "role"])
-    if totals:
-        if len(totals) != 1 or min(totals) < lower:
-            return unknown("Tổng kinh nghiệm trong CV chưa nhất quán với các giai đoạn làm việc.")
-        return compare(totals.pop(), condition.operator, condition.months, " tháng")
+def _history_note(roles: list[Period], months: int) -> str:
+    if not months:
+        return ""
+    current = [r.end for r in roles if r.end and is_ongoing(r)]
+    until = f" đến tháng {max(current)[5:]}/{max(current)[:4]}" if current else ""
+    return f"Các giai đoạn làm việc phù hợp{until} có tổng thời gian {months} tháng, đã loại phần trùng."
+
+
+def _compare_total(condition: Experience, total: int, lower: int) -> Outcome:
+    status, reason = compare(total, condition.operator, condition.months, " tháng")
+    if total >= lower:
+        return status, reason
+    # An older stated total may trail an ongoing job. Only decide if the
+    # discrepancy cannot change whether the minimum was reached.
+    if condition.operator in (">=", ">") and status == "met":
+        return status, reason + " Hai nguồn khác nhau về thời lượng nhưng đều đủ ngưỡng."
+    return unknown(f"CV ghi {total} tháng nhưng lịch sử công việc cho kết quả khác. Cần xác minh tổng thời gian.")
+
+
+def _compare_minimum(condition: Experience, lower: int, note: str) -> Outcome:
     op, threshold = condition.operator, condition.months
-    if relevant and op in (">", ">=") and COMPARE[op](lower, threshold):
-        return "met", f"CV xác nhận ít nhất {lower} tháng kinh nghiệm phù hợp."
-    if relevant and op in ("<", "<=", "=") and (lower > threshold or (op == "<" and lower == threshold)):
-        return "not_met", f"Ít nhất {lower} tháng đã xác nhận, vượt giới hạn trong JD."
-    uncertain = [r for r in records if r.relevance == "unknown" and r.scope == "role"]
-    if len(uncertain) == 1 and uncertain[0].months:
-        return unknown(f"Đã xác nhận ít nhất {lower} tháng. Có giai đoạn {uncertain[0].months} tháng chưa rõ lĩnh vực.")
-    if not records or (not lower and not totals):
-        return unknown("Chưa tìm thấy bằng chứng về thời gian làm việc trong lĩnh vực yêu cầu.")
-    return unknown(f"Đã xác nhận ít nhất {lower} tháng. CV chưa xác định đủ tổng thời gian trong lĩnh vực yêu cầu.")
+    evidence = note or f"Đã xác nhận ít nhất {lower} tháng."
+    if op in (">", ">=") and COMPARE[op](lower, threshold):
+        return "met", f"{evidence} JD yêu cầu {op} {threshold} tháng."
+    if op in ("<", "<=", "=") and (lower > threshold or (op == "<" and lower == threshold)):
+        return "not_met", f"{evidence} Thời gian này vượt giới hạn trong JD."
+    return unknown(f"{evidence} Chưa đủ dữ liệu để so với ngưỡng {op} {threshold} tháng.")
+
+
+def _duration_supported(row: Period) -> bool:
+    if row.scope == "role" and row.start and row.end:
+        return True
+    return row.months is not None and durations(row.quote) == [row.months]
+
+
+def _verified_duration(condition: Experience, relevant: list[Period]) -> Outcome:
+    stated = [r for r in relevant if r.scope == "explicit_domain_total"]
+    exact = {r.months for r in stated if not lower_bound_only(r.quote)}
+    minimum = max((r.months for r in stated if lower_bound_only(r.quote)), default=0)
+    roles = [r for r in relevant if r.scope == "role"]
+    history = confirmed_months(roles)
+    lower = max(history, minimum)
+    if len(exact) > 1 or (exact and minimum > min(exact)):
+        return unknown("Các tổng thời gian kinh nghiệm ghi trong CV chưa nhất quán.")
+    note = _history_note(roles, history)
+    if not exact:
+        return _compare_minimum(condition, lower, note if history == lower else "")
+    status, reason = _compare_total(condition, exact.pop(), lower)
+    return status, " ".join(filter(None, (reason, note)))
+
+
+def _compare_sources(condition: Experience, candidates: list[Period], groups: list[set[str]]) -> Outcome:
+    scoped = [r for r in candidates if supports_period(groups, r)]
+    direct = [r for r in scoped if r.relevance == "confirmed" and supports_environment(condition, r)]
+    relevant = [r for r in direct if _duration_supported(r)]
+    if relevant:
+        status, reason = _verified_duration(condition, relevant)
+        if groups and any(r.scope == "role" for r in candidates) and all(
+                r.scope == "explicit_domain_total" for r in relevant):
+            reason += " Mốc này dựa vào phần tổng quan. Lịch sử công việc chưa đủ để tính riêng."
+        return status, reason
+    if any(not supports_environment(condition, r) for r in scoped):
+        return unknown("CV có nêu kinh nghiệm với công nghệ yêu cầu, nhưng chưa xác nhận thời gian "
+                       "dùng đủ các công nghệ đó trên môi trường production.")
+    if groups and candidates and not direct:
+        return unknown(f"CV chưa gắn thời gian làm việc với đủ công nghệ trong yêu cầu “{condition.quote.rstrip('.')}”. "
+                       "Cần nêu các công nghệ đã dùng trong cùng một công việc và thời gian thực hiện.")
+    if direct:
+        return unknown("Chưa xác minh được thời lượng hoặc mốc thời gian từ CV.")
+    return unknown("Chưa tìm thấy bằng chứng về thời gian làm việc trong lĩnh vực yêu cầu.")
+
+
+def experience(condition: Experience, records: list[Period]) -> Outcome:
+    groups = technology_groups(condition)
+    if not condition.operator or condition.months is None or not (condition.domain or groups):
+        return unknown("JD chưa đủ thông tin để so sánh thời lượng kinh nghiệm.")
+    if durations(condition.quote) != [condition.months]:
+        return unknown("Chưa xác minh được mốc thời gian duy nhất trong JD.")
+    candidates = [r for r in records if r.relevance != "unrelated"]
+    return _compare_sources(condition, candidates, groups)
+
+
+def language(condition: Language, records: list[LanguageScore]) -> Outcome:
+    threshold = exam_rank(condition)
+    exam = condition.exam
+    scores = {exam_rank(r) for r in records if r.exam == exam}
+    if threshold is None or len(scores) != 1 or None in scores:
+        return unknown(f"Cần kết quả {exam} cùng chuẩn, rõ ràng và nhất quán với bằng chứng.")
+    actual = next(r.level for r in records if r.exam == exam)
+    met = COMPARE[condition.operator](scores.pop(), threshold)
+    reason = f"CV ghi {exam} {actual}. JD yêu cầu {exam} {condition.operator} {condition.level}."
+    return "met" if met else "not_met", reason
 
 
 def evaluate(condition, records) -> Outcome:
+    if isinstance(condition, Certification):
+        return certification(condition, records)
+    if isinstance(condition, Language):
+        return language(condition, records)
+    if isinstance(condition, AcademicStatus):
+        return academic(condition, records)
     if isinstance(condition, Education):
         return education(condition, records)
     if isinstance(condition, GPA):

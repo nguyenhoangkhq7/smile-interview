@@ -51,4 +51,38 @@ class InterviewReadinessEvidenceTest {
         assertTrue(InterviewReadinessEvidence.from(unfinished).isEmpty());
         assertTrue(InterviewReadinessEvidence.from(recheck).isEmpty());
     }
+
+    @Test
+    void riskCountsOnceButDoesNotTurnUnassessedSkillsIntoFailures() throws Exception {
+        var session = mapper.readTree("""
+                {"is_finished":true,"turns":[{"objective_id":"a"},{"objective_id":"b"},{"objective_id":"c"},{"objective_id":"d"}],
+                 "report":{"objectives":[
+                  {"objective_id":"a","is_core":true,"assessment":"DEMONSTRATED_AT_TARGET"},
+                  {"objective_id":"b","is_core":true,"assessment":"DEMONSTRATED_AT_TARGET"},
+                  {"objective_id":"c","is_core":true,"assessment":"DEMONSTRATED_AT_TARGET"},
+                  {"objective_id":"d","is_core":true,"assessment":"INSUFFICIENT_EVIDENCE",
+                    "weaknesses":["missing"],"evidence":[{"performance":"BELOW"}]},
+                  {"objective_id":"never","is_core":true,"assessment":"INSUFFICIENT_EVIDENCE"}]}}
+                """);
+        assertEquals((short) 75, InterviewProjectionSyncService.computeWeightedReadiness(session));
+        for (int index : new int[]{0,1}) {
+            ((com.fasterxml.jackson.databind.node.ObjectNode) session.at("/report/objectives/" + index))
+                    .put("assessment", "INSUFFICIENT_EVIDENCE");
+        }
+        assertNull(InterviewProjectionSyncService.computeWeightedReadiness(session));
+    }
+
+    @Test
+    void oldGeneratedTextIsFilteredWithoutEditingTheSubmission() throws Exception {
+        var session = mapper.readTree("""
+            {"turns":[{"answer":"requirement_id"}],"report":{"turn_reviews":[{"reason":"checks: [internal]"}],
+             "objectives":[{"evidence":[{"rationale":"evidence_form: ACTUAL"}],"strengths":["criterion_id"]}]}}
+            """);
+        var safe = PublicFeedback.clean(session.deepCopy());
+        assertEquals("requirement_id", safe.at("/turns/0/answer").asText());
+        assertFalse(safe.path("report").toString().contains("evidence_form"));
+        assertFalse(safe.path("report").toString().contains("checks:"));
+        assertFalse(safe.path("report").toString().contains("criterion_id"));
+        assertTrue(PublicFeedback.invalid("a".repeat(7775)));
+    }
 }

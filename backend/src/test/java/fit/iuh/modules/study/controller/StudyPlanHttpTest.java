@@ -380,6 +380,15 @@ class StudyPlanHttpTest {
         var waiting = body(send("GET", "", owner, null), 200);
         assertThat(waiting.at("/tasks/0/task/status").asText()).isEqualTo("IN_PROGRESS");
         assertThat(waiting.at("/progress/done").asInt()).isZero();
+        body(send("PUT", taskPath + "/position", owner, Map.of("status", "TODO")), 409);
+        body(send("PUT", taskPath + "/position", owner, Map.of("status", "DONE")), 422);
+        jdbc.sql("UPDATE interview_sessions SET status = 'IN_PROGRESS' WHERE id = ?").param(sessionId).update();
+        jdbc.sql("UPDATE interview_configurations SET recheck_task_id = ?, recheck_checklist_item_id = ? WHERE session_id = ?")
+                .param(ref.taskId()).param(ref.checklistItemId()).param(sessionId).update();
+        body(send("PUT", itemPath, owner, Map.of("content", "Đọc execution plan", "recheckReady", false)), 409);
+        jdbc.sql("UPDATE interview_sessions SET status = 'COMPLETED' WHERE id = ?").param(sessionId).update();
+        jdbc.sql("UPDATE interview_configurations SET recheck_task_id = NULL, recheck_checklist_item_id = NULL WHERE session_id = ?")
+                .param(sessionId).update();
         body(send("PUT", taskPath, owner, task("sql", "DONE")), 422);
         assertThat(study.recheckTarget(profileId, owner, ref).path("criterion_id").asText()).isEqualTo("sql-c1");
 

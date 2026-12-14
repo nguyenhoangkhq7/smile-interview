@@ -78,6 +78,10 @@ public final class AnalysisEnums {
         EDUCATION("education"),
         GPA("gpa"),
         EXPERIENCE("experience"),
+        CERTIFICATION("certification"),
+        LANGUAGE("language"),
+        ACADEMIC_STATUS("academic_status"),
+        GROUP("group"),
         MANUAL("manual");
 
         private final String dbValue;
@@ -96,6 +100,10 @@ public final class AnalysisEnums {
                 case "education" -> EDUCATION;
                 case "gpa" -> GPA;
                 case "experience" -> EXPERIENCE;
+                case "certification" -> CERTIFICATION;
+                case "language" -> LANGUAGE;
+                case "academic_status" -> ACADEMIC_STATUS;
+                case "group" -> GROUP;
                 default -> MANUAL;
             };
         }

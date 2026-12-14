@@ -35,6 +35,8 @@ export interface SessionHistoryItem {
   jdFileUrl?: string;
   overallScore?: number;
   readinessPercent?: number | null;
+  sessionPurpose?: string | null;
+  recheckAssessment?: string | null;
   status: import('./applicationProfiles').AttemptStatus;
   hasInterviewRun?: boolean;
   questions: QuestionFeedback[];
@@ -91,6 +93,7 @@ interface BackendSessionResponse {
   roleTitle?: string;
   overallScore?: number;
   readinessObjectives?: ReadinessObjective[] | null;
+  recheckAssessment?: string | null;
   overallFeedback?: string;
   userRating?: number;
   userFeedbackText?: string;
@@ -128,6 +131,8 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
 
   return {
     id: sess.id,
+    sessionPurpose: sess.sessionPurpose,
+    recheckAssessment: sess.recheckAssessment,
     applicationProfileId: sess.applicationProfileId,
     applicationProfileTitle: sess.applicationProfileTitle,
     applicationProfileCompany: sess.applicationProfileCompany,
@@ -158,6 +163,15 @@ export function mapBackendSessionToHistoryItem(sess: BackendSessionResponse): Se
 }
 
 export function historyScore(item: SessionHistoryItem) {
+  if (item.sessionPurpose === 'RECHECK' || item.recheckAssessment) {
+    switch (item.recheckAssessment) {
+      case 'DEMONSTRATED_AT_TARGET':
+      case 'DEMONSTRATED_ABOVE_TARGET': return { percent: null, label: 'Kiểm chứng đạt' };
+      case 'NOT_DEMONSTRATED':
+      case 'DEMONSTRATED_BELOW_TARGET': return { percent: null, label: 'Kiểm chứng · Cần ôn thêm' };
+      default: return { percent: null, label: item.status === 'Completed' ? 'Kiểm chứng · Chưa đủ bằng chứng' : 'Phiên kiểm chứng' };
+    }
+  }
   if (item.readinessPercent != null && (item.status === 'Completed' || item.status === 'Stopped early')) {
     return { percent: item.readinessPercent, label: `Mức độ sẵn sàng ${item.readinessPercent}%` };
   }

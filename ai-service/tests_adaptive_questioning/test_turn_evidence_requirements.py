@@ -379,3 +379,39 @@ def test_single_anchor_clarification_keeps_the_specific_missing_detail(setup, mo
     result = answer(engine, start(engine).snapshot, CAUSE).snapshot
     assert result.turns[-1].judgment.observations[0].unresolved_aspects == [CHECKS[1]]
     assert result.pending_turn.action == Action.CLARIFY
+
+def test_simulation_earns_technical_credit_without_certifying_experience(setup):
+    from adaptive_questioning.evidence.coverage_policy import production_check
+    from adaptive_questioning.evidence.models import Mode, SessionCoaching
+
+    _, engine, _ = setup
+    result = start(engine, [skill("kafka")])
+    turn = result.snapshot.pending_turn
+    state = result.snapshot.objectives[turn.objective_id]
+    state.objective.jd_evidence_spans = ["Production experience with Apache Kafka."]
+    turn.mode = Mode.TECHNICAL_EXPLANATION
+    turn.evidence_requirements = freeze_requirements(["Chọn khóa theo đơn hàng."])
+    assert production_check(turn, state) == production_check(turn, state) == 2
+    answer_text = "Em sẽ chọn orderId làm khóa."
+    lm = dspy.utils.DummyLM([{
+        "reasoning": "Nêu đúng khóa.",
+        "assessment": {"observations": [{
+            "criterion_id": "kafka:1", "observation": "SUPPORTS", "performance": "AT_TARGET",
+            "rationale": "Nêu đúng khóa.", "response_excerpt": answer_text,
+        }]},
+        "requirement_checks": [check(i, "PRESENT", answer_text).model_dump() for i in (1, 2)],
+    }, {
+        "checks": [{"requirement_id": i, "status": "PRESENT", "passage": 1,
+                    "evidence_form": "HYPOTHETICAL"} for i in (1, 2)],
+        "rationale": "Nêu phương án giả định.",
+    }])
+    lm.adapter = dspy.JSONAdapter()
+    judgment = DSPyAssessmentProvider(lm=lm).judge(json.dumps({
+        "turn": {"mode": turn.mode, "question": {"text": "Bạn sẽ chọn khóa nào?"}, "answer": answer_text},
+        "assessment_requirements": [item.model_dump() for item in turn.evidence_requirements],
+        "requires_actual_experience": True, "production_requirement_id": 2,
+    }))
+    assert [c.status for c in judgment.requirement_checks] == ["PRESENT", "MISSING"]
+    assert judgment.observations[0].performance == "UNDETERMINED"
+    assert "kiến thức kỹ thuật" in judgment.observations[0].rationale
+    assert SessionCoaching(overall_summary="SQL AT_TARGET").overall_summary == "SQL đạt yêu cầu"

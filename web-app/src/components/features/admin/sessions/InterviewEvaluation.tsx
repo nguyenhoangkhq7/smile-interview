@@ -17,7 +17,7 @@ export default function InterviewEvaluation({ report }: { report: InterviewDetai
         </span>}
       </div>
       {reason && <p className="text-sm text-text-secondary">{reason}</p>}
-      {report?.overallScore != null && <p className="text-sm font-semibold">Điểm tổng hợp {report.overallScore}</p>}
+      {report?.overallScore != null && <p className="text-sm font-semibold">Mức độ sẵn sàng {report.overallScore}%</p>}
       {report?.feedback && <p className="whitespace-pre-wrap break-words text-sm">{report.feedback}</p>}
       {objectives.map((objective, index) => (
         <div key={index} className="space-y-1.5 rounded-lg bg-recessed p-3 text-sm">

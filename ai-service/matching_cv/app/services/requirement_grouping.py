@@ -1,6 +1,6 @@
 """Preserve source-stated JD alternatives before embedding and graph construction."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 
 from matching_cv.app.schemas.skill_extraction import Evidence, ExtractedSkill
@@ -49,7 +49,7 @@ def _parenthesized(head):
 
 def _alternatives(options):
     word = "(?:" + "|".join(options.values()) + ")"
-    return rf"(?P<options>(?<!\w){word}(?:\s*,\s*{word})*\s*(?:,\s*)?\bor\s+{word}(?!\w))"
+    return rf"(?P<options>(?<!\w){word}(?:[ \t]*,[ \t]*{word})*[ \t]*,?[ \t]*\b(?:or|hoặc)\s+{word}(?:[ \t]+(?:or|hoặc)[ \t]+{word})*(?!\w))"
 
 
 _DATABASES = {"postgresql": r"postgres(?:ql)?", "mysql": "mysql", "mariadb": "mariadb", "sql-server": r"(?:microsoft\s+)?sql\s+server", "oracle-db": r"oracle(?:\s+database)?"}
@@ -64,7 +64,16 @@ _GITOPS = {"argocd": r"argo\s*cd", "flux": r"flux(?:cd)?"}
 _SPARK = {"spark": r"(?:apache\s+)?spark", "pyspark": "pyspark"}
 _COMMERCE_DOMAINS = {"retail": "retail", "e-commerce": r"e[-\s]?commerce", "marketing-analytics": r"marketing\s+analytics"}
 
+_TEST_RUNNERS = {"junit": "junit", "testng": "testng"}
+_WEB_FRAMEWORKS = {"react": r"react(?:\.?js)?", "angular": "angular", "vue": r"vue(?:\.?js)?"}
+_LANGUAGE_OPTIONS = {**_SCRIPTING, "java": "java", "javascript": "javascript", "typescript": "typescript",
+                     "kotlin": "kotlin", "go": r"go(?:lang)?", "scala": "scala", "ruby": "ruby"}
+_VERSIONED = re.compile(r"^(java|python|junit|spring-boot|nodejs|react|angular|vue|postgresql|mysql|typescript)-?v?(\d+(?:[.-]\d+)*)$")
+_VERSION_SUFFIX = re.compile(r"^[ \t]+v?\d+", re.I)
+
 _RULES = (
+    RequirementRule("jvm-test-framework", _alternatives(_TEST_RUNNERS), _TEST_RUNNERS),
+    RequirementRule("web-framework", _alternatives(_WEB_FRAMEWORKS), _WEB_FRAMEWORKS),
     RequirementRule("relational-databases", _parenthesized("relational databases?"), _DATABASES,
                     ("relational-database", "relational-database-management")),
     RequirementRule("message-broker", _parenthesized(r"(?:at\s+least\s+one|one|an?)\s+message\s+broker"), _BROKERS,
@@ -114,43 +123,66 @@ def _option_in(phrase, text):
     return re.search(rf"(?<!\w)(?:{phrase})(?!\w)", text, re.I) is not None
 
 
+_BARE_RULES = tuple(
+    RequirementRule(name, _alternatives(choices), choices)
+    for name, choices in (
+        ("database-choice", _DATABASES), ("broker-choice", _BROKERS),
+        ("language-choice", _LANGUAGE_OPTIONS), ("cloud-choice", _CERTIFIERS),
+        ("ci-tool-choice", _CI_TOOLS),
+    )
+)
+
+
+def _choice_matches(text, groups):
+    """Specific rules (certificates, parenthesized tools) take precedence over bare lists."""
+    for rule in (*_RULES, *_BARE_RULES):
+        for match in re.finditer(rule.expression, text, re.I):
+            if _VERSION_SUFFIX.match(text[match.end():]):
+                continue
+            if any(g.evidence.start < match.end() and match.start() < g.evidence.end for g in groups):
+                continue
+            yield rule, match
+
+
 def _has_alternatives(rule, options_text, options):
     if not options or re.search(r"\b(?:both|and)\b|\ball\s+of\b", options_text, re.I):
         return False
     if rule.allow_examples and len(options) > 1:
         return True
-    return bool(re.search(r"\bor\b", options_text, re.I) and (len(options) > 1 or _OPEN_ALTERNATIVE.search(options_text)))
+    return bool(re.search(r"\b(?:or|hoặc)\b", options_text, re.I) and (len(options) > 1 or _OPEN_ALTERNATIVE.search(options_text)))
 
 
 def _find_groups(text):
     sections = find_section_spans(text, "JD")
     groups = []
-    for rule in _RULES:
-        for match in re.finditer(rule.expression, text, re.I):
-            option_text = match.group("options")
-            options = tuple(key for key, phrase in rule.options.items() if _option_in(phrase, option_text))
-            if not _has_alternatives(rule, option_text, options):
-                continue
-            start, end = match.span()
-            section = section_at(sections, start)
-            prefix = re.split(r"[;.!?]|\n\s*(?=[•●▪*-]\s)", text[max(0, start - 90):start])[-1]
-            suffix = text[end:end + 40]
-            if section == "benefits":
-                continue
-            if rule.domain and not is_jd_requirement_context(prefix.rsplit("\n", 1)[-1] + match.group(), section):
-                continue
-            if re.search(r"\b(?:no|without)\s*$", prefix, re.I):
-                continue
-            if re.match(r"\s+(?:(?:is|are)\s+)?not\s+required\b", suffix, re.I):
-                continue
-            kind, category = ("certification", "Certification") if rule.certification else ("skill", "Technical Concept")
-            if rule.domain:
-                kind, category = "domain", "Domain Knowledge"
-            groups.append(RequirementGroup(rule, Evidence(
-                surface_form=match.group(), sentence=match.group(), kind=kind, category=category,
-                start=start, end=end, mention_start=start, mention_end=end,
-                section=section, offset_resolved=True, verbatim_ok=True,
-            ), options))
+    for rule, match in _choice_matches(text, groups):
+        option_text = match.group("options")
+        options = tuple(key for key, phrase in rule.options.items() if _option_in(phrase, option_text))
+        if not _has_alternatives(rule, option_text, options):
+            continue
+        start, end = match.span()
+        section = section_at(sections, start)
+        prefix = re.split(r"[;.!?]|\n\s*(?=[•●▪*-]\s)", text[max(0, start - 90):start])[-1]
+        suffix = text[end:end + 40]
+        if section == "benefits":
+            continue
+        if rule.domain and not is_jd_requirement_context(prefix.rsplit("\n", 1)[-1] + match.group(), section):
+            continue
+        if re.search(r"\b(?:no|without)\s*$", prefix, re.I):
+            continue
+        if re.match(r"\s+(?:(?:is|are)\s+)?not\s+required\b", suffix, re.I):
+            continue
+        kind, category = ("certification", "Certification") if rule.certification else ("skill", "Technical Concept")
+        if rule.domain:
+            kind, category = "domain", "Domain Knowledge"
+        # Two different disjunctions in a JD are independent requirements.
+        if any(g.rule.skill_id == rule.skill_id and g.options != options for g in groups):
+            rule = replace(rule, skill_id=rule.skill_id + "-" + "-".join(options))
+        groups.append(RequirementGroup(rule, Evidence(
+            surface_form=match.group(), sentence=match.group(), kind=kind, category=category,
+            start=start, end=end, mention_start=start, mention_end=end,
+            section=section, offset_resolved=True, verbatim_ok=True,
+        ), options))
     return groups
 
 
@@ -169,6 +201,16 @@ def _independent_requirements(text, groups):
                          rf"(?<!\w)(?:{phrase})\s+{_SUFFIX_REQUIRED}", clause, re.I)
                for clause in clauses)
     }
+
+
+def split_alternatives(text: str, matched: set[str], missing: set[str]):
+    """Find incompatible reports using the same JD grouping rules as matching."""
+    groups = _find_groups(text)
+    independent = _independent_requirements(text, groups)
+    for group in groups:
+        if matched.intersection(group.options):
+            for option in (missing - independent).intersection(group.options):
+                yield option, group.evidence.surface_form
 
 
 def _group_source_ids(groups: list[RequirementGroup], independent: set[str]) -> set[str]:
@@ -230,6 +272,9 @@ def _option_proof(candidate, group, text):
     if group.rule.domain and (not isinstance(item, ExtractedSkill) or not is_domain_skill(item)):
         return False
     key = _id(candidate.skill_id)
+    version = _VERSIONED.fullmatch(key)
+    if version and version[1] in eligible:
+        key = version[1]
     return key in eligible and any(_option_in(group.rule.options[key], span) for span in spans)
 
 
@@ -344,6 +389,10 @@ def _is_database_indexing(span: str) -> bool:
 
 def _resume_redirects(evidence: dict[str, set[str]], required: set[str]) -> dict[str, str]:
     redirects = _junit_redirects(evidence, required)
+    for key, spans in evidence.items():
+        version = _VERSIONED.fullmatch(key)
+        if version and spans and version[1] in required and key not in required:
+            redirects[key] = version[1]
     indexing, query_indexing = evidence.get("indexing"), evidence.get("query-indexing")
     if indexing and query_indexing and all(_is_database_indexing(span) for span in indexing | query_indexing):
         if "query-indexing" not in required:
@@ -384,6 +433,11 @@ def _merge_explicit_redirects(skills: list[ExtractedSkill], redirects: dict[str,
     return kept
 
 
+def _jd_has_version(text: str, target: str) -> bool:
+    name = re.escape(target).replace(r"\-", r"[-\s]?")
+    return bool(re.search(rf"(?<!\w){name}\s*[-:]?\s*(?:>=?\s*)?v?\d+", text, re.I))
+
+
 def deduplicate_resume_evidence(pair: UnifiedExtractFileResponse, cv_text: str) -> UnifiedExtractFileResponse:
     cv, jd = pair.cv, pair.jd
     if cv is None or cv.explicit is None or jd is None or jd.explicit is None:
@@ -394,6 +448,10 @@ def deduplicate_resume_evidence(pair: UnifiedExtractFileResponse, cv_text: str) 
     for item in active:
         evidence.setdefault(_id(item.skill_id), set()).update(_anchored_spans(item.raw_skill, cv_text))
     redirects = _resume_redirects(evidence, required)
+    # Some extractors return a generic id even when the JD specifies a version.
+    for source, target in list(redirects.items()):
+        if _VERSIONED.fullmatch(source) and _jd_has_version(jd.raw_text or "", target):
+            del redirects[source]
     if not redirects:
         return pair
 

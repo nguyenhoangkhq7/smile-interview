@@ -94,6 +94,15 @@ public class AdminInterviewAuditExportService {
         audit.record(actor, request, bundle);
     }
 
+    InterviewAuditBundle freeze(InterviewAuditRequest request, String scope) {
+        var selected = resolveSelection(request);
+        var data = assembler.assemble(request, selected.profileIds(),
+                scope.equals("CV") ? List.of() : selected.sessionIds());
+        if (!scope.equals("INTERVIEW")) return data;
+        return new InterviewAuditBundle(request, data.generatedAt(), data.runtimeModels(), data.profiles(),
+                List.of(), List.of(), List.of(), data.sessions(), data.rubricCriteria(), data.turns(), data.evidences());
+    }
+
     private Selection resolveSelection(InterviewAuditRequest request) {
         if (request.id() != null) {
             var sessionIds = auditRepo.selectSessionIds(request);

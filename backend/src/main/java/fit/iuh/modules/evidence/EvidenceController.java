@@ -88,7 +88,8 @@ public class EvidenceController {
     }
 
     private JsonNode candidateView(JsonNode session) {
-        if (session.path("is_finished").asBoolean() || !session.path("report").isObject()) return session;
+        if (!session.path("report").isObject()) return session;
+        if (session.path("is_finished").asBoolean()) return PublicFeedback.clean(session.deepCopy());
         JsonNode visible = session.deepCopy();
         ObjectNode report = (ObjectNode) visible.path("report");
         report.putArray("turn_reviews");

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import uuid
+from time import monotonic
 from collections.abc import AsyncIterator, Callable
 from threading import get_ident
 from typing import Annotated, Optional
@@ -18,6 +19,7 @@ from app.analysis_progress import ExtractionSnapshot, Phase, Step, listen_for_st
 from app.stage_checkpoint import StageCheckpointStore, scope_analysis_refresh
 from matching_cv.app.container import MatchedDocuments, match_documents
 from matching_cv.app.core.config import settings
+from matching_cv.app.eligibility.work_history import analysis_month
 from matching_cv.app.schemas.module1 import Module1Output
 from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 from matching_cv.app.services.document_parser import document_parser_service
@@ -31,6 +33,7 @@ from skill_gap.domain.models import (
 )
 
 logger = logging.getLogger(__name__)
+stage_logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/v1", tags=["Matching CV"])
 PROGRESS_MEDIA_TYPE = "application/x-ndjson"
 MATCHING_ERROR_CODE = "AI_MATCHING_FAILED"
@@ -64,8 +67,9 @@ async def read_inputs(request: Request) -> tuple[str, str, Optional[str]]:
 
 async def run_matching(cv_text: str, jd_text: str, *, include_compatibility_score: bool = False):
     revision = active.get().revision
+    month = analysis_month()
     cached = _matching_checkpoints.get(
-        "matching_cv", revision, include_compatibility_score, cv_text, jd_text
+        "matching_cv", revision, month, include_compatibility_score, cv_text, jd_text
     )
     if cached is not None:
         logger.info("matching_cv.checkpoint_hit revision=%d", revision)
@@ -73,7 +77,7 @@ async def run_matching(cv_text: str, jd_text: str, *, include_compatibility_scor
     try:
         result = await match_documents(cv_text, jd_text, include_compatibility_score=include_compatibility_score)
         _matching_checkpoints.put(
-            "matching_cv", result, revision, include_compatibility_score, cv_text, jd_text
+            "matching_cv", result, revision, month, include_compatibility_score, cv_text, jd_text
         )
         return result
     except Module1OutputError as error:
@@ -212,13 +216,17 @@ async def run_streamed_analysis(
     send: Callable[[str | None], None],
 ) -> None:
     try:
+        started = monotonic()
         send(json.dumps({"phase": Phase.MATCHING}))
         documents = await run_matching(
             *texts,
             include_compatibility_score=_uses_gnn_product_score(),
         )
+        matched = monotonic()
+        stage_logger.info("analysis.stage.completed stage=matching elapsed_seconds=%.3f", matched - started)
         send(json.dumps({"phase": Phase.SKILL_GAPS}))
         result = await analyze_gaps(request, documents, analysis_id)
+        stage_logger.info("analysis.stage.completed stage=skill_gaps elapsed_seconds=%.3f", monotonic() - matched)
         send(result.model_dump_json())
     except Exception as exc:
         error_code = (

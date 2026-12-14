@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
 import { isCriterionRecommended, type ObjectiveSuggestion, type CriterionSuggestion } from '@/services/studyPlans';
 import type { NewStudyTask, StudyTaskStatus } from './studyPlan';
-import { criterionTaskFields } from './criterionTask';
+import { criterionTaskFields, studyTitle, suggestedSteps } from './criterionTask';
 import styles from './practice.module.css';
 
 const labels: Record<CriterionSuggestion['kind'], string> = {
@@ -54,7 +54,8 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
   const [criterionId, setCriterionId] = useState(() => (items.find(isCriterionRecommended) ?? items[0])?.criterionId);
   const selected = items.filter(item => item.criterionId === criterionId);
   const criterion = selected[0];
-  const title = customTitle ?? (criterion ? `Ôn luyện: ${criterion.goal}`.slice(0, 255) : '');
+  const title = customTitle ?? (criterion ? studyTitle(skillLabel(objective.skillId), criterion.goal) : '');
+  const steps = criterion ? suggestedSteps(criterion, criterion.content) : [];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,11 +66,8 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
       ? new URL(`/interview/session/${encodeURIComponent(source.sessionId)}/result`, window.location.origin).href : undefined;
     const saved = await onCreate({
       title: title.trim(), status,
-      notes: [notes.trim(), ...selected.map(item => [`Nội dung ôn: ${item.content.trim()}`,
-        `Vì sao nên ôn: ${studyReason(item)}`,
-        item.goal ? `Sau khi ôn, bạn cần làm được:\n${studyGoals(item.goal).map(goal => `- ${goal}`).join('\n')}` : '',
-      ].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n').slice(0, 10000),
-      checklist: [criterion.content.trim()],
+      notes: [notes.trim(), studyReason(criterion)].filter(Boolean).join('\n\n'),
+      checklist: [criterion.content.trim(), ...steps],
       referenceUrl,
       ...criterionTaskFields(objective, criterion),
     });
@@ -120,6 +118,12 @@ export function StudyGapTaskDialog({ objective, coveredIds, disabled, onCreate, 
               </div>)}
             </div>
             </div>
+            {steps.length > 0 && <div className="space-y-1 text-sm">
+              <p className="font-medium">Các ý cần luyện trước khi kiểm chứng</p>
+              <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                {steps.map(step => <li key={step}>{step}</li>)}
+              </ul>
+            </div>}
             <details className="text-xs">
               <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Thông tin thêm</summary>
               <div className="mt-3 space-y-4">
