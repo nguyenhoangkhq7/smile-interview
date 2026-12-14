@@ -21,7 +21,8 @@ from skill_gap.services.resume_segmenter import (
     JobBlockExtraction,
     SpanMappingExtraction,
 )
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
+from skill_gap.services.jd_source_coverage import JDSourceAudit, SkillLevelEstimate, SourceBlockReview
 from skill_gap.baselines.base import BaselineInput, BaselineOutputField
 from skill_gap.baselines.proficiency.raw_duration import (
     RawDurationBaseline,
@@ -46,8 +47,8 @@ class MockFixedLLM:
             return JobBlockExtraction(job_blocks=[])
         elif name == "SpanMappingExtraction":
             return SpanMappingExtraction(span_mappings=[])
-        elif name == "JDParserOutput":
-            return JDParserOutput(requirements=[])
+        elif name == "JDSourceAudit":
+            return JDSourceAudit(blocks=[])
         raise ValueError(f"Unexpected schema: {name}")
 
 
@@ -263,11 +264,10 @@ def test_orchestrator_regression_unchanged_behavior() -> None:
                         SpanMapping(span="Span K8s", job_id="job_1"),
                     ]
                 )
-            elif name == "JDParserOutput":
-                return JDParserOutput(
-                    requirements=[
-                        JDRequirement(jd_skill_id="k8s", required_level=4.0, reasoning="Senior"),
-                    ]
+            elif name == "JDSourceAudit":
+                return JDSourceAudit(
+                    blocks=[SourceBlockReview(start=0, kind="SKILL_ONLY", skill_id="k8s")],
+                    skill_levels=[SkillLevelEstimate(jd_skill_id="k8s", required_level=4.0)],
                 )
             elif name == "SpanAnalysisList":
                 return SpanAnalysisList(
@@ -279,7 +279,7 @@ def test_orchestrator_regression_unchanged_behavior() -> None:
 
     llm = FullMockLLM()
     # Khởi tạo không truyền estimator -> phải dùng ProficiencyEstimator gốc
-    orchestrator = SkillGapOrchestrator(llm_client=llm, config=config)
+    orchestrator = SkillGapWorkflow(llm_client=llm, config=config)
 
     cv_skills = [
         ExtractedCVSkill(skill_id="k8s", type=SkillType.EXPLICIT, confidence=0.9, evidence_spans=["Span K8s"])
@@ -346,11 +346,10 @@ def test_raw_duration_baseline_wrapper() -> None:
                         SpanMapping(span="Java work", job_id="j1"),
                     ]
                 )
-            elif name == "JDParserOutput":
-                return JDParserOutput(
-                    requirements=[
-                        JDRequirement(jd_skill_id="java", required_level=3.0, reasoning="Mid Java"),
-                    ]
+            elif name == "JDSourceAudit":
+                return JDSourceAudit(
+                    blocks=[SourceBlockReview(start=0, kind="SKILL_ONLY", skill_id="java")],
+                    skill_levels=[SkillLevelEstimate(jd_skill_id="java", required_level=3.0)],
                 )
             raise ValueError(f"Unknown schema: {name}")
 

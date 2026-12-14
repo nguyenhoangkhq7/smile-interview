@@ -31,7 +31,7 @@ public class PracticeProfileService {
 
     public record Skill(String id, String name) {}
     public record View(UUID id, String title, String roleTitle, String company, boolean jdOnly, Instant createdAt,
-                       List<Skill> skills, List<ApplicationProfileService.Attempt> attempts) {}
+                       List<Skill> skills, List<ApplicationProfileService.Attempt> attempts, InterviewSeniority seniority) {}
 
     @Transactional(readOnly = true)
     public List<View> list(User user) {
@@ -51,12 +51,17 @@ public class PracticeProfileService {
 
     @Transactional
     public UUID create(User user, String title, PracticeJd jd) {
+        return create(user, title, jd, null);
+    }
+
+    @Transactional
+    public UUID create(User user, String title, PracticeJd jd, InterviewSeniority.Level level) {
         var groundedSkills = groundedSkills(jd);
         if (groundedSkills.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Chưa tìm thấy kỹ năng trong JD. Hãy nhập phần yêu cầu hoặc mô tả công việc có nêu kỹ năng cần thiết.");
         }
-        var profile = saveProfile(user.getId(), title, jd.text());
+        var profile = saveProfile(user.getId(), title, jd.text(), level);
         var plan = plans.createPlan(profile.getId(), profile.getTitle());
         int order = 0;
         for (var skill : groundedSkills) {
@@ -70,7 +75,7 @@ public class PracticeProfileService {
         return profile.getId();
     }
 
-    private ApplicationProfile saveProfile(UUID owner, String enteredTitle, String jdText) {
+    private ApplicationProfile saveProfile(UUID owner, String enteredTitle, String jdText, InterviewSeniority.Level level) {
         String firstLine = jdText.lines().filter(line -> !line.isBlank()).findFirst().orElse("").strip();
         String title = enteredTitle != null && !enteredTitle.isBlank() ? enteredTitle.strip()
                 : !firstLine.isEmpty() && firstLine.length() <= 100 ? firstLine : "Ôn tập theo JD";
@@ -81,6 +86,7 @@ public class PracticeProfileService {
         profile.setJobDescription(jd);
         profile.setTitle(title);
         profile.setRoleTitle(title);
+        applicationProfiles.setInitialLevel(profile, level);
         profile.setStatus(ApplicationProfile.STATUS_PRACTICE);
         return profiles.saveAndFlush(profile);
     }
@@ -104,6 +110,6 @@ public class PracticeProfileService {
                 : sessions.findByApplicationProfileIdOrderByAttemptNumberDesc(profile.getId()).stream()
                         .map(applicationProfiles::attempt).toList();
         return new View(profile.getId(), profile.getTitle(), profile.getRoleTitle(), profile.getCompany(),
-                profile.isPractice(), profile.getCreatedAt(), jdSkills, attempts);
+                profile.isPractice(), profile.getCreatedAt(), jdSkills, attempts, InterviewSeniority.from(profile));
     }
 }

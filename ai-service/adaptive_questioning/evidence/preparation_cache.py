@@ -60,8 +60,3 @@ class PreparationCache:
             with self._lock:
                 if self._pending.get(key) is future:
                     self._pending.pop(key, None)
-
-    def discard(self, contexts: list[str]) -> None:
-        with self._lock:
-            for context in contexts:
-                self._results.pop(sha256(context.encode("utf-8")).hexdigest(), None)

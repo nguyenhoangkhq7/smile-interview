@@ -191,7 +191,8 @@ public class AdminInterviewService {
                 String skill = text(entry, "skill_id");
                 if (skill != null) {
                     findings.add(new Objective(skill, text(entry, "claim"), text(entry, "assessment"),
-                            strings(entry.path("strengths")), strings(entry.path("weaknesses"))));
+                            strings(entry.path("strengths")), strings(entry.path("weaknesses")),
+                            integer(entry, "target_depth"), integer(entry, "target_difficulty")));
                 }
             }
         }
@@ -249,7 +250,9 @@ public class AdminInterviewService {
                     if (turn != null) {
                         evidence.computeIfAbsent(turn, ignored -> new ArrayList<>())
                                 .add(new Evidence(text(entry, "criterion_id"), text(entry, "response_excerpt"),
-                                        text(entry, "rationale"), text(entry, "performance")));
+                                        text(entry, "rationale"), text(entry, "performance"), integer(entry, "question_depth"),
+                                        integer(entry, "question_difficulty"), text(entry, "evidence_role"),
+                                        entry.hasNonNull("independent") ? entry.path("independent").asBoolean() : null));
                     }
                 }
             }

@@ -1,5 +1,7 @@
 # Dữ liệu phỏng vấn bàn giao cho module ôn luyện
 
+Với phiên hiệu chỉnh v1, đề xuất học có `targetDepth` và `targetDifficulty`. Lịch sử kiểm chứng lưu thêm `questionDepth`, `questionDifficulty` và `evidenceRole` của từng câu. Các trường này có thể thiếu ở lịch sử cũ. Recheck theo tiêu chí và revision nguồn. Practice có thể bắt đầu bằng câu chẩn đoán nếu tiêu chí cùng chuẩn từng có kết luận dưới mục tiêu và còn đủ lượt. RETRY là lượt có hỗ trợ. TRANSFER cần tình huống độc lập. Phiên luyện tập không cập nhật hồ sơ năng lực.
+
 Đối chiếu code ngày 09/11/2026. Tài liệu mô tả luồng evidence V2 và hồ sơ ứng tuyển hiện tại; không áp dụng trực tiếp cho snapshot của engine cũ. Lần bàn giao này chỉ cập nhật tài liệu, không bổ sung entity, migration, API hoặc thay đổi thuật toán.
 
 ## 0. Người làm ôn luyện bắt đầu từ đâu?

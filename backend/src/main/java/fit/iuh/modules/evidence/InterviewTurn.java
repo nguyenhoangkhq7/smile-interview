@@ -39,6 +39,15 @@ public class InterviewTurn {
     @Column(name = "question_depth")
     private Short questionDepth;
 
+    @Column(name = "question_difficulty")
+    private Short questionDifficulty;
+
+    @Column(name = "evidence_role", length = 16)
+    private String evidenceRole;
+
+    @Column(name = "variant_id", columnDefinition = "text")
+    private String variantId;
+
     @Column(name = "action", length = 32)
     private String action;
 

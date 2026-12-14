@@ -24,6 +24,7 @@ QUESTION_DETAILS = {
     "MULTIPLE_TASKS": "Câu hỏi có dấu hiệu yêu cầu nhiều việc độc lập.",
     "MISSING_CODE": "Câu hỏi nhắc đến đoạn mã nhưng không cung cấp đoạn mã đó.",
     "EXTERNAL_TOOL": "Câu hỏi yêu cầu ứng viên dùng ChatGPT bên ngoài phiên.",
+    "HARNESS_LEAK": "Câu hỏi làm lộ phần cấu trúc kiểm thử nội bộ.",
     "LONG_VOICE_QUESTION": f"Câu hỏi giọng nói dài hơn {VOICE_MAX_WORDS} từ.",
 }
 

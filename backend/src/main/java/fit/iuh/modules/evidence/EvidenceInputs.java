@@ -38,6 +38,12 @@ public class EvidenceInputs {
     private final ProfileRubricSyncService rubricSync;
     private final EvidenceJson json;
 
+    public JsonNode revision(java.util.UUID profileId, int revision) {
+        String payload = rubricSync.readRevision(profileId, revision);
+        if (payload == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Không tìm thấy bộ tiêu chí nguồn.");
+        return leanBlueprint(json.read(payload));
+    }
+
     public JsonNode rawSkills(Session session) {
         if (session.getApplicationProfile() != null && rubricSync != null) {
             return rubricSync.reconstructSkillsNode(session.getApplicationProfile().getId());

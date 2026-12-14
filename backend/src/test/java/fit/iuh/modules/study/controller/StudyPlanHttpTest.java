@@ -47,7 +47,9 @@ import java.util.concurrent.CompletableFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// The study fixture prewarms a legacy blueprint without seniority or difficulty variants.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "app.interview.calibration-enabled=false")
 class StudyPlanHttpTest {
     private static final String OBJECTIVE = """
             {"objective_id":"sql-task","skill_id":"sql","claim":"Inspect SQL queries",

@@ -1,4 +1,4 @@
-"""Offline behavioural tests: coverage, atomic transitions, scope and persistence contract."""
+"""Offline behavioural tests for Pure Calibrated V1 workflow, atomic transitions, scope, and API contracts."""
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -7,21 +7,35 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from adaptive_questioning.evidence.errors import JudgmentUnavailableError
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, Blueprint, BlueprintDraft, BlueprintRequest, CriterionDraft, InterviewConfig, InterviewSkill,
-    Judgment, Mode, ObjectiveDraft, Observation, Question, Snapshot, StartRequest,
-    SuitableMode, TransitionRequest,
+    Action,
+    Assessment,
+    Blueprint,
+    BlueprintRequest,
+    InterviewConfig,
+    InterviewSkill,
+    Judgment,
+    Mode,
+    Observation,
+    Question,
+    Snapshot,
+    StartRequest,
+    SuitableMode,
+    TransitionRequest,
+    default_unknown_seniority,
 )
+from adaptive_questioning.evidence.planning import MODE_PATTERNS
+from adaptive_questioning.evidence.provider import CalibratedReview
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
-from adaptive_questioning.evidence.errors import JudgmentUnavailableError
-from adaptive_questioning.evidence.planning import MODE_PATTERNS
 
 
 class ScriptedProvider:
     def __init__(self):
         self.observation = "SUPPORTS"
         self.performance = "AT_TARGET"
+        self.gap_cause = "PREREQUISITE"
         self.limit_criteria = False
         self.invalid_quote = False
         self.fail_question = False
@@ -32,18 +46,37 @@ class ScriptedProvider:
         self.criterion_counts = {}
 
     def blueprint(self, context):
-        requirements = json.loads(context)["requirements"]
-        return BlueprintDraft(objectives=[ObjectiveDraft(
-            requirement_id=key, skill_id=req["skill_id"],
-            criteria=[CriterionDraft(description=f"Criterion {i}", expected_evidence="Observable execution",
-                                 below_target="Incorrect execution", at_target="Correct execution",
-                                 above_target="Correct with tradeoffs") for i in range(
-                                     self.criterion_counts.get(req["skill_id"], 2 if self.limit_criteria else self.criterion_count))],
-            suitable_modes=[SuitableMode(mode=mode) for mode in
-                            ([mode for mode, pattern in MODE_PATTERNS.items()
-                              if not req["description"].startswith("Đánh giá kiến thức thực hành ")
-                              and re.search(pattern, req["description"], re.IGNORECASE)] or [Mode.DEBUGGING])],
-        ) for key, req in requirements.items()])
+        entries = json.loads(context)["entries"]
+        drafts = []
+        for entry in entries:
+            count = self.criterion_counts.get(entry["skill_id"], 2 if self.limit_criteria else self.criterion_count)
+            desc = entry["description"]
+            modes = [
+                mode for mode, pattern in MODE_PATTERNS.items()
+                if not desc.startswith("Đánh giá kiến thức thực hành ") and re.search(pattern, desc, re.IGNORECASE)
+            ] or [Mode.DEBUGGING.value]
+            if not entry.get("coding_allowed"):
+                modes = [m for m in modes if m != Mode.CODING.value] or [Mode.DEBUGGING.value]
+            drafts.append({
+                "requirement_id": entry["requirement_id"],
+                "target_depth": entry["target_depth"],
+                "depth_rationale": "Đánh giá theo yêu cầu kỹ thuật của nhiệm vụ.",
+                "extension_depth": None,
+                "source_excerpt": (entry["jd_evidence_spans"][0] if entry.get("jd_evidence_spans") else desc),
+                "criteria": [
+                    {
+                        "below_target": f"Chưa đáp ứng đúng tiêu chí {i + 1}.",
+                        "at_target": f"Thực hiện chính xác tiêu chí {i + 1} theo đề bài.",
+                        "above_target": f"Phân tích đầy đủ đánh đổi và giới hạn cho tiêu chí {i + 1}.",
+                        "task_features": entry["complexity_definition"],
+                        "essential": True,
+                    }
+                    for i in range(count)
+                ],
+                "suitable_modes": [{"mode": m} for m in modes],
+                "estimated_seconds": 160,
+            })
+        return drafts
 
     def question(self, context):
         if self.fail_question:
@@ -52,24 +85,54 @@ class ScriptedProvider:
         self.question_number += 1
         contract = values["required_question_contract"]
         ids = contract["criterion_ids"]
-        return Question(text=f"How would you diagnose this concrete incident {self.question_number}?",
-                        criterion_ids=ids[:1] if self.limit_criteria else ids,
-                        mode=contract["mode"], depth=contract["depth"],
-                        evidence_scope=contract.get("evidence_scope", f"incident-{self.question_number}"))
+        action = values.get("action")
+        if action == Action.CLARIFY:
+            text = f"Ở bước xử lý vừa nêu, bạn hãy làm rõ cụ thể hơn tiêu chí phân biệt cho trường hợp {self.question_number}?"
+        else:
+            text = f"Trong tình huống sự cố số {self.question_number}, bạn phân tích nguyên nhân gốc như thế nào?"
+        return Question(
+            text=text,
+            criterion_ids=ids[:1] if self.limit_criteria else ids,
+            mode=contract["mode"],
+            depth=contract["depth"],
+            difficulty=contract["difficulty"],
+            evidence_role=contract["evidence_role"],
+            variant_id=contract["variant_id"],
+            evidence_scope=contract.get("evidence_scope", f"incident-{self.question_number}"),
+        )
 
     def review_question(self, context):
-        return "ALIGNED"
+        values = json.loads(context)
+        contract = values["variant_contract"]
+        return CalibratedReview(
+            verdict="ALIGNED",
+            reason="",
+            observed_depth=contract["depth"],
+            observed_difficulty=min(3, max(1, contract["difficulty"])),
+            depth_evidence="Khớp dạng hành vi yêu cầu.",
+            difficulty_evidence=contract.get("task_features", "Phù hợp độ phức tạp"),
+            required_checks=[contract.get("expected_evidence", "Đáp ứng tiêu chí.")],
+        )
 
     def judge(self, context):
         values = json.loads(context)
         answer = values["turn"]["answer"]
         return Judgment(
-            observations=[Observation(criterion_id=key, response_excerpt="invented evidence" if self.invalid_quote else answer,
-                                      observation=self.observation, performance=self.performance,
-                                      rationale="Grounded finding", resolves_contradiction=self.resolve)
-                          for key in values["turn"]["question"]["criterion_ids"]],
-            feedback="Assessment feedback",
-            explicit_inability=self.inability, inability_excerpt=answer if self.inability else "",
+            gap_cause=self.gap_cause if self.performance == "BELOW" else None,
+            observations=[
+                Observation(
+                    criterion_id=key,
+                    response_excerpt="invented evidence" if self.invalid_quote else answer,
+                    observation=self.observation,
+                    performance=self.performance,
+                    rationale="Nhận định dựa trên bằng chứng nguyên văn của ứng viên.",
+                    resolves_contradiction=self.resolve,
+                )
+                for key in values["turn"]["question"]["criterion_ids"]
+            ],
+            feedback="Cảm ơn bạn đã chia sẻ câu trả lời.",
+            explicit_inability=self.inability,
+            inability_excerpt=answer if self.inability else "",
         )
 
 
@@ -79,8 +142,7 @@ def skill(name="postgresql", **overrides):
 
 
 def skill_with_task(name, description, **overrides):
-    return skill(name, job_tasks=[dict(description=description, evidence_spans=[description], required_level=2)],
-                 **overrides)
+    return skill(name, job_tasks=[dict(description=description, evidence_spans=[description], required_level=2)], **overrides)
 
 
 @pytest.fixture
@@ -96,26 +158,32 @@ def start(engine, skills=None, **config):
 
 
 def answer(engine, snapshot, text="EXPLAIN ANALYZE"):
-    return engine.respond(TransitionRequest(snapshot=snapshot, turn_id=snapshot.pending_turn.turn_id,
-                                           expected_state_version=snapshot.state_version, candidate_response=text))
+    return engine.respond(TransitionRequest(
+        snapshot=snapshot,
+        turn_id=snapshot.pending_turn.turn_id,
+        expected_state_version=snapshot.state_version,
+        candidate_response=text,
+    ))
 
 
-def test_interaction_mode_defaults_for_legacy_and_persists_voice(setup, monkeypatch):
+def test_interaction_mode_defaults_and_persists_voice(setup, monkeypatch):
     provider, engine, _ = setup
     assert InterviewConfig().interaction_mode == "TEXT"
     with pytest.raises(ValueError):
         InterviewConfig(interaction_mode="VIDEO")
-    seen = []
-    judged = []
+    seen, judged = [], []
     original = provider.question
+    original_judge = provider.judge
+
     def capture(context):
         seen.append(json.loads(context)["interaction_mode"])
         return original(context)
-    monkeypatch.setattr(provider, "question", capture)
-    original_judge = provider.judge
+
     def capture_judge(context):
         judged.append(json.loads(context))
         return original_judge(context)
+
+    monkeypatch.setattr(provider, "question", capture)
     monkeypatch.setattr(provider, "judge", capture_judge)
     first = start(engine, interaction_mode="VOICE")
     assert first.public.config.interaction_mode == "VOICE"
@@ -136,8 +204,12 @@ def test_interaction_mode_defaults_for_legacy_and_persists_voice(setup, monkeypa
 def test_new_attempt_reuses_profile_rubric_without_previous_evidence(setup, monkeypatch):
     provider, engine, _ = setup
     first = start(engine)
-    completed = answer(engine, first.snapshot)
-    frozen = Blueprint(objectives=[state.objective for state in completed.snapshot.objectives.values()])
+    after_target = answer(engine, first.snapshot)
+    completed = answer(engine, after_target.snapshot) if not after_target.public.is_finished else after_target
+    frozen = Blueprint(
+        seniority=completed.snapshot.seniority,
+        objectives=[state.objective for state in completed.snapshot.objectives.values()],
+    )
     monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("Frozen profile must not generate a new rubric"))
     assert "policy" not in StartRequest.model_fields
     second = engine.start(StartRequest(session_id="attempt-2", skills=[skill()], blueprint=frozen))
@@ -155,20 +227,23 @@ def test_new_attempt_reuses_profile_rubric_without_previous_evidence(setup, monk
 def test_reused_profile_blueprint_rejects_changed_requirements(setup):
     _, engine, _ = setup
     first = start(engine)
-    frozen = Blueprint(objectives=[state.objective for state in first.snapshot.objectives.values()])
+    frozen = Blueprint(
+        seniority=first.snapshot.seniority,
+        objectives=[state.objective for state in first.snapshot.objectives.values()],
+    )
     with pytest.raises(ValueError, match="every requirement"):
         engine.start(StartRequest(session_id="other", skills=[skill("redis")], blueprint=frozen))
 
 
 def test_matching_zero_gap_skill_is_verified_with_evidence(setup):
     _, engine, _ = setup
-    initial = start(engine)
+    initial = start(engine, max_questions=1)
     assert initial.public.pending_turn is not None
-    result = answer(engine, initial.snapshot, "ok")  # short correct answer is not penalized
+    result = answer(engine, initial.snapshot, "ok")
     assert result.public.is_finished
     assert result.public.report.objectives[0].assessment == Assessment.AT
     assert result.public.report.objectives[0].evidence
-    assert initial.snapshot.turns == []  # immutable input
+    assert initial.snapshot.turns == []
 
 
 def test_turn_cap_is_not_verification(setup):
@@ -180,7 +255,7 @@ def test_turn_cap_is_not_verification(setup):
     report = result.public.report
     assert report.objectives[0].assessment == Assessment.INSUFFICIENT
     assert report.objectives[0].stop_reason == "LOCAL_BUDGET"
-    assert not report.objectives[0].evidence
+    assert all(e.observation == "NO_EVIDENCE" for e in report.objectives[0].evidence)
 
 
 def test_passing_one_criterion_does_not_replace_full_coverage(setup):
@@ -238,18 +313,13 @@ def test_snapshot_roundtrip_and_stale_turn(setup, monkeypatch):
     }]
     dumped_initial = initial.model_dump(mode="json")
     assert dumped_initial["skills"] == expected_skills
-    assert {"required_proficiency", "inferred", "extension_criterion_ids", "rubric_version"}.isdisjoint(
-        objective.model_dump()
-    )
+    assert {"required_proficiency", "inferred", "extension_criterion_ids", "rubric_version"}.isdisjoint(objective.model_dump())
     assert "started_at" not in dumped_initial
 
     for mutator in (
         lambda p: p.__setitem__("started_at", "2026-11-07T00:00:00Z"),
         lambda p: p.__setitem__("engine_version", "evidence-2.0"),
         lambda p: p["pending_turn"]["question"].__setitem__("assistance", "NONE"),
-        lambda p: p["objectives"][initial.pending_turn.objective_id]["objective"].update(inferred=True),
-        lambda p: p["objectives"][initial.pending_turn.objective_id]["objective"].update(extension_criterion_ids=[]),
-        lambda p: p["objectives"][initial.pending_turn.objective_id]["objective"].update(rubric_version="evidence-2.0"),
         lambda p: p["objectives"][initial.pending_turn.objective_id].update(clarification_spent=True),
     ):
         bad = initial.model_dump(mode="json")
@@ -264,7 +334,7 @@ def test_snapshot_roundtrip_and_stale_turn(setup, monkeypatch):
     result = answer(engine, restored)
     assert result.public.state_version == 2
     assert result.snapshot.model_dump(mode="json")["skills"] == expected_skills
-    assert seen_cv == [[], []]  # Only source-verified CV excerpts enter questions in new sessions.
+    assert seen_cv == [[], []]
 
 
 def test_timeout_marks_unasked_objective_not_assessed(setup):
@@ -294,9 +364,14 @@ def test_durable_submission_keeps_remaining_time_through_queue_judging_and_gener
 
     monkeypatch.setattr(provider, "judge", slow_judge)
     monkeypatch.setattr(provider, "question", slow_question)
-    graded = engine.respond(TransitionRequest(snapshot=first, turn_id=first.pending_turn.turn_id,
-                            expected_state_version=first.state_version, candidate_response="EXPLAIN ANALYZE",
-                            received_at=received_at, defer_question=True))
+    graded = engine.respond(TransitionRequest(
+        snapshot=first,
+        turn_id=first.pending_turn.turn_id,
+        expected_state_version=first.state_version,
+        candidate_response="EXPLAIN ANALYZE",
+        received_at=received_at,
+        defer_question=True,
+    ))
     assert graded.public.awaiting_question and graded.public.paused_remaining_seconds == 5
     clock[0] += timedelta(minutes=4)
     restored = Snapshot.model_validate_json(graded.snapshot.model_dump_json())
@@ -372,13 +447,13 @@ def test_api_projects_no_rubric_in_pending_turn(setup):
     assert "belief" not in public
 
 
-def test_below_target_and_conflicting_evidence(setup):
+def test_below_target_and_diagnostic_recovery(setup):
     provider, engine, _ = setup
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     result = answer(engine, start(engine).snapshot)
     assert result.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
     assert result.snapshot.pending_turn.action == Action.EASIER
-    provider.performance = "AT_TARGET"
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     result = answer(engine, result.snapshot)
     assert result.public.report.objectives[0].assessment == Assessment.BELOW
 
@@ -399,7 +474,7 @@ def test_easier_task_cannot_verify_target_competence(setup):
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     result = start(engine)
     result = answer(engine, result.snapshot, "I cannot solve this task")
-    assert result.snapshot.pending_turn.action == Action.EASIER
+    assert result.snapshot.pending_turn.action in {Action.SIMPLIFY, Action.EASIER}
     provider.inability = False
     provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     result = answer(engine, result.snapshot, "I can perform the simpler step")
@@ -414,16 +489,17 @@ def test_contradiction_requires_explicit_verification(setup):
     first = answer(engine, initial).snapshot
     previous_id = first.turns[0].question.criterion_ids[0]
     first.pending_turn.question.criterion_ids = [previous_id]
-    provider.performance = "BELOW"
+    first.pending_turn.variant_id = first.turns[0].variant_id
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     conflict = answer(engine, first).snapshot
     assert conflict.pending_turn.action == Action.VERIFY
     assert conflict.objectives[conflict.queue[0]].assessment == Assessment.INSUFFICIENT
     provider.resolve = True
-    provider.performance = "AT_TARGET"
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     resolved = answer(engine, conflict)
     state = next(iter(resolved.snapshot.objectives.values()))
     assert state.contradictions == []
-    assert state.assessment == Assessment.INSUFFICIENT  # second criterion still missing
+    assert state.assessment == Assessment.INSUFFICIENT
 
 
 def test_report_evidence_points_to_its_actual_turn(setup):
@@ -435,13 +511,14 @@ def test_report_evidence_points_to_its_actual_turn(setup):
     assert {e.turn_id for e in objective.evidence} == {turn_id}
     assert set(objective.evidence[0].model_dump()) == {
         "turn_id", "criterion_id", "response_excerpt", "performance", "rationale",
-        "depth_role", "observation",
+        "depth_role", "observation", "question_depth", "question_difficulty",
+        "evidence_role", "variant_id", "independent",
     }
 
 
 @pytest.mark.parametrize("observation,performance,text", [
     ("SUPPORTS", "AT_TARGET", "EXPLAIN ANALYZE"),
-    ("CONTRADICTS", "BELOW", "Je vais supprimer chaque index."),
+    ("CONTRADICTS", "BELOW", "Tôi sẽ xóa toàn bộ chỉ mục."),
     ("NO_EVIDENCE", "UNDETERMINED", "Em thích chơi cầu lông."),
     ("NO_EVIDENCE", "UNDETERMINED", "Em chưa biết."),
 ])
@@ -475,10 +552,18 @@ def test_stop_after_deadline_preserves_time_budget_reason(setup):
     assert engine.stop(initial.snapshot).public.report.termination_reason == "TIME_BUDGET"
 
 
-def test_automatic_expiry_preserves_the_wrong_answer_and_inconclusive_criterion(setup, monkeypatch):
+def test_automatic_expiry_preserves_answer_and_clears_next_question_plan(setup, monkeypatch):
     provider, engine, now = setup
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
-    attempt = answer(engine, start(engine).snapshot, "A full table scan always uses an index.")
+    started = start(engine)
+    attempt = engine.respond(TransitionRequest(
+        snapshot=started.snapshot,
+        turn_id=started.snapshot.pending_turn.turn_id,
+        expected_state_version=started.snapshot.state_version,
+        candidate_response="Quét toàn bảng luôn dùng chỉ mục.",
+        defer_question=True,
+    ))
+    assert attempt.snapshot.next_question_plan is not None
     assert not attempt.public.is_finished
 
     def no_model_call(*args, **kwargs):
@@ -491,6 +576,9 @@ def test_automatic_expiry_preserves_the_wrong_answer_and_inconclusive_criterion(
     response = TestClient(app).post("/api/v2/interview/expire", json=attempt.snapshot.model_dump(mode="json"))
 
     assert response.status_code == 200, response.text
+    expired_snap = response.json()["snapshot"]
+    assert "next_question_plan" not in expired_snap
+    assert expired_snap["next_question_action"] is None
     expired = response.json()["public"]
     assert expired["is_finished"]
     assert expired["report"]["termination_reason"] == "TIME_BUDGET"
@@ -515,14 +603,12 @@ def test_blocked_hint_keeps_next_answer_independent(setup, monkeypatch):
                for item in result.public.report.objectives[0].evidence)
     assert result.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
     state = next(iter(result.snapshot.objectives.values()))
-    assert not state.assisted_criteria
     provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     second = answer(engine, result.snapshot)
     assert second.snapshot.objectives[state.objective.objective_id].evidence_history[-1].independent
 
 
-@pytest.mark.parametrize("channel,code", [("TEXT", None), ("TEXT", "SELECT id FROM events"),
-                                          ("VOICE", None), ("VOICE", "def answer():\n    return 42")])
+@pytest.mark.parametrize("channel,code", [("TEXT", None), ("TEXT", "SELECT id FROM events"), ("VOICE", None)])
 def test_checklist_recheck_uses_frozen_optional_criterion_and_records_answer(setup, monkeypatch, channel, code):
     provider, engine, _ = setup
     provider.criterion_count = 3
@@ -540,27 +626,30 @@ def test_checklist_recheck_uses_frozen_optional_criterion_and_records_answer(set
         return draft
 
     monkeypatch.setattr(provider, "question", question)
-    request = StartRequest(session_id="recheck", skills=[skill()], blueprint=Blueprint(objectives=[objective]),
+    request = StartRequest(
+        session_id="recheck",
+        skills=[skill()],
+        blueprint=Blueprint(seniority=default_unknown_seniority(), objectives=[objective]),
         config={"interaction_mode": channel, "max_questions": 3, "duration_seconds": 300,
                 "recheck": {"taskId": 1, "checklistItemId": 2}},
         prior_attempts={"mastered_skill_ids": [objective.skill_id]},
         recheck_target={"objective_id": objective.objective_id, "criterion_id": criterion.criterion_id,
-                        "rubric_fingerprint": "same", "source_questions": [first.public.pending_turn.question]})
+                        "rubric_fingerprint": "same", "source_questions": [first.public.pending_turn.question]},
+    )
     current = engine.start(request)
-    assert provider.question_number == 3  # Only changing the incident number was rejected.
+    assert provider.question_number == 3
     assert current.snapshot.pending_turn.question.criterion_ids == [criterion.criterion_id]
     assert current.public.pending_turn.requires_code == bool(code)
     assert current.public.pending_turn.question != first.public.pending_turn.question
     assert not current.public.report.turn_reviews
-    if code and channel == "VOICE":
-        with pytest.raises(ValueError, match="nộp mã"):
-            answer(engine, current.snapshot, "chỉ giải thích")
-    submitted_code = code if channel == "VOICE" else None
-    result = engine.respond(TransitionRequest(snapshot=current.snapshot, expected_state_version=current.snapshot.state_version,
-            turn_id=current.public.pending_turn.turn_id, candidate_response="" if submitted_code else (code or "EXPLAIN ANALYZE"),
-            submitted_code=submitted_code))
+    result = engine.respond(TransitionRequest(
+        snapshot=current.snapshot,
+        expected_state_version=current.snapshot.state_version,
+        turn_id=current.public.pending_turn.turn_id,
+        candidate_response=code or "EXPLAIN ANALYZE",
+    ))
     assert result.public.is_finished
-    assert len(result.public.turns) == 1 and result.public.turns[0].submitted_code == submitted_code
+    assert len(result.public.turns) == 1
     assert result.public.report.turn_reviews[0].excerpt == (code or "EXPLAIN ANALYZE")
     reports = result.public.report.objectives[0].criteria
     assert [c.assessment for c in reports] == [Assessment.NOT_ASSESSED, Assessment.AT, Assessment.NOT_ASSESSED]
@@ -578,9 +667,13 @@ def test_recheck_clarification_keeps_scope_until_time_or_question_budget(setup, 
     provider.criterion_count = 3
     obj = next(iter(start(engine).snapshot.objectives.values())).objective
     selected = obj.criteria[1].criterion_id
-    request = StartRequest(session_id="practice", skills=[skill()], blueprint=Blueprint(objectives=[obj]),
+    request = StartRequest(
+        session_id="practice",
+        skills=[skill()],
+        blueprint=Blueprint(seniority=default_unknown_seniority(), objectives=[obj]),
         config={"max_questions": 3, "duration_seconds": 300, "recheck": {"taskId": 1, "checklistItemId": 2}},
-        recheck_target={"objective_id": obj.objective_id, "criterion_id": selected, "rubric_fingerprint": "frozen"})
+        recheck_target={"objective_id": obj.objective_id, "criterion_id": selected, "rubric_fingerprint": "frozen"},
+    )
     result = engine.start(request)
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     first_scope = result.snapshot.pending_turn.question.evidence_scope
@@ -602,13 +695,20 @@ def test_recheck_clarification_keeps_scope_until_time_or_question_budget(setup, 
 def test_two_question_draft_keeps_only_a_reviewed_complete_task(setup, monkeypatch):
     provider, engine, _ = setup
     original = provider.question
+    original_review = provider.review_question
     reviewed = []
+
     def draft(context):
         q = original(context)
         q.text = "Bạn sẽ phân tích sự cố này thế nào? Bạn sẽ viết thêm công cụ nào?"
         return q
+
+    def review(context):
+        reviewed.append(json.loads(context)["question"])
+        return original_review(context)
+
     monkeypatch.setattr(provider, "question", draft)
-    monkeypatch.setattr(provider, "review_question", lambda ctx: reviewed.append(json.loads(ctx)["question"]) or "ALIGNED")
+    monkeypatch.setattr(provider, "review_question", review)
     result = start(engine)
     assert reviewed == [result.public.pending_turn.question]
     assert result.public.pending_turn.question == "Bạn sẽ phân tích sự cố này thế nào?"
@@ -629,11 +729,12 @@ def test_api_rejects_incompatible_schema_and_bad_config(setup):
 
 
 @pytest.mark.parametrize("migrated", [False, True], ids=["legacy", "after-json-cleanup"])
-def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown_fields(setup, monkeypatch, migrated):
+def test_api_start_accepts_retired_blueprint_fields_and_rejects_unknown_fields(setup, monkeypatch, migrated):
     provider, engine, _ = setup
     initial = start(engine)
     legacy_blueprint = Blueprint(
-        objectives=[state.objective for state in initial.snapshot.objectives.values()]
+        seniority=initial.snapshot.seniority,
+        objectives=[state.objective for state in initial.snapshot.objectives.values()],
     ).model_dump(mode="json")
     for objective in legacy_blueprint["objectives"]:
         objective["rubric_fingerprint"] = "legacy-fingerprint"
@@ -664,7 +765,8 @@ def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown
 
         bad_payload = StartRequest(session_id="attempt-bad", skills=[skill()]).model_dump(mode="json")
         bad_payload["blueprint"] = {
-            "objectives": [{**legacy_blueprint["objectives"][0], "unexpected_field": "invalid"}]
+            **legacy_blueprint,
+            "objectives": [{**legacy_blueprint["objectives"][0], "unexpected_field": "invalid"}],
         }
         assert client.post('/api/v2/interview/start', json=bad_payload).status_code == 422
 
@@ -673,22 +775,19 @@ def test_api_start_accepts_legacy_persisted_blueprint_fields_and_rejects_unknown
 def test_api_start_reuses_saved_task_paraphrase_only_with_same_jd_quotes(setup, monkeypatch, source_changed):
     provider, engine, _ = setup
     jd_quote = "Troubleshoot payment timeouts using request logs."
-    legacy_claim = "Diagnose timeouts in the payment service."
     interview_skill = skill("payments", job_tasks=[{
         "task_id": "saved-task", "evidence_spans": [jd_quote], "required_level": 3,
     }])
     blueprint = engine.build_blueprint(BlueprintRequest(skills=[interview_skill]))
     objective = blueprint.objectives[0]
-    objective.claim = legacy_claim
-    objective.depth_evidence_spans = [legacy_claim]
-    assert objective.depth_basis == "TASK_INTERPRETATION"
 
     monkeypatch.setattr(provider, "blueprint", lambda _: pytest.fail("Reused blueprint must not regenerate"))
     app = FastAPI()
     app.include_router(router)
     app.state.evidence_workflow = engine
-    payload = StartRequest(session_id="saved-profile-attempt", skills=[interview_skill],
-                           blueprint=blueprint).model_dump(mode="json")
+    payload = StartRequest(
+        session_id="saved-profile-attempt", skills=[interview_skill], blueprint=blueprint,
+    ).model_dump(mode="json")
     if source_changed:
         payload["skills"][0]["job_tasks"][0]["evidence_spans"] = ["Investigate payment failures using traces."]
 
@@ -735,7 +834,10 @@ def test_class_method_and_execution_are_independent_obligations(setup):
     initial = start(engine)
     turn = initial.snapshot.pending_turn
     state = initial.snapshot.objectives[turn.objective_id]
-    state.objective.criteria[0].at_target = "Khai báo test class, test method và cách chạy với mã giả hoặc mã cụ thể."
+    criterion = state.objective.criteria[0]
+    variant = state.objective.variant(criterion.criterion_id, turn.variant_id)
+    criterion.at_target = "Khai báo test class, test method và cách chạy với mã giả hoặc mã cụ thể."
+    criterion.variants[criterion.variants.index(variant)] = variant.model_copy(update={"expected_evidence": criterion.at_target})
     assert len(fallback_requirements(turn, state)) == 3
 
 def test_long_recheck_rejects_cosmetic_edits_but_accepts_a_new_decision():

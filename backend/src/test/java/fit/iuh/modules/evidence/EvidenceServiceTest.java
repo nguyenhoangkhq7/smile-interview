@@ -2,6 +2,8 @@ package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.InterviewSeniority;
+import fit.iuh.modules.study.service.StudyPlanService;
 import fit.iuh.modules.application.ProfileSkill;
 import fit.iuh.modules.application.ProfileSkillRepository;
 import fit.iuh.modules.auth.entity.User;
@@ -27,8 +29,9 @@ class EvidenceServiceTest {
     private final EvidenceAiClient ai = mock(EvidenceAiClient.class);
     private final EvidenceInputs inputs = mock(EvidenceInputs.class);
     private final EvidenceJson json = new EvidenceJson(new ObjectMapper());
+    private final StudyPlanService study = mock(StudyPlanService.class);
     private final EvidenceService service = new EvidenceService(sessions, profileSkills, store, ai, inputs, json,
-            mock(EvidenceAdmission.class), mock(fit.iuh.modules.study.service.StudyPlanService.class));
+            mock(EvidenceAdmission.class), study);
     private final User owner = User.builder().id(UUID.randomUUID()).build();
     private final UUID sid = UUID.randomUUID();
 
@@ -148,6 +151,46 @@ class EvidenceServiceTest {
         service.start(sid, owner, config);
         verify(store).sameStart(s, json.tree(config));
         verifyNoInteractions(ai, inputs);
+    }
+
+    @Test void startWithoutPrewarmUsesSavedLevelAndRecheckUsesOnlyItsOriginalRevision() throws Exception {
+        var profile = new ApplicationProfile();
+        profile.setId(UUID.randomUUID());
+        InterviewSeniority.selected(InterviewSeniority.Level.INTERN).saveOn(profile);
+        var current = session();
+        current.setApplicationProfile(profile);
+        when(inputs.skills(current)).thenReturn(json.read("[{\"jd_skill_id\":\"java\"}]"));
+        var result = json.read("{\"snapshot\":{\"state_version\":1},\"public\":{\"state_version\":1}}");
+        when(ai.compute(eq("start"), any())).thenReturn(result);
+        when(store.commit(any())).thenReturn(result.path("public"));
+        service.start(sid, owner, EvidenceDtos.Config.defaults());
+        var sourceId = UUID.randomUUID();
+        var ref = new EvidenceDtos.ChecklistRef(1, 2);
+        var recheck = new EvidenceDtos.Config("MIXED", null, 3, 300, 3, "TEXT", ref);
+        profile.setBlueprintRevision(2);
+        when(study.recheckTarget(profile.getId(), owner, ref)).thenReturn(json.tree(
+                java.util.Map.of("source_session_id", sourceId)));
+        var source = Session.builder().id(sourceId).applicationProfile(profile).blueprintRevision(1).build();
+        when(sessions.findById(sourceId)).thenReturn(Optional.of(source));
+        var original = json.read(java.nio.file.Files.readString(java.nio.file.Path.of(
+                "..", "tests", "fixtures", "interview", "calibrated_v1.json")));
+        assertThat(EvidenceInputs.leanBlueprint(original)).isEqualTo(original);
+        when(inputs.revision(profile.getId(), 1)).thenReturn(original);
+        service.start(sid, owner, recheck);
+        var payload = org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        verify(ai, times(2)).compute(eq("start"), payload.capture());
+        var direct = payload.getAllValues().get(0);
+        assertThat(direct.has("blueprint")).isFalse();
+        assertThat(direct.path("calibration_version").asText()).isEqualTo("v1");
+        assertThat(direct.at("/seniority/target_seniority").asText()).isEqualTo("INTERN");
+        assertThat(payload.getValue().path("blueprint_revision").asInt()).isEqualTo(1);
+        assertThat(payload.getValue().path("blueprint")).isEqualTo(original);
+        assertThat(payload.getValue().path("seniority")).isEqualTo(original.path("seniority"));
+
+        source.setApplicationProfile(new ApplicationProfile());
+        assertThatThrownBy(() -> service.start(sid, owner, recheck)).isInstanceOfSatisfying(
+                ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(409));
+        verifyNoMoreInteractions(ai);
     }
 
     @Test void startReusingProfileBlueprintDoesNotSendPolicy() {

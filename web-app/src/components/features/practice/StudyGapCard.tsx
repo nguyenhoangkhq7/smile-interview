@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Check, Plus } from 'lucide-react';
+import { pair } from '@/lib/interviewAxes';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,9 @@ export function StudyGapCard({ gap, actions }: {
       <h3 className="text-base leading-snug font-semibold">
         {objective.claim}
       </h3>
+      {pair(objective.targetDepth, objective.targetDifficulty) && (
+        <p className="text-sm text-muted-foreground">Mục tiêu · {pair(objective.targetDepth, objective.targetDifficulty)}</p>
+      )}
       <ul className="divide-y rounded-lg border border-border-subtle bg-recessed">
         {recommended.map(criterion => (
           <li key={criterion.criterionId} className="space-y-1.5 px-3 py-2.5 text-sm">

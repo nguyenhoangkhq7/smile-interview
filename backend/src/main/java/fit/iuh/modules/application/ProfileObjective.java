@@ -35,6 +35,9 @@ public class ProfileObjective {
     @Column(name = "target_depth")
     private Short targetDepth;
 
+    @Column(name = "target_difficulty")
+    private Short targetDifficulty;
+
     @Column(name = "extension_depth")
     private Short extensionDepth;
 

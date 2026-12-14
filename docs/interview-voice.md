@@ -1,5 +1,7 @@
 # Phỏng vấn V2 bằng giọng nói qua OpenRouter
 
+Phiên `calibration_version=v1` dùng cùng kế hoạch L/D và ngân sách với TEXT. Reviewer kiểm tra dữ kiện có thể nghe hiểu. Lượt làm rõ giữ tình huống, tiêu chí và cặp đã duyệt. Nếu không sinh được đề phù hợp kênh, hệ thống không ghi nhận ứng viên trả lời sai. Đối chiếu cặp thực tế trong báo cáo sau phiên.
+
 Phiên mới có lời mở đầu, phần tự giới thiệu không chấm điểm và lời tạm biệt trước trang kết quả cho cả TEXT/VOICE. Xem [luồng hội thoại và hợp đồng lưu trạng thái](interview-lifecycle.md). Các mô tả câu hỏi bên dưới áp dụng cho giai đoạn chuyên môn; phiên cũ giữ nguyên luồng đang chạy.
 
 Luồng: micro → nhận diện giọng nói → bản nháp câu trả lời → API V2 hiện có → câu hỏi tiếp theo → TTS streaming → Simli video/audio realtime.

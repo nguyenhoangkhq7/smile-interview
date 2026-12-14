@@ -114,7 +114,7 @@
           "unresolved_aspects": []
         }
       ],
-      "feedback": "Cài đặt của bạn giữ đúng bản ghi xuất hiện đầu tiên và bảo toàn thứ tự ban đầu.",
+      "feedback": "Bạn dùng tập `seen` để kiểm tra các mã sự kiện đã gặp.",
       "explicit_inability": false,
       "inability_excerpt": "",
       "feedback_contains_hint": false
@@ -199,7 +199,7 @@
           "unresolved_aspects": []
         }
       ],
-      "feedback": "Cách dùng dict comprehension hiện tại sẽ cập nhật giá trị mới khi gặp `event_id` trùng.",
+      "feedback": "Bạn dùng `event_id` làm khóa trong từ điển.",
       "explicit_inability": false,
       "inability_excerpt": "",
       "feedback_contains_hint": false
@@ -572,7 +572,7 @@
           ]
         }
       ],
-      "feedback": "Câu trả lời chưa làm rõ tác động tới tốc độ ghi và hướng cân bằng.",
+      "feedback": "Bạn đề xuất thêm chỉ mục dựa trên khả năng xử lý của máy chủ.",
       "explicit_inability": false,
       "inability_excerpt": "",
       "feedback_contains_hint": false

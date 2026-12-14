@@ -50,6 +50,51 @@ class EvidenceStoreTest {
     }
 
     @Test
+    void deferredQuestionCannotChangeItsFrozenPairOrRecheckTarget() throws Exception {
+        var before = new ObjectMapper().readTree("""
+                {"calibration_version":"v1","queue":["java"],"recheck_target":{"criterion_id":"c"},
+                 "next_question_plan":{"criterion_id":"c","depth":3,"difficulty":4,"variant_id":"given",
+                  "mode":"DEBUGGING","action":"SIMPLIFY","evidence_role":"DIAGNOSTIC"}}
+                """);
+        var next = (com.fasterxml.jackson.databind.node.ObjectNode) before.deepCopy();
+        next.remove("next_question_plan");
+        var turn = next.putObject("pending_turn").put("objective_id", "java").put("question_depth", 3)
+                .put("question_difficulty", 4).put("variant_id", "given").put("mode", "DEBUGGING")
+                .put("action", "SIMPLIFY").put("evidence_role", "DIAGNOSTIC");
+        turn.putObject("question").putArray("criterion_ids").add("c");
+        assertThat(CalibrationPolicy.unchanged(before, next)).isTrue();
+        turn.put("question_difficulty", 5);
+        assertThat(CalibrationPolicy.unchanged(before, next)).isFalse();
+        turn.put("question_difficulty", 4);
+        next.remove("recheck_target");
+        assertThat(CalibrationPolicy.unchanged(before, next)).isFalse();
+    }
+
+    @Test
+    void rejectsIncompleteCalibratedTransitionBeforePersisting() {
+        var input = commit(0, 1);
+        var data = (com.fasterxml.jackson.databind.node.ObjectNode) input.result().get("snapshot");
+        data.put("calibration_version", "v1");
+        data.putObject("seniority").put("target_seniority", "SENIOR");
+        data.set("blueprint_seniority", data.get("seniority"));
+        data.withArray("turns").addObject().put("turn_id", "t1").put("question_depth", 3);
+        assertThatThrownBy(() -> store.commit(input)).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(502));
+        verifyNoInteractions(projectionSync);
+        verify(sessions, never()).save(any());
+    }
+
+    @Test
+    void rejectsDowngradeOfCalibratedSession() {
+        var session = existing(1);
+        session.setSnapshotJson("{\"calibration_version\":\"v1\",\"state_version\":1}");
+        when(sessions.lockById(sessionId)).thenReturn(Optional.of(session));
+        assertThatThrownBy(() -> store.commit(commit(1, 2))).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(502));
+        verifyNoInteractions(projectionSync);
+    }
+
+    @Test
     void duplicateRequestReturnsPersistedResponseWithoutSaving() {
         var input = commit(1, 2);
         InterviewCommand command = new InterviewCommand();

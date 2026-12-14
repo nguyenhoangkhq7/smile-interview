@@ -1,0 +1,60 @@
+[
+  {
+    "id": "collections-1-1",
+    "attempts": [
+      {
+        "java:main": "Unauthorized extension"
+      },
+      {
+        "java:main": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'java:...ỗi thường gặp.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {}
+    ],
+    "result": "OK"
+  },
+  {
+    "id": "state-1-1",
+    "attempts": [
+      {
+        "react:main": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'react...complex interactions.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {
+        "react:main": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'react...hiều thành phần.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {
+        "react:main": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'react...nder lại cơ bản.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      }
+    ],
+    "result": "BlueprintUnavailableError"
+  },
+  {
+    "id": "limited-1-1",
+    "attempts": [
+      {
+        "docker:inferred": "Unauthorized extension"
+      },
+      {
+        "docker:inferred": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'docke... niệm đơn giản.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {
+        "docker:inferred": "2 validation errors for CalibratedObjective\ncriteria.0\n  Value error, An extension requires a separate above-target anchor [type=value_error, input_value={'criterion_id': '685f9ea... sự khác biệt.')]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error\ncriteria\n  Tuple should have at least 1 item after validation, not 0 [type=too_short, input_value=[{'criterion_id': '685f9e... sự khác biệt.')]}], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.13/v/too_short"
+      }
+    ],
+    "result": "BlueprintUnavailableError"
+  },
+  {
+    "id": "limited-1-5",
+    "attempts": [
+      {
+        "docker:inferred": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'docke...a một khái niệm.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {
+        "docker:inferred": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'docke...ái niệm cơ bản.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      },
+      {
+        "docker:inferred": "1 validation error for CalibratedObjective\n  Value error, Variant role conflicts with the locked depth and difficulty [type=value_error, input_value={'requirement_id': 'docke...mức định nghĩa.')}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+      }
+    ],
+    "result": "BlueprintUnavailableError"
+  }
+]

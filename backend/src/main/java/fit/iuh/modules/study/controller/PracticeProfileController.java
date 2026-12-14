@@ -1,6 +1,7 @@
 package fit.iuh.modules.study.controller;
 
 import fit.iuh.modules.application.PracticeProfileService;
+import fit.iuh.modules.application.InterviewSeniority;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import jakarta.validation.Valid;
@@ -22,7 +23,7 @@ public class PracticeProfileController {
     private final SkillGapClient skillGap;
 
     public record CreateInput(@Size(max = 200) String title,
-                              @NotBlank @Size(min = 20, max = 30000) String jdText) {}
+                              @NotBlank @Size(min = 20, max = 30000) String jdText, InterviewSeniority.Level targetSeniority) {}
     public record Created(UUID id) {}
 
     @GetMapping
@@ -39,6 +40,6 @@ public class PracticeProfileController {
     @ResponseStatus(HttpStatus.CREATED)
     public Created create(@AuthenticationPrincipal User user, @Valid @RequestBody CreateInput input) {
         var jd = skillGap.extractPracticeJd(input.jdText());
-        return new Created(service.create(user, input.title(), jd));
+        return new Created(service.create(user, input.title(), jd, input.targetSeniority()));
     }
 }

@@ -5,9 +5,14 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from uuid import NAMESPACE_URL, uuid5
+
 from dotenv import load_dotenv
 
-from adaptive_questioning.evidence.models import NextQuestionRequest, StartRequest, TransitionRequest
+from adaptive_questioning.evidence.difficulty import deterministic_profile, deterministic_variants
+from adaptive_questioning.evidence.models import (
+    NextQuestionRequest, StartRequest, TransitionRequest, default_unknown_seniority,
+)
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
@@ -41,8 +46,36 @@ ANSWERS = {
 
 
 def scenario() -> StartRequest:
+    req_id = f"{SKILL}:{TASK_ID}"
+    obj_id = str(uuid5(NAMESPACE_URL, req_id))
+    seniority = default_unknown_seniority().model_dump(mode="json")
+    criteria = []
+    for idx, raw in enumerate(CRITERIA, 1):
+        variants = [
+            v.model_dump(mode="json")
+            for v in deterministic_variants(
+                depth=2,
+                difficulty=2,
+                extension_depth=None,
+                at_target=raw["at_target"],
+                above_target=raw["above_target"],
+                task_features="Xử lý yêu cầu tạo đơn lặp lại sau timeout.",
+                allow_extension=False,
+            )
+        ]
+        criteria.append({
+            "criterion_id": f"{obj_id}:c{idx}",
+            "expected_evidence": raw["expected_evidence"],
+            "below_target": raw["below_target"],
+            "at_target": raw["at_target"],
+            "above_target": raw["above_target"],
+            "essential": True,
+            "variants": variants,
+        })
     return StartRequest.model_validate({
         "session_id": "synthetic-cv-verification",
+        "calibration_version": "v1",
+        "seniority": seniority,
         "config": {"max_questions": 3, "duration_seconds": 600},
         "skills": [{
             "jd_skill_id": SKILL, "jd_skill_name": "HTTP API", "semantic_alignment": "MATCH",
@@ -50,13 +83,28 @@ def scenario() -> StartRequest:
             "job_tasks": [{"task_id": TASK_ID, "required_level": 3,
                            "evidence_spans": [JD], "requirement_kind": "REQUIRED"}],
         }],
-        "blueprint": {"objectives": [{
-            "requirement_id": f"{SKILL}:{TASK_ID}", "skill_id": SKILL, "claim": JD,
-            "target_depth": 2, "depth_basis": "TASK",
-            "depth_rationale": "Vận dụng cách nhận diện yêu cầu gửi lại vào một API cụ thể.",
-            "depth_evidence_spans": [JD], "criteria": CRITERIA,
-            "suitable_modes": [{"mode": "TECHNICAL_EXPLANATION"}],
-        }]},
+        "blueprint": {
+            "calibration_version": "v1",
+            "seniority": seniority,
+            "objectives": [{
+                "objective_id": obj_id,
+                "requirement_id": req_id,
+                "skill_id": SKILL,
+                "claim": JD,
+                "requirement_kind": "REQUIRED",
+                "target_depth": 2,
+                "depth_basis": "TASK_INTERPRETATION",
+                "depth_rationale": "Vận dụng cách nhận diện yêu cầu gửi lại vào một API cụ thể.",
+                "depth_evidence_spans": [JD],
+                "target_difficulty": 2,
+                "difficulty_basis": "UNKNOWN_FALLBACK",
+                "difficulty_rationale": "Mức độ mặc định D2.",
+                "difficulty_profile": deterministic_profile(JD, 2).model_dump(mode="json"),
+                "criteria": criteria,
+                "suitable_modes": [{"mode": "TECHNICAL_EXPLANATION"}],
+                "jd_evidence_spans": [JD],
+            }],
+        },
         "verification_sources": {"cv": {CV: CV}, "jd": {JD: JD}},
     })
 

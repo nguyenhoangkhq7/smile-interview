@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from hashlib import sha256
-import json
 import logging
 import os
 import re
@@ -22,8 +20,7 @@ from .code_runner import (
     default_code_runner,
     extract_code_snippet,
 )
-from .models import CodingCheckResult, Judgment, Mode, Observation, Question, Turn
-from .reference_verification_cache import ReferenceVerificationCache
+from .models import CodingCheckResult, Judgment, Mode, Observation, Turn
 from .telemetry import event
 
 logger = logging.getLogger(__name__)
@@ -184,7 +181,6 @@ def _verify_reference_solution(
     runner: CodeExecutionProvider | None,
     *,
     strict: bool = False,
-    reference_cache: ReferenceVerificationCache | None = None,
 ) -> str:
     """When reference_solution is provided, verify it passes every sample and hidden test."""
     cleaned = extract_code_snippet(spec.reference_solution).strip()
@@ -213,8 +209,7 @@ def _verify_reference_solution(
         "cases": all_cases,
         "timeout_seconds": ORACLE_TIMEOUT_SECONDS,
     }
-
-    def verify() -> str:
+    try:
         outcome = active_runner.execute(
             **execution,
             **({"purpose": "reference"} if isinstance(active_runner, HttpCodeRunner) else {}),
@@ -224,20 +219,25 @@ def _verify_reference_solution(
         ):
             raise CodeRunnerError()
         if outcome.compile_error:
-            return "reference_solution_compile_error"
+            return f"reference_solution_compile_error:{outcome.compile_error[:300]}"
         if outcome.passed != len(all_cases) or outcome.total not in (0, len(all_cases)):
-            return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}"
+            failed_idx, failed = next(
+                ((idx, r) for idx, r in enumerate(outcome.results) if not r.passed),
+                (None, None),
+            )
+            if failed is not None:
+                if failed_idx < len(spec.sample_tests):
+                    detail = (
+                        f" ({failed.name}: got={failed.actual_output} "
+                        f"expected={failed.expected_output} err={failed.error[:120]})"
+                    )
+                else:
+                    err_part = f" err={failed.error[:120]}" if failed.error else ""
+                    detail = f" ({failed.name}: hidden_test_mismatch{err_part})"
+            else:
+                detail = ""
+            return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}{detail}"
         return ""
-
-    try:
-        if reference_cache is not None and isinstance(active_runner, HttpCodeRunner):
-            payload = execution | {"cases": [case.model_dump(mode="json") for case in all_cases]}
-            key = sha256(json.dumps(
-                [active_runner.base_url, active_runner.socket_path, active_runner.api_key, payload],
-                sort_keys=True, separators=(",", ":"),
-            ).encode("utf-8")).digest()
-            return reference_cache.get_or_verify(key, verify, language=spec.language)
-        return verify()
     except Exception as exc:
         logger.warning(
             "Reference solution oracle runner error (language=%s, %s): %s",
@@ -248,28 +248,17 @@ def _verify_reference_solution(
         return ""
 
 
-def sanitize_coding_spec(
-    question: Question,
-    *,
-    runner: CodeExecutionProvider | None = None,
-    strict_reference: bool = False,
-    reference_cache: ReferenceVerificationCache | None = None,
-) -> Question:
-    """Strip coding_spec when starter_code, tests, setup_sql, or reference_solution cannot pass in sandbox."""
-    spec = question.coding_spec
-    if spec is None:
-        return question
-    all_cases = [*spec.sample_tests, *spec.hidden_tests]
-    reason = _validate_static_coding_spec(spec, all_cases)
+def coding_spec_error(
+    spec: CodingSpec, *, runner: CodeExecutionProvider | None = None, strict_reference: bool = True,
+) -> str:
+    cases = [*spec.sample_tests, *spec.hidden_tests]
+    reason = _validate_static_coding_spec(spec, cases)
     if not reason:
-        reason = _verify_reference_solution(
-            spec, all_cases, runner, strict=strict_reference, reference_cache=reference_cache,
-        )
-    if not reason:
-        return question
-    logger.info("Stripping non-runnable coding_spec (%s) for language=%s", reason, spec.language)
-    event("coding_spec.stripped", language=spec.language, reason=reason)
-    return question.model_copy(update={"coding_spec": None})
+        reason = _verify_reference_solution(spec, cases, runner, strict=strict_reference)
+    if reason:
+        logger.info("Non-runnable coding_spec (%s) for language=%s", reason, spec.language)
+        event("coding_spec.invalid", language=spec.language, reason=reason)
+    return reason
 
 
 def is_sandbox_environment_error(outcome: ExecutionResult) -> bool:

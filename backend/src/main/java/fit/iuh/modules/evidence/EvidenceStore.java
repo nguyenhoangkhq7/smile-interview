@@ -239,6 +239,14 @@ public class EvidenceStore {
         if (input.expectedVersion() == 0 && started) return sameStart(session, input.config());
         if (session.getStateVersion() != input.expectedVersion()) throw conflict("State changed; refresh the interview");
         validateTransition(input);
+        JsonNode nextSnapshot = input.result().path("snapshot");
+        if (!CalibrationPolicy.valid(nextSnapshot))
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Inconsistent interview calibration");
+        if (started && session.getSnapshotJson() != null) {
+            JsonNode previous = json.read(session.getSnapshotJson());
+            if (!CalibrationPolicy.unchanged(previous, nextSnapshot))
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Interview calibration changed");
+        }
         if (!started) admission.checkQuota(session.getUserId(), true);
 
         updateSessionState(session, input, !started);

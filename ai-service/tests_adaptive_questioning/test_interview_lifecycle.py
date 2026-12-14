@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from adaptive_questioning.evidence.errors import ProviderUnavailableError
+from adaptive_questioning.evidence.errors import ProviderUnavailableError, QuestionUnavailableError
 from adaptive_questioning.evidence.lifecycle import INTRODUCTION_BRIDGE
 from adaptive_questioning.evidence.models import (
     ConversationRequest, DialogueMessage, InterviewConfig, InterviewOpening, NextQuestionRequest, Snapshot, StartRequest, TransitionRequest,
@@ -42,11 +42,16 @@ def test_rejected_opening_defers_objective_and_validates_next_planned_one(monkey
         expected_state_version=initial.state_version, action="SKIP_INTRODUCTION", defer_question=True)).snapshot
     first, second = snapshot.queue
     seen = []
-    def review(context):
-        key = json.loads(context)["skill_id"]
+    original_ask = engine._ask
+
+    def flaky_ask(snap, action, coding_language=None):
+        key = snap.objectives[snap.queue[0]].objective.skill_id
         seen.append(key)
-        return "MULTIPLE_TASKS" if key == snapshot.objectives[first].objective.skill_id else "ALIGNED"
-    monkeypatch.setattr(provider, "review_question", review)
+        if key == snapshot.objectives[first].objective.skill_id:
+            raise QuestionUnavailableError("temporary question failure")
+        return original_ask(snap, action, coding_language)
+
+    monkeypatch.setattr(engine, "_ask", flaky_ask)
     result = engine.next_question(NextQuestionRequest(snapshot=snapshot, expected_state_version=snapshot.state_version)).snapshot
     assert result.pending_turn.objective_id == second and result.queue == [second, first]
     assert result.objectives[first].turns_spent == 0 and result.objectives[first].lifecycle == "PLANNED"
@@ -67,9 +72,14 @@ def test_rejected_followup_keeps_answer_and_moves_to_unasked_objective(monkeypat
         scored.queue.remove(second)
         reserve = scored.objectives[second]
         reserve.excluded_reason, reserve.lifecycle, reserve.selected_mode = "PLAN_BUDGET", "EXCLUDED", None
-    def review(context):
-        return "WRONG_SKILL" if json.loads(context)["skill_id"] == scored.objectives[first].objective.skill_id else "ALIGNED"
-    monkeypatch.setattr(provider, "review_question", review)
+    original_ask = engine._ask
+
+    def flaky_ask(snap, action, coding_language=None):
+        if snap.objectives[snap.queue[0]].objective.skill_id == scored.objectives[first].objective.skill_id:
+            raise QuestionUnavailableError("temporary question failure")
+        return original_ask(snap, action, coding_language)
+
+    monkeypatch.setattr(engine, "_ask", flaky_ask)
     resumed = engine.next_question(NextQuestionRequest(snapshot=scored, expected_state_version=scored.state_version)).snapshot
     assert resumed.queue == [second, first]
     assert resumed.pending_turn.objective_id == second and resumed.turns == scored.turns
@@ -219,11 +229,12 @@ def test_http_lifecycle_returns_snapshot_and_public_only(monkeypatch):
         assert updated["public"]["conversation"]["introduction"] == introduction
         assert updated["public"]["awaiting_question"] and updated["public"]["pending_turn"] is None
         assert provider.question_number == 0
-        monkeypatch.setattr(provider, "review_question", lambda _: "GIVES_SOLUTION")
+        original_ask = engine._ask
+        monkeypatch.setattr(engine, "_ask", lambda *a, **kw: (_ for _ in ()).throw(QuestionUnavailableError("temporary")))
         generation = {"snapshot": updated["snapshot"], "expected_state_version": updated["snapshot"]["state_version"]}
         failed = client.post("/api/v2/interview/next-question", json=generation)
         assert failed.status_code == 503
-        monkeypatch.setattr(provider, "review_question", lambda _: "ALIGNED")
+        monkeypatch.setattr(engine, "_ask", original_ask)
         ready = client.post("/api/v2/interview/next-question", json=generation)
         assert ready.status_code == 200
         updated = ready.json()
@@ -367,7 +378,7 @@ def test_dspy_provider_generates_opening_and_closing_without_slow_retries():
         {"farewell": {"text": "Cảm ơn Lan đã tham gia buổi trao đổi vị trí QA tại Smile hôm nay. Bạn có thể xem kết quả ngay nhé, chào bạn!"}},
     ])
     lm.adapter = dspy.JSONAdapter()
-    provider = DSPyAssessmentProvider(lm=lm)
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=None)
     greeting = provider.opening_greeting(json.dumps({"candidate_name": "Lan", "role_title": "QA", "company": "Smile"}))
     farewell = provider.closing_farewell(json.dumps({"candidate_name": "Lan", "termination_reason": "PLAN_COMPLETE"}))
     assert "Chào Lan" in greeting.text

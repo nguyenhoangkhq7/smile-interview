@@ -44,6 +44,8 @@ Use exactly this response shape, with one question object per question:
 
 
 class PilotCase(BaseModel):
+    comparison_group: str | None = None
+    difficulty: int | None = Field(default=None, ge=1, le=5)
     id: str
     role: str
     skill: str
@@ -99,6 +101,9 @@ def question_record(snapshot) -> dict:
         "action": turn.action.value,
         "mode": turn.mode.value,
         "depth": turn.question_depth,
+        **({"difficulty": turn.question_difficulty, "evidence_role": turn.evidence_role,
+            "variant_id": turn.variant_id, "target_depth": objective.target_depth,
+            "target_difficulty": objective.target_difficulty} if turn.variant_id else {}),
         "criteria": [criterion.model_dump(mode="json") for criterion in objective.criteria
                      if criterion.criterion_id in turn.question.criterion_ids],
         "coding_spec": turn.question.coding_spec.to_public().model_dump(mode="json")
@@ -133,7 +138,8 @@ def audit_row(row: dict, grader: OpenAI, grader_model: str) -> dict:
     return row
 
 
-def run_case(case: PilotCase, workflow) -> dict:
+def run_case(case: PilotCase, workflow, *, calibrated: bool = False) -> dict:
+    from adaptive_questioning.evidence.seniority import resolve_seniority
     from adaptive_questioning.evidence.models import (
         BlueprintRequest, InterviewConfig, InterviewOpening, InterviewSkill, StartRequest,
         TransitionRequest, VerificationSources,
@@ -149,15 +155,22 @@ def run_case(case: PilotCase, workflow) -> dict:
                     "required_level": case.level, "requirement_kind": "REQUIRED", "level_basis": "EXPLICIT"}],
     )
     row = {"case": case.model_dump(exclude_unset=True), "questions": [], "seconds": {}}
+    calibration = {}
+    if calibrated:
+        decision = resolve_seniority(case.role, case.task)
+        row.update(calibration_version="v1", seniority=decision.target_seniority.value)
+        calibration = dict(calibration_version="v1", seniority=decision)
     stage = "blueprint"
     start = perf_counter()
     try:
         blueprint = workflow.build_blueprint(BlueprintRequest(
-            skills=[skill], opening=InterviewOpening(role_title=case.role),
+            skills=[skill], opening=InterviewOpening(role_title=case.role), **calibration,
         ))
         row["seconds"][stage] = round(perf_counter() - start, 3)
         row["blueprint"] = blueprint.model_dump(mode="json")
         row["exact_target_depth"] = blueprint.objectives[0].target_depth == case.depth
+        if calibrated and case.difficulty is not None:
+            row["exact_target_difficulty"] = blueprint.objectives[0].target_difficulty == case.difficulty
         stage = "q1"
         start = perf_counter()
         result = workflow.start(StartRequest(
@@ -207,8 +220,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--grader", default="openai/gpt-4.1-mini")
     parser.add_argument("--manual-review", action="store_true", help="Generate outputs without an external grader")
+    parser.add_argument("--calibrated", action="store_true", help="Generate V1 questions for blind review")
     parser.add_argument("--workers", type=int, choices=range(1, 7), default=3)
     args = parser.parse_args()
+    if args.calibrated and not args.manual_review:
+        parser.error("Use --manual-review for blinded V1 question evaluation")
     if args.audit_input and args.manual_review:
         parser.error("--manual-review requires generating a new run")
     ai_dir = HERE.parents[1]
@@ -247,7 +263,7 @@ def main() -> None:
         def evaluate(case):
             token = telemetry.session_id.set(case.id)
             try:
-                row = run_case(case, workflow)
+                row = run_case(case, workflow, calibrated=args.calibrated)
             finally:
                 telemetry.session_id.reset(token)
             row["telemetry"], _ = capture.pop_session(case.id)

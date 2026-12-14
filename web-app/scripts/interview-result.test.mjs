@@ -25,6 +25,60 @@ const objective = (id, skill, assessment = 'NOT_ASSESSED', extra = {}) => ({
 const turn = (id, objectiveId) => ({ turn_id: id, objective_id: objectiveId });
 const session = (objectives, turns, extra = {}) => ({ turns, report: { objectives, ...extra } });
 
+function calibrated(role, difficulty, independent = true, overrides = {}) {
+  const axes = { question_depth: 3, question_difficulty: difficulty, evidence_role: role, variant_id: role };
+  const question = { ...turn('t1', 'java'), mode: 'DEBUGGING', ...axes };
+  const ev = { ...axes, turn_id: 't1', criterion_id: 'c1', observation: 'SUPPORTS',
+    performance: 'AT_TARGET', independent, ...overrides };
+  const target = objective('java', 'java', 'DEMONSTRATED_AT_TARGET', {
+    target_depth: 3, target_difficulty: 5, evidence: [ev],
+    criteria: [{ criterion_id: 'c1', essential: true, assessment: 'DEMONSTRATED_AT_TARGET' }],
+  });
+  return session([target, objective('next','sql')], [question], { calibration_version: 'v1' });
+}
+
+test('same depth diagnostic cannot count toward target readiness or mode pass rate', () => {
+  const data = buildResult(calibrated('DIAGNOSTIC', 4));
+  assert.equal(data.questions[0].badge.key, 'diagnostic');
+  assert.equal(data.achievedCount, 0);
+  assert.equal(data.coverage.passed, 0);
+  assert.equal(data.modeBreakdown.length, 0);
+  assert.equal(data.unchecked[0].skill_id, 'sql');
+});
+
+test('only an independent target counts for the skill and the mode', () => {
+  const data = buildResult(calibrated('TARGET', 5));
+  assert.equal(data.achievedCount, 1);
+  assert.equal(data.modeBreakdown[0].passRate, 100);
+  const helped = buildResult(calibrated('TARGET', 5, false));
+  assert.equal(helped.questions[0].badge.key, 'assisted');
+  assert.equal(helped.achievedCount, 0);
+});
+
+test('flag inconsistent calibrated turns and never backfill difficulty from the target', () => {
+  for (const change of [{ question_difficulty: 4 }, { question_depth: 2 }, { question_difficulty: undefined },
+    { variant_id: 'other' }, { evidence_role: 'DIAGNOSTIC' }]) {
+    const data = buildResult(calibrated('TARGET', 5, true, change));
+    assert.equal(data.questions[0].badge.key, 'review');
+    assert.equal(data.achievedCount, 0);
+  }
+  const legacy = buildResult(session([objective('java', 'java', 'DEMONSTRATED_AT_TARGET',
+    { target_depth: 3 })], [turn('old', 'java')]));
+  assert.equal(legacy.achievedCount, 1);
+  assert.equal(legacy.questions[0].measured, false);
+});
+
+test('unsuccessful extension does not reduce target attainment or inflate target question count', () => {
+  const input = calibrated('TARGET', 5);
+  const axes = { turn_id: 't2', question_depth: 4, question_difficulty: 5, evidence_role: 'EXTENSION', variant_id: 'plus' };
+  input.turns.push({ ...input.turns[0], ...axes });
+  input.report.objectives[0].evidence.push({ ...axes, independent: true, performance: 'BELOW', observation: 'CONTRADICTS' });
+  const data = buildResult(input);
+  assert.equal(data.achievedCount, 1);
+  assert.equal(data.questions[1].badge.key, 'extension');
+  assert.equal(data.modeBreakdown[0].total, 1);
+});
+
 test('excludes unasked skills, objectives and their findings from this session result', () => {
   const data = buildResult(session([
     objective('asked', 'java', 'DEMONSTRATED_AT_TARGET', { strengths: [' Good answer ', 'Good answer'] }),

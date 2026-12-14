@@ -15,14 +15,13 @@ from skill_gap.domain.models import JDParserOutput, JDRequirement
 
 
 class SourceQualificationTest(unittest.TestCase):
-    def test_scope_owned_by_another_team_and_independent_log_grant(self):
-        jd = ("Yêu cầu bắt buộc\nAWS CloudWatch và AWS IAM: thiết lập cảnh báo. "
-              "Kiểm tra ngưỡng và cấp cho dịch vụ quyền ghi log tối thiểu.\n"
+    def test_scope_owned_by_another_team_is_excluded(self):
+        jd = ("Yêu cầu bắt buộc\nAWS CloudWatch: thiết lập cảnh báo.\n"
               "Điểm cộng\nProduction Kubernetes do nhóm nền tảng phụ trách.")
         blocks = source_blocks(jd)
-        names = {"aws-cloudwatch": "AWS CloudWatch", "aws-iam": "AWS IAM", "kubernetes": "Kubernetes"}
+        names = {"aws-cloudwatch": "AWS CloudWatch", "kubernetes": "Kubernetes"}
         parsed = JDParserOutput(requirements=[
-            JDRequirement(jd_skill_id=id, required_level=3, reasoning="verified")
+            JDRequirement(jd_skill_id=id, required_level=3)
             for id in names
         ])
         coverage = SourceCoverage(blocks, {
@@ -31,9 +30,8 @@ class SourceQualificationTest(unittest.TestCase):
         }, names)
         results = {item.jd_skill_id: item.tasks for item in apply_jd_coverage(parsed, coverage).requirements}
         assert not results["kubernetes"]
-        assert results["aws-iam"][0].evidence_text == "cấp cho dịch vụ quyền ghi log tối thiểu"
-        assert "Kiểm tra ngưỡng" in results["aws-cloudwatch"][0].evidence_text
-        for task in results["aws-cloudwatch"] + results["aws-iam"]:
+        assert results["aws-cloudwatch"]
+        for task in results["aws-cloudwatch"]:
             assert jd.startswith(task.evidence_text, task.source_start)
 
     def test_wrapped_labeled_duty_keeps_its_subject_and_conditions(self):

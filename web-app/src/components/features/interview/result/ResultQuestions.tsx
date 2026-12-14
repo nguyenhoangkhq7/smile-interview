@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { pair, taskLabel } from '@/lib/interviewAxes';
 import { MarkdownContent } from '@/components/common/MarkdownContent';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Button } from '@/components/ui/button';
@@ -18,8 +19,10 @@ const questionPageSize = 5;
 const verdictLabels: Record<QuestionFilter, string> = {
   all: 'Tất cả',
   strong: 'Đạt yêu cầu',
-  diagnostic: 'Đạt nền tảng',
-  extension: 'Vượt yêu cầu',
+  diagnostic: 'Đúng ở lượt chẩn đoán',
+  extension: 'Mở rộng',
+  review: 'Cần đối chiếu',
+  assisted: 'Chưa độc lập',
   weak: 'Cần cải thiện',
   clarified: 'Hỏi làm rõ tiếp',
   partial: 'Chưa kết luận',
@@ -166,6 +169,9 @@ function QuestionFeedback({ question }: { question: Question }) {
 
 function QuestionCard({ question }: { question: Question }) {
   const { turn, skillId, badge, index } = question;
+  const observed = taskLabel({ questionDepth: turn.question_depth, questionDifficulty: turn.question_difficulty,
+    evidenceRole: turn.evidence_role });
+  const target = pair(question.target?.target_depth, question.target?.target_difficulty);
   const mode = modeDisplayLabels[turn.mode] ?? turn.mode;
 
   return (
@@ -177,6 +183,13 @@ function QuestionCard({ question }: { question: Question }) {
         <span className="min-w-0 flex-1 space-y-1.5">
           {(skillId || mode) && <span className="block text-xs leading-5 text-muted-foreground">{[skillId && skillLabel(skillId), mode].filter(Boolean).join(' · ')}</span>}
           <span className="line-clamp-2 text-sm leading-relaxed font-semibold wrap-anywhere">{turn.question}</span>
+          {observed && !question.inconsistent && (
+            <span className="block text-xs font-medium text-muted-foreground">
+              {observed}{target && ` · Mục tiêu ${target}`}
+              {turn.action === 'CLARIFY' && ' · Làm rõ'}
+              {turn.practice_step === 'TRANSFER' && ' · Vận dụng độc lập'}
+            </span>
+          )}
           <span className={cn('inline-block max-w-full rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5', badge.tone)}>{badge.label}</span>
         </span>
         <ChevronDown size={17} aria-hidden="true" className="mt-1 shrink-0 text-muted-foreground group-open/question:rotate-180" />

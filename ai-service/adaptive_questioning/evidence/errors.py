@@ -1,8 +1,9 @@
 """Failures of assessment infrastructure, separate from invalid candidate requests."""
+from app.provider_routing import classify_provider_error
 
 
 class MissingQuestionMaterial(ValueError):
-    """The repair returned a question but omitted its required problem material."""
+    """The draft omitted its required problem material."""
 
 
 class JudgmentUnavailableError(RuntimeError):
@@ -20,17 +21,15 @@ class BlueprintUnavailableError(RuntimeError):
     error_code = "AI_BLUEPRINT_VALIDATION_EXHAUSTED"
 
 
+RATE_LIMIT_MESSAGE = "Hệ thống AI đang quá tải tạm thời. Vui lòng thử lại sau ít phút."
+PROVIDER_UNAVAILABLE_MESSAGE = "Dịch vụ AI tạm thời không khả dụng. Vui lòng thử lại sau."
+
+
 class ProviderUnavailableError(RuntimeError):
     """A bounded provider retry was exhausted; never expose its raw response."""
 
-    def __init__(self, message: str, *, status: int, error_code: str | None = None):
-        super().__init__(message)
+    def __init__(self, message: str | None = None, *, status: int = 503, error_code: str | None = None):
+        resolved = message or (RATE_LIMIT_MESSAGE if status == 429 else PROVIDER_UNAVAILABLE_MESSAGE)
+        super().__init__(resolved)
         self.status = status
-        if error_code is not None:
-            self.error_code = error_code
-        elif status == 429:
-            self.error_code = "AI_RATE_LIMITED"
-        elif status in {401, 402}:
-            self.error_code = "AI_PROVIDER_AUTH_OR_QUOTA"
-        else:
-            self.error_code = "AI_UPSTREAM_TRANSIENT"
+        self.error_code = error_code or classify_provider_error(status)

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from app.main import create_app as _create_unified_app
 from skill_gap.adapters.config import AppConfig, load_config
 from skill_gap.adapters.llm_client import DSPyLLMClient, LLMClient
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -26,7 +26,7 @@ def create_app(
         model_name = os.environ.get("OPENROUTER_MODEL", app_config.llm.model)
         active_llm = llm_client or DSPyLLMClient(model=model_name)
         application.state.config = app_config
-        application.state.orchestrator = SkillGapOrchestrator(
+        application.state.orchestrator = SkillGapWorkflow(
             llm_client=active_llm, config=app_config
         )
     return application

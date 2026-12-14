@@ -21,7 +21,7 @@ def requires_production(state: ObjectiveState) -> bool:
 def production_check(turn: Turn, state: ObjectiveState) -> int | None:
     """Track the JD experience condition separately from knowledge shown in a simulation."""
     if (turn.mode not in {Mode.TECHNICAL_EXPLANATION, Mode.BEHAVIORAL}
-            or turn.question_depth < state.objective.target_depth or not turn.evidence_requirements
+            or turn.evidence_role == "DIAGNOSTIC" or not turn.evidence_requirements
             or not requires_production(state)):
         return None
     skill = state.objective.skill_id.replace("-", " ")
@@ -73,9 +73,9 @@ def original_checks(snapshot: Snapshot, turn: Turn):
         return []
     history = [t for t in snapshot.turns if t.objective_id == turn.objective_id and
                t.question.criterion_ids == turn.question.criterion_ids]
-    if not history or history[-1].action != Action.EASIER:
+    if not history or history[-1].action not in {Action.EASIER, Action.SIMPLIFY}:
         return []
-    original = next((t for t in reversed(history) if t.question_depth == turn.question_depth
+    original = next((t for t in reversed(history) if t.variant_id == turn.variant_id
                      and t.evidence_requirements and t.judgment), None)
     if not original or not any(o.performance == "BELOW" or o.unresolved_aspects
                                for o in original.judgment.observations):

@@ -679,13 +679,19 @@ final class HrAuditWorkbookExporter {
     private static String formatSkillAndObjective(TurnItem turn) {
         String skill = turn.skillDisplayName() != null ? turn.skillDisplayName() : Objects.toString(turn.skillId(), "—");
         String claim = turn.objectiveClaim() != null ? "\nMục tiêu: " + turn.objectiveClaim() : "";
-        String target = turn.objectiveTargetDepth() != null ? " (Đích L" + turn.objectiveTargetDepth() + ")" : "";
+        String target = turn.objectiveTargetDepth() != null ? " (Đích L" + turn.objectiveTargetDepth()
+                + difficulty(turn.objectiveTargetDifficulty()) + ")" : "";
         return skill + target + claim;
+    }
+
+    private static String difficulty(Integer value) {
+        return value == null ? "" : " · D" + value;
     }
 
     private static String formatAdaptiveStep(TurnItem turn) {
         String actionVi = translateAction(turn.action());
-        String depth = turn.questionDepth() != null ? "Mức L" + turn.questionDepth() : "";
+        if ("ASK_EASIER".equals(turn.action()) && turn.questionDifficulty() != null) actionVi = "Giảm độ sâu";
+        String depth = turn.questionDepth() != null ? "Mức L" + turn.questionDepth() + difficulty(turn.questionDifficulty()) : "";
         String mode = translateQuestionMode(turn.questionMode());
         var sb = new StringBuilder(actionVi);
         if (!depth.isEmpty()) sb.append(" (").append(depth).append(")");
@@ -694,6 +700,7 @@ final class HrAuditWorkbookExporter {
             sb.append("\nLuyện tập: ").append(translatePracticeStep(turn.practiceStep()));
         }
         if (turn.isPending()) sb.append("\n[Chưa có câu trả lời]");
+        if (turn.requiresReview()) sb.append("\n[Cần đối chiếu dữ liệu]");
         return sb.toString();
     }
 
@@ -749,8 +756,8 @@ final class HrAuditWorkbookExporter {
             var tags = new ArrayList<String>();
             if (ev.isSecondary()) tags.add("tiêu chí liên quan phát hiện thêm");
             if (!ev.isIndependent()) tags.add("có hỗ trợ/gợi ý");
-            if ("DIAGNOSTIC".equals(ev.depthRole())) tags.add("câu hạ độ khó chẩn đoán");
-            if ("EXTENSION".equals(ev.depthRole())) tags.add("câu đào sâu mở rộng");
+            if ("DIAGNOSTIC".equals(ev.depthRole())) tags.add("câu chẩn đoán");
+            if ("EXTENSION".equals(ev.depthRole())) tags.add("câu mở rộng");
             String suffix = tags.isEmpty() ? "" : " [" + String.join(", ", tags) + "]";
             lines.add(perf + " (" + obs + ")" + suffix);
         }
@@ -868,6 +875,8 @@ final class HrAuditWorkbookExporter {
             case "CLARIFY" -> "Hỏi làm rõ";
             case "FOLLOW_UP" -> "Hỏi tiếp nối";
             case "ASK_EASIER" -> "Hạ độ khó chẩn đoán";
+            case "SIMPLIFY" -> "Giảm độ khó, giữ độ sâu";
+            case "INCREASE_COMPLEXITY" -> "Tăng độ khó, giữ độ sâu";
             case "PROBE_DEEPER" -> "Hỏi đào sâu mở rộng";
             case "VERIFY_CONTRADICTION" -> "Xác minh mâu thuẫn";
             default -> action;

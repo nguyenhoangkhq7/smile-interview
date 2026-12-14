@@ -128,7 +128,7 @@ final class TechnicalAuditExporter {
                 + "analysis_runtime_revision,analysis_degraded,matching_score,weighted_readiness_percent,"
                 + "config_max_questions,config_focused_mode,"
                 + "turn_index,turn_id,is_pending,objective_id,skill_id,objective_claim,objective_target_depth,"
-                + "action,practice_step,question_mode,question_depth,target_criterion_ids_json,evidence_scope,"
+                + "action,practice_step,question_mode,question_depth," + CALIBRATION_COLUMNS + "target_criterion_ids_json,evidence_scope,"
                 + "rubric_criteria_json,question_text,clarify_prompt_count,hint_count,clarifications_json,"
                 + "answer_text,submitted_code,voice_transcript,coding_language,coding_passed,coding_total,"
                 + "coding_compile_error,coding_hidden_failed_json,explicit_inability,turn_feedback,"
@@ -155,6 +155,7 @@ final class TechnicalAuditExporter {
             addNum(cells, t.objectiveTargetDepth());
             addText(cells, excelSafe, t.action(), t.practiceStep(), t.questionMode());
             addNum(cells, t.questionDepth());
+            addCalibration(cells, t, excelSafe);
             var targetRubric = selectTurnRubricCriteria(rubricBySessionObj, t);
             addText(cells, excelSafe, toJson(t.targetCriterionIds()), t.evidenceScope(),
                     toJson(targetRubric), t.questionText());
@@ -411,7 +412,7 @@ final class TechnicalAuditExporter {
 
     private String renderRubricCsv(InterviewAuditBundle bundle, boolean excelSafe) {
         var sb = startCsv(excelSafe, "session_code,session_id,objective_id,skill_id,claim,requirement_kind,"
-                + "target_depth,extension_depth,is_core,importance_weight,objective_lifecycle,objective_excluded_reason,"
+                + "target_depth,target_difficulty,extension_depth,is_core,importance_weight,objective_lifecycle,objective_excluded_reason,"
                 + "objective_stop_reason,objective_assessment,objective_strengths_json,objective_weaknesses_json,"
                 + "criterion_id,criterion_essential,criterion_description,below_target,at_target,above_target,"
                 + "criterion_assessment,criterion_hinted,criterion_transfer_verified,criterion_turns_spent,criterion_stop_reason");
@@ -419,7 +420,7 @@ final class TechnicalAuditExporter {
             var cells = new ArrayList<String>();
             addText(cells, excelSafe, r.sessionCode(), str(r.sessionId()), r.objectiveId(), r.skillId(), r.claim(),
                     r.requirementKind());
-            addNum(cells, r.targetDepth(), r.extensionDepth());
+            addNum(cells, r.targetDepth(), r.targetDifficulty(), r.extensionDepth());
             addText(cells, excelSafe, str(r.isCore()));
             addNum(cells, r.importanceWeight());
             addText(cells, excelSafe, r.objectiveLifecycle(), r.objectiveExcludedReason(), r.objectiveStopReason(),
@@ -435,7 +436,7 @@ final class TechnicalAuditExporter {
 
     private String renderTurnsNormalizedCsv(InterviewAuditBundle bundle, boolean excelSafe, boolean audit) {
         String header = "session_code,profile_code,session_id,profile_id,turn_index,turn_id,is_pending,"
-                + "objective_id,skill_id,action,practice_step,question_mode,question_depth,objective_target_depth,"
+                + "objective_id,skill_id,action,practice_step,question_mode,question_depth,objective_target_depth," + CALIBRATION_COLUMNS
                 + "target_criterion_ids_json,evidence_scope,probe_reason,turn_introduction,question_text,"
                 + "requires_code,clarify_prompt_count,hint_count,clarifications_json,answer_text,submitted_code,"
                 + "voice_transcript,coding_language,coding_passed,coding_total,coding_compile_error,"
@@ -452,6 +453,7 @@ final class TechnicalAuditExporter {
             addText(cells, excelSafe, t.turnId(), String.valueOf(t.isPending()), t.objectiveId(), t.skillId(),
                     t.action(), t.practiceStep(), t.questionMode());
             addNum(cells, t.questionDepth(), t.objectiveTargetDepth());
+            addCalibration(cells, t, excelSafe);
             addText(cells, excelSafe, toJson(t.targetCriterionIds()), t.evidenceScope(), t.probeReason(),
                     t.turnIntroduction(), t.questionText(), String.valueOf(t.requiresCode()));
             addNum(cells, t.clarifyPromptCount(), t.hintCount());
@@ -467,9 +469,18 @@ final class TechnicalAuditExporter {
         return sb.toString();
     }
 
+    private static final String CALIBRATION_COLUMNS = "objective_target_difficulty,question_difficulty,evidence_role,"
+            + "variant_id,calibration_version,target_seniority,gap_cause,requires_review,";
+
+    private void addCalibration(List<String> cells, TurnItem t, boolean excelSafe) {
+        addNum(cells, t.objectiveTargetDifficulty(), t.questionDifficulty());
+        addText(cells, excelSafe, t.evidenceRole(), t.variantId(), t.calibrationVersion(), t.targetSeniority(),
+                t.gapCause(), String.valueOf(t.requiresReview()));
+    }
+
     private String renderEvidencesCsv(InterviewAuditBundle bundle, boolean excelSafe) {
         var sb = startCsv(excelSafe, "session_code,session_id,turn_index,turn_id,objective_id,skill_id,"
-                + "criterion_id,criterion_description,is_secondary,depth_role,question_depth,observation,"
+                + "criterion_id,criterion_description,is_secondary,depth_role,question_depth,question_difficulty,variant_id,observation,"
                 + "performance,is_independent,is_extension,explicit_inability,evidence_scope,response_excerpt,rationale");
         for (var e : bundle.evidences()) {
             var cells = new ArrayList<String>();
@@ -477,7 +488,8 @@ final class TechnicalAuditExporter {
             addNum(cells, e.turnIndex());
             addText(cells, excelSafe, e.turnId(), e.objectiveId(), e.skillId(), e.criterionId(),
                     e.criterionDescription(), String.valueOf(e.isSecondary()), e.depthRole());
-            addNum(cells, e.questionDepth());
+            addNum(cells, e.questionDepth(), e.questionDifficulty());
+            addText(cells, excelSafe, e.variantId());
             addText(cells, excelSafe, e.observation(), e.performance(), String.valueOf(e.isIndependent()),
                     String.valueOf(e.isExtension()), String.valueOf(e.explicitInability()),
                     e.evidenceScope(), e.responseExcerpt(), e.rationale());
@@ -638,6 +650,7 @@ final class TechnicalAuditExporter {
         out.put("claim", r.claim());
         out.put("requirement_kind", r.requirementKind());
         out.put("target_depth", r.targetDepth());
+        out.put("target_difficulty", r.targetDifficulty());
         out.put("extension_depth", r.extensionDepth());
         out.put("is_core", r.isCore());
         out.put("importance_weight", r.importanceWeight());
@@ -673,6 +686,14 @@ final class TechnicalAuditExporter {
         out.put("question_mode", t.questionMode());
         out.put("question_depth", t.questionDepth());
         out.put("objective_target_depth", t.objectiveTargetDepth());
+        out.put("objective_target_difficulty", t.objectiveTargetDifficulty());
+        out.put("question_difficulty", t.questionDifficulty());
+        out.put("evidence_role", t.evidenceRole());
+        out.put("variant_id", t.variantId());
+        out.put("calibration_version", t.calibrationVersion());
+        out.put("target_seniority", t.targetSeniority());
+        out.put("gap_cause", t.gapCause());
+        out.put("requires_review", t.requiresReview());
         out.put("target_criterion_ids", t.targetCriterionIds());
         out.put("evidence_scope", t.evidenceScope());
         out.put("probe_reason", t.probeReason());
@@ -711,6 +732,8 @@ final class TechnicalAuditExporter {
         out.put("is_secondary", e.isSecondary());
         out.put("depth_role", e.depthRole());
         out.put("question_depth", e.questionDepth());
+        out.put("question_difficulty", e.questionDifficulty());
+        out.put("variant_id", e.variantId());
         out.put("observation", e.observation());
         out.put("performance", e.performance());
         out.put("is_independent", e.isIndependent());

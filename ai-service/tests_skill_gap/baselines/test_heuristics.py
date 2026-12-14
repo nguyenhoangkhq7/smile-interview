@@ -156,7 +156,7 @@ def test_simgap_with_injected_alignment_fn(demo_baseline_input: BaselineInput) -
     """
     Kiểm thử B-SimGap tái sử dụng logic tính semantic_alignment từ GapDetector qua injection.
     """
-    detector = GapDetector(llm_client=MockLLMClient(), config=AppConfig())
+    detector = GapDetector(config=AppConfig())
     baseline = SimGapBaseline(alignment_fn=detector.compute_semantic_alignment)
 
     assert BaselineOutputField.ALIGNMENT in baseline.produces

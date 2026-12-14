@@ -87,7 +87,7 @@ public class StudySuggestionProjection {
                         criterion.assessment(), kind, criterion.atTarget(), steps, source, criterion.lastAssessment()));
             }
             suggestions.add(new ObjectiveSuggestion(skill.skillId(), objective.id(), objective.claim(),
-                    objective.lastChecked(), criteria));
+                    objective.lastChecked(), criteria, objective.targetDepth(), objective.targetDifficulty()));
         }
         return suggestions;
     }

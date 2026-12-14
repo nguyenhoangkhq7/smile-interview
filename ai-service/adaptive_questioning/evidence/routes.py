@@ -1,4 +1,4 @@
-"""Internal V2 compute API. Only the backend owns persisted snapshots."""
+"""Internal V2 compute API (Pure Calibrated V1). Only the backend owns persisted snapshots."""
 import logging
 import os
 from datetime import datetime, timezone
@@ -13,23 +13,49 @@ from app.provider_routing import ProviderUnavailable, interview_backup
 from ..optimization.compiler import DEFAULT_COMPILED_DIR
 from . import lifecycle
 from .code_runner import CodeRunnerError, PreviewJob
-from .models import (
-    Blueprint, BlueprintRequest, CandidateIntentRequest, CandidateIntentResult, ClarifyRequest,
-    ConversationRequest, NextQuestionRequest, RunCodeRequest,
-    RunCodePreviewRequest, RunCodePreviewStatusRequest, RunCodeResponse, Snapshot, StartRequest,
-    TransitionRequest, TransitionResult,
+from .errors import (
+    BlueprintUnavailableError,
+    JudgmentUnavailableError,
+    ProviderUnavailableError,
+    QuestionUnavailableError,
 )
-from .provider import DSPyAssessmentProvider
+from .models import (
+    Blueprint,
+    BlueprintRequest,
+    CandidateIntentRequest,
+    CandidateIntentResult,
+    ClarifyRequest,
+    ConversationRequest,
+    NextQuestionRequest,
+    RunCodePreviewRequest,
+    RunCodePreviewStatusRequest,
+    RunCodeRequest,
+    RunCodeResponse,
+    Snapshot,
+    StartRequest,
+    TransitionRequest,
+    TransitionResult,
+)
 from .policy_config import configured_policy
-from .reporting import public_session
-from .workflow import EvidenceWorkflow
-from .errors import BlueprintUnavailableError, JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError
-from .telemetry import event, session_id
 from .preparation_cache import PreparationCache
+from .provider import DSPyAssessmentProvider
+from .reporting import public_session
+from .seniority import SeniorityDecision, SeniorityInput, resolve_seniority
+from .telemetry import event, session_id
+from .workflow import EvidenceWorkflow
 
 router = APIRouter(prefix="/api/v2/interview", tags=["Evidence Interview V2"])
 _workflow_lock = Lock()
 logger = logging.getLogger(__name__)
+
+
+def _create_workflow() -> EvidenceWorkflow:
+    return EvidenceWorkflow(
+        DSPyAssessmentProvider(compiled_dir=str(DEFAULT_COMPILED_DIR)),
+        policy=configured_policy(),
+        preparation_cache=PreparationCache(),
+        prewarm_next=True,
+    )
 
 
 def init_evidence_workflow(app) -> EvidenceWorkflow | None:
@@ -39,12 +65,7 @@ def init_evidence_workflow(app) -> EvidenceWorkflow | None:
         return None
     with _workflow_lock:
         if not hasattr(app.state, "evidence_workflow"):
-            app.state.evidence_workflow = EvidenceWorkflow(
-                DSPyAssessmentProvider(compiled_dir=str(DEFAULT_COMPILED_DIR)),
-                policy=configured_policy(),
-                preparation_cache=PreparationCache(),
-                prewarm_q1=True,
-            )
+            app.state.evidence_workflow = _create_workflow()
         return app.state.evidence_workflow
 
 
@@ -54,13 +75,9 @@ def workflow(request: Request) -> EvidenceWorkflow:
         with _workflow_lock:
             entry = getattr(request.app.state, "configured_evidence_workflow", None)
             if entry is None or entry[0] != revision:
-                workflow = EvidenceWorkflow(
-                    DSPyAssessmentProvider(compiled_dir=str(DEFAULT_COMPILED_DIR)),
-                    policy=configured_policy(),
-                    preparation_cache=PreparationCache(),
-                    prewarm_q1=True,
-                )
-                entry = (revision, workflow)
+                if entry is not None:
+                    entry[1].close()
+                entry = (revision, _create_workflow())
                 request.app.state.configured_evidence_workflow = entry
             return entry[1]
     existing = getattr(request.app.state, "evidence_workflow", None)
@@ -69,12 +86,7 @@ def workflow(request: Request) -> EvidenceWorkflow:
     with _workflow_lock:
         existing = getattr(request.app.state, "evidence_workflow", None)
         if existing is None:
-            existing = EvidenceWorkflow(
-                DSPyAssessmentProvider(compiled_dir=str(DEFAULT_COMPILED_DIR)),
-                policy=configured_policy(),
-                preparation_cache=PreparationCache(),
-                prewarm_q1=True,
-            )
+            existing = _create_workflow()
             request.app.state.evidence_workflow = existing
         return existing
 
@@ -108,6 +120,11 @@ def execute(operation, payload):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         session_id.reset(token)
+
+
+@router.post("/seniority", response_model=SeniorityDecision)
+def seniority(payload: SeniorityInput):
+    return resolve_seniority(payload.role_title, payload.jd)
 
 
 @router.post("/blueprint", response_model=Blueprint)

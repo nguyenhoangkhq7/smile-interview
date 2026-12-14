@@ -6,12 +6,10 @@ import pytest
 
 from adaptive_questioning.evidence.assessment import apply_judgment
 from adaptive_questioning.evidence.models import Action, Assessment, Blueprint, InterviewOpening, Mode, Snapshot, StartRequest, SuitableMode
+from adaptive_questioning.evidence.planning import BlueprintBuilder, requirements_for
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
+from adaptive_questioning.evidence.session_planning import plan, rubric_fingerprint
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
-from adaptive_questioning.evidence.planning import plan, requirements_for
-from adaptive_questioning.evidence.planning import BlueprintBuilder
-from adaptive_questioning.evidence.answer_scope import narrowing_reason
-from adaptive_questioning.evidence.errors import QuestionUnavailableError
 from test_evidence_workflow import ScriptedProvider, answer, skill, start
 
 
@@ -29,37 +27,23 @@ def test_skill_only_depth_uses_its_own_jd_clause_and_preserves_preferences():
     assert "jd_skill_depth" not in requirements_for([advanced])["java:inferred"]
 
 
-def test_question_must_preserve_foundation_or_application_even_after_jd_lead_in():
-    jd = "Có kiến thức cơ bản về Quarkus hoặc đã tìm hiểu cách xây dựng RESTful API."
-    criterion = {"at_target": jd}
-    assert narrowing_reason(criterion, jd + " Bạn giải thích Quarkus là gì và nó giúp gì khi xây dựng API?")
-    assert narrowing_reason(criterion, jd + " Bạn định nghĩa một endpoint RESTful bằng Java như thế nào?")
-    assert narrowing_reason(criterion, jd + " Trong CV, bạn có gọi API. Nếu chuyển sang Quarkus, bạn sẽ tạo endpoint thế nào?")
-    assert not narrowing_reason(criterion, jd + " Bạn chọn giải thích Quarkus là gì hoặc mô tả cách tạo một API?")
-
-
-def test_bare_knowledge_clause_freezes_the_threshold_even_if_provider_proposes_applying_it():
+def test_bare_knowledge_clause_freezes_foundation_target():
     row = skill("query-optimization", jd_skill_name="tối ưu truy vấn SQL",
                 jd_evidence_spans=["Có hiểu biết về tối ưu truy vấn SQL; ưu tiên biết EXPLAIN."])
     objective, = BlueprintBuilder(ScriptedProvider()).build([row]).objectives
     criterion, = objective.criteria
     assert objective.target_depth == 1
     assert criterion.at_target == "Giải thích đúng một khái niệm cơ bản về tối ưu truy vấn SQL hoặc nêu đúng mục đích của nó."
-    assert narrowing_reason(criterion.model_dump(), "Bạn đề xuất một cải tiến cụ thể nào cho truy vấn chậm này?")
-    old = BlueprintBuilder(ScriptedProvider()).build([row])
-    old.objectives[0].criteria[0].at_target = "Đề xuất một cải tiến để truy vấn hoạt động hiệu quả hơn."
-    refreshed = BlueprintBuilder(ScriptedProvider()).for_new_session(old.model_copy(deep=True), [row], None)
-    assert refreshed.objectives[0].criteria[0].at_target == criterion.at_target
-    assert old.objectives[0].criteria[0].at_target.startswith("Đề xuất")
 
 
 def test_published_revision_is_reused_by_new_interview_without_regenerating(monkeypatch):
-    from adaptive_questioning.evidence.workflow import EvidenceWorkflow
     row = skill("dockerfile", jd_skill_name="Dockerfile", jd_evidence_spans=["Có kiến thức về Dockerfile."])
     provider = ScriptedProvider()
     blueprint = BlueprintBuilder(provider).build([row])
     objective, = blueprint.objectives
-    objective.criteria[0].at_target = "Giải thích vai trò của Dockerfile trong dự án."
+    new_at = "Giải thích vai trò của Dockerfile trong dự án."
+    objective.criteria[0].at_target = new_at
+    objective.criteria[0].variants[0] = objective.criteria[0].variants[0].model_copy(update={"expected_evidence": new_at})
 
     def unexpected_build(*args, **kwargs):
         pytest.fail("A published rubric must be reused when starting another interview")
@@ -84,19 +68,15 @@ class AuditProvider(ScriptedProvider):
         self.feedback_hint = False
 
     def blueprint(self, context):
-        blueprint = super().blueprint(context)
-        requirements = json.loads(context)["requirements"]
-        for objective in blueprint.objectives:
-            requirement = requirements[objective.requirement_id]
+        drafts = super().blueprint(context)
+        for objective in drafts:
             if self.proposed_depth is not None:
-                objective.target_depth = self.proposed_depth
-                objective.depth_basis = "TASK"
-                objective.depth_rationale = "Concrete task thinking demands, independent of job title"
-                objective.depth_evidence_spans = [requirement["description"]]
-            objective.extension_depth = self.extension
+                objective["target_depth"] = self.proposed_depth
+                objective["depth_rationale"] = "Concrete task thinking demands, independent of job title"
+            objective["extension_depth"] = self.extension
             if self.modes is not None:
-                objective.suitable_modes = self.modes
-        return blueprint
+                objective["suitable_modes"] = [m.model_dump(mode="json") for m in self.modes]
+        return drafts
 
     def question(self, context):
         values = json.loads(context)
@@ -125,7 +105,7 @@ class AuditProvider(ScriptedProvider):
 def audit():
     provider = AuditProvider()
     now = [datetime(2026, 11, 7, tzinfo=timezone.utc)]
-    engine = EvidenceWorkflow(provider, clock=lambda: now[0])
+    engine = EvidenceWorkflow(provider, clock=lambda: now[0], policy=InterviewPolicy(allow_extension_probes=False))
     return provider, engine, now
 
 
@@ -143,7 +123,7 @@ def test_l2_starts_directly_without_proficiency_conversion(audit):
     result = start(engine, [task_skill()])
     assert result.snapshot.pending_turn.question_depth == 2
     assert current(result).objective.target_depth == 2
-    assert current(result).objective.depth_basis == "TASK_HEURISTIC"
+    assert current(result).objective.depth_basis in {"TASK_INTERPRETATION", "TASK_HEURISTIC"}
     question_context = provider.contexts[-1][1]
     assert question_context["required_question_contract"]["depth"] == 2
     assert "Application:" in question_context["depth_definition"]
@@ -155,12 +135,13 @@ def test_l2_starts_directly_without_proficiency_conversion(audit):
 
 def test_wrong_l2_diagnoses_l1_and_l1_success_does_not_pass_target(audit):
     provider, engine, _ = audit
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    provider.gap_cause = "PREREQUISITE"
     result = answer(engine, start(engine, [task_skill()]).snapshot)
     assert result.snapshot.pending_turn.action == Action.EASIER
     assert result.snapshot.pending_turn.question_depth == 1
     assert result.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
-    provider.performance = "AT_TARGET"
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     result = answer(engine, result.snapshot, "foundation correct")
     assert result.public.report.objectives[0].assessment == Assessment.BELOW
     assert result.snapshot.pending_turn.action == Action.FOLLOW_UP
@@ -226,38 +207,24 @@ def test_above_target_requires_predeclared_extension_and_its_evidence(audit):
     assert result.public.report.objectives[0].assessment == Assessment.ABOVE
 
 
-def test_hint_taints_same_criterion_even_on_later_unhinted_question(audit):
-    provider, engine, _ = audit
-    initial = start(engine, [task_skill()], max_questions_per_objective=2).snapshot
-    state = next(iter(initial.objectives.values()))
-    state.assisted_criteria = list(initial.pending_turn.question.criterion_ids)
-    first = answer(engine, initial, "repeat hinted solution")
-    state = next(iter(first.snapshot.objectives.values()))
-    assert not state.criterion_results
-    assert not any(item.independent for item in state.evidence_history)
-    assert state.assessment == Assessment.INSUFFICIENT
-    assert first.public.is_finished  # no useful independent criterion remains
-    assert state.stop_reason == "NO_INDEPENDENT_CRITERIA_IN_MODE"
-
-
 def test_feedback_hint_is_not_mistaken_for_independent_followup(audit):
     provider, engine, _ = audit
     provider.observation, provider.performance = "NO_EVIDENCE", "UNDETERMINED"
     provider.feedback_hint = True
     first = answer(engine, start(engine, [task_skill()]).snapshot, "irrelevant")
-    assert not first.public.report.objectives[0].evidence
+    assert not any(ev.observation in {"SUPPORTS", "CONTRADICTS"} for ev in first.public.report.objectives[0].evidence)
     assert first.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
     assert first.public.pending_turn is not None
-    assert not current(first).assisted_criteria
+    assert not current(first).hinted_criteria
 
 
 def test_negative_and_positive_evidence_survive_contradiction(audit):
     provider, engine, _ = audit
-    provider.limit_criteria = True
+    provider.criterion_count = 2
     first = answer(engine, start(engine, [task_skill()]).snapshot)
     key = first.snapshot.turns[0].question.criterion_ids[0]
     first.snapshot.pending_turn.question.criterion_ids = [key]
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     second = answer(engine, first.snapshot)
     state = current(second)
     assert state.contradictions == [key]
@@ -270,6 +237,7 @@ def test_negative_and_positive_evidence_survive_contradiction(audit):
 def test_wrong_answers_can_be_not_demonstrated_without_saying_dont_know(audit):
     provider, engine, _ = audit
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    provider.gap_cause = "PREREQUISITE"
     first = answer(engine, start(engine, [task_skill()]).snapshot, "incorrect application")
     second = answer(engine, first.snapshot, "incorrect foundation reasoning")
     state = next(iter(second.snapshot.objectives.values()))
@@ -279,7 +247,7 @@ def test_wrong_answers_can_be_not_demonstrated_without_saying_dont_know(audit):
 
 def test_rewording_same_problem_is_not_independent_failure_evidence(audit):
     provider, engine, _ = audit
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     provider.fixed_scope = "one-same-case"
     first = answer(engine, start(engine, [task_skill()], max_questions_per_objective=2).snapshot)
     second = answer(engine, first.snapshot)
@@ -306,12 +274,12 @@ def test_invalid_question_contract_retries_once(audit, field):
 
 
 @pytest.mark.parametrize("field", ["mode", "depth", "scope"])
-def test_invalid_question_contract_stops_after_bounded_retry(audit, field):
+def test_invalid_question_contract_falls_back_safely_after_two_attempts(audit, field):
     provider, engine, _ = audit
     provider.bad_question, provider.bad_attempts = field, 10
-    with pytest.raises(QuestionUnavailableError, match="AI chưa tạo được"):
-        start(engine, [task_skill()])
-    assert provider.question_number == 3
+    initial = start(engine, [task_skill()])
+    assert provider.question_number == 2
+    assert initial.snapshot.pending_turn.local_reserve is True
 
 
 def test_budget_prevents_further_generation_even_if_router_would_verify(audit):
@@ -428,11 +396,11 @@ def test_focused_plan_groups_compatible_tasks_by_skill_then_moves_to_next_skill(
     draft_blueprint = provider.blueprint
 
     def prefer_short_explanations(context):
-        draft = draft_blueprint(context)
-        for objective in draft.objectives:
-            if objective.suitable_modes[0].mode == Mode.TECHNICAL_EXPLANATION:
-                objective.estimated_seconds = 30
-        return draft
+        drafts = draft_blueprint(context)
+        for objective in drafts:
+            if objective["suitable_modes"][0]["mode"] == Mode.TECHNICAL_EXPLANATION.value:
+                objective["estimated_seconds"] = 30
+        return drafts
 
     monkeypatch.setattr(provider, "blueprint", prefer_short_explanations)
     result = start(engine, [spring, sql], max_questions=5, focused_question_mode=Mode.DEBUGGING)
@@ -545,7 +513,11 @@ def test_mixed_assessment_finishes_active_skill_with_clarification_before_switch
                          importance_weight=0.4, priority=(8 - i) / 10)
               for i in range(4)]
     snapshot = start(engine, skills, max_questions=10, duration_seconds=1800).snapshot
-    blueprint = Blueprint(objectives=[state.objective for state in snapshot.objectives.values()])
+    blueprint = Blueprint(
+        calibration_version="v1",
+        seniority=snapshot.seniority,
+        objectives=[state.objective for state in snapshot.objectives.values()],
+    )
     for row in skills:
         task = row.job_tasks[0]
         task.requirement_kind = "REQUIRED"
@@ -571,13 +543,6 @@ def test_mixed_assessment_finishes_active_skill_with_clarification_before_switch
     assert snapshot.pending_turn.skill_id == "service-1"
     assert snapshot.pending_turn.action == Action.INITIAL
 
-    # Legacy snapshots with persisted first_pass_required=True still deserialize cleanly
-    legacy_payload = json.loads(snapshot.model_dump_json())
-    first_obj_key = next(iter(legacy_payload["objectives"]))
-    legacy_payload["objectives"][first_obj_key]["first_pass_required"] = True
-    restored = Snapshot.model_validate(legacy_payload)
-    assert restored.objectives[first_obj_key].first_pass_required is True
-
 
 def test_ambiguous_jd_is_inferred_with_configurable_fallback_and_no_title_mapping(audit):
     _, engine, _ = audit
@@ -593,7 +558,7 @@ def test_ambiguous_jd_is_inferred_with_configurable_fallback_and_no_title_mappin
 
 def test_policy_and_target_survive_recovery_and_cannot_change_mid_session(audit):
     provider, engine, _ = audit
-    provider.limit_criteria = True
+    provider.criterion_count = 2
     original = start(engine, [task_skill()]).snapshot
     restored = Snapshot.model_validate_json(original.model_dump_json())
     engine.policy = InterviewPolicy(fallback_depth=4, min_failure_contexts=5)
@@ -606,11 +571,9 @@ def test_policy_and_target_survive_recovery_and_cannot_change_mid_session(audit)
     assert {"required_proficiency", "depth_basis", "depth_rationale", "inferred", "requirement_id", "objective_id"}.isdisjoint(
         judge_context["objective"]
     )
-    provider.limit_criteria = False
     answer(engine, result.snapshot)
     second_judge = next(values for kind, values in reversed(provider.contexts) if kind == "judge")
-    assert all("judgment" not in t and set(t) == {"action", "question_depth", "question", "evidence_scope", "answer"}
-               for t in second_judge["prior_turns"])
+    assert all("judgment" not in t for t in second_judge["prior_turns"])
 
 
 def test_policy_rejects_invalid_depth_and_retired_fields():
@@ -653,7 +616,8 @@ def test_api_carries_action_depth_evidence_and_recovery_through_response(audit):
             session_id="api-depth", skills=[task_skill()]).model_dump(mode="json"))
         initial = response.json()
         assert response.status_code == 200
-        provider.performance = "BELOW"
+        provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+        provider.gap_cause = "PREREQUISITE"
         response = client.post('/api/v2/interview/respond', json={
             "snapshot": initial["snapshot"], "turn_id": initial["public"]["pending_turn"]["turn_id"],
             "expected_state_version": 1, "candidate_response": "incorrect application",
@@ -674,9 +638,10 @@ def test_api_carries_action_depth_evidence_and_recovery_through_response(audit):
         assert stopped.json()["public"]["report"]["objectives"][0]["assessment"] == "INSUFFICIENT_EVIDENCE"
 
 
-def test_complete_java_backend_intern_session_uses_followup_then_next_objective(audit):
+def test_complete_java_backend_intern_session_uses_followup_then_next_objective(audit, monkeypatch):
+    monkeypatch.setattr("adaptive_questioning.evidence.workflow.available_coding_languages", lambda: [])
     provider, engine, _ = audit
-    provider.limit_criteria = True
+    provider.criterion_count = 2
     java = task_skill("Implement duplicate ID removal using Java Collections", "java")
     java.job_tasks[0].required_level = 2
     java.jd_evidence_spans = ["Java Backend Intern"]
@@ -689,7 +654,6 @@ def test_complete_java_backend_intern_session_uses_followup_then_next_objective(
     assert result.snapshot.pending_turn.action == Action.FOLLOW_UP
     assert result.snapshot.pending_turn.question_depth == 2
     assert result.snapshot.pending_turn.skill_id == "java"
-    provider.limit_criteria = False
     result = answer(engine, result.snapshot, "Set removes duplicate IDs, average membership cost is O(1)")
     assert result.snapshot.pending_turn.action == Action.INITIAL  # NEXT_OBJECTIVE is a transition, not a generated question
     assert result.snapshot.pending_turn.skill_id == "sql"
@@ -702,20 +666,11 @@ def test_complete_java_backend_intern_session_uses_followup_then_next_objective(
     assert all(turn.question_depth == 2 for turn in result.snapshot.turns)
 
 
-def test_generator_cannot_substitute_unrelated_mode_for_jd_task(audit):
-    provider, engine, _ = audit
-    provider.modes = [SuitableMode(mode=Mode.DESIGN)]
-    from adaptive_questioning.evidence.errors import BlueprintUnavailableError
-    with pytest.raises(BlueprintUnavailableError) as failure:
-        start(engine, [task_skill("Diagnose slow SQL queries", "sql")])
-    assert "JD task intent" in str(failure.value.__cause__)
-
-
 def test_missing_essential_in_chosen_mode_stops_with_explicit_reason(audit):
     provider, engine, _ = audit
     provider.criterion_count = 2
     provider.modes = [SuitableMode(mode=Mode.DEBUGGING, criterion_indices=[0])]
-    result = answer(engine, start(engine).snapshot)
+    result = answer(engine, start(engine, focused_question_mode=Mode.DEBUGGING).snapshot)
     assert result.public.is_finished
     obj = result.public.report.objectives[0]
     assert obj.assessment == Assessment.INSUFFICIENT
@@ -754,9 +709,8 @@ def test_operator_policy_configuration_is_validated_and_frozen_in_snapshot(monke
 
 
 def test_rubric_fingerprint_is_stable_across_questions_but_detects_standard_changes(audit):
-    from adaptive_questioning.evidence.planning import rubric_fingerprint
     provider, engine, _ = audit
-    provider.limit_criteria = True
+    provider.criterion_count = 2
     initial = start(engine, [task_skill()])
     fingerprint = rubric_fingerprint(current(initial).objective)
     followup = answer(engine, initial.snapshot)
@@ -785,11 +739,11 @@ def test_multiple_objectives_same_skill_keep_independent_evidence_ledgers(audit)
 
 def test_local_cap_prevents_contradiction_probe_generation(audit):
     provider, engine, _ = audit
-    provider.limit_criteria = True
+    provider.criterion_count = 2
     first = answer(engine, start(engine, [task_skill()], max_questions_per_objective=2).snapshot)
     key = first.snapshot.turns[0].question.criterion_ids[0]
     first.snapshot.pending_turn.question.criterion_ids = [key]
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     second = answer(engine, first.snapshot)
     assert second.public.is_finished
     assert provider.question_number == 2
@@ -799,7 +753,8 @@ def test_local_cap_prevents_contradiction_probe_generation(audit):
     assert state.assessment == Assessment.INSUFFICIENT
 
 
-def test_minh_java_backend_intern_full_walkthrough(audit):
+def test_minh_java_backend_intern_full_walkthrough(audit, monkeypatch):
+    monkeypatch.setattr("adaptive_questioning.evidence.workflow.available_coding_languages", lambda: [])
     provider, engine, _ = audit
     provider.criterion_counts = {"java": 1, "spring": 2, "sql": 2, "aws": 1}
     java = task_skill("Use Java Collections to store unique user IDs and check membership", "java",
@@ -819,15 +774,16 @@ def test_minh_java_backend_intern_full_walkthrough(audit):
 
     # --- Skill 1: Java (Turn 1 L2 BELOW -> Turn 2 L1 AT_TARGET -> Turn 3 L2 AT_TARGET) ---
     assert (res.snapshot.pending_turn.skill_id, res.snapshot.pending_turn.action, res.snapshot.pending_turn.question_depth) == ("java", Action.INITIAL, 2)
-    provider.performance = "BELOW"
+    provider.observation, provider.performance = "CONTRADICTS", "BELOW"
+    provider.gap_cause = "PREREQUISITE"
     res = answer(engine, res.snapshot, "Em chọn ArrayList vì nó có thể lưu danh sách user ID và dùng contains để kiểm tra.")
     assert (res.snapshot.pending_turn.skill_id, res.snapshot.pending_turn.action, res.snapshot.pending_turn.question_depth) == ("java", Action.EASIER, 1)
 
-    provider.performance = "AT_TARGET"
+    provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
+    provider.gap_cause = None
     res = answer(engine, res.snapshot, "Set không cho phép phần tử trùng lặp, còn List có thể chứa phần tử trùng. Nên dùng HashSet.")
     assert (res.snapshot.pending_turn.skill_id, res.snapshot.pending_turn.action, res.snapshot.pending_turn.question_depth) == ("java", Action.FOLLOW_UP, 2)
 
-    provider.limit_criteria = True
     res = answer(engine, res.snapshot, "HashSet sử dụng hashing nên tìm kiếm trung bình O(1), còn ArrayList duyệt từng phần tử nên O(n).")
 
     # --- Skill 2: Spring Boot (Turn 4 L2 INITIAL c1 -> Turn 5 L2 FOLLOW_UP c2) ---

@@ -1,0 +1,415 @@
+[
+  {
+    "id": 1,
+    "question": "Liên hệ JD (React state): Trong component SearchResults nhận prop results (mảng chuỗi), dùng state để hiển thị kết quả; nếu results rỗng hiển thị 'Không có kết quả'. Với results = ['a', 'b'] và results = [], component hiển thị gì?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 2,
+    "question": "Liên hệ JD: kỹ năng JavaScript. Hàm tải hồ sơ trả về một Promise với ba trạng thái pending, fulfilled, rejected; khi tải thành công, Promise fulfilled kèm dữ liệu hồ sơ, còn khi lỗi mạng, Promise rejected kèm lỗi. Giải thích cơ chế hoạt động của Promise trong tình huống này, nêu rõ ý nghĩa của từng trạng thái và vì sao khi lỗi mạng, .catch() được dùng thay vì .then().",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 3,
+    "question": "JD yêu cầu kiến thức cơ bản về Docker. Bạn hãy định nghĩa Docker image là gì và giải thích vai trò cơ bản của nó trong Docker.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 4,
+    "question": "JD có nêu SQL. Hãy giải thích bằng lời: JOIN trong SQL kết hợp các hàng từ hai bảng orders và payments dựa trên điều kiện liên kết như thế nào, và ý nghĩa của kết quả đó khi tổng hợp mỗi đơn hàng với các thanh toán tương ứng?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 5,
+    "question": "Liên quan JD về Docker volume trong chức năng lưu tệp: dịch vụ upload chạy container, volume 'uploads' gắn vào /data/uploads; API trả 200 và log 'saved', trước restart `ls /data/uploads` thấy tệp, sau restart thư mục trống. Nguyên nhân gốc là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 6,
+    "question": "JD có ghi “Chỉ cần kiến thức cơ bản về Docker”.\n\nTrong JD có yêu cầu kiến thức cơ bản về Docker: Docker image là gì và vai trò của nó trong Docker?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 7,
+    "question": "Liên hệ JD: kỹ năng SQL. Với bảng DonHang (mã đơn hàng, mã khách hàng) và KhachHang (mã khách hàng, tên khách hàng), mỗi đơn hàng có mã khách hàng tham chiếu đến một khách hàng, hãy giải thích bằng lời JOIN là gì và làm thế nào để lấy mỗi đơn hàng kèm tên khách hàng tương ứng; không cần viết câu lệnh SQL.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 8,
+    "question": "Liên hệ JD: phân tích lỗi Java Collections. Với đoạn mã dùng ArrayList và for-each, mong đợi in [a, c] nhưng thực tế ném ConcurrentModificationException. Hãy giải thích nguyên nhân gốc, cơ chế và cách khắc phục.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 9,
+    "question": "Liên hệ JD: thiết kế JOIN trong SQL cho tổng hợp đơn hàng và thanh toán. Với 1.000.000 đơn và 1.200.000 thanh toán (0-nhiều mỗi đơn), chỉ có chỉ mục orders(id) và payments(order_id), cần trả về mọi đơn kèm paid_amount và has_payment trong 2 giây. Bạn chọn kiểu JOIN nào và đánh đổi thực tế của lựa chọn còn lại là gì?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 10,
+    "question": "Liên hệ JD: phân tích Java Collections. Trong đoạn mã xóa đơn CANCELLED bằng for-each và orders.remove(o), với danh sách [O1(CANCELLED), O2(ACTIVE), O3(CANCELLED), O4(ACTIVE)], mong đợi còn [O2, O4] nhưng thực tế còn sót CANCELLED hoặc ném ConcurrentModificationException. Hãy giải thích nguyên nhân gốc dựa trên bằng chứng trong mã và dữ liệu.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 11,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn”.\n\nTheo JD về Git, với 5 lập trình viên, nhịp phát hành 2 tuần, main luôn ổn định và develop chứa thay đổi chưa hoàn thiện: bạn chọn nhánh feature tách từ đâu và hợp nhất thế nào? Hãy nêu một quyết định thiết kế chính và giải thích đánh đổi thực tế của nó.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 12,
+    "question": "JD chỉ yêu cầu kiến thức cơ bản về Docker. Hãy chọn một khái niệm Docker cơ bản như image, container, Dockerfile hoặc registry và giải thích ngắn gọn vai trò của nó trong quy trình đóng gói và chạy ứng dụng?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 13,
+    "question": "Liên hệ JD về nhánh Git: trên nhánh feature/login, main đã có commit mới, feature/login có một commit riêng và bạn cần đưa thay đổi từ main vào mà không tạo merge commit. Nêu thao tác Git cụ thể, kể cả khi feature/login chưa có commit nào kể từ lúc tách nhánh.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 14,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nLiên hệ JD về Java Collections cho quản lý đơn hàng: với yêu cầu tra cứu O(1), duyệt theo thứ tự thêm và hai luồng thêm/cập nhật đồng thời không mất cập nhật, bạn chọn HashMap thuần hay kết hợp HashMap với danh sách liên kết? Hãy nêu một quyết định thiết kế và lý giải đánh đổi giữa hai phương án.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 15,
+    "question": "Liên hệ JD: HTTP caching cho API nội dung bài viết. Hệ thống có cache trình duyệt, CDN và origin; CDN bắt buộc TTL tối thiểu 60 giây. Sau khi tác giả lưu, người đọc phải thấy bản mới trong 5 giây. Bạn chọn cơ chế nào để thỏa cả hai, và đánh đổi chính là gì?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 16,
+    "question": "Liên hệ JD về HTTP caching: API GET /articles/{id} trả JSON có updated_at, cập nhật qua PUT khoảng 1 lần/giờ/bài; hạ tầng có CDN hỗ trợ ETag và stale-while-revalidate. Ràng buộc: client thấy bản mới trong tối đa 30 giây sau cập nhật, và 90% request đọc không chạm origin khi bài viết không đổi trong 10 phút. Bạn chọn ETag + max-age ngắn hay CDN với stale-while-revalidate, và lý giải đánh đổi giữa độ trễ cập nhật và tải origin?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 17,
+    "question": "Liên hệ JD (Git): Nhánh feature/pay có C1 sửa payment.js dòng 42 thành 'total = price * qty'; main có C2 sửa cùng dòng thành 'total = price + tax'. Merge base B có dòng 42 là 'total = price'. Bạn chạy git checkout main; git merge feature/pay, kỳ vọng merge tự động nhưng Git báo 'CONFLICT (content): Merge conflict in payment.js' và mã thoát khác 0. Hãy giải thích bằng lời nguyên nhân gốc của lỗi này dựa trên bằng chứng cụ thể trong đề.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 18,
+    "question": "Liên hệ JD về PostgreSQL: đoạn psycopg2 dưới đây chạy trong giao dịch, với qty ban đầu 10, mong đợi còn 5 nhưng thực tế vẫn 10 và không lỗi. Hãy giải thích nguyên nhân gốc dựa trên bằng chứng trong mã. ```python\nimport psycopg2\nconn = psycopg2.connect(dsn)\ncur = conn.cursor()\ncur.execute(\"BEGIN\")\ncur.execute(\"SELECT qty FROM inventory WHERE product_id = 1\")\nqty = cur.fetchone()[0]  # qty = 10\ncur.execute(\"UPDATE inventory SET qty = qty - 5 WHERE product_id = 1\")\ncur.execute(\"COMMIT\")\n```",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 19,
+    "question": "Liên hệ JD JavaScript: trong hàm tải hồ sơ, fetch('/api/profile') trả về Promise, rồi .then() lấy dữ liệu và .catch() bắt lỗi trước khi hiển thị. Hãy giải thích cơ chế hoạt động của Promise trong luồng này.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 20,
+    "question": "Liên quan JD về HTTP caching: máy chủ trả Cache-Control: max-age=60 cho bài viết; trình duyệt đã tải cách đây 30 giây và lưu bản sao, nhưng bài viết vừa được sửa trên máy chủ. Cơ chế HTTP caching hoạt động thế nào khi phục vụ nội dung bài viết?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 21,
+    "question": "Theo JD về phân tích lỗi Java Collections: đoạn mã dưới đây dự định in kích thước của `set` sau khi thêm các phần tử, nhưng với `set = new HashSet<>()` và các phần tử `\"a\", \"b\", \"a\"`, kết quả thực tế là `2` thay vì `3`. Hãy giải thích nguyên nhân gốc dựa trên hành vi của collection và nêu hướng sửa phù hợp (không cần viết mã đầy đủ).\n\n```java\nSet<String> set = new HashSet<>();\nset.add(\"a\");\nset.add(\"b\");\nset.add(\"a\");\nSystem.out.println(set.size());\n```",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 22,
+    "question": "Liên hệ Java trong JD: đoạn mã sau chạy thành công, không lỗi, sum khởi tạo 0, vòng lặp i từ 1 đến 3. Hãy giải thích chức năng của đoạn mã và cho biết kết quả đầu ra khi chạy:\n\n```java\nint sum = 0;\nfor (int i = 1; i <= 3; i++) {\n    sum = sum + i;\n}\nSystem.out.println(sum);\n```",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 23,
+    "question": "JD có ghi “Java”. Với lớp Calc ở trên, hãy giải thích bằng lời: lớp làm gì, kiểu dữ liệu của a, b, sum, và các bước thực thi từ đầu đến cuối. Nếu thay a = 3 bằng a = 3.5 thì chương trình có biên dịch được không, vì sao?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 24,
+    "question": "Liên hệ JD về Redis: trong chức năng tra cứu sản phẩm, cache theo `product_id` có TTL 600 giây. Khi cập nhật, DB đã ghi thành công rồi gọi `redis.delete(key)`, nhưng log ứng dụng cho thấy `DEL product:123` trả về 0 và log Redis không ghi nhận lệnh `DEL` nào cho key đó. Một số sản phẩm vẫn trả dữ liệu cũ tối đa 10 phút. Hãy phân tích nguyên nhân gốc dựa trên bằng chứng cụ thể này.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 25,
+    "question": "JD yêu cầu kiến thức cơ bản về Docker. Giải thích ngắn gọn Docker image là gì và mục đích chính của nó trong Docker.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 26,
+    "question": "JD về HTTP: server trả bài viết kèm Cache-Control: max-age=60 và ETag \"abc123\", chỉ trình duyệt cache, bài viết không đổi trong 60 giây. Hãy giải thích cơ chế HTTP caching hoạt động thế nào khi trình duyệt tải bài viết đó?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 27,
+    "question": "Liên hệ JD về Redis: tra cứu sản phẩm 10.000 đọc/giây, 50 ghi/giây, không trả giá cũ quá 2 giây sau cập nhật, nhưng một node Redis có thể mất kết nối tới 5 giây. Bạn chọn cơ chế nhất quán nào và đánh đổi ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 28,
+    "question": "Liên hệ JD React: trong component SearchResults, useEffect gọi fetchResults(query) rồi setResults(data); results ban đầu []. Khi query đổi nhanh, kết quả hiển thị lại của query trước, dù mong đợi luôn khớp query hiện tại. Nguyên nhân gốc là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 29,
+    "question": "Theo JD về Docker volume cho lưu tệp: ứng dụng Node.js ghi vào /app/uploads, chạy với -v /data/uploads:/app/uploads; thư mục host thuộc UID 1000, quyền 755; container chạy root. Sau khi xóa và tạo lại container, tệp cũ còn không và ứng dụng ghi tệp mới được không? Giải thích ngắn gọn.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 30,
+    "question": "Liên quan đến Docker trong JD: ứng dụng chạy trong container ghi tệp người dùng tải lên vào /app/uploads, và volume uploads_data được gắn vào thư mục này. Container có thể bị xóa rồi tạo lại mà dữ liệu vẫn còn. Hãy giải thích cơ chế Docker volume hoạt động trong tình huống này và ý nghĩa của nó đối với việc lưu tệp người dùng.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 31,
+    "question": "Liên hệ JD React: trong component SearchBox, state `results` khởi tạo mảng rỗng; khi nhập từ khóa, `setResults(newResults)` được gọi và giao diện hiển thị danh sách từ `results`. Hãy giải thích cơ chế state trong React hoạt động thế nào để giao diện cập nhật theo kết quả tìm kiếm mới?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 32,
+    "question": "Liên hệ JD: thiết kế dictionary Python thống kê lượt truy cập. Với API 50.000 request/giây, mỗi request cập nhật bộ đếm theo ngày, dữ liệu giữ 7 ngày, một tiến trình Python duy nhất xử lý tất cả. Bạn chọn một quyết định thiết kế chính nào và giải thích đánh đổi của nó khi giả định về môi trường thay đổi?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 33,
+    "question": "Liên hệ JD: phân tích dictionary trong Python. Trong hàm thống kê lượt truy cập, với pages = ['home','about','contact'] và logs = [('about','user1'),('about','user2')], báo cáo mong đợi mọi trang đều có mặt với số đếm đúng (0 nếu không có lượt), nhưng thực tế 'home' không xuất hiện và 'about' đếm là 1. Hãy giải thích nguyên nhân gốc dựa trên bằng chứng trong đoạn mã và dữ liệu mẫu.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 34,
+    "question": "Liên hệ JD: phân tích lỗi Redis trong tra cứu sản phẩm. Sau cập nhật giá, 5 giây đầu một số yêu cầu trả giá cũ, sau đó đúng; log cho thấy lệnh xóa cache và ghi DB, rồi một đọc đồng thời ghi lại giá cũ với TTL 5 giây, và một số instance có cache cục bộ TTL 2 giây. Nguyên nhân gốc là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 35,
+    "question": "Liên hệ JD về giao dịch PostgreSQL cho cập nhật tồn kho: bảng inventory(item_id, qty), item A có qty=10. Hai giao dịch đồng thời T1 nhập +5, T2 xuất 8; ràng buộc qty không âm và mỗi giao dịch dưới 200ms. Bạn chọn mức cô lập nào và xử lý xung đột khi cả hai cùng cập nhật dòng A ra sao? Trình bày một quyết định thiết kế chính, lý giải đánh đổi về thời gian chờ hoặc khả năng phải thử lại.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 36,
+    "question": "Liên hệ JD về HTTP caching: trong chức năng cung cấp bài viết, endpoint /articles/{id} trả JSON kèm Cache-Control: max-age=60 và ETag. Khi bài viết được cập nhật, client gửi If-None-Match với ETag cũ và nhận 304, nên vẫn hiển thị nội dung cũ dù server đã có bản mới. Hãy giải thích nguyên nhân gốc của việc client nhận 304 thay vì nội dung mới, dựa trên bằng chứng cụ thể trong mô tả.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 37,
+    "question": "JD có ghi “Giải thích cách hoạt động của state trong React”.\n\nTheo JD về React: hãy giải thích cách hoạt động của state trong React, nêu rõ state là gì, điều gì xảy ra khi nó được cập nhật và mục đích quản lý trạng thái động của component.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 38,
+    "question": "Liên quan đến JD: thiết kế giải pháp sử dụng Promise trong JavaScript. Mỗi lần tải hồ sơ, bạn gọi song song hai API: thông tin cơ bản và ảnh đại diện; mỗi API chậm tối đa 2 giây, một API có thể không bao giờ phản hồi, và người dùng có thể bấm tải lại liên tục. Bạn chọn một quyết định thiết kế duy nhất nào cho cơ chế Promise, và lý giải đánh đổi của nó?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 39,
+    "question": "Liên hệ JD về thiết kế nhánh Git: nhóm bạn cần luồng nhánh cho chức năng tích hợp thay đổi mã nguồn. Mỗi thay đổi phải được review phê duyệt trước khi vào nhánh chính, và thay đổi đã phê duyệt phải vào nhánh chính trong tối đa 2 giờ. Giả định một thay đổi có thể cần sửa sau review nếu phát hiện lỗi. Bạn chọn cơ chế nhánh nào, và giải thích đánh đổi khi cả hai cam kết không thể cùng đúng trong một tình huống cụ thể?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 40,
+    "question": "Liên hệ JD: thiết kế dictionary Python cho thống kê lượt truy cập. Mỗi ngày tối đa 10.000 user, mỗi user nhiều lượt; bộ nhớ chỉ giữ tối đa 50.000 cặp (ngày, user). Bạn chọn dictionary lồng (ngày → dict user → count) hay phẳng (tuple (ngày, user) → count), và giải thích đánh đổi về bộ nhớ và tốc độ truy vấn khi số ngày lưu trữ tăng?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 41,
+    "question": "Liên quan JD về Redis: trong chức năng tra cứu sản phẩm, Redis lưu cặp khóa-giá trị trong bộ nhớ và ứng dụng kiểm tra Redis trước khi truy vấn cơ sở dữ liệu. Hãy giải thích cơ chế hoạt động của bộ nhớ đệm Redis trong trường hợp này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 42,
+    "question": "Liên hệ JD: phân tích lỗi Docker volume trong lưu trữ tệp tải lên. Dịch vụ ghi tệp vào /app/uploads trong container; volume tên 'uploads_data' gắn vào /app/uploads. Sau khi xóa container cũ và tạo container mới từ cùng image, cùng volume gắn vào /app/uploads, các tệp trước đó không còn trong /app/uploads. Không thay đổi mã nguồn, biến môi trường hay cấu hình volume. Lệnh docker volume ls trước và sau đều hiển thị 'uploads_data'. Hãy giải thích nguyên nhân gốc dựa trên bằng chứng này.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 43,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của nhánh Git trong chức năng tích hợp thay đổi mã nguồn”. Với dữ kiện: nhánh là con trỏ di động tới commit; commit chứa snapshot cây làm việc và tham chiếu commit cha; tích hợp dùng nhánh để tách dòng phát triển trước khi hợp nhất — hãy giải thích cơ chế hoạt động của nhánh Git trong việc tích hợp thay đổi mã nguồn?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 44,
+    "question": "Liên hệ JD: thiết kế tải dữ liệu hồ sơ bằng Promise. Hồ sơ cần hai yêu cầu mạng: thông tin cá nhân tối đa 3 giây và ảnh đại diện tối đa 5 giây; UI chỉ hiển thị khi cả hai sẵn sàng, một lỗi là lỗi toàn bộ, và tổng chờ tối đa 4 giây. Bạn chọn cơ chế Promise nào và đánh đổi ra sao so với phương án còn lại?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 45,
+    "question": "Liên hệ JD về JOIN trong tổng hợp đơn hàng và thanh toán: với orders(id, customer_id, total) và payments(id, order_id, amount), đơn 7 có total=100 và hai thanh toán 60, 40; đơn 8 có total=50 và chưa có thanh toán. Giải thích bằng lời cách dùng JOIN trả về order_id và tổng amount cho từng đơn, kể cả đơn chưa thanh toán (tổng 0): nêu loại JOIN và cách xử lý trường hợp biên đó.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 46,
+    "question": "Liên hệ JD React: với trang kết quả tìm kiếm, mỗi lần gõ gọi API trả tối đa 20 kết quả, độ trễ thường 800ms, nhưng khi mạng chậm 2 giây phản hồi có thể về sai thứ tự. Yêu cầu hiển thị kết quả khớp từ khóa hiện tại trong 1 giây và không được hiện kết quả cũ dù chỉ một khung hình. Bạn chọn cơ chế state nào và đánh đổi gì?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 47,
+    "question": "Liên hệ JD: phân tích lỗi JOIN trong tổng hợp đơn hàng và thanh toán. Truy vấn dùng LEFT JOIN orders sang payments, GROUP BY order_id, SUM(amount). Đơn O1 có hai thanh toán 100 và 50; mong đợi 150 nhưng thực tế 300. Nguyên nhân gốc là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 48,
+    "question": "Liên hệ JD: Python. Trong một hàm thống kê lượt truy cập, dictionary Python lưu cặp khóa–giá trị, khóa được băm để tìm vị trí lưu trữ, và mỗi lượt truy cập tăng giá trị đếm. Hãy giải thích cơ chế hoạt động của dictionary khi được dùng để thống kê lượt truy cập.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 49,
+    "question": "Liên hệ JD: thiết kế lưu trữ tệp bằng Docker volume. Hai container API cùng ghi vào volume chung 50 GB, mỗi tệp tối đa 2 GB; hệ phải không mất tệp đã xác nhận và không vượt 50 GB, kể cả khi một container chậm 30 giây. Bạn chọn một quyết định thiết kế nào, và đánh đổi của nó ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 50,
+    "question": "Liên quan đến JD: Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử loadProfile() trả Promise resolve {name:'An'} hoặc reject 'profile_fail'; loadOrders() trả Promise resolve [{id:1}] hoặc reject 'orders_fail'. Giao diện phải hiển thị dữ liệu nguồn thành công ngay cả khi nguồn kia lỗi, kèm thông báo lỗi riêng. Hãy trình bày mã và giải thích ngắn cách bạn xử lý hai Promise này.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 51,
+    "question": "Liên hệ JD về PostgreSQL: trong chức năng cập nhật tồn kho, một giao dịch gồm đọc tồn (10), trừ 3, ghi lại. Hãy giải thích cơ chế hoạt động của giao dịch PostgreSQL trong các bước này và ý nghĩa của nó đối với tính nguyên tử và nhất quán.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 52,
+    "question": "JD có ghi “Áp dụng dictionary trong Python trong chức năng thống kê lượt truy cập”.\n\nLiên quan đến JD về Python: với hàm count_visits(visits) trả về dict đếm số lượt theo từng user id, cho visits = ['a', 'b', 'a'], kết quả mong đợi là gì?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 53,
+    "question": "JD có nêu Java Collections cho quản lý đơn hàng. Giả sử chức năng quản lý danh sách đơn hàng dùng ArrayList<Order>, và ArrayList lưu phần tử trong mảng nội bộ, có thể tăng kích thước khi thêm. Hãy giải thích cơ chế ArrayList lưu giữ danh sách đơn hàng và ý nghĩa của việc tăng kích thước mảng nội bộ trong ngữ cảnh này.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 54,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nLiên hệ JD về Java Collections cho quản lý đơn hàng: với 1 triệu đơn, hai luồng đồng thời thêm đơn mới và đọc 100 đơn mới nhất, mỗi thao tác dưới 5ms và không khóa toàn cục, bạn chọn cấu trúc nào và bảo vệ đánh đổi gì khi thứ tự đơn không còn theo thời điểm thêm?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 55,
+    "question": "Liên hệ JD về Redis: trong tra cứu sản phẩm, khóa `product:{id}`, TTL 60 giây, id=0 không có trong DB nên hàm trả `null`. Hãy nêu thao tác ghi/đọc Redis cụ thể cho trường hợp này để tránh lặp truy vấn DB trong 60 giây, và cho biết giá trị lưu trong Redis là gì?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 56,
+    "question": "Liên hệ JD: thiết kế state React cho hiển thị kết quả tìm kiếm. Ô nhập debounce 300ms trước khi gọi API, mỗi trang tối đa 10 kết quả, phản hồi có thể về sai thứ tự, và chuyển trang phải giữ từ khóa. Bạn thiết kế state thế nào để vừa giữ từ khóa khi chuyển trang, vừa tránh hiển thị kết quả cũ chồng lên kết quả mới? Nêu một quyết định thiết kế và lý giải đánh đổi cụ thể của nó.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 57,
+    "question": "Liên hệ JD về PostgreSQL: hàm adjust_stock(1, -5) với tồn kho 3 mong đợi lỗi và rollback nhưng thực tế commit, tồn kho thành -2; log chỉ ghi COMMIT. Dựa trên code và log, hãy giải thích nguyên nhân gốc.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 58,
+    "question": "JD yêu cầu kiến thức cơ bản về Docker. Cho biết: Docker image là gói chỉ đọc chứa mã nguồn, thư viện và cấu hình cần thiết để chạy ứng dụng; image được dùng làm khuôn mẫu để tạo container. Hãy giải thích Docker image là gì và vai trò cơ bản của nó trong Docker.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 59,
+    "question": "Liên hệ JD về Java Collections cho quản lý đơn hàng: giả sử danh sách đơn hàng ban đầu rỗng, dùng ArrayList<Order> và thêm một đơn hàng mới. Hãy giải thích cơ chế ArrayList xử lý lần thêm này, kể cả khi danh sách đã đầy và cần mở rộng, và ý nghĩa của cơ chế đó trong quản lý danh sách đơn hàng.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  }
+]

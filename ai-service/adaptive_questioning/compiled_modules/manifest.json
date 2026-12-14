@@ -1,12 +1,13 @@
 {
-  "version": "evidence-dspy-3",
-  "contract_fingerprint": "7b51ebf86bec49b509c614f03250154946cb4f3261b22e09576b41604a0a93b9",
+  "version": "calibrated-v1-dspy-1",
+  "contract_fingerprint": "4f95deaa2d34481c7f322edc11e2fe5747a5d043d24eaf86d796eccae9fdc2db",
   "train_split": "train",
   "digest_format": "canonical-json-sha256",
   "files": {
-    "question_generator.json": "07f0b09cd5925932dd7960e7072a1c118e9cb0889eccd66d938a1afead03a95a",
-    "reflective_judge.json": "3bb850cd7536895e18155c50445074e94ecc0701217d8f95418b5ba55e1da1e3",
-    "alignment_reviewer.json": "a64db08b1d9f0a95d502b387d8ece7ce35cb0b75f8a1b3910becc0909c9b5a77",
-    "blueprint_drafter.json": "171f4258c6345029af55727bcf3aac6dbb42893ecd0b9ec9c3e7cf82059eda78"
+    "calibrated_blueprint.json": "4b42567aad2055cb85d2322825a78ad80bfb0ad6d663474fe2fffb0e02ff7bda",
+    "blueprint_reviewer.json": "7d0a0e6a3aa0dfc1f0823c55e1e0630030264e83b45538910f86d1a10e344c4a",
+    "calibrated_question.json": "3125236739fb77a28451e47415b61780b853cd6d8280afbe3a929d6d7b61e241",
+    "task_reviewer.json": "34db12944b3e5df5f2989d20db7c0a31a3503247bb08c93fd4446c986807cf30",
+    "calibrated_judge.json": "945db440848c292e93ad6dd11fbba59acb3b183c04fa75b12dba269f0bb094ab"
   }
 }
