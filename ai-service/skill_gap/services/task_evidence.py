@@ -39,10 +39,21 @@ class TaskComparison(BaseModel):
     task_id: str
     evidence: list[IndexedFinding] = Field(default_factory=list)
     needs_verification: list[str] = Field(default_factory=list)
+    cv_suggestion: str | None = None
 
 
 class TaskComparisons(BaseModel):
     tasks: list[TaskComparison]
+
+
+def _cv_suggestion(text: str | None, gaps: list[str]) -> str | None:
+    """Discard unusable editing advice without losing an otherwise valid comparison."""
+    suggestion = " ".join((text or "").split())
+    if not gaps or not suggestion or len(suggestion) > 400 or _CONTACT_LINE.search(suggestion):
+        return None
+    if any(suggestion.casefold() == gap.casefold() for gap in gaps):
+        return None
+    return suggestion
 
 
 def _verified_review(comparison: TaskComparison, passages: dict[int, str]) -> TaskEvidenceReview:
@@ -60,6 +71,7 @@ def _verified_review(comparison: TaskComparison, passages: dict[int, str]) -> Ta
         status=("PARTIAL" if gaps else "SUPPORTED") if supports else "NEEDS_VERIFICATION",
         evidence=evidence,
         needs_verification=gaps,
+        cv_suggestion=_cv_suggestion(comparison.cv_suggestion, gaps),
     )
 
 
@@ -170,8 +182,8 @@ def reconcile_task_evidence_alignment(results: list[SkillGapResult]) -> None:
 
 def compare_task_evidence(client, cv: str, results: list[SkillGapResult]) -> bool:
     tasks = [task for result in results for task in result.job_tasks if task.source_outcomes]
-    passages = split_cv_passages(cv)
     if tasks:
+        passages = split_cv_passages(cv)
         with ThreadPoolExecutor(max_workers=2) as executor:
             batches = [
                 executor.submit(copy_context().run, _compare_batch, client, passages, tasks[start:start + BATCH_SIZE])

@@ -18,6 +18,7 @@ function view() {
   return { completedAttempts: phase, incompatibleAssessments: 0,
     skills: [{ skillId: 'sql', baselineAlignment: 'MISSING', assessment: status[phase],
       objectives: [{ id: 'sql-task', claim: 'Chẩn đoán hiệu năng truy vấn SQL', assessment: status[phase],
+        targetDepth: 3, targetDifficulty: 2,
         lastChecked: phase ? source(phase) : null, lastAssessment: evidence.length ? source(phase) : null,
         explanation: phase === 2 ? 'Có bằng chứng mâu thuẫn. Cần hai lượt xác nhận nhất quán về sau ở các bối cảnh độc lập để cập nhật kết luận.' : 'Đánh giá theo bằng chứng đã lưu.',
         criteria: [{ id: 'sql-c1', essential: true,
@@ -43,7 +44,9 @@ try {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     const send = (body, status = 200) => request.respond({ status, headers: { 'content-type': 'application/json',
-      'access-control-allow-origin': base, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
+      'access-control-allow-origin': base, 'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? 'authorization, content-type',
+      'access-control-allow-methods': 'GET, POST, OPTIONS' }, body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
     if (url.pathname.endsWith('/competency')) {
       if (failNext) { failNext = false; return send({ message: 'Không thể tải đánh giá thử nghiệm.' }, 503); }
@@ -68,6 +71,15 @@ try {
   phase = 1; await click('Cập nhật'); await text('Dưới yêu cầu'); await coverage(1);
   await page.$eval('[data-skill="sql"] > summary', e => e.click());
   await text('Mục tiêu đánh giá'); await text('Chẩn đoán hiệu năng truy vấn SQL');
+  const guide = '#competency [data-slot="dialog-trigger"]';
+  const heading = await page.$eval('[data-skill="sql"] article [role="heading"]', e => e.textContent);
+  assert.match(heading, /Độ sâu L3.*Độ khó D2/);
+  await page.focus(guide); await page.keyboard.press('Enter');
+  await page.waitForSelector('[role="dialog"] dl');
+  assert.deepEqual(await page.$$eval('[role="dialog"] dt span', items => items.map(item => item.textContent)),
+    ['L1', 'L2', 'L3', 'L4', 'D1', 'D2', 'D3']);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), {}, guide);
   await text('Bổ sung');
   assert.ok(await page.$(`#competency a[href="/practice/${id}"]`));
   await page.click(sqlCriterionButton); await text('Tôi chưa biết cách đọc kế hoạch thực thi.');
@@ -79,7 +91,7 @@ try {
   await click('Lịch sử đánh giá'); await text('hai lượt kiểm tra cho kết quả nhất quán');
   phase = 3; await click('Cập nhật'); await text('Đáp ứng yêu cầu');
   assert.equal(await page.$$eval('#competency a[href="/interview/session/s3/result"]', elements => elements.length > 0), true);
-  assert.equal(await page.$eval('[data-skill="java"] > summary', e => e.textContent.includes('Chưa có dữ liệu')), true);
+  assert.equal(await page.$eval('[data-skill="java"] > summary', e => e.textContent.includes('Chưa đánh giá')), true);
   await page.click(sqlCriterionButton);
   await text('Câu trả lời và nhận xét (3)');
   await page.waitForSelector('[role="dialog"] strong');

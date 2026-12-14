@@ -319,9 +319,21 @@ def repeats_source(text: str, source: str) -> bool:
     return SequenceMatcher(None, words, prior, autojunk=False).ratio() >= threshold
 
 
+def _without_source_framing(text: str) -> str:
+    paragraphs = text.split("\n\n")
+    while len(paragraphs) > 1 and re.match(r"^(?:JD|CV)\s+(?:có ghi|ghi|nêu)", paragraphs[0].strip(), re.I):
+        paragraphs.pop(0)
+    return "\n\n".join(paragraphs)
+
+
 def _hard_contract_errors(question: Question, context: dict[str, object]) -> list[str]:
     contract = context["required_question_contract"]
     errors: list[str] = []
+    for other in context.get("other_questions", []):
+        prior = other.get("question", "") if isinstance(other, dict) else str(other)
+        if prior and repeats_source(_without_source_framing(question.text), _without_source_framing(prior)):
+            errors.append("This repeats another criterion's question. Elicit different evidence with a distinct task.")
+            break
     if "recheck_sources" in context:
         near_source = any(repeats_source(question.text, source) for source in context["recheck_sources"])
         scope = " ".join(question.evidence_scope.casefold().split())

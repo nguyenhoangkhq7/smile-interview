@@ -498,6 +498,7 @@ def public_session(snapshot: Snapshot, coding_language_options: list[SupportedLa
     max_fb_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
     turn = snapshot.pending_turn
     return PublicSession(
+        pending_evaluations=snapshot.pending_evaluations,
         session_id=snapshot.session_id,
         state_version=snapshot.state_version,
         is_finished=snapshot.is_finished,

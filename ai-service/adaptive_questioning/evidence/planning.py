@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-from time import monotonic
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import ValidationError
@@ -21,8 +20,8 @@ from .difficulty import (
     distinct_anchors,
     resolve_calibration_target,
 )
-from .errors import BlueprintUnavailableError, ProviderUnavailableError
-from .excerpts import contains_verbatim_excerpt, source_excerpt
+from .errors import ProviderUnavailableError
+from .excerpts import source_excerpt
 from .models import (
     Blueprint,
     BlueprintReview,
@@ -197,7 +196,7 @@ def blueprint_domain_context(opening: InterviewOpening | None) -> dict[str, str]
 def covered_skill_aliases(skills: list[InterviewSkill]) -> dict[str, str]:
     """A task-free skill shares an existing requirement only when its complete JD evidence is inside one duty."""
     duties = [
-        (skill.jd_skill_id, " ".join(task.evidence_text.casefold().split()))
+        (skill, _source_key(task.evidence_text))
         for skill in skills for task in skill.job_tasks if task.cv_review is not None
     ]
     aliases = {}
@@ -205,15 +204,68 @@ def covered_skill_aliases(skills: list[InterviewSkill]) -> dict[str, str]:
         if skill.job_tasks:
             continue
         spans = [
-            " ".join(span.casefold().split()) for span in skill.jd_evidence_spans
+            _source_key(span) for span in skill.jd_evidence_spans
             if span.strip() and not is_other_team_context(span) and not _EXPERIENCE_DURATION.match(span.strip())
         ]
         if not spans:
             continue
-        owners = {owner for owner, duty in duties if all(span in duty for span in spans)}
+        owners = {owner.jd_skill_id for owner, duty in duties
+                  if all(span in duty for span in spans) and _same_capability_or_choice(owner, skill, duty)}
         if len(owners) == 1:
             aliases[skill.jd_skill_id] = owners.pop()
+    aliases.update(_compound_aliases(skills, aliases))
     return aliases
+
+
+def _source_key(text: str) -> str:
+    return " ".join(text.casefold().split()).lstrip("-•* ").rstrip(".")
+
+
+def _same_capability_or_choice(owner: InterviewSkill, child: InterviewSkill, source: str) -> bool:
+    """A shared sentence alone does not make unrelated AND requirements interchangeable."""
+    families = (
+        {"unit test", "unit tests", "integration test", "integration tests", "jest", "junit"},
+        {"agile", "scrum"},
+        {"ci cd", "github actions", "continuous integration", "continuous delivery"},
+    )
+    labels = [re.sub(r"[^\w]+", " ", value.casefold()).strip()
+              for value in (owner.jd_skill_id, owner.jd_skill_name, child.jd_skill_id, child.jd_skill_name)]
+    if any(set(labels[:2]) & family and set(labels[2:]) & family for family in families):
+        return True
+    if (set(labels[:2]) & {"postgresql", "mysql", "sql", "sqlite"}
+            and set(labels[2:]) & {"explain", "explain analyze"}
+            and re.search(r"(?:bằng|using|with)\s+explain\b", source)):
+        return True
+    left = re.escape(_source_key(owner.jd_skill_name or owner.jd_skill_id))
+    right = re.escape(_source_key(child.jd_skill_name or child.jd_skill_id))
+    choice = r"\s*(?:hoặc|or|/)\s*"
+    return bool(re.search(rf"(?:{left}{choice}{right}|{right}{choice}{left})", source))
+
+
+def _compound_aliases(skills: list[InterviewSkill], existing: dict[str, str]) -> dict[str, str]:
+    aliases = {}
+    for parent in skills:
+        parts = re.split(r"\s+(?:và|and)\s+", _source_key(parent.jd_skill_name))
+        if parent.job_tasks or parent.jd_skill_id in existing or len(parts) != 2:
+            continue
+        sources = {_source_key(span) for span in parent.jd_evidence_spans}
+        children = [child for child in skills if not child.job_tasks and child.jd_skill_id != parent.jd_skill_id
+                    and _source_key(child.jd_skill_name) in parts
+                    and sources and child.jd_evidence_spans
+                    and all(any(_source_key(span).rstrip(';') in source for source in sources)
+                            for span in child.jd_evidence_spans)]
+        if len(children) == 2:
+            aliases.update({child.jd_skill_id: parent.jd_skill_id for child in children})
+    return aliases
+
+
+def _source_requirement_kind(spans: list[str], sources: VerificationSources | None) -> str:
+    if sources is None or not sources.jd_document:
+        return "UNSPECIFIED"
+    keys = [_source_key(span) for span in spans if span.strip()]
+    kinds = {block.kind for block in source_blocks(sources.jd_document)
+             if any(key in _source_key(block.text) for key in keys)}
+    return "REQUIRED" if "REQUIRED" in kinds else "OPTIONAL" if kinds == {"OPTIONAL"} else "UNSPECIFIED"
 
 
 def _prefer_supported_choice(requirement: GroundedRequirement, skill: InterviewSkill) -> None:
@@ -227,13 +279,14 @@ def _prefer_supported_choice(requirement: GroundedRequirement, skill: InterviewS
 
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
+    *, deduplicate: bool = True,
 ) -> dict[str, GroundedRequirement]:
     requirements: dict[str, GroundedRequirement] = {}
     if len({skill.jd_skill_id for skill in skills}) != len(skills):
         raise ValueError("Duplicate skill identifiers")
     if any(skill.jd_task_coverage == "INCOMPLETE" for skill in skills):
         raise ValueError("Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ trước khi tạo bộ tiêu chí.")
-    aliases = covered_skill_aliases(skills)
+    aliases = covered_skill_aliases(skills) if deduplicate else {}
     for skill in skills:
         if skill.jd_skill_id in aliases:
             continue
@@ -252,7 +305,7 @@ def requirements_for(
                 "required_proficiency": task.required_level if task else skill.required_proficiency,
                 "inferred": task is None or task.level_basis != "EXPLICIT",
                 "has_task": task is not None,
-                "requirement_kind": task.requirement_kind if task else "UNSPECIFIED",
+                "requirement_kind": task.requirement_kind if task else _source_requirement_kind(skill.jd_evidence_spans, verification_sources),
                 "jd_evidence_spans": task.evidence_spans if task else skill.jd_evidence_spans,
             }
             if task and (task.source_outcomes or skill.jd_task_coverage == "VERIFIED"):
@@ -394,7 +447,10 @@ class BlueprintBuilder:
             expected = requirements_for(skills, verification_sources)
             by_id = {obj.requirement_id: obj for obj in blueprint.objectives}
             if set(expected) != set(by_id):
-                raise ValueError("Published blueprint must cover every requirement in skills")
+                legacy = requirements_for(skills, verification_sources, deduplicate=False)
+                if not set(expected) <= set(by_id) <= set(legacy):
+                    raise ValueError("Published blueprint must cover every requirement in skills")
+                expected = {key: legacy[key] for key in by_id}
             for key, req in expected.items():
                 obj = by_id[key]
                 if req["has_task"] and req["jd_evidence_spans"] and obj.jd_evidence_spans:
@@ -416,9 +472,9 @@ class BlueprintBuilder:
         return [bp for bp in results if bp is not None]
 
     def _prepare_batch(self, batch: dict[str, GroundedRequirement], domain: dict[str, str]) -> Blueprint:
-        cache_key = json.dumps({"v": "v1-2pass", "domain": domain, "batch": batch}, ensure_ascii=False, sort_keys=True)
         if not self.cache:
             return self._generate_batch(batch, domain)
+        cache_key = json.dumps({"v": "v1-2pass", "domain": domain, "batch": batch}, ensure_ascii=False, sort_keys=True)
         return self.cache.get_or_compute(cache_key, lambda: self._generate_batch(batch, domain))
 
     def _foundation_objective(self, key: str, req: GroundedRequirement) -> Objective:
@@ -481,8 +537,8 @@ class BlueprintBuilder:
     ) -> dict:
         entries = []
         for key, req in pending.items():
-            intent_modes = [m.value for m in task_intent_modes(req["description"])]
-            explicit_depth = explicit_task_depth(req["description"], [Mode(m) for m in intent_modes])
+            intent_modes = task_intent_modes(req["description"])
+            explicit_depth = explicit_task_depth(req["description"], intent_modes)
             target = resolve_calibration_target(
                 req,
                 self.seniority,
@@ -500,7 +556,7 @@ class BlueprintBuilder:
                 "locked_outcomes": [source_target(q) for q in outcomes] if req.get("source_outcomes") else [],
                 "raw_outcomes": outcomes,
                 "coding_allowed": coding_task(req),
-                "intent_modes": intent_modes,
+                "intent_modes": [m.value for m in intent_modes],
                 "target_depth": target["target_depth"],
                 "target_difficulty": target["target_difficulty"],
                 "depth_definition": DEPTH_DEFINITIONS[target["target_depth"]],
@@ -522,6 +578,8 @@ class BlueprintBuilder:
             explicit_depth[0] if explicit_depth
             else (draft_depth if req["has_task"] and isinstance(draft_depth, int) and 1 <= draft_depth <= 4 else None)
         )
+        if coding_task(req) and resolved_task_depth is not None and resolved_task_depth < 2:
+            resolved_task_depth = 2
         resolved_rationale = explicit_depth[1] if explicit_depth else str(raw.get("depth_rationale") or "")
         target = resolve_calibration_target(
             req,
@@ -623,11 +681,14 @@ class BlueprintBuilder:
         obj_id = _stable_id(key)
         intent_modes = task_intent_modes(req["description"])
         explicit_depth = explicit_task_depth(req["description"], intent_modes)
+        task_depth = explicit_depth[0] if explicit_depth else None
+        if coding_task(req) and (task_depth is None or task_depth < 2):
+            task_depth = 2
         target = resolve_calibration_target(
             req,
             self.seniority,
             self.policy,
-            task_depth=explicit_depth[0] if explicit_depth else None,
+            task_depth=task_depth,
             task_rationale=explicit_depth[1] if explicit_depth else "",
         )
         basic_only = target["target_difficulty"] == 1 and bool(target["difficulty_evidence_spans"])
@@ -765,9 +826,11 @@ class BlueprintBuilder:
         corrections: dict[str, str] = {}
         prior_criteria: dict[str, list[dict]] = {}
 
+        cache_keys: dict[str, str] = {}
         if self.cache:
             for key, req in batch.items():
-                cached = self.cache.reviewed.get("objective", json.dumps({"k": key, "r": req, "d": domain}, sort_keys=True))
+                cache_keys[key] = json.dumps({"k": key, "r": req, "d": domain}, sort_keys=True)
+                cached = self.cache.reviewed.get("objective", cache_keys[key])
                 if cached is not None:
                     accepted[key] = cached
 
@@ -801,8 +864,8 @@ class BlueprintBuilder:
                 try:
                     review = self._review_batch(pending, drafted, domain)
                 except (ProviderUnavailableError, ProviderUnavailable, ValidationError, ValueError) as exc:
-                    logger.warning("Blueprint review failed (%s); accepting grounded drafts", type(exc).__name__)
-                    review = BlueprintReview()
+                    logger.warning("Blueprint review failed (%s); using JD scaffold for unreviewed tasks", type(exc).__name__)
+                    break
 
                 for key, obj in drafted.items():
                     if key in review.rubric_corrections:
@@ -815,10 +878,7 @@ class BlueprintBuilder:
                         final_obj = self._apply_review_patches(obj, key, pending[key], review)
                         accepted[key] = final_obj
                         if self.cache:
-                            self.cache.reviewed.put(
-                                "objective", final_obj,
-                                json.dumps({"k": key, "r": pending[key], "d": domain}, sort_keys=True),
-                            )
+                            self.cache.reviewed.put("objective", final_obj, cache_keys[key])
             corrections = next_corrections
 
         for key, req in batch.items():

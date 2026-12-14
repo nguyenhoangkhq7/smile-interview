@@ -69,6 +69,19 @@ export function InterviewResultDashboard({ session, metadata, hasNavbar = false 
   const profileId = metadata?.applicationProfileId;
   const studyHref = profileId ? `/practice/${encodeURIComponent(profileId)}` : '/practice';
 
+  if (session.pending_evaluations) {
+    return <main className={cn(styles.container, 'space-y-5 py-10')}>
+      <h1 className="text-2xl font-semibold">Đã kết thúc phỏng vấn</h1>
+      <div role="status" className="space-y-2 rounded-xl border bg-muted/20 p-5">
+        <p>Đã lưu {session.turns.length} câu trả lời. Còn {session.pending_evaluations} câu đang chờ chấm.</p>
+        <p>Bạn có thể đóng trang này và xem kết quả trong lịch sử khi hệ thống chấm xong.</p>
+      </div>
+      <Link href="/history" className="inline-flex items-center gap-2 text-sm font-medium underline">
+        <ArrowLeft size={16} aria-hidden="true" /> Về lịch sử phỏng vấn
+      </Link>
+    </main>;
+  }
+
   async function retryInterview() {
     if (!profileId || busy) return;
     setBusy(true);

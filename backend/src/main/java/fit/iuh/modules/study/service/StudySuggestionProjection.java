@@ -31,7 +31,7 @@ public class StudySuggestionProjection {
             var snapshot = json.read(attempt.getSnapshotJson());
             var report = json.read(attempt.getPublicJson());
             if (!snapshot.path("is_finished").asBoolean() || !report.path("is_finished").asBoolean()
-                    || snapshot.path("turns").isEmpty()) continue;
+                    || report.path("pending_evaluations").asInt() > 0 || snapshot.path("turns").isEmpty()) continue;
             if ("PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"))) continue;
             var source = new CompetencyProjection.Source(attempt.getId().toString(), attempt.getAttemptNumber(),
                     attempt.getEndedAt() == null ? null : attempt.getEndedAt().toString());

@@ -3,7 +3,7 @@ import contextvars
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from matching_cv.app.schemas.unified_skill_extraction import DocumentUnifiedResult, UnifiedExtractFileResponse
 
@@ -212,107 +212,3 @@ def validate_pipeline_extraction_response(
             raise ExtractionIntegrityError(
                 f"JD document ({len(response.jd.raw_text or '')} chars) contains 0 explicit skills."
             )
-
-
-def classify_extraction_status(
-    doc_result: Optional[DocumentUnifiedResult],
-    raw_text: str,
-    document_type: str,
-    errors: Optional[List[Any]] = None,
-    recovery_diagnostics: Optional[Dict[str, Any]] = None,
-    explicit_recovery_diag: Optional[Dict[str, Any]] = None,
-    implicit_recovery_diag: Optional[Dict[str, Any]] = None,
-    min_chars_for_skill_requirement: int = 500,
-) -> Tuple[str, Dict[str, Any]]:
-    """
-    Classify document extraction into:
-    - COMPLETE_VALIDATED: Explicit and implicit extractions complete, >= 1 skills, no recovery required, no errors.
-    - RECOVERED_PARTIAL: Extraction salvaged via truncation recovery on either stage, requires quarantine.
-    - FAILED_INTEGRITY: None explicit result, 0 skills on substantial document, or unhandled fatal errors.
-    """
-    audit = {
-        "document_type": document_type,
-        "text_length": len(raw_text),
-        "explicit_skills_count": len(doc_result.explicit.skills) if (doc_result and doc_result.explicit) else 0,
-        "recovery_applied": False,
-        "explicit_recovery_applied": False,
-        "implicit_recovery_applied": False,
-        "classification": "FAILED_INTEGRITY",
-        "reason": None,
-    }
-
-    if errors:
-        audit["classification"] = "FAILED_INTEGRITY"
-        audit["reason"] = f"Extraction recorded pipeline errors: {errors}"
-        return "FAILED_INTEGRITY", audit
-
-    if doc_result is None or doc_result.explicit is None:
-        audit["classification"] = "FAILED_INTEGRITY"
-        audit["reason"] = "Explicit extraction result is missing/None."
-        return "FAILED_INTEGRITY", audit
-
-    skills = doc_result.explicit.skills or []
-    if len(raw_text) >= min_chars_for_skill_requirement and len(skills) == 0:
-        audit["classification"] = "FAILED_INTEGRITY"
-        audit["reason"] = f"Substantial document ({len(raw_text)} chars) yielded 0 explicit skills."
-        return "FAILED_INTEGRITY", audit
-
-    # Inspect independent stage recovery diagnostics (preventing stage overwriting)
-    eff_explicit = (
-        explicit_recovery_diag
-        if explicit_recovery_diag is not None
-        else explicit_recovery_diag_var.get()
-    )
-    eff_implicit = (
-        implicit_recovery_diag
-        if implicit_recovery_diag is not None
-        else implicit_recovery_diag_var.get()
-    )
-    eff_fallback = (
-        recovery_diagnostics
-        if recovery_diagnostics is not None
-        else last_recovery_diag_var.get()
-    )
-
-    explicit_salvaged = bool(eff_explicit and eff_explicit.get("recovery_needed"))
-    implicit_salvaged = bool(eff_implicit and eff_implicit.get("recovery_needed"))
-    fallback_salvaged = bool(eff_fallback and eff_fallback.get("recovery_needed"))
-
-    # Fail-closed: If EITHER stage required truncation recovery, document MUST be RECOVERED_PARTIAL
-    if explicit_salvaged or implicit_salvaged or fallback_salvaged:
-        audit["recovery_applied"] = True
-        audit["explicit_recovery_applied"] = explicit_salvaged
-        audit["implicit_recovery_applied"] = implicit_salvaged
-        audit["explicit_diagnostics"] = eff_explicit
-        audit["implicit_diagnostics"] = eff_implicit
-        audit["recovery_method"] = (
-            (eff_explicit.get("recovery_method") if explicit_salvaged else None)
-            or (eff_implicit.get("recovery_method") if implicit_salvaged else None)
-            or (eff_fallback.get("recovery_method") if fallback_salvaged else None)
-        )
-        audit["salvaged_count"] = (
-            (eff_explicit.get("salvaged_count", 0) if explicit_salvaged else 0)
-            + (eff_implicit.get("salvaged_count", 0) if implicit_salvaged else 0)
-            + (eff_fallback.get("salvaged_count", 0) if (not explicit_salvaged and not implicit_salvaged and fallback_salvaged) else 0)
-        )
-        audit["classification"] = "RECOVERED_PARTIAL"
-        audit["reason"] = (
-            f"Syntactically repaired from truncated stream "
-            f"(explicit_salvaged={explicit_salvaged}, implicit_salvaged={implicit_salvaged}); "
-            f"quarantined from clean benchmark."
-        )
-        return "RECOVERED_PARTIAL", audit
-
-    # Fail-closed check: Any ungrounded evidences disqualify document from COMPLETE_VALIDATED
-    has_ungrounded = any(
-        any(not getattr(e, "verbatim_ok", True) or not getattr(e, "offset_resolved", True) for e in getattr(s, "evidences", []))
-        for s in skills
-    )
-    if has_ungrounded:
-        audit["classification"] = "RECOVERED_PARTIAL"
-        audit["reason"] = "Extraction contains ungrounded skill evidences lacking verbatim character offsets; quarantined."
-        return "RECOVERED_PARTIAL", audit
-
-    audit["classification"] = "COMPLETE_VALIDATED"
-    audit["reason"] = "Document extraction 100% complete and verified."
-    return "COMPLETE_VALIDATED", audit

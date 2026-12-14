@@ -171,13 +171,18 @@ public class EvidenceStore {
                 + "(?: câu trả lời| trả lời| cách làm| câu này)?|bỏ qua(?: câu này| câu hỏi này)?|skip(?: this question)?)(?: ạ)?[.!…]*");
     }
 
-    public record GradingJob(UUID sessionId, long version, int attempt, JsonNode payload, JsonNode config) {}
+    public record GradingJob(UUID sessionId, long version, int attempt, JsonNode payload, JsonNode config) {
+        public boolean recovery() { return payload.path("is_finished").asBoolean(); }
+    }
 
     // The grading event can arrive after the answer transaction has committed but before its cleanup.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public GradingJob claimAnswer(Duration lease) {
         Session session;
         while ((session = sessions.lockNextSubmission().orElse(null)) != null) {
+            if (session.getEndedAt() != null) {
+                return lease(session, lease, json.read(session.getSnapshotJson()));
+            }
             if (session.getGradingAttempt() < MAX_GRADING_ATTEMPTS) return leaseAnswer(session, lease);
             markGradingFailed(session);
         }
@@ -189,6 +194,10 @@ public class EvidenceStore {
         payload.remove(List.of("status", "turn"));
         payload.set("snapshot", json.read(session.getSnapshotJson()));
         payload.put("expected_state_version", session.getStateVersion()).put("defer_question", true);
+        return lease(session, lease, payload);
+    }
+
+    private GradingJob lease(Session session, Duration lease, JsonNode payload) {
         session.setGradingAttempt(session.getGradingAttempt() + 1);
         session.setGradingDueAt(Instant.now().plus(lease));
         sessions.save(session);
@@ -201,6 +210,12 @@ public class EvidenceStore {
         Session session = sessions.lockById(job.sessionId()).orElse(null);
         if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()
                 || session.getGradingDueAt() == null) return;
+        if (job.recovery()) {
+            long delay = Math.min(900L, 15L << Math.min(job.attempt(), 6));
+            session.setGradingDueAt(Instant.now().plusSeconds(delay));
+            sessions.save(session);
+            return;
+        }
         if (job.attempt() < MAX_GRADING_ATTEMPTS) {
             session.setGradingDueAt(Instant.now().plusSeconds(job.attempt() * 5L));
             sessions.save(session);
@@ -224,7 +239,26 @@ public class EvidenceStore {
         Session session = sessions.lockById(job.sessionId()).orElse(null);
         if (session == null || session.getStateVersion() != job.version() || session.getGradingAttempt() != job.attempt()
                 || session.getGradingDueAt() == null) return;
+        if (job.recovery()) validateRecovery(job.payload(), result);
         commit(new Commit(job.sessionId(), job.version(), null, null, job.config(), result));
+    }
+
+    private static void validateRecovery(JsonNode before, JsonNode result) {
+        var after = result.path("snapshot");
+        var oldTurns = before.path("turns");
+        var newTurns = after.path("turns");
+        if (!after.path("is_finished").asBoolean() || !result.at("/public/is_finished").asBoolean()
+                || !before.path("termination_reason").equals(after.path("termination_reason"))
+                || oldTurns.size() != newTurns.size()) throw new IllegalStateException("Invalid recovery state");
+        boolean graded = false;
+        for (int index = 0; index < oldTurns.size(); index++) {
+            JsonNode old = oldTurns.get(index), next = newTurns.get(index);
+            if (!graded && old.path("evaluation_pending").asBoolean()) {
+                if (!CalibrationPolicy.recoveredTurn(old, next)) throw new IllegalStateException("Invalid recovered turn");
+                graded = true;
+            } else if (!old.equals(next)) throw new IllegalStateException("Unrelated turn changed");
+        }
+        if (!graded) throw new IllegalStateException("No pending answer");
     }
 
     @Transactional
@@ -236,6 +270,7 @@ public class EvidenceStore {
         }
         boolean started = session.hasStartedInterview();
         boolean alreadyFinished = session.getEndedAt() != null;
+        boolean wasPending = alreadyFinished && session.getGradingDueAt() != null;
         if (input.expectedVersion() == 0 && started) return sameStart(session, input.config());
         if (session.getStateVersion() != input.expectedVersion()) throw conflict("State changed; refresh the interview");
         validateTransition(input);
@@ -256,7 +291,10 @@ public class EvidenceStore {
 
         var profile = session.getApplicationProfile();
         if (!started && profile != null) {
-            int revision = rubricSync.bindInterviewBlueprint(profile.getId(), input.result().path("snapshot"));
+            // The SQL revision binder still consumes the previous name of the frozen seniority.
+            ObjectNode binding = nextSnapshot.deepCopy();
+            if (binding.hasNonNull("seniority")) binding.set("blueprint_seniority", binding.get("seniority"));
+            int revision = rubricSync.bindInterviewBlueprint(profile.getId(), binding);
             if (revision < 0) throw new BlueprintChanged();
             session.setBlueprintRevision(revision);
         }
@@ -269,7 +307,7 @@ public class EvidenceStore {
         if (input.requestId() != null) saveReceipt(input, responsePayloadId);
         var normalized = normalizedConfig(input.config());
         var recheck = normalized.path("recheck");
-        if (!alreadyFinished && session.getEndedAt() != null) {
+        if ((!alreadyFinished || wasPending) && session.getEndedAt() != null && session.getGradingDueAt() == null) {
             if (recheck.isObject()) {
                 events.publishEvent(new RecheckFinished(session,
                         new EvidenceDtos.ChecklistRef(recheck.path("taskId").asLong(), recheck.path("checklistItemId").asLong())));
@@ -318,6 +356,16 @@ public class EvidenceStore {
     private void validateTransition(Commit input) {
         JsonNode snapshot = input.result().path("snapshot");
         JsonNode visible = input.result().path("public");
+        int pending = 0;
+        for (JsonNode turn : snapshot.path("turns")) {
+            if (turn.path("evaluation_pending").asBoolean()) {
+                if (!turn.hasNonNull("answer") || turn.hasNonNull("judgment"))
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid pending evaluation");
+                pending++;
+            }
+        }
+        if (pending != visible.path("pending_evaluations").asInt())
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid pending evaluation count");
         long next = input.expectedVersion() + 1;
         String idText = input.sessionId().toString();
         if (!snapshot.path("session_id").asText().equals(idText)
@@ -389,11 +437,13 @@ public class EvidenceStore {
         session.setFocusedQuestionMode(focused);
         session.setStatus(nextStatus);
         session.setTerminationReason(finished ? reason : null);
-        session.setEndedAt(finished ? Instant.now() : null);
+        if (!finished || session.getEndedAt() == null) session.setEndedAt(finished ? Instant.now() : null);
         session.setConfigJson(input.config().toString());
         session.setSnapshotJson(input.result().path("snapshot").toString());
         session.setPublicJson(visibleNode.toString());
-        session.setGradingDueAt(null);
+        boolean recover = finished && visibleNode.path("pending_evaluations").asInt() > 0;
+        boolean closing = "CLOSING".equals(visibleNode.at("/conversation/phase").asText());
+        session.setGradingDueAt(recover ? Instant.now().plusSeconds(closing ? 30 : 1) : null);
         session.setGradingAttempt(0);
         session.setExpiresAt(finished ? null : expiryAt(visibleNode));
     }

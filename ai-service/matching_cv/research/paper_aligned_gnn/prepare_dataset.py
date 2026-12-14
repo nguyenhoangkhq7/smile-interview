@@ -592,7 +592,7 @@ def run_dataset_preparation(
 
     logger.info("Initializing SBERT ModelLoader...")
     loader = ModelLoader()
-    sbert = loader.load_model()
+    sbert = loader.load_model(settings.STAGE3_MODEL_NAME, revision=settings.STAGE3_MODEL_REVISION)
     emb_cache = EmbeddingCache(sbert)
 
     cfg = PaperAlignedGraphConfig(

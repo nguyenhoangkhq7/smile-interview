@@ -98,8 +98,8 @@ class PreviewJob(BaseModel):
 
 
 class CodeRunnerError(RuntimeError):
-    def __init__(self, status: int = 503):
-        super().__init__("Sandbox đang bận hoặc tạm thời không khả dụng. Vui lòng thử lại.")
+    def __init__(self, status: int = 503, message: str | None = None):
+        super().__init__(message or "Sandbox đang bận hoặc tạm thời không khả dụng. Vui lòng thử lại.")
         self.status = status
 
 
@@ -187,6 +187,12 @@ class HttpCodeRunner:
             return response.json()
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
+            try:
+                detail = error.response.json().get("detail", {})
+            except ValueError:
+                detail = {}
+            if isinstance(detail, dict) and detail.get("code") == "SANDBOX_LANGUAGE_UNAVAILABLE":
+                raise CodeRunnerError(503, "Ngôn ngữ này chưa được cấu hình trong sandbox. Cần cập nhật dịch vụ chạy mã trước khi thử lại.") from error
             raise CodeRunnerError(status if status in {404, 429} else 503) from error
         except (httpx.RequestError, ValueError) as error:
             raise CodeRunnerError() from error

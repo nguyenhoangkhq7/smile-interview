@@ -97,6 +97,8 @@ def constrain_judge(context: dict, state: ObjectiveState, turn: Turn) -> None:
     )
     context["scope_rule"] = (
         "Grade only the approved variant and visible task at its actual L and D. "
+        "The visible question defines the requested deliverables; private anchors cannot add requirements. "
+        "Mark an unasked fix, test, design or complexity analysis NOT_ASKED rather than MISSING. "
         "A successful DIAGNOSTIC is AT_TARGET locally. Mark ABOVE only for a successful EXTENSION. "
         "Never use another task as a source of credit. "
         "For a gap, set gap_cause based only on the primary observation's quoted evidence: "
@@ -365,7 +367,7 @@ def _record_observation(state: ObjectiveState, turn: Turn, observation: Observat
         variant_id=turn.variant_id,
         evidence_scope=turn.question.evidence_scope,
         independent=(
-            not turn.needs_target_check
+            turn.calibration_verified
             and turn.practice_step != "RETRY"
             and not any(item.kind == "HINT" for item in turn.clarifications)
         ),

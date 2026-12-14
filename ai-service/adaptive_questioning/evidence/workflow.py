@@ -17,6 +17,7 @@ from app.provider_routing import ERROR_CODE_SLOT_EXHAUSTED, ProviderUnavailable,
 
 from . import lifecycle
 from .assessment import (
+    MAX_TURNS_PER_CRITERION,
     TERMINAL,
     actual_rubric,
     apply_judgment,
@@ -54,12 +55,13 @@ from .conversation import (
     asks_for_answer,
     brief_feedback,
     display_skill_name,
+    grounded_practice_feedback,
     strip_feedback_prefix,
     turn_introduction,
 )
 from .coverage_policy import original_checks, production_check, requires_production, reserve_core_slot, untouched_core
 from .depth import DEPTH_DEFINITIONS
-from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
+from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS, clip_history_text
 from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
 from .excerpts import source_excerpt
 from .models import (
@@ -90,13 +92,14 @@ from .models import (
     TransitionRequest,
     TransitionResult,
     Turn,
+    TurnPlan,
     TurnClarification,
 )
 from .planning import BlueprintBuilder, diagnosis_only
 from .policy_config import InterviewPolicy
 from .preparation_cache import PreparationCache
 from .provider import AssessmentProvider, CalibratedReview, encode_context
-from .question_calibration import axis_revision, judge_guidance_for, question_guidance_for
+from .question_calibration import axis_revision, judge_guidance_for, question_guidance_for, visible_criterion
 from .question_reserve import deterministic_fallback_question
 from .question_validation import (
     add_missing_source_framing,
@@ -142,12 +145,14 @@ MAX_CANDIDATE_BACKGROUND_CHARS = 400
 MAX_INTRO_IN_QUESTION_CHARS = 350
 MAX_COVERED_SCOPES = 8
 MAX_PRIOR_STEM_CHARS = 200
-MAX_REVIEW_HISTORY_TURNS = 3
 MAX_REVIEW_ANSWER_CHARS = 600
 MAX_CLARIFICATION_GAPS = 3
 MAX_CLARIFICATION_GAP_CHARS = 200
 
-_HARD_ALIGNMENT_VERDICTS = frozenset({"GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL", "MULTIPLE_TASKS"})
+_HARD_ALIGNMENT_VERDICTS = frozenset({
+    "WRONG_DEPTH",
+    "GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL", "MULTIPLE_TASKS", "RUBRIC_MISMATCH", "INSUFFICIENT_EVIDENCE",
+})
 _DIAGNOSTIC_ACTIONS = frozenset({Action.EASIER, Action.CLARIFY})
 _HIRING_RECOMMENDATION = re.compile(
     r"\b(?:phù hợp với (?:vai trò|vị trí)|(?:nên|đề nghị) tuyển dụng|(?:suitable|a good fit) for (?:the|this) role)\b",
@@ -257,7 +262,9 @@ class EvidenceWorkflow:
                 request.skills, opening=request.opening, verification_sources=request.verification_sources,
             )
         else:
-            blueprint = builder.reuse_published(request.blueprint, request.skills)
+            blueprint = builder.reuse_published(
+                request.blueprint, request.skills, verification_sources=request.verification_sources,
+            )
 
         if target:
             objectives, queue = plan_recheck(blueprint, target.objective_id, target.criterion_id)
@@ -337,6 +344,7 @@ class EvidenceWorkflow:
         )
         if not queue:
             return self._result(self._finish(snapshot, ALL_COMPATIBLE_SKILLS_MASTERED))
+        self._prepare_reserve(snapshot)
         if request.opening is not None and not target:
             snapshot.opening_context = request.opening.model_copy(deep=True)
             snapshot.conversation = lifecycle.begin(
@@ -566,7 +574,16 @@ class EvidenceWorkflow:
             needs_code_input = turn.question.requires_code and snapshot.config.interaction_mode == "VOICE"
             if not turn.answer.strip() or (needs_code_input and standalone_inability(turn) is None):
                 raise ValueError("Hãy nộp mã hoặc chọn Chưa làm được")
-        turn.judgment = self._judge(snapshot, turn)
+        # Keep judgments in submission order. Later turns must not influence an earlier answer.
+        if snapshot.pending_evaluations:
+            return self._defer_evaluation(snapshot, turn, request.defer_question)
+        try:
+            turn.judgment = self._judge(snapshot, turn)
+        except (ProviderUnavailableError, ProviderUnavailable, JudgmentUnavailableError) as exc:
+            if isinstance(exc, JudgmentUnavailableError) and not request.defer_question:
+                raise
+            event("judge.deferred", turn_id=turn.turn_id, error_type=type(exc).__name__)
+            return self._defer_evaluation(snapshot, turn, request.defer_question)
         is_practice = snapshot.config.session_purpose == "PRACTICE"
         max_fb_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
         apply_judgment(
@@ -610,6 +627,72 @@ class EvidenceWorkflow:
         ):
             self._schedule_next_prewarm(result.snapshot)
         return result
+
+    def _defer_evaluation(self, snapshot: Snapshot, turn: Turn, defer_question: bool) -> TransitionResult:
+        turn.evaluation_pending = True
+        snapshot.turns.append(turn)
+        snapshot.pending_turn = None
+        state = snapshot.objectives[turn.objective_id]
+        state.turns_spent += 1
+        state.practice_step = None
+        state.practice_warmup = False
+        if len(snapshot.turns) >= snapshot.config.max_questions:
+            return self._result(self._finish(snapshot, "QUESTION_BUDGET"))
+        if self._remaining(snapshot) <= 0:
+            return self._result(self._finish(snapshot, "TIME_BUDGET"))
+        if not self._plan_without_judgment(snapshot):
+            return self._result(self._finish(snapshot, "PLAN_COMPLETE"))
+        if not defer_question:
+            self._deliver_question(snapshot)
+        return self._result(snapshot)
+
+    def _plan_without_judgment(self, snapshot: Snapshot) -> bool:
+        # Cover unseen criteria before requesting another independent example.
+        counts = Counter((t.objective_id, t.question.criterion_ids[0]) for t in snapshot.turns)
+        target = snapshot.recheck_target
+        choices = []
+        for index, oid in enumerate(snapshot.queue):
+            state = snapshot.objectives[oid]
+            state.lifecycle = "PLANNED"
+            if state.turns_spent >= snapshot.config.max_questions_per_objective:
+                continue
+            for key in eligible_criteria(state, allow_mode_switch=snapshot.config.mode == "MIXED"):
+                if target and (oid, key) != (target.objective_id, target.criterion_id):
+                    continue
+                if progress_for(state, key).stop_reason or criterion_resolved(state, key, snapshot.policy):
+                    continue
+                count = counts[oid, key]
+                if count < MAX_TURNS_PER_CRITERION:
+                    choices.append((count, index, oid, key))
+        if not target and (not choices or min(choices)[0] > 0):
+            if self._reallocate(snapshot):
+                return self._plan_without_judgment(snapshot)
+        if not choices:
+            return False
+        count, index, oid, key = min(choices)
+        snapshot.queue.insert(0, snapshot.queue.pop(index))
+        state = snapshot.objectives[oid]
+        state.active_criterion_id = key
+        state.probe_reason = "Collect independent evidence while earlier answers await evaluation"
+        snapshot.next_question_action = Action.FOLLOW_UP if count else Action.INITIAL
+        return True
+
+    def resume_evaluation(self, saved: Snapshot) -> TransitionResult:
+        """Grade exactly one saved answer. The backend commits each successful checkpoint by version."""
+        if not saved.is_finished or not saved.pending_evaluations:
+            raise ValueError("No completed interview awaiting evaluation")
+        snapshot = saved.model_copy(deep=True)
+        index = next(i for i, t in enumerate(snapshot.turns) if t.evaluation_pending)
+        turn = snapshot.turns[index]
+        state = snapshot.objectives[turn.objective_id]
+        history = snapshot.model_copy(update={"turns": snapshot.turns[:index]})
+        turn.evaluation_pending = False
+        turn.judgment = self._judge(history, turn)
+        state.turns_spent -= 1  # apply_judgment counts the already reserved turn.
+        apply_judgment(state, turn, snapshot.policy, validated=True)
+        if not snapshot.pending_evaluations:
+            snapshot.coaching = self._generate_coaching(snapshot)
+        return self._result(snapshot)
 
     def next_question(self, request: NextQuestionRequest) -> TransitionResult:
         snapshot = request.snapshot.model_copy(deep=True)
@@ -734,7 +817,10 @@ class EvidenceWorkflow:
     def candidate_intent(self, request: CandidateIntentRequest) -> CandidateIntentResult:
         try:
             return self.provider.candidate_intent(encode_context(request.model_dump(mode="json", exclude={"session_id"})))
-        except (ProviderUnavailable, ProviderUnavailableError):
+        except (ProviderUnavailable, ProviderUnavailableError) as exc:
+            if exc.status == 503:
+                event("intent.fallback", status=exc.status)
+                return CandidateIntentResult(intent="ANSWER")
             raise
         except Exception as exc:
             logger.warning("Candidate intent unavailable: %s", type(exc).__name__)
@@ -959,12 +1045,14 @@ class EvidenceWorkflow:
         last_error: Exception | None = None
         judge_started = monotonic()
         for attempt in range(JUDGMENT_ATTEMPTS):
-            if attempt and self._remaining(snapshot) <= 0:
+            if attempt and not snapshot.is_finished and self._remaining(snapshot) <= 0:
                 break
             judgment = None
             try:
                 judgment = self.provider.judge(encode_context(context))
                 reconcile_requirements(judgment, turn, prior_requirements, voice_punctuation=voice_punct)
+                if is_practice:
+                    judgment.feedback = grounded_practice_feedback(judgment, turn)
                 validate_judgment(
                     judgment,
                     turn,
@@ -1148,7 +1236,7 @@ class EvidenceWorkflow:
         return "NO_INDEPENDENT_CRITERIA_IN_MODE"
 
     @classmethod
-    def _turn_plan(cls, snapshot: Snapshot, action: Action):
+    def _turn_plan(cls, snapshot: Snapshot, action: Action) -> TurnPlan:
         state = snapshot.objectives[snapshot.queue[0]]
         switch = snapshot.config.mode == "MIXED"
         key, = cls._targets(state, allow_mode_switch=switch)
@@ -1203,7 +1291,7 @@ class EvidenceWorkflow:
             question._observed_difficulty = previous.observed_difficulty
             question._local_reserve = previous.local_reserve
         else:
-            context = self._question_context(snapshot, action, coding_language)
+            context = self._question_context(snapshot, action, coding_language, planned=planned)
             question = self._generate_calibrated_question(context, snapshot)
         if question is None or self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
@@ -1295,15 +1383,13 @@ class EvidenceWorkflow:
 
     def _question_context(
         self, snapshot: Snapshot, action: Action, coding_language: SupportedLanguage | None = None,
+        *, planned: TurnPlan | None = None,
     ) -> dict[str, object]:
         state = snapshot.objectives[snapshot.queue[0]]
         skill = next(s for s in snapshot.skills if s.jd_skill_id == state.objective.skill_id)
-        allow_mode_switch = snapshot.config.mode == "MIXED"
-        targets = self._targets(state, allow_mode_switch=allow_mode_switch)
-        if not targets:
-            raise ValueError("No independent criteria available for question generation")
-        turn_mode = mode_for_criterion(state, targets[0], allow_mode_switch=allow_mode_switch)
-        planned = self._turn_plan(snapshot, action)
+        planned = planned or self._turn_plan(snapshot, action)
+        targets = [planned.criterion_id]
+        turn_mode = planned.mode
         item = selected_variant(state.objective, targets[0], planned.variant_id)
         contract: dict[str, object] = {
             "mode": turn_mode,
@@ -1321,7 +1407,7 @@ class EvidenceWorkflow:
         ]
         relevant_ids = {turn.turn_id for turn in history_turns}
         other_questions = [
-            {"question": turn.question.text[:300], "truncated": len(turn.question.text) > 300}
+            {"question": turn.question.text, "truncated": False}
             for turn in snapshot.turns
             if turn.objective_id == state.objective.objective_id and turn.turn_id not in relevant_ids
         ]
@@ -1410,6 +1496,11 @@ class EvidenceWorkflow:
         guidance_parts.append(
             "Assess only the selected criterion variant. Treat other CV technologies as background; state new facts hypothetically."
         )
+        if other_questions:
+            guidance_parts.append(
+                "Do not ask the same causal question again for a different criterion. Use a distinct failure, "
+                "input or decision that elicits this criterion's own evidence; changing names alone is insufficient."
+            )
         if context.get("case_notes"):
             guidance_parts.append("Continue the same scenario using stated decisions in case_notes where relevant.")
         if state.practice_step == "TRANSFER":
@@ -1548,6 +1639,49 @@ class EvidenceWorkflow:
     def _normalize_question_text(text: str) -> str:
         return " ".join(text.casefold().split())
 
+    def _prepare_reserve(self, snapshot: Snapshot) -> None:
+        """Prepare private, contract-checked material without consuming model capacity or changing the plan."""
+        switch = snapshot.config.mode == "MIXED"
+        for oid in snapshot.queue:
+            state = snapshot.objectives[oid]
+            if not state.selected_mode:
+                continue
+            for key in eligible_criteria(state, allow_mode_switch=switch):
+                if snapshot.recheck_target and key != snapshot.recheck_target.criterion_id:
+                    continue
+                candidate_state = state.model_copy(deep=True, update={"active_criterion_id": key})
+                view = snapshot.model_copy(update={"queue": [oid], "objectives": {oid: candidate_state}})
+                mode = mode_for_criterion(candidate_state, key, allow_mode_switch=switch)
+                planned = plan_turn(candidate_state, Action.INITIAL, key=key, mode=mode, prior=None)
+                context = self._question_context(view, Action.INITIAL, planned=planned)
+                question = deterministic_fallback_question(
+                    context, skill_name=display_skill_name(state.objective.skill_id, snapshot.skills),
+                )
+                if not validate_question(question, context).hard_errors:
+                    # Private attributes are not serialized. Mark the reserve only when delivered.
+                    question._local_reserve = False
+                    snapshot.question_reserve.append(question)
+                if len(snapshot.question_reserve) >= snapshot.config.max_questions:
+                    return
+
+    def _reserve_question(self, context, snapshot, prior_seen) -> Question:
+        if context["action"] == Action.INITIAL:
+            for candidate in snapshot.question_reserve:
+                if self._normalize_question_text(candidate.text) in prior_seen:
+                    continue
+                if context.get("coding_language") and (
+                    not candidate.coding_spec or candidate.coding_spec.language != context["coding_language"]
+                ):
+                    continue
+                if not validate_question(candidate, context).hard_errors:
+                    question = candidate.model_copy(deep=True)
+                    question._local_reserve = True
+                    return question
+        return deterministic_fallback_question(
+            context, prior_seen=prior_seen,
+            skill_name=display_skill_name(context["objective"]["skill_id"], snapshot.skills),
+        )
+
     def _generate_calibrated_question(
         self, context: dict[str, object], snapshot: Snapshot,
     ) -> Question | None:
@@ -1569,7 +1703,7 @@ class EvidenceWorkflow:
         last_reason = "no_candidate"
         cv_related_failure = False
 
-        for attempt in range(CALIBRATED_GENERATION_ATTEMPTS):
+        for attempt in range(0 if snapshot.pending_evaluations else CALIBRATED_GENERATION_ATTEMPTS):
             if self._remaining(snapshot) <= 0:
                 return None
             # Only fall back from CV to JD on CV-grounding issues; never wipe axis_revision on L/D mismatches!
@@ -1687,11 +1821,7 @@ class EvidenceWorkflow:
             )
             return chosen
 
-        fallback = deterministic_fallback_question(
-            context,
-            prior_seen=prior_seen,
-            skill_name=display_skill_name(context["objective"]["skill_id"], snapshot.skills),
-        )
+        fallback = self._reserve_question(context, snapshot, prior_seen)
         event(
             "question.deterministic_fallback",
             depth=fallback.depth,
@@ -1768,62 +1898,39 @@ class EvidenceWorkflow:
         return ("TOO_EASY" if gap < 0 else "TOO_HARD"), review.difficulty_evidence
 
     @staticmethod
+    def _review_history_pair(previous: Turn | dict, limit: int) -> dict[str, object]:
+        if isinstance(previous, Turn):
+            previous = EvidenceWorkflow._compact_history_turn(previous)
+        question = previous.get("question")
+        text = question.get("text", "") if isinstance(question, dict) else getattr(question, "text", question)
+        return {"question": text, "answer": clip_history_text(previous.get("answer"), limit)}
+
+    @staticmethod
     def _review_context(context: dict[str, object], question: Question) -> str:
         objective = context["objective"]
         contract = context["required_question_contract"]
-        history = context["history"][-MAX_REVIEW_HISTORY_TURNS:]
-        history_pairs = []
-        for index, item in enumerate(history):
-            answer_limit = (
-                MAX_GENERATOR_HISTORY_ANSWER_CHARS
-                if "clarification_focus" in context and index == len(history) - 1
-                else MAX_REVIEW_ANSWER_CHARS
-            )
-            q_field = item.get("question") if isinstance(item, dict) else item.question
-            q_text = q_field.text if hasattr(q_field, "text") else (q_field.get("text", "") if isinstance(q_field, dict) else str(q_field))
-            ans = item.get("answer") if isinstance(item, dict) else item.answer
-            if isinstance(ans, str) and len(ans) > answer_limit:
-                ans = ans[:answer_limit] + "…"
-            history_pairs.append({
-                "question": q_text,
-                "answer": ans,
-                "evidence_scope": item.get("evidence_scope") if isinstance(item, dict) else item.question.evidence_scope,
-                "difficulty": item.get("question_difficulty") if isinstance(item, dict) else item.question_difficulty,
-                "evidence_role": item.get("evidence_role") if isinstance(item, dict) else item.evidence_role,
-                "action": item.get("action") if isinstance(item, dict) else item.action,
-                "depth": item.get("question_depth") if isinstance(item, dict) else item.question_depth,
-            })
         payload: dict[str, object] = {
             "question": question.text,
             "skill_id": objective.get("skill_id", ""),
-            "claim": objective.get("claim", ""),
-            "criterion": {
-                k: v for k, v in objective["criteria"][0].items()
-                if k != "above_target" or context["action"] in {Action.DEEPER, Action.INCREASE}
-            },
-            "cv_evidence": context.get("cv_evidence", []),
+            "criterion": visible_criterion(objective["criteria"][0]),
             "action": context["action"],
-            "question_depth": contract["depth"],
-            "target_depth": objective["target_depth"],
             "mode": contract["mode"],
             "interaction_mode": context["interaction_mode"],
-            "probe_reason": context["probe_reason"],
-            "unresolved": context["criterion_progress"].unresolved_aspects,
-            "history": history_pairs,
-            "case_notes": context.get("case_notes", []),
             "variant_contract": contract,
+            "other_questions": context.get("other_questions", []),
             "coding_spec": question.coding_spec,
-            "evidence_scope": question.evidence_scope,
-            "requires_code": question.requires_code,
         }
+        if context["action"] == Action.CLARIFY and context["history"]:
+            limit = MAX_GENERATOR_HISTORY_ANSWER_CHARS if "clarification_focus" in context else MAX_REVIEW_ANSWER_CHARS
+            payload["history"] = [EvidenceWorkflow._review_history_pair(context["history"][-1], limit)]
+            if "clarification_focus" in context:
+                payload["clarification_focus"] = context["clarification_focus"]
+        if context["action"] == Action.INITIAL:
+            payload["cv_evidence"] = context.get("cv_evidence", [])
+            if "verification_context" in context:
+                payload["verification_context"] = context["verification_context"]
         if "recheck_sources" in context:
-            payload.update(source_questions=context["recheck_sources"], source_scopes=context["source_scopes"])
-        if "verification_context" in context:
-            payload["verification_context"] = context["verification_context"]
-        if "candidate_introduction" in context:
-            payload["candidate_introduction"] = context["candidate_introduction"]
-        if "clarification_focus" in context:
-            payload["clarification_focus"] = context["clarification_focus"]
+            payload["source_questions"] = context["recheck_sources"]
         return encode_context(payload)
 
     def _spec_key(self, question: Question) -> tuple[str, str]:
@@ -2005,7 +2112,9 @@ class EvidenceWorkflow:
             self._clear_session_prewarm_locked(snapshot.session_id)
 
         closing_text: str | None = None
-        if snapshot.turns:
+        if snapshot.pending_evaluations:
+            closing_text = "Cảm ơn bạn đã tham gia. Các câu trả lời đã được lưu. Kết quả sẽ được cập nhật sau khi chấm xong."
+        elif snapshot.turns:
             if snapshot.conversation is not None:
                 with ThreadPoolExecutor(max_workers=2) as executor:
                     closing_future = executor.submit(

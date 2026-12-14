@@ -25,7 +25,12 @@ from matching_cv.app.services.competency_extraction_quality import (
     refine_competency_entities,
 )
 from matching_cv.app.services.section_tagger import find_section_spans, section_at
-from matching_cv.app.services.text_locator import locate_mention_in_sentence, locate_sentence
+from matching_cv.app.services.text_locator import (
+    coordinated_test_quote,
+    locate_mention_in_sentence,
+    locate_sentence,
+    norm_casefold,
+)
 from matching_cv.research.data.canonical_skill_normalizer import DOMAIN_SKILL_ALIASES, ENGINEERING_COMPETENCY_ALIASES
 
 
@@ -618,6 +623,29 @@ class SkillPostprocessor:
                 return True
         return False
 
+    @staticmethod
+    def _ground_coordinated_mentions(skills: List[ExtractedSkill], text: str) -> None:
+        """Keep the skill label intact and cite the entire shared phrase in the document."""
+        for skill in skills:
+            if skill.kind != "skill":
+                continue
+            for i, ev in enumerate(skill.evidences):
+                if ev.verbatim_ok or ev.start is None or ev.end is None or ev.end > len(text):
+                    continue
+                sentence = text[ev.start:ev.end]
+                if norm_casefold(sentence) != norm_casefold(ev.sentence):
+                    continue
+                quote = coordinated_test_quote(sentence, ev.surface_form)
+                if quote is None:
+                    continue
+                # Revalidate offsets and derive verbatim_ok from the quote itself.
+                skill.evidences[i] = Evidence(
+                    **ev.model_dump(exclude={"surface_form", "mention_start", "mention_end", "verbatim_ok"}),
+                    surface_form=quote.group(),
+                    mention_start=ev.start + quote.start(),
+                    mention_end=ev.start + quote.end(),
+                )
+
     @classmethod
     def _route_and_build_result(
         cls,
@@ -629,6 +657,7 @@ class SkillPostprocessor:
         document_type: Optional[Literal["CV", "JD"]],
         extraction_meta: Optional[ExtractionMeta],
         is_compact: bool = False,
+        ground_coordinated_mentions: bool = False,
     ) -> ExtractionResult:
         skills: List[ExtractedSkill] = []
         non_skill_entities: List[ExtractedSkill] = []
@@ -639,6 +668,8 @@ class SkillPostprocessor:
                 non_skill_entities.append(entity)
 
         skills = cls._consolidate_duplicate_skills(skills)
+        if ground_coordinated_mentions and text:
+            cls._ground_coordinated_mentions(skills, text)
 
         all_entities = skills + non_skill_entities
         total_mentions = sum(len(s.evidences) for s in all_entities)
@@ -769,6 +800,7 @@ class SkillPostprocessor:
             document_type=side,
             extraction_meta=snapshot.extraction_meta,
             is_compact=compact,
+            ground_coordinated_mentions=True,
         )
 
     def process_extraction(
@@ -778,9 +810,13 @@ class SkillPostprocessor:
         filename: Optional[str] = None,
         document_type: Optional[Literal["CV", "JD"]] = None,
         extraction_meta: Optional[ExtractionMeta] = None,
+        *,
+        ground_coordinated_mentions: bool = False,
     ) -> ExtractionResult:
         """
         Validate and post-process raw LLM extraction into final ExtractionResult contract:
+        Raw audits preserve the model's exact mentions. The matching pipeline also
+        resolves abbreviated labels to contiguous source quotes before counting them.
         - Validates via RawExtraction schema.
         - Computes canonical skill_id (slug) for each surface_form.
         - Preserves raw category string in category_raw; sets category if in 6 known categories.
@@ -947,6 +983,7 @@ class SkillPostprocessor:
                 document_type=document_type,
                 extraction_meta=extraction_meta,
                 is_compact=True,
+                ground_coordinated_mentions=ground_coordinated_mentions,
             )
 
         # Legacy Extraction Path (schema_version != explicit_compact_v1)
@@ -1109,6 +1146,7 @@ class SkillPostprocessor:
             document_type=document_type,
             extraction_meta=extraction_meta,
             is_compact=False,
+            ground_coordinated_mentions=ground_coordinated_mentions,
         )
 
 

@@ -177,6 +177,7 @@ export interface SubmissionTurn {
   clarifications?: TurnClarification[];
 }
 export interface EvidenceSession {
+  pending_evaluations?: number;
   submission?: {
     status: 'QUEUED' | 'FAILED' | 'UNASSESSED';
     turn_id: string;

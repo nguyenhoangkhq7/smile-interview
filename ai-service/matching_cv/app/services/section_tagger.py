@@ -101,6 +101,7 @@ JD_SECTION_ALIASES = {
     "what you'll need": "requirements",
     "job requirements": "requirements",
     "yêu cầu công việc": "requirements",
+    "yêu cầu bắt buộc": "requirements",
     "yêu cầu ứng viên": "requirements",
     "yêu cầu": "requirements",
     # nice to have/preferred/bonus/preferred qualifications -> "nice_to_have"

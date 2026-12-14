@@ -1,4 +1,4 @@
-"""Universal deterministic fallback for Calibrated V1 questions. Guarantees 0% delivery failure."""
+"""Offline question material for calibrated interview turns."""
 import hashlib
 import re
 
@@ -6,6 +6,7 @@ from .code_runner import CodingSpec, CodingTestCase
 from .coding_language_policy import available_coding_languages
 from .models import Action, Mode, Question
 from .question_validation import required_framing, validate_question
+from .reserve_tasks import bounded_design, bounded_diagnostics, compiled_sum
 
 
 def _case(data: str, expected: str) -> CodingTestCase:
@@ -81,6 +82,8 @@ def _sql(advanced: bool) -> tuple[str, CodingSpec]:
 
 
 _CODING = {"python": _python, "sql": _sql, "javascript": _javascript}
+for _language in ("java", "cpp", "go"):
+    _CODING[_language] = lambda advanced, language=_language: compiled_sum(language, advanced)
 
 
 def _clean_phrase(raw: str, *, max_words: int = 24) -> str:
@@ -96,12 +99,18 @@ def _skill_label(skill_id: str) -> str:
     return re.sub(r"[_-]+", " ", (skill_id or "kỹ năng này").strip()).strip()
 
 
-def _complexity_cue(difficulty: int) -> str:
-    if difficulty >= 3:
-        return "khi có nhiều trạng thái tương tác và ràng buộc vận hành xung đột"
-    if difficulty == 2:
-        return "khi cần kết hợp hai điều kiện thực tế cùng tác động đến kết quả"
-    return "trong một tình huống đơn giản có dữ kiện rõ ràng"
+_CASES = (
+    "Sau khi lượng truy cập tăng gấp đôi, thời gian phản hồi tăng từ 200 ms lên 2 giây.",
+    "Hai tiến trình cùng cập nhật một bản ghi và một thay đổi bị mất.",
+    "Sau mỗi lần triển khai, một phần người dùng vẫn nhận dữ liệu cũ trong 10 phút.",
+    "Một thao tác bị gửi lại sau khi mất kết nối và tạo hai bản ghi giống nhau.",
+    "Một nút trong cụm ngừng phản hồi và hàng đợi tăng từ 10 lên 500 tác vụ.",
+    "Một lô dữ liệu có 3 bản ghi lỗi trong 100 bản ghi và cả lô bị hủy.",
+)
+
+
+def _seen(text: str, prior_seen: set[str] | None) -> bool:
+    return " ".join(text.casefold().split()) in (prior_seen or ())
 
 
 def deterministic_fallback_question(
@@ -146,14 +155,14 @@ def deterministic_fallback_question(
             variant_id=contract["variant_id"],
         )
         candidate._local_reserve = True
-        if not validate_question(candidate, context).hard_errors:
+        if not _seen(candidate.text, prior_seen) and not validate_question(candidate, context).hard_errors:
             return candidate
 
     claim = (objective.get("claim") or "").strip()
     raw_focus = claim if claim and claim in jd_excerpt else skill
     max_focus_words = 16 if interaction == "VOICE" else 28
     focus = _clean_phrase(raw_focus, max_words=max_focus_words) or skill
-    cue = _complexity_cue(difficulty)
+    cue = "trong phạm vi đã nêu"
     prefix = "Theo yêu cầu trong JD, " if jd_excerpt and action != Action.CLARIFY else ""
 
     if mode == Mode.BEHAVIORAL:
@@ -173,13 +182,28 @@ def deterministic_fallback_question(
         )
         text = f"{prefix}hãy {verb} cho tình huống thực tế liên quan đến {focus} {cue}?"
     elif depth == 3:
-        text = f"{prefix}khi hệ thống xuất hiện lỗi bất thường liên quan đến {focus} {cue}, bạn phân tích nguyên nhân gốc và cách khoanh vùng lỗi như thế nào?"
+        examples = bounded_diagnostics(skill)
+        index = int.from_bytes(hashlib.sha256(str(criterion.get("criterion_id", "")).encode()).digest()[:2], "big")
+        ordered = examples[index % len(examples):] + examples[:index % len(examples)]
+        text = prefix + next((case for case in ordered if not _seen(prefix + case, prior_seen)), ordered[0])
     else:
-        text = f"{prefix}bạn chọn phương án thiết kế nào cho bài toán {focus} {cue} và chấp nhận những đánh đổi gì?"
+        text = prefix + bounded_design(skill, focus, difficulty)
 
-    seen = prior_seen or set()
-    if " ".join(text.casefold().split()) in seen:
-        text = text.rstrip("?.!") + " (hãy nêu một ví dụ độc lập khác với lượt trước)?"
+    if action != Action.CLARIFY and _seen(text, prior_seen):
+        for case in _CASES:
+            if mode == Mode.BEHAVIORAL:
+                proposed = f"{case} Bạn từng gặp tình huống tương tự nào liên quan đến {skill}, đã làm gì và kết quả ra sao?"
+            elif mode == Mode.CODING and interaction == "TEXT":
+                proposed = f"{case} Hãy viết một đoạn mã {lang or ''} minh họa cách xử lý tình huống này với {skill} và nêu giả định đầu vào?"
+            elif depth == 4:
+                proposed = f"{case} Bạn sẽ thiết kế giải pháp với {focus} như thế nào nếu không thể tăng chi phí hạ tầng?"
+            elif depth == 3:
+                proposed = f"{case} Với {focus}, bạn sẽ dùng dữ liệu nào để kiểm chứng nguyên nhân và loại trừ giả thuyết khác?"
+            else:
+                proposed = f"{case} Bạn có thể giải thích cách áp dụng {focus} trong tình huống này và kết quả mong đợi?"
+            if not _seen(proposed, prior_seen):
+                text = proposed
+                break
 
     if interaction == "VOICE":
         words = text.split()

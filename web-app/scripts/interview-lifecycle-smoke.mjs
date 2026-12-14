@@ -55,12 +55,16 @@ async function scenario(mode, action) {
   page.on('request', async request => {
     const url = new URL(request.url());
     const headers = { 'content-type': 'application/json', 'access-control-allow-origin': base,
-      'access-control-allow-headers': '*', 'access-control-allow-methods': '*',
+      'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'X-Audio-Sample-Rate, X-Audio-Format' };
     const send = (body, status = 200) => request.respond({ status, headers, body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
     if (!url.pathname.startsWith('/api/')) return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     if (url.pathname === `/api/v1/sessions/${id}`) return send({ id, status: 'In progress', turns: [] });
+    if (url.pathname.endsWith('/interview/limits')) {
+      return send({ maxQuestions: 40, durationSeconds: 7200, maxQuestionsPerObjective: 8, voiceEnabled: true });
+    }
     if (url.pathname.endsWith('/interview/start')) {
       session = { schema_version: 2, session_id: id, state_version: 1, is_finished: false,
         deadline_at: future(900), config: JSON.parse(request.postData()), pending_turn: null, turns: [],
@@ -122,7 +126,7 @@ async function scenario(mode, action) {
       const command = JSON.parse(request.postData()); answers.push(command);
       assert.equal(session.conversation.phase, 'INTERVIEW');
       assert.equal(command.turn_id, session.pending_turn.turn_id);
-      if (mode === 'VOICE' && action === 'question-retry' && !session.turns.length) {
+      if ((mode === 'VOICE' && action === 'question-retry' && !session.turns.length) || action === 'provider-outage') {
         session.state_version++;
         queuedSubmission = { ...structuredClone(session), pending_turn: null, paused_remaining_seconds: 10,
           submission: { status: 'QUEUED', turn_id: command.turn_id, candidate_response: command.candidate_response,
@@ -132,7 +136,12 @@ async function scenario(mode, action) {
         mode: session.pending_turn.mode, question: session.pending_turn.question,
         answer: command.candidate_response, feedback: 'Đã ghi nhận.' });
       session.state_version++;
-      if (action === 'question-retry' && session.turns.length === 1) {
+      if (action === 'provider-outage') {
+        session.pending_evaluations = session.turns.length;
+        session.turns.at(-1).feedback = null;
+        releaseGrade = true;
+      }
+      if (['provider-outage', 'question-retry'].includes(action) && session.turns.length === 1) {
         session.pending_turn = null; session.awaiting_question = true;
       } else finish('PLAN_COMPLETE');
       return send(queuedSubmission || session);
@@ -336,6 +345,14 @@ async function scenario(mode, action) {
         if (action === 'clarification') await page.locator('#interview-answer').fill('Em dùng EXPLAIN ANALYZE.');
         else await page.type('#interview-answer', 'Em dùng EXPLAIN ANALYZE.');
         await click('Gửi câu trả lời');
+        if (action === 'provider-outage') {
+          await page.waitForFunction(text => document.body.innerText.includes(text), {}, followUp);
+          assert.match(await page.$eval('body', node => node.innerText), /hệ thống sẽ chấm sau/);
+          await page.reload({ waitUntil: 'networkidle0' });
+          await page.waitForFunction(text => document.body.innerText.includes(text), {}, followUp);
+          await page.locator('#interview-answer').fill('Em chọn chỉ mục theo cột lọc.');
+          await click('Gửi câu trả lời');
+        }
         if (action === 'question-retry') {
           await firstFailure;
           await page.waitForSelector('button::-p-text(Thử tải lại câu hỏi)');
@@ -365,6 +382,15 @@ async function scenario(mode, action) {
       await click('Xem kết quả');
       await page.waitForFunction(() => !document.querySelector('[data-conversation-phase]'));
       assert.equal(session.conversation.phase, 'FINISHED');
+      if (action === 'provider-outage') {
+        await page.waitForFunction(() => document.body.innerText.includes('Còn 2 câu đang chờ chấm'));
+        assert.equal(answers.length, 2);
+        assert.equal(questionLoads.length, 2);
+        session.pending_evaluations = 0;
+        session.state_version += 2;
+        await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Kết quả phỏng vấn');
+        assert.equal(answers.length, 2);
+      }
       assert.equal(speeches.length, 0, 'Text mode never calls TTS');
     }
     if (action === 'clarification') {
@@ -375,12 +401,14 @@ async function scenario(mode, action) {
     assert.deepEqual(errors, []);
     console.log(`PASS: ${mode} ${action}, separate introduction, reload and farewell before results`);
   } catch (error) {
-    console.error(mode, action, await page.evaluate(() => document.querySelector('[role="alert"]')?.textContent));
+    console.error(mode, action, await page.evaluate(() => document.querySelector('[role="alert"]')?.textContent || document.body.innerText.slice(0, 450)));
     throw error;
   } finally { await page.close(); }
 }
 try {
-  if (process.argv.includes('--clarification')) {
+  if (process.argv.includes('--provider-outage')) {
+    await scenario('TEXT', 'provider-outage');
+  } else if (process.argv.includes('--clarification')) {
     await scenario('TEXT', 'clarification');
     await scenario('VOICE', 'clarification');
   } else if (process.argv.includes('--avatar-unavailable')) {

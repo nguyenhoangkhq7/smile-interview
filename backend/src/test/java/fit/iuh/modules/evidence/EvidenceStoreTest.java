@@ -49,6 +49,59 @@ class EvidenceStoreTest {
         return new EvidenceStore.Commit(sessionId, expected, UUID.randomUUID(), "hash", json.read("{}"), result);
     }
 
+    @Test void failedBackgroundChecksKeepTheSessionClosedAndOnlyPublishTheLastResultOnce() {
+        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        var queue = new EvidenceStore(sessions, commands, json, mock(EvidenceAdmission.class), projectionSync, rubricSync, events);
+        var session = existing(1);
+        when(sessions.lockById(sessionId)).thenReturn(Optional.of(session));
+        when(sessions.lockNextSubmission()).thenReturn(Optional.of(session));
+        var initial = commit(1, 2);
+        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) initial.result().path("snapshot");
+        snapshot.withArray("turns").addObject().put("turn_id", "a").put("answer", "saved").put("evaluation_pending", true);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) initial.result().path("public")).put("pending_evaluations", 1);
+        queue.commit(initial);
+        var ended = session.getEndedAt();
+        for (int i = 0; i < 4; i++) {
+            var job = queue.claimAnswer(java.time.Duration.ZERO);
+            assertThat(job.recovery()).isTrue();
+            queue.gradingFailed(job);
+            assertThat(session.getGradingDueAt()).isAfter(java.time.Instant.now());
+            assertThat(session.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+            assertThat(session.getPublicJson()).doesNotContain("FAILED");
+        }
+        verifyNoInteractions(events);
+        var stale = queue.claimAnswer(java.time.Duration.ZERO);
+        var current = queue.claimAnswer(java.time.Duration.ofMinutes(1));
+        var result = commit(2, 3).result();
+        var recovered = ((com.fasterxml.jackson.databind.node.ObjectNode) result.path("snapshot")).withArray("turns")
+                .addObject().put("turn_id", "a").put("answer", "saved");
+        recovered.putObject("judgment").put("feedback", "OK");
+        queue.completeGrading(stale, result);
+        assertThat(session.getStateVersion()).isEqualTo(2);
+        queue.completeGrading(current, result);
+        queue.completeGrading(current, result);
+        assertThat(session.getGradingDueAt()).isNull();
+        assertThat(session.getEndedAt()).isEqualTo(ended);
+        assertThat(session.getStateVersion()).isEqualTo(3);
+        verify(events, times(1)).publishEvent(any(EvidenceStore.AssessmentFinished.class));
+    }
+
+    @Test void recoveryCanOnlyAddAJudgmentToAnUnchangedPendingAnswer() {
+        var before = json.read("""
+                {"calibration_version":"v1","is_finished":true,"turns":[{"turn_id":"a","question":"SQL?",
+                 "answer":"Original answer","evaluation_pending":true,"judgment":null}]}
+                """);
+        var after = before.deepCopy();
+        var turn = (com.fasterxml.jackson.databind.node.ObjectNode) after.at("/turns/0");
+        turn.remove("evaluation_pending");
+        turn.putObject("judgment").put("feedback","OK");
+        assertThat(CalibrationPolicy.unchanged(before, after)).isTrue();
+        turn.put("answer", "Changed");
+        assertThat(CalibrationPolicy.unchanged(before, after)).isFalse();
+        turn.put("answer", "Original answer").put("question", "Changed");
+        assertThat(CalibrationPolicy.unchanged(before, after)).isFalse();
+    }
+
     @Test
     void deferredQuestionCannotChangeItsFrozenPairOrRecheckTarget() throws Exception {
         var before = new ObjectMapper().readTree("""

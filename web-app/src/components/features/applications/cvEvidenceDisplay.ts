@@ -187,3 +187,39 @@ export function taskVerificationPoints(tasks?: readonly JobTask[]): string[] {
   }
   return points;
 }
+
+export function cvReviewSummary(tasks: readonly JobTask[]) {
+  const seen = new Set<string>();
+  const demonstrated: string[] = [];
+  const limitations: { statement: string; quote: string }[] = [];
+  const edits: { points: string[]; suggestion?: string }[] = [];
+  const ordered = [...tasks].sort((a, b) =>
+    Number(b.requirement_kind === 'REQUIRED') - Number(a.requirement_kind === 'REQUIRED'));
+  const unique = (text: string) => {
+    const key = normalizeQuoteKey(text);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  for (const task of ordered) {
+    const review = task.cv_review;
+    if (!review || review.status === 'UNAVAILABLE') continue;
+    for (const finding of review.evidence) {
+      const quote = formatCvQuote(finding.cv_quote);
+      const statement = finding.statement.trim();
+      if (!quote || !unique(statement)) continue;
+      if (finding.kind === 'LIMITATION') limitations.push({ statement, quote });
+      else if (normalizeQuoteKey(statement) !== normalizeQuoteKey(quote)) demonstrated.push(statement);
+    }
+    if (review.status === 'SUPPORTED') continue;
+    const gaps = taskVerificationPoints([task]);
+    if (!gaps.length) continue;
+    const points = gaps.filter(unique);
+    const tip = review.cv_suggestion?.trim();
+    const suggestion = tip && unique(tip) ? tip : undefined;
+    if (points.length || suggestion) edits.push({ points, suggestion });
+  }
+  const supported = tasks.length > 0 && tasks.every(task => task.cv_review?.status === 'SUPPORTED');
+  const unavailable = tasks.some(task => !task.cv_review || task.cv_review.status === 'UNAVAILABLE');
+  return { demonstrated, limitations, edits, supported, unavailable };
+}

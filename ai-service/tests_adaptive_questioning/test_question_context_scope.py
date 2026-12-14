@@ -176,6 +176,10 @@ def test_clarification_keeps_full_original_question_answer_and_scope(audit):
     assert "judgment" not in context["history"][0]
     assert context["required_question_contract"]["evidence_scope"] == initial.snapshot.pending_turn.question.evidence_scope
     assert context["prior_observations"][0]["response_excerpt"] == "FIRST_UNCLEAR_ANSWER"
+    review = next(values for kind, values in reversed(provider.contexts) if kind == "review")
+    assert review["history"] == [{"question": first_turn.question.text, "answer": first_turn.answer}]
+    assert set(review["criterion"]) <= {"criterion_id", "at_target", "expected_evidence"}
+    assert review["variant_contract"] == context["required_question_contract"]
     second = answer(engine, first.snapshot, "SECOND_UNCLEAR_ANSWER")
     context = question_context(provider)
     assert [turn["answer"] for turn in context["history"]] == ["FIRST_UNCLEAR_ANSWER", "SECOND_UNCLEAR_ANSWER"]
@@ -271,15 +275,19 @@ def test_resumed_chain_keeps_contradictions_and_isolates_unrelated_turns(audit):
         ),
     ]
     before = snapshot.model_dump(mode="json")
-    context = json.loads(encode_context(engine._question_context(snapshot, Action.VERIFY)))
+    raw_context = engine._question_context(snapshot, Action.VERIFY)
+    context = json.loads(encode_context(raw_context))
     assert [turn["turn_id"] for turn in context["history"]] == ["main", "followup"]
     assert context["prior_observations"][0]["observation"] == "CONTRADICTS"
     assert len(context["prior_observations"]) == 1
-    assert context["other_questions"] == [{"question": other_criterion.question.text[:300], "truncated": True}]
+    assert context["other_questions"] == [{"question": other_criterion.question.text, "truncated": False}]
     assert "Other question" not in json.dumps(context)
     assert context["case_notes"][0]["candidate_account"] == "OTHER_CRITERION_ANSWER"
     assert "UNRELATED_ANSWER" not in json.dumps(context)
     assert "UNRELATED_EVIDENCE" not in json.dumps(context)
+    review = json.loads(engine._review_context(raw_context, original.question))
+    assert "history" not in review
+    assert "OTHER_CRITERION_ANSWER" not in json.dumps(review)
     assert snapshot.model_dump(mode="json") == before
 
 

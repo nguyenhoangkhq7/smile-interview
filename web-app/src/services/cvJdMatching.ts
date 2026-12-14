@@ -17,6 +17,7 @@ export type SemanticAlignment = 'MATCH' | 'PARTIAL' | 'MISSING';
 export interface JobTask {
   task_id: string;
   evidence_spans: string[];
+  source_outcomes?: string[];
   required_level: number;
   requirement_kind: 'REQUIRED' | 'OPTIONAL' | 'UNSPECIFIED';
   level_basis: 'EXPLICIT' | 'INFERRED' | 'FALLBACK';
@@ -24,6 +25,7 @@ export interface JobTask {
     status: 'SUPPORTED' | 'PARTIAL' | 'NEEDS_VERIFICATION' | 'UNAVAILABLE';
     evidence: { kind: 'DEMONSTRATED' | 'LIMITATION'; statement: string; cv_quote: string }[];
     needs_verification: string[];
+    cv_suggestion?: string | null;
   };
 }
 

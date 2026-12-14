@@ -271,7 +271,8 @@ class ApplicationProfileServiceTest {
         when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn(richSkills);
         var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
         var evidenceInputs = new EvidenceInputs(gaps, rubricSync, json);
-        var skills = evidenceInputs.enrichPersonalization(evidenceInputs.skills(session), session);
+        var skills = evidenceInputs.skills(session);
+        verify(rubricSync).reconstructSkillsNode(profile.getId());
         var first = skills.get(0);
         assertThat(first.path("jd_skill_name").asText()).isEqualTo("Spring Boot");
         assertThat(first.path("matched_cv_skill_name").asText()).isEqualTo("Java Spring");
@@ -284,6 +285,7 @@ class ApplicationProfileServiceTest {
 
         var prewarmService = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
         var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
+        assertThat(payload.get("skills")).isEqualTo(skills);
         assertThat(json.tree(payload).path("verification_sources")).isEqualTo(json.read("""
                 {"cv_document":"Xây dựng REST API\\nbằng Java Spring.",
                  "jd_document":"Thiết kế hệ thống phân tán Java Spring Boot",

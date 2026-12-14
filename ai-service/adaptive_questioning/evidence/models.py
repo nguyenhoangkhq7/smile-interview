@@ -605,6 +605,7 @@ _RETIRED_TURN_FIELDS = frozenset({"prepared_clarification", "clarification_requi
 
 
 class Turn(VariantReference):
+    evaluation_pending: bool = Field(default=False, exclude_if=lambda v: not v)
     model_config = ConfigDict(extra="forbid")
     observed_difficulty: int | None = Field(default=None, strict=True, ge=1, le=5, exclude_if=lambda v: v is None)
     local_reserve: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
@@ -634,13 +635,15 @@ class Turn(VariantReference):
         return values
 
     @property
-    def needs_target_check(self) -> bool:
-        """True when a delivered TARGET turn is unmeasured fallback or easier than its planned difficulty."""
-        if self.evidence_role != "TARGET":
-            return False
-        return self.local_reserve or (
-            self.observed_difficulty is not None and self.observed_difficulty < self.question_difficulty
+    def calibration_verified(self) -> bool:
+        """Unmeasured reserve tasks and observed difficulty mismatches cannot prove a level."""
+        return not self.local_reserve and (
+            self.observed_difficulty is None or self.observed_difficulty == self.question_difficulty
         )
+
+    @property
+    def needs_target_check(self) -> bool:
+        return self.evidence_role == "TARGET" and not self.calibration_verified
 
 
 def check_action_variant(action: Action, variant: Variant, objective: Objective) -> None:
@@ -734,6 +737,10 @@ class ConversationState(BaseModel):
 
 
 class Snapshot(BaseModel):
+    @property
+    def pending_evaluations(self) -> int:
+        return sum(t.evaluation_pending for t in self.turns)
+
     model_config = ConfigDict(extra="forbid")
     calibration_version: Literal["v1"] = "v1"
     seniority: SeniorityDecision
@@ -759,6 +766,7 @@ class Snapshot(BaseModel):
     opening_context: InterviewOpening | None = None
     coaching: SessionCoaching | None = None
     prior_question_stems: list[str] = Field(default_factory=list)
+    question_reserve: list[Question] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     @model_validator(mode="before")
     @classmethod
@@ -779,6 +787,8 @@ class Snapshot(BaseModel):
             raise ValueError("Duplicate turn ID")
         prior: dict[tuple[str, str], Turn] = {}
         for turn in self.turns:
+            if turn.evaluation_pending and (not turn.answer or turn.judgment is not None):
+                raise ValueError("Pending evaluation requires a saved answer without a judgment")
             self._validate_turn(turn)
             self._check_clarification(turn, prior)
         if self.pending_turn:
@@ -1053,6 +1063,7 @@ class PublicTurn(VariantReference):
 
 
 class PublicSession(BaseModel):
+    pending_evaluations: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     schema_version: Literal[2] = 2
     session_id: str
     state_version: int

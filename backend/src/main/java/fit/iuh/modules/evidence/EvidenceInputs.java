@@ -12,9 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -44,20 +42,10 @@ public class EvidenceInputs {
         return leanBlueprint(json.read(payload));
     }
 
-    public JsonNode rawSkills(Session session) {
-        if (session.getApplicationProfile() != null && rubricSync != null) {
-            return rubricSync.reconstructSkillsNode(session.getApplicationProfile().getId());
-        }
-        return json.read("[]");
-    }
-
     public JsonNode skills(Session session) {
-        if (session.getApplicationProfile() != null) {
-            return interviewSkills(rawSkills(session));
-        }
-        JsonNode cached = rawSkills(session);
-        if (cached.isArray() && !cached.isEmpty() && hasTaskContract(cached)) {
-            return interviewSkills(cached);
+        var profile = session.getApplicationProfile();
+        if (profile != null) {
+            return profileSkills(rubricSync.reconstructSkillsNode(profile.getId()));
         }
         var resume = session.getEffectiveResume();
         var jd = session.getEffectiveJobDescription();
@@ -69,22 +57,39 @@ public class EvidenceInputs {
         if (result == null || result.skills() == null || result.skills().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "No JD skills available for interview");
         }
-        return interviewSkills(json.tree(result.skills()));
+        return selectSkills(json.tree(result.skills()), false);
     }
 
-    public JsonNode interviewSkills(JsonNode skills) {
-        var result = (ArrayNode) json.read("[]");
+    public static ArrayNode profileSkills(JsonNode rawSkills) {
+        return selectSkills(rawSkills, true);
+    }
+
+    private static ArrayNode selectSkills(JsonNode skills, boolean personalize) {
+        var result = JsonNodeFactory.instance.arrayNode();
         for (JsonNode skill : skills) {
             var selected = result.addObject();
-            for (String field : INTERVIEW_FIELDS) {
-                if (skill.hasNonNull(field)) selected.set(field, skill.get(field));
+            copyFields(skill, selected, INTERVIEW_FIELDS);
+            // Editing advice is for the applicant only and must not become interview evidence.
+            if (selected.has("job_tasks")) {
+                JsonNode tasks = selected.get("job_tasks").deepCopy();
+                for (var task : tasks) {
+                    if (task.path("cv_review") instanceof ObjectNode review) review.remove("cv_suggestion");
+                }
+                selected.set("job_tasks", tasks);
             }
             var legacySpans = skill.path("jd_evidence_spans");
             if (skill.path("job_tasks").isEmpty() && legacySpans.isArray() && !legacySpans.isEmpty()) {
                 selected.set("jd_evidence_spans", legacySpans);
             }
+            if (personalize) copyFields(skill, selected, PERSONALIZATION_FIELDS);
         }
         return result;
+    }
+
+    private static void copyFields(JsonNode source, ObjectNode selected, List<String> fields) {
+        for (String field : fields) {
+            if (source.hasNonNull(field)) selected.set(field, source.get(field));
+        }
     }
 
     static ObjectNode verificationSources(Session session, JsonNode skills) {
@@ -144,35 +149,6 @@ public class EvidenceInputs {
             if (start < 0) return null;
             return original.substring(offsets[start], offsets[start + needle.length() - 1] + 1);
         }
-    }
-
-    public JsonNode enrichPersonalization(JsonNode baseSkills, Session session) {
-        return enrichPersonalization(baseSkills, rawSkills(session));
-    }
-
-    public JsonNode enrichPersonalization(JsonNode baseSkills, JsonNode sourceSkills) {
-        if (baseSkills == null || !baseSkills.isArray() || sourceSkills == null || !sourceSkills.isArray()) {
-            return baseSkills;
-        }
-        Map<String, JsonNode> byId = new HashMap<>();
-        for (JsonNode raw : sourceSkills) {
-            String id = raw.path("jd_skill_id").asText("");
-            if (!id.isBlank()) byId.put(id, raw);
-        }
-        var enriched = (ArrayNode) json.read("[]");
-        for (JsonNode item : baseSkills) {
-            ObjectNode copy = item.deepCopy();
-            JsonNode source = byId.get(item.path("jd_skill_id").asText(""));
-            if (source != null) {
-                for (String field : PERSONALIZATION_FIELDS) {
-                    if (source.hasNonNull(field) && !copy.hasNonNull(field)) {
-                        copy.set(field, source.get(field));
-                    }
-                }
-            }
-            enriched.add(copy);
-        }
-        return enriched;
     }
 
     public static boolean hasTaskContract(JsonNode skills) {

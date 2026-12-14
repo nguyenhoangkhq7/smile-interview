@@ -171,7 +171,9 @@ export function InterviewCodeEditor({
   const [language, setLanguage] = useState<CodingLanguage>(() => questionLanguage ?? inferLanguage(codingSpec, questionHint));
   const [sandboxOverride, setSandboxOverride] = useState(false);
   const [autocompleteOn, setAutocompleteOn] = useState(defaultAutocomplete);
-  const [showSamples, setShowSamples] = useState(false);
+  const setupSql = codingSpec?.setup_sql ?? '';
+  const hasSetupSql = Boolean(setupSql.trim());
+  const [showSamples, setShowSamples] = useState(() => hasSetupSql);
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<RunCodeResult | null>(null);
   const [runError, setRunError] = useState('');
@@ -180,8 +182,11 @@ export function InterviewCodeEditor({
 
   const langMeta = languageOptions.find(opt => opt.value === language) ?? languageOptions[0];
   const sampleCount = codingSpec?.sample_tests?.length ?? 0;
-  const isSemanticOnly = Boolean(nonSandboxLabel) && !sandboxOverride;
-  const setupSql = codingSpec?.setup_sql ?? '';
+  const hasSchemaOrSamples = sampleCount > 0 || hasSetupSql;
+  const isSqlWithoutSchema = language === 'sql' && !hasSetupSql;
+  const isSemanticOnly = (Boolean(nonSandboxLabel) || isSqlWithoutSchema) && !sandboxOverride;
+  const semanticBadgeLabel = nonSandboxLabel ?? (isSqlWithoutSchema ? 'SQL' : null);
+  const canSwitchToSandbox = !nonSandboxLabel || !questionLanguage;
 
   const extensions = useMemo(() => {
     const list = [createSandboxLanguage(language, isSemanticOnly), EditorView.lineWrapping, editorChromeTheme, editorSyntax];
@@ -250,18 +255,22 @@ export function InterviewCodeEditor({
             </div>
           )}
 
-          {sampleCount > 0 ? (
+          {hasSchemaOrSamples ? (
             <button
               type="button"
               aria-expanded={showSamples}
               onClick={() => setShowSamples(prev => !prev)}
               className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate rounded-md bg-emerald-soft px-2 py-0.5 text-[11px] font-medium text-emerald-soft-text transition-colors hover:bg-emerald-soft"
-              title={codingSpec?.entry_point
-                ? `Xem ${sampleCount} ca thử mẫu · Hàm kỳ vọng: ${codingSpec.entry_point}()`
-                : `Xem ${sampleCount} ca thử mẫu`}
+              title={sampleCount > 0
+                ? (codingSpec?.entry_point
+                    ? `Xem ${sampleCount} ca thử mẫu · Hàm kỳ vọng: ${codingSpec.entry_point}()`
+                    : `Xem ${sampleCount} ca thử mẫu`)
+                : 'Xem lược đồ bảng mẫu (SQLite)'}
             >
               <span className="shrink-0">
-                {codingSpec?.setup_sql?.trim() ? `${sampleCount} ca mẫu · Schema` : `${sampleCount} ca mẫu`}
+                {sampleCount > 0
+                  ? (hasSetupSql ? `${sampleCount} ca mẫu · Schema` : `${sampleCount} ca mẫu`)
+                  : 'Schema bảng mẫu'}
               </span>
               {codingSpec?.entry_point && (
                 <>
@@ -285,11 +294,13 @@ export function InterviewCodeEditor({
                   />
                 }
               >
-                <span className="truncate">{nonSandboxLabel} · Chấm ý tưởng</span>
+                <span className="truncate">{semanticBadgeLabel} · Chấm ý tưởng</span>
                 <Info size={12} aria-hidden="true" className="shrink-0 opacity-75" />
               </TooltipTrigger>
               <TooltipContent side="bottom" align="start" className="leading-relaxed">
-                Lượt này không chạy test tự động cho {nonSandboxLabel}. Nếu mã không chạy được, bạn cứ nộp bài — hệ thống sẽ chấm dựa trên ý tưởng và logic của bạn.
+                {nonSandboxLabel
+                  ? `Lượt này không chạy test tự động cho ${nonSandboxLabel}. Nếu mã không chạy được, bạn cứ nộp bài — hệ thống sẽ chấm dựa trên ý tưởng và logic của bạn.`
+                  : 'Lượt này sandbox SQLite không có bảng dữ liệu mẫu tạo sẵn. Bạn cứ viết truy vấn và nộp bài — hệ thống sẽ chấm theo logic SQL của bạn, hoặc bấm Dùng sandbox để tự tạo bảng bằng CREATE TABLE.'}
               </TooltipContent>
             </Tooltip>
           ) : (
@@ -315,7 +326,7 @@ export function InterviewCodeEditor({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {!readOnly && isSemanticOnly && !questionLanguage && (
+          {!readOnly && isSemanticOnly && canSwitchToSandbox && (
             <button
               type="button"
               disabled={disabled}
@@ -375,7 +386,7 @@ export function InterviewCodeEditor({
       </div>
 
       {/* Collapsible sample test & SQL schema preview */}
-      {showSamples && (sampleCount > 0 || Boolean(codingSpec?.setup_sql?.trim())) && (
+      {showSamples && hasSchemaOrSamples && (
         <div className="max-h-36 shrink-0 space-y-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-[11px]">
           {codingSpec?.setup_sql?.trim() && (
             <div className="rounded-md border border-border/70 bg-background px-2.5 py-1.5">

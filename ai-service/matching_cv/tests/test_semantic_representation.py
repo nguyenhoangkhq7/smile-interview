@@ -597,6 +597,8 @@ def test_jd_requirement_span_preservation_and_skill_isolation(sample_unified_res
     assert spring_req.start is not None
     assert spring_req.end is not None
     assert spring_req.start < spring_req.end
+    assert raw_jd_text[spring_req.start:spring_req.end] == "- " + spring_req.text
+    assert raw_jd_text[comm_req.start:comm_req.end] == "- " + comm_req.text
 
     # Verified textual association
     assert "spring-boot" in spring_req.associated_skill_ids

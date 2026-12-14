@@ -142,6 +142,11 @@ def respond(payload: TransitionRequest, request: Request):
     return execute(workflow(request).respond, payload)
 
 
+@router.post("/resume-evaluation", response_model=TransitionResult)
+def resume_evaluation(payload: Snapshot, request: Request):
+    return execute(workflow(request).resume_evaluation, payload)
+
+
 @router.post("/next-question", response_model=TransitionResult)
 def next_question(payload: NextQuestionRequest, request: Request):
     return execute(workflow(request).next_question, payload)

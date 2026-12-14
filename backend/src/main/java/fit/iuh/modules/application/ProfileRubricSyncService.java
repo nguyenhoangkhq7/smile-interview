@@ -353,6 +353,9 @@ public class ProfileRubricSyncService {
                 if (task.getCvReviewStatus() != null) {
                     ObjectNode reviewNode = JsonNodeFactory.instance.objectNode();
                     reviewNode.put("status", task.getCvReviewStatus().name());
+                    if (task.getCvSuggestion() != null) {
+                        reviewNode.put("cv_suggestion", task.getCvSuggestion());
+                    }
                     ArrayNode findingsArray = JsonNodeFactory.instance.arrayNode();
                     for (ProfileSkillTaskCvFinding finding :
                             taskFindingsByTask.getOrDefault(task.getId(), List.of())) {
@@ -634,6 +637,7 @@ public class ProfileRubricSyncService {
                         .levelBasis(levelBasis)
                         .sourceStart(sourceStart)
                         .cvReviewStatus(reviewStatus)
+                        .cvSuggestion(blankToNull(reviewNode.path("cv_suggestion").asText(null)))
                         .sortOrder(taskIdx++)
                         .build());
 

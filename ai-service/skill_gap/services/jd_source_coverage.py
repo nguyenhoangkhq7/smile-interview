@@ -403,8 +403,8 @@ def _task_assignments(block: SourceBlock, review: SourceBlockReview, catalog: di
             ),
         })
     primary = review.skill_id
-    if primary not in catalog and named:
-        primary = named[0]
+    if primary not in catalog:
+        primary = named[0] if named else _map_task_skill(primary, catalog, ())
     outcomes = []
     for quote in review.outcomes:
         pieces = re.split(r",\s+|\s+(?:và|and)\s+", quote, flags=re.I)

@@ -198,6 +198,72 @@ class EvidencePersistenceTest {
         sessions.storePayloads(sessionId, snapshot.toString(), null);
     }
 
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "OUTAGE_TEST_PYTHON", matches = ".+")
+    @org.junit.jupiter.api.Timeout(90)
+    void providerOutageAcrossFastApiWorkerAndPostgres() throws Exception {
+        var builder = new ProcessBuilder(System.getenv("OUTAGE_TEST_PYTHON"), "-B", "-u", "-X", "utf8",
+                "tests_adaptive_questioning/test_provider_outage.py");
+        builder.directory(new java.io.File("../ai-service"));
+        builder.environment().put("PYTHONPATH", ".");
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        var process = builder.start();
+        var id = UUID.randomUUID();
+        sessions.save(Session.builder().id(id).userId(owner.getId())
+                .status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
+        var ai = org.mockito.Mockito.mock(EvidenceAiClient.class);
+        var worker = new InterviewGradingWorker(store, ai, properties);
+        try (var writer = process.outputWriter(java.nio.charset.StandardCharsets.UTF_8);
+             var reader = process.inputReader(java.nio.charset.StandardCharsets.UTF_8)) {
+            org.mockito.Mockito.when(ai.compute(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(call -> {
+                        writer.write(json.tree(call.getArguments()).toString());
+                        writer.newLine();
+                        writer.flush();
+                        return json.read(reader.readLine());
+                    });
+            var config = json.tree(Map.of("max_questions", 2));
+            var start = ai.compute("start", Map.of("session_id", id.toString(), "config", config));
+            var view = store.commit(new EvidenceStore.Commit(id, 0, null, null, config, start));
+            for (int i = 0; i < 2; i++) {
+                long version = view.path("state_version").asLong();
+                var command = new EvidenceDtos.Answer(UUID.randomUUID(), view.at("/pending_turn/turn_id").asText(),
+                        version, "Câu trả lời " + i);
+                store.acceptAnswer(id, command, Instant.now());
+                worker.poll();
+                org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                        assertThat(sessions.findById(id).orElseThrow().getStateVersion()).isEqualTo(version + 2));
+                view = store.acceptAnswer(id, command, Instant.now());
+                assertThat(view.path("pending_evaluations").asInt()).isEqualTo(i + 1);
+                if (i == 0) {
+                    var saved = sessions.findById(id).orElseThrow();
+                    var next = ai.compute("next-question", Map.of("snapshot", json.read(saved.getSnapshotJson()),
+                            "expected_state_version", saved.getStateVersion()));
+                    view = store.commit(new EvidenceStore.Commit(id, saved.getStateVersion(), null, null, config, next));
+                }
+            }
+            var finished = sessions.findById(id).orElseThrow();
+            assertThat(finished.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+            assertThat(finished.getWeightedReadinessPercent()).isNull();
+            assertThat(turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id))
+                    .extracting(InterviewTurn::getAnswerText).containsExactly("Câu trả lời 0", "Câu trả lời 1");
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+                worker.poll();
+                var saved = sessions.findById(id).orElseThrow();
+                assertThat(saved.getGradingDueAt()).isNull();
+                assertThat(saved.getEndedAt()).isEqualTo(finished.getEndedAt());
+                assertThat(saved.getStateVersion()).isEqualTo(finished.getStateVersion() + 2);
+                assertThat(json.read(saved.getPublicJson()).path("pending_evaluations").asInt()).isZero();
+            });
+            var ids = turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id).stream().map(InterviewTurn::getId).toList();
+            assertThat(evidence.findByTurnIdIn(ids)).hasSize(2);
+        } finally {
+            worker.shutdown();
+            process.destroy();
+            sessions.deleteById(id);
+        }
+    }
+
     @Test void workerGradesTheSavedAnswerWithoutAnotherBrowserRequest() {
         var received = Instant.now();
         deadline(received.plusSeconds(60));

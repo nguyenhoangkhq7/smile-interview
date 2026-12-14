@@ -215,19 +215,23 @@ def judge_guidance_for(
                     "the exact failing logic/boundary defect without leaking hidden test inputs."
                 )
             return (
-                "CODING with all tests passing: verify time/space complexity, edge cases, and code clarity against at_target."
+                "CODING with all tests passing: verify the visible deliverable. Assess complexity or explanations only when explicitly requested; do not invent additional obligations."
             )
-        return "CODING semantic evaluation: trace normal and edge cases and verify complexity against at_target."
+        return "CODING semantic evaluation: trace the submitted solution against the behavior and constraints explicitly stated in the question."
     if mode == Mode.BEHAVIORAL:
         return (
             "BEHAVIORAL STAR evaluation: verify Situation/Task, personal Action (not just team effort), "
             "and measurable Result/lesson; name any missing STAR element in unresolved_aspects."
         )
     if mode == Mode.DESIGN:
-        return "DESIGN evaluation: check stated constraints/assumptions, mechanism/data flow, failure modes, and trade-offs."
+        return "DESIGN evaluation: check the requested decision against the stated constraints and the trade-off asked. Do not add unstated failure modes or deliverables."
     if mode == Mode.DEBUGGING:
         return "DEBUGGING evaluation: verify root-cause diagnosis accounts for the observed symptom (and fix/verification if asked)."
     return "TECHNICAL_EXPLANATION evaluation: verify accurate underlying mechanism and practical implications at question_depth."
+
+
+def visible_criterion(criterion: dict) -> dict:
+    return {k: v for k, v in criterion.items() if k in {"criterion_id", "at_target", "expected_evidence"}}
 
 
 def visible_task(data: dict) -> dict:
@@ -241,10 +245,7 @@ def visible_task(data: dict) -> dict:
     }
     criterion = data.get("criterion")
     if isinstance(criterion, dict):
-        visible["criterion"] = {
-            k: v for k, v in criterion.items()
-            if k in {"criterion_id", "at_target", "expected_evidence"}
-        }
+        visible["criterion"] = visible_criterion(criterion)
     if data.get("coding_spec"):
         visible["material"] = CodingSpec.model_validate(data["coding_spec"]).to_public().model_dump()
     if data.get("action") == "CLARIFY" and data.get("history"):
@@ -261,6 +262,8 @@ def visible_task(data: dict) -> dict:
             visible["cv_evidence"] = data["cv_evidence"]
     if data.get("source_questions"):
         visible["source_questions"] = data["source_questions"]
+    if data.get("other_questions"):
+        visible["other_questions"] = data["other_questions"]
     return visible
 
 

@@ -55,7 +55,7 @@ def new_state():
     return ObjectiveState(objective=Objective.model_validate(obj), selected_mode=Mode.DEBUGGING)
 
 
-def observe(state, variant, scope, result, *, action=None, resolves=False, policy=None):
+def observe(state, variant, scope, result, *, action=None, resolves=False, policy=None, observed_difficulty=None):
     criterion = state.objective.criteria[0]
     v = next(item for item in criterion.variants if item.variant_id == variant)
     failed, unknown = result == "fail", result == "unknown"
@@ -80,6 +80,7 @@ def observe(state, variant, scope, result, *, action=None, resolves=False, polic
         answer=text,
         question_depth=v.depth,
         question_difficulty=v.difficulty,
+        observed_difficulty=observed_difficulty,
         variant_id=variant,
         evidence_role=v.evidence_role,
         practice_step="RETRY" if result == "retry" else None,
@@ -98,6 +99,17 @@ def observe(state, variant, scope, result, *, action=None, resolves=False, polic
     )
     apply_judgment(state, turn, policy or InterviewPolicy())
     return turn
+
+
+def test_easier_extension_does_not_establish_above_target():
+    state = new_state()
+    target = next(v.variant_id for v in state.objective.criteria[0].variants if v.evidence_role == "TARGET")
+    observe(state, target, "initial-diagnosis", "pass")
+    assert state.assessment == Assessment.AT
+    extension = observe(state, "deeper", "basic-design", "pass", observed_difficulty=1)
+    assert not state.evidence_history[-1].independent
+    assert state.assessment == Assessment.AT
+    assert extension.evidence_role == "EXTENSION"
 
 
 @pytest.mark.parametrize("sample", MATRIX["cases"], ids=lambda row: row["id"])
@@ -132,7 +144,7 @@ def start(provider, *, channel="TEXT", questions=4, level="Senior", purpose="ASS
 
 
 @pytest.mark.parametrize("channel", ["TEXT", "VOICE"])
-@pytest.mark.parametrize("defect", ["wrong_d", "wrong_l", "role", "id", "review_error", "wrong_skill", "definition"])
+@pytest.mark.parametrize("defect", ["wrong_d", "wrong_l", "role", "id", "review_error", "wrong_skill", "review_depth", "rubric", "definition"])
 def test_hard_defect_never_leaks_and_recovers_via_deterministic_fallback(channel, defect):
     provider = Provider()
     generate, review = provider.question, provider.review_question
@@ -152,7 +164,11 @@ def test_hard_defect_never_leaks_and_recovers_via_deterministic_fallback(channel
         if defect == "review_error":
             return "ALIGNED"
         base = review(context)
-        return base.model_copy(update={"verdict": "WRONG_SKILL"}) if defect == "wrong_skill" else base
+        if defect == "review_depth":
+            return base.model_copy(update={"observed_depth": 2})
+        if defect in {"wrong_skill", "rubric"}:
+            return base.model_copy(update={"verdict": "WRONG_SKILL" if defect == "wrong_skill" else "RUBRIC_MISMATCH"})
+        return base
 
     provider.question, provider.review_question = bad_question, bad_review
     _, res = start(provider, channel=channel)
@@ -167,8 +183,6 @@ def test_hard_defect_never_leaks_and_recovers_via_deterministic_fallback(channel
 @pytest.mark.parametrize("channel", ["TEXT", "VOICE"])
 @pytest.mark.parametrize("defect,obs_l,obs_d", [
     ("easy", 3, 1),
-    ("depth", 2, 3),
-    ("rubric", 3, 3),
 ])
 def test_safe_axis_mismatch_selects_best_candidate_with_observed_tag(channel, defect, obs_l, obs_d):
     provider = Provider()
@@ -187,6 +201,7 @@ def test_safe_axis_mismatch_selects_best_candidate_with_observed_tag(channel, de
     turn = read_snapshot(res.snapshot.model_dump()).pending_turn
     assert turn.local_reserve is False
     assert turn.observed_difficulty == obs_d
+    assert turn.needs_target_check
     assert (turn.question_depth, turn.question_difficulty) == (3, 3)
     assert provider.question_number == 2
 

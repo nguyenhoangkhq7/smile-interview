@@ -16,40 +16,31 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from matching_cv.app.core.config import settings
 from matching_cv.app.main import app
-from matching_cv.app.schemas.standardized_output import (
-    STANDARDIZED_OUTPUT_SCHEMA_VERSION,
-    STANDARDIZED_OUTPUT_VERSION_HEADER,
-    ProficiencyInput,
-    ProficiencySkill,
-    SkillGapRow,
-    StandardizedPipelineOutput,
-)
+from matching_cv.app.schemas.standardized_output import StandardizedPipelineOutput
 from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 
-REAL_STANDARDIZED_PATH = os.path.join("scratch", "real_standardized_output.json")
-REAL_INTERNAL_PATH = os.path.join("scratch", "real_standardized_output_internal.json")
+# Reviewed labels for the checked-in backend extraction after canonicalization.
+# These inputs contain 46 JD mentions, including context and repeated skills.
+IDENTITIES = set("java spring-boot postgresql kafka integration-tests mysql rabbitmq docker mockito kubernetes jenkins".split())
+RELATED = set((
+    "restful-microservices data-modeling query-performance unit-tests relational-databases indexing "
+    "query-optimization rest-api-design message-broker containerized-deployment automated-tests junit aws"
+).split())
+UNMATCHED = set("event-driven-integrations fintech payments ci-cd-pipeline github-actions gcp".split())
+DIRECTIONAL = {
+    "data-modeling": "relational-database-design",
+    "message-broker": "rabbitmq",
+    "containerized-deployment": "kubernetes",
+}
+JD_SKILLS = IDENTITIES | RELATED | UNMATCHED
+
 FRONTEND_FIXTURE_PATH = os.path.join("tests", "fixtures", "02_Frontend_run.json")
 
 
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)
-
-
-@pytest.fixture
-def real_standardized_json():
-    assert os.path.exists(REAL_STANDARDIZED_PATH), "Real standardized output JSON artifact missing!"
-    with open(REAL_STANDARDIZED_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-@pytest.fixture
-def real_internal_data():
-    assert os.path.exists(REAL_INTERNAL_PATH), "Real internal output JSON artifact missing!"
-    with open(REAL_INTERNAL_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
 
 
 @pytest.fixture
@@ -106,8 +97,8 @@ def test_scenario_03_every_retained_jd_skill_has_one_skill_gap_row(real_standard
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
     jd_skills = model.proficiency_input.jd_skills
 
-    assert len(model.skill_gap_input) == 37, f"Expected 37 rows, got {len(model.skill_gap_input)}"
-    assert len(jd_skills) == 37, f"Expected 37 JD skills, got {len(jd_skills)}"
+    assert len(model.skill_gap_input) == len(jd_skills) == len(JD_SKILLS)
+    assert {s.skill_id for s in jd_skills} == JD_SKILLS
 
     skill_gap_jd_ids = [row.jd_skill_id for row in model.skill_gap_input]
     proficiency_jd_ids = [skill.skill_id for skill in jd_skills]
@@ -136,13 +127,14 @@ def test_scenario_04_exactly_four_fields_in_skill_gap_row(real_standardized_json
 def test_scenario_05_reverse_retrieval_jd_to_cv(real_internal_data):
     """Scenario 5: Reverse retrieval evaluates all JD skills against all CV candidates."""
     details = real_internal_data["skill_gap_details"]
-    assert len(details) == 37
+    assert {d["jd_skill_id"] for d in details} == JD_SKILLS
 
     # In reverse retrieval, JD skills with semantic matches evaluated the full CV candidate set
     semantic_details = [d for d in details if d["match_type"] == "semantic_related"]
-    assert len(semantic_details) == 16
+    assert {d["jd_skill_id"] for d in semantic_details} == RELATED
     for d in semantic_details:
-        assert d["similarity_source"] == "stage3_matrix"
+        expected_source = "stage3_matrix_directed_dag" if d["jd_skill_id"] in DIRECTIONAL else "stage3_matrix"
+        assert d["similarity_source"] == expected_source
         assert d["matched_cv_skill_id"] is not None
         assert d["soft_match"] >= 0.50
 
@@ -157,7 +149,7 @@ def test_scenario_06_verified_shared_identity_preserved(real_standardized_json, 
 
     # In real Backend run, 11 skills were verified identities
     identities = [d for d in real_internal_data["skill_gap_details"] if d["match_type"] == "verified_identity"]
-    assert len(identities) == 11, f"Expected 11 verified identities, got {len(identities)}"
+    assert {d["jd_skill_id"] for d in identities} == IDENTITIES
 
     rows_by_jd = {r.jd_skill_id: r for r in model.skill_gap_input}
     for ident in identities:
@@ -182,7 +174,7 @@ def test_scenario_07_related_skills_not_mislabeled_equivalent(real_standardized_
     details = {d["jd_skill_id"]: d for d in real_internal_data["skill_gap_details"]}
 
     semantic_jids = [d["jd_skill_id"] for d in real_internal_data["skill_gap_details"] if d["match_type"] == "semantic_related"]
-    assert len(semantic_jids) == 16
+    assert set(semantic_jids) == RELATED
 
     rows_by_jd = {r.jd_skill_id: r for r in model.skill_gap_input}
     for jid in semantic_jids:
@@ -201,7 +193,7 @@ def test_scenario_08_no_matching_cv_skill_returns_nulls(real_standardized_json, 
     """Scenario 8: Unmatched JD skills strictly return matched_cv_skill_id=None, soft_match=None."""
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
     unmatched_jids = [d["jd_skill_id"] for d in real_internal_data["skill_gap_details"] if d["match_type"] == "no_match"]
-    assert len(unmatched_jids) == 10
+    assert set(unmatched_jids) == UNMATCHED
 
     rows_by_jd = {r.jd_skill_id: r for r in model.skill_gap_input}
     for jid in unmatched_jids:
@@ -225,7 +217,7 @@ def test_scenario_09_w_j_strictly_null(real_standardized_json):
 # Scenario 10: Real soft_match originates from SBERT cosine
 # =========================================================================
 def test_scenario_10_real_soft_match_originates_from_sbert(real_internal_data, real_standardized_json):
-    """Scenario 10: soft_match for semantic candidates equals the rounded SBERT cosine matrix entry."""
+    """Scenario 10: Only verified directed relations can adjust the measured cosine."""
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
     rows_by_jd = {r.jd_skill_id: r for r in model.skill_gap_input}
 
@@ -233,7 +225,14 @@ def test_scenario_10_real_soft_match_originates_from_sbert(real_internal_data, r
         if d["match_type"] == "semantic_related":
             row = rows_by_jd[d["jd_skill_id"]]
             assert abs(row.soft_match - round(d["soft_match"], 6)) <= 1e-6
-            assert d["similarity_source"] == "stage3_matrix"
+            if row.jd_skill_id in DIRECTIONAL:
+                assert d["similarity_source"] == "stage3_matrix_directed_dag"
+                assert row.matched_cv_skill_id == DIRECTIONAL[row.jd_skill_id]
+                assert d["directed_relation"] == "cv_supersedes_jd"
+                assert d["raw_cosine"] < row.soft_match < 0.85
+            else:
+                assert d["similarity_source"] == "stage3_matrix"
+                assert row.soft_match == pytest.approx(d["raw_cosine"], abs=1e-6)
 
 
 # =========================================================================
@@ -244,7 +243,13 @@ def test_scenario_11_explicit_confidence_null_when_unknown(real_standardized_jso
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
 
     explicit_skills = [s for s in model.proficiency_input.cv_skills if s.type == "explicit"]
-    assert len(explicit_skills) == 42
+    assert {s.skill_id for s in explicit_skills} == set((
+        "java spring-boot microservices relational-database-design rest-api message-driven-architectures "
+        "production-monitoring sql python spring-data-jpa spring-security hibernate postgresql mysql redis "
+        "caching rate-limiting kafka rabbitmq docker kubernetes junit-5 mockito testcontainers maven git "
+        "jenkins query-indexing redis-caching kafka-based-event-pipeline integration-tests api-design-conventions "
+        "jwt-based-auth zero-downtime-cutover oracle-certified-professional-java-se-11-developer aws-certified-developer-associate"
+    ).split())
     for s in explicit_skills:
         assert s.confidence is None, f"Explicit skill {s.skill_id} had unexpected confidence {s.confidence}"
 
@@ -260,7 +265,7 @@ def test_scenario_12_implicit_confidence_preserved(real_standardized_json):
     assert len(implicit_skills) == 2, f"Expected 2 implicit CV skills, got {len(implicit_skills)}"
 
     conf_by_id = {s.skill_id: s.confidence for s in implicit_skills}
-    # From audit: system-decoupling has 0.92, legacy-modernization has 0.88
+    # Controlled confidence inputs: system-decoupling has 0.92, legacy-modernization has 0.88
     assert "system-decoupling" in conf_by_id
     assert conf_by_id["system-decoupling"] == 0.92
     assert "legacy-modernization" in conf_by_id
@@ -382,7 +387,7 @@ def test_scenario_18_internal_diagnostics_remain_available(real_internal_data):
     assert "schema_version" in real_internal_data
     assert real_internal_data["schema_version"] == "standardized-output-v1"
     assert "skill_gap_details" in real_internal_data
-    assert len(real_internal_data["skill_gap_details"]) == 37
+    assert len(real_internal_data["skill_gap_details"]) == len(JD_SKILLS)
     assert "proficiency_debug" in real_internal_data
     assert real_internal_data["proficiency_debug"]["cv"]["dropped_unverified_spans"] == 0
     assert real_internal_data["proficiency_debug"]["jd"]["dropped_unverified_spans"] == 0

@@ -103,6 +103,7 @@ public class SecurityConfig {
                             "/api/v1/hr-review/**",
                             "/api/auth/login",
                             "/api/auth/register",
+                            "/api/auth/register-otp",
                             "/api/auth/refresh",
                             "/api/auth/logout",
                             "/api/auth/password-setup",

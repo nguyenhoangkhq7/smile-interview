@@ -1,11 +1,9 @@
 """Stage 4 Phase 1: Heterogeneous Graph Builder for Ontology-Free Skill Matching."""
-import copy
 import hashlib
 import logging
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-import numpy as np
 import torch
 from torch_geometric.data import HeteroData
 
@@ -14,8 +12,6 @@ from matching_cv.app.schemas.hetero_graph import (
     EdgeExportPolicy,
     EvidenceNode,
     GraphBuildRequest,
-    GraphBuildResponse,
-    GraphConstructionMode,
     GraphEdge,
     GraphIntegrityReport,
     HeteroGraphData,
@@ -33,10 +29,7 @@ from matching_cv.app.schemas.semantic_representation import (
     EmbeddingRecord,
     SemanticRepresentationResponse,
 )
-from matching_cv.app.schemas.unified_skill_extraction import (
-    DocumentUnifiedResult,
-    UnifiedExtractFileResponse,
-)
+from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
 from matching_cv.app.services.extraction_adapter import (
     AdaptedEvidenceOccurrence,
     AdaptedRequirementItem,
@@ -1311,187 +1304,3 @@ class HeteroGraphBuilder:
 
 # Global singleton instance
 hetero_graph_builder = HeteroGraphBuilder()
-
-
-def verify_subgraphs_dynamically(
-    graph_data: HeteroGraphData,
-    reasoning_results: Optional[List[SkillPairReasoningResult]] = None,
-) -> Dict[str, Any]:
-    """
-    Programmatically inspects the constructed graph without hardcoded assertions.
-    Validates existence, directionality, and provenance of representative subgraphs.
-    """
-    results: Dict[str, Any] = {}
-
-    cv_skills_by_label = {
-        s.original_label.strip(): s
-        for s in graph_data.skill_nodes.values()
-        if s.source_document == "CV"
-    }
-    jd_skills_by_label = {
-        s.original_label.strip(): s
-        for s in graph_data.skill_nodes.values()
-        if s.source_document == "JD"
-    }
-
-    def find_edges(u: str, v: str) -> List[GraphEdge]:
-        return [
-            e
-            for e in graph_data.edges
-            if (e.source_id == u and e.target_id == v) or (e.source_id == v and e.target_id == u)
-        ]
-
-    # 1. React <-> React
-    react_cv = cv_skills_by_label.get("React")
-    react_jd = jd_skills_by_label.get("React")
-    if react_cv and react_jd:
-        edges = find_edges(react_cv.node_id, react_jd.node_id)
-        equiv_edges = [e for e in edges if e.edge_type == "equivalent_to"]
-        results["react_identity"] = {
-            "cv_node_id": react_cv.node_id,
-            "jd_node_id": react_jd.node_id,
-            "edges_found": len(equiv_edges),
-            "edge_type": equiv_edges[0].edge_type if equiv_edges else None,
-            "resolution_method": equiv_edges[0].attributes.get("resolution_method") if equiv_edges else None,
-            "verified": len(equiv_edges) >= 2,
-        }
-    else:
-        results["react_identity"] = {"verified": False, "reason": "React nodes not found"}
-
-    # 2. React <-> React Query
-    rq_jd = jd_skills_by_label.get("React Query")
-    if react_cv and rq_jd:
-        edges = find_edges(react_cv.node_id, rq_jd.node_id)
-        rel_edges = [e for e in edges if e.edge_type == "related_to"]
-        results["react_react_query"] = {
-            "cv_node_id": react_cv.node_id,
-            "jd_node_id": rq_jd.node_id,
-            "edges_found": len(rel_edges),
-            "edge_type": rel_edges[0].edge_type if rel_edges else None,
-            "relationship": rel_edges[0].attributes.get("relationship") if rel_edges else None,
-            "verified": len(rel_edges) >= 1,
-        }
-    else:
-        results["react_react_query"] = {"verified": False, "reason": "React or React Query nodes not found"}
-
-    # 3. React <-> Zustand
-    zustand_jd = jd_skills_by_label.get("Zustand")
-    if react_cv and zustand_jd:
-        edges = find_edges(react_cv.node_id, zustand_jd.node_id)
-        rel_edges = [e for e in edges if e.edge_type == "related_to"]
-        results["react_zustand"] = {
-            "cv_node_id": react_cv.node_id,
-            "jd_node_id": zustand_jd.node_id,
-            "edges_found": len(rel_edges),
-            "edge_type": rel_edges[0].edge_type if rel_edges else None,
-            "relationship": rel_edges[0].attributes.get("relationship") if rel_edges else None,
-            "verified": len(rel_edges) >= 1,
-        }
-    else:
-        results["react_zustand"] = {"verified": False, "reason": "React or Zustand nodes not found"}
-
-    # 4. TypeScript <-> TypeScript
-    ts_cv = cv_skills_by_label.get("TypeScript")
-    ts_jd = jd_skills_by_label.get("TypeScript")
-    if ts_cv and ts_jd:
-        edges = find_edges(ts_cv.node_id, ts_jd.node_id)
-        equiv_edges = [e for e in edges if e.edge_type == "equivalent_to"]
-        results["typescript_identity"] = {
-            "cv_node_id": ts_cv.node_id,
-            "jd_node_id": ts_jd.node_id,
-            "edges_found": len(equiv_edges),
-            "edge_type": equiv_edges[0].edge_type if equiv_edges else None,
-            "resolution_method": equiv_edges[0].attributes.get("resolution_method") if equiv_edges else None,
-            "verified": len(equiv_edges) >= 2,
-        }
-    else:
-        results["typescript_identity"] = {"verified": False, "reason": "TypeScript nodes not found"}
-
-    # 5. TypeScript <-> code review (Unrelated / candidate_only)
-    cr_jd = jd_skills_by_label.get("code review")
-    if ts_cv and cr_jd:
-        edges = find_edges(ts_cv.node_id, cr_jd.node_id)
-        semantic_edges = [
-            e
-            for e in edges
-            if e.edge_type in ("equivalent_to", "related_to", "prerequisite_for", "specialization_of", "alternative_to")
-        ]
-        audit_match = [
-            a
-            for a in graph_data.rejected_audit
-            if ("code review" in str(a.get("skill_b", "")) or "code review" in str(a.get("reason", "")))
-        ]
-        results["typescript_code_review_gating"] = {
-            "cv_node_id": ts_cv.node_id,
-            "jd_node_id": cr_jd.node_id,
-            "semantic_edges_found": len(semantic_edges),
-            "audit_entries_found": len(audit_match),
-            "verified": len(semantic_edges) == 0,
-        }
-    else:
-        results["typescript_code_review_gating"] = {
-            "verified": True,
-            "note": "Target node not present or already gated",
-        }
-
-    # 6. component architecture <-> Design System Implementation (Prerequisite)
-    ca_cv = cv_skills_by_label.get("component architecture")
-    dsi_jd = jd_skills_by_label.get("Design System Implementation")
-    if ca_cv and dsi_jd:
-        direct_edges = [
-            e
-            for e in graph_data.edges
-            if e.source_id == ca_cv.node_id
-            and e.target_id == dsi_jd.node_id
-            and e.edge_type == "prerequisite_for"
-        ]
-        results["component_architecture_prerequisite"] = {
-            "cv_node_id": ca_cv.node_id,
-            "jd_node_id": dsi_jd.node_id,
-            "prerequisite_edges_found": len(direct_edges),
-            "direction": direct_edges[0].attributes.get("direction") if direct_edges else None,
-            "verified": len(direct_edges) == 1,
-        }
-    else:
-        results["component_architecture_prerequisite"] = {"verified": False, "reason": "Nodes not found"}
-
-    # 7. Absence of synthetic / fabricated relations (e.g., Jest <-> Playwright alternative)
-    jest_nodes = [s for s in graph_data.skill_nodes.values() if "jest" in s.original_label.lower()]
-    playwright_nodes = [s for s in graph_data.skill_nodes.values() if "playwright" in s.original_label.lower()]
-    synthetic_found = False
-    if jest_nodes and playwright_nodes:
-        edges = find_edges(jest_nodes[0].node_id, playwright_nodes[0].node_id)
-        if any(e.attributes.get("relationship") == "alternative" for e in edges):
-            synthetic_found = True
-    results["synthetic_relation_check"] = {
-        "synthetic_jest_playwright_detected": synthetic_found,
-        "verified": not synthetic_found,
-    }
-
-    # 8. Provenance distribution across semantic edges
-    semantic_edges = [
-        e
-        for e in graph_data.edges
-        if e.edge_type in ("equivalent_to", "related_to", "prerequisite_for", "specialization_of", "alternative_to")
-    ]
-    prov_counts: Dict[str, int] = {}
-    for e in semantic_edges:
-        v_status = e.attributes.get("verification_status", "unknown")
-        prov_counts[v_status] = prov_counts.get(v_status, 0) + 1
-
-    results["semantic_provenance_summary"] = {
-        "total_semantic_edges": len(semantic_edges),
-        "verification_status_counts": prov_counts,
-        "sanitized_provenance_audit_count": sum(
-            1 for a in graph_data.rejected_audit if a.get("entity_type") == "provenance_sanitization"
-        ),
-        "ambiguous_mappings_count": sum(
-            1 for a in graph_data.rejected_audit if a.get("entity_type") == "ambiguous_endpoint_mapping"
-        ),
-    }
-
-    all_verified = all(
-        v.get("verified", False) for k, v in results.items() if isinstance(v, dict) and "verified" in v
-    )
-    results["all_subgraphs_verified"] = all_verified
-    return results

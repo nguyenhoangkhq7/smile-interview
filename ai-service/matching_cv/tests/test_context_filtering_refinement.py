@@ -318,7 +318,8 @@ def test_scenario_09_all_jd_requirements_accounted_for():
     canon_ids = {n.canonical_skill_id for n in graph_data.skill_nodes.values()}
     # Docker and containerized deployment workflows must be present
     assert "docker" in canon_ids
-    assert "containerized-deployment-workflows" in canon_ids
+    assert "containerized-deployment" in canon_ids
+    assert "containerized-deployment-workflows" not in canon_ids
     # Production environment must be filtered
     assert "production-environment" not in canon_ids
 
@@ -326,7 +327,7 @@ def test_scenario_09_all_jd_requirements_accounted_for():
     lineage = graph_data.diagnostics["competency_lineage"]
     jd_lineage = [r for r in lineage if r["source_side"] == "JD"]
     assert len(jd_lineage) == 3
-    assert {r["canonical_id"] for r in jd_lineage} == {"docker", "containerized-deployment-workflows", "production-environment"}
+    assert {r["canonical_id"] for r in jd_lineage} == {"docker", "containerized-deployment", "production-environment"}
 
 
 # Scenario 10: Graph integrity and reverse edge symmetry

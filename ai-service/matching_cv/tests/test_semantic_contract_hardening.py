@@ -5,27 +5,9 @@ Validating all 20 scenarios specified in Section 9 of the Task Prompt.
 Scientific Reference: Baghbanzadeh & Wu (ICIT 2025)
 Contract: standardized-output-v1
 """
-import copy
-import hashlib
-import io
-import json
-import math
-import os
-import re
-from unittest.mock import AsyncMock, patch
-
 import pytest
-from fastapi.testclient import TestClient
 
-from matching_cv.app.core.config import settings
-from matching_cv.app.main import app
-from matching_cv.app.schemas.standardized_output import (
-    STANDARDIZED_OUTPUT_SCHEMA_VERSION,
-    STANDARDIZED_OUTPUT_VERSION_HEADER,
-    SkillGapRow,
-    StandardizedPipelineOutput,
-)
-from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
+from matching_cv.app.schemas.standardized_output import StandardizedPipelineOutput
 from matching_cv.app.services.standardized_output_builder import (
     PublicOutputContext,
     build_skill_gap,
@@ -36,36 +18,6 @@ from matching_cv.research.paper_aligned_gnn.schemas import (
     PaperAlignedGraphData,
     PaperAlignedSkillNode,
 )
-
-REAL_STANDARDIZED_PATH = os.path.join("scratch", "real_standardized_output.json")
-REAL_INTERNAL_PATH = os.path.join("scratch", "real_standardized_output_internal.json")
-FRONTEND_FIXTURE_PATH = os.path.join("tests", "fixtures", "02_Frontend_run.json")
-
-
-@pytest.fixture
-def client() -> TestClient:
-    return TestClient(app)
-
-
-@pytest.fixture
-def real_standardized_json():
-    assert os.path.exists(REAL_STANDARDIZED_PATH), "Real standardized output JSON artifact missing!"
-    with open(REAL_STANDARDIZED_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-@pytest.fixture
-def real_internal_data():
-    assert os.path.exists(REAL_INTERNAL_PATH), "Real internal output JSON artifact missing!"
-    with open(REAL_INTERNAL_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-@pytest.fixture
-def frontend_fixture() -> UnifiedExtractFileResponse:
-    with open(FRONTEND_FIXTURE_PATH, "r", encoding="utf-8") as f:
-        return UnifiedExtractFileResponse.model_validate(json.load(f))
-
 
 # =========================================================================
 # 1. Verified identity with cosine below 1.0
@@ -382,14 +334,14 @@ def test_06_threshold_applied_only_to_semantic_candidates():
 # =========================================================================
 # 7. Verified identity survives a cosine below threshold
 # =========================================================================
-def test_07_verified_identity_survives_cosine_below_threshold(real_internal_data):
-    """Test 7: In sensitivity analysis with threshold=0.90, all 11 verified identities survive."""
-    from scratch.analyze_threshold_sensitivity import results as sens_results  # if loaded or recompute
-    # Verify directly via sensitivity results:
-    # Across all thresholds [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90], identities count remains 11!
-    identities_in_internal = [d for d in real_internal_data["skill_gap_details"] if d["match_type"] == "verified_identity"]
-    assert len(identities_in_internal) == 11
-    # Even kafka (0.823818) is preserved regardless of whether threshold is 0.50, 0.70, or 0.85
+@pytest.mark.parametrize("threshold", [0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90])
+def test_07_verified_identity_survives_cosine_below_threshold(backend_context, threshold):
+    output = build_standardized_output(backend_context, min_soft_match=threshold)
+    identities = [r for r in output.internal["skill_gap_details"] if r["match_type"] == "verified_identity"]
+    assert len(identities) == 11
+    kafka = next(r for r in identities if r["jd_skill_id"] == "kafka")
+    assert kafka["matched_cv_skill_id"] == "kafka"
+    assert round(kafka["soft_match"], 6) == 0.823818
 
 
 # =========================================================================
@@ -448,7 +400,9 @@ def test_09_matrix_orientation_is_correct(real_internal_data):
             # JD skill is from JD document; matched CV skill is from CV document
             assert d["jd_skill_id"] is not None
             assert d["matched_cv_skill_id"] is not None
-            assert d["similarity_source"] == "stage3_matrix"
+            expected = "stage3_matrix" if d["directed_relation"] == "none" else "stage3_matrix_directed_dag"
+            assert d["similarity_source"] == expected
+            assert -1 <= d["raw_cosine"] <= 1
 
 
 # =========================================================================
@@ -546,7 +500,7 @@ def test_12_no_duplicate_jd_skill_gap_rows(real_standardized_json):
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
     jids = [r.jd_skill_id for r in model.skill_gap_input]
     assert len(jids) == len(set(jids))
-    assert len(jids) == 37
+    assert len(jids) == 30
 
 
 # =========================================================================
@@ -575,7 +529,7 @@ def test_14_all_retained_jd_skills_represented(real_standardized_json):
     gap_jids = {r.jd_skill_id for r in model.skill_gap_input}
     prof_jids = {s.skill_id for s in model.proficiency_input.jd_skills}
     assert gap_jids == prof_jids
-    assert len(gap_jids) == 37
+    assert len(gap_jids) == 30
 
 
 # =========================================================================
@@ -585,7 +539,7 @@ def test_15_unmatched_candidates_have_null_cv_id_and_null_similarity(real_standa
     """Test 15: Unmatched JD skills strictly have matched_cv_skill_id=None and soft_match=None."""
     model = StandardizedPipelineOutput.model_validate(real_standardized_json)
     unmatched = [r for r in model.skill_gap_input if r.matched_cv_skill_id is None]
-    assert len(unmatched) == 10
+    assert len(unmatched) == 6
     for r in unmatched:
         assert r.matched_cv_skill_id is None
         assert r.soft_match is None

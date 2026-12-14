@@ -636,7 +636,7 @@ def test_15_integration_with_refined_backend_graph():
     grounded_cids = {g_strict.skill_nodes[e.target_id].canonical_skill_id for e in grounded_strict}
     assert "relational-database-design" in grounded_cids
     assert "kubernetes" in grounded_cids
-    assert "containerized-deployment-workflows" in grounded_cids
+    assert "containerized-deployment" in grounded_cids
     assert "docker" not in grounded_cids
 
     # 2. Supplemental mode

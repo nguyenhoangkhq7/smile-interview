@@ -160,7 +160,8 @@ public class CompetencyProjection {
             }
             if (attempt.getSnapshotJson() == null || attempt.getPublicJson() == null) continue;
             JsonNode snapshot = json.read(attempt.getSnapshotJson()), visible = json.read(attempt.getPublicJson());
-            if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()) continue;
+            if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()
+                    || visible.path("pending_evaluations").asInt() > 0) continue;
             if (!CalibrationPolicy.valid(snapshot) || (blueprint != null && blueprint.hasNonNull("calibration_version")
                     && (!blueprint.path("calibration_version").equals(snapshot.path("calibration_version"))
                     || !blueprint.path("seniority").equals(snapshot.path("seniority"))))) {

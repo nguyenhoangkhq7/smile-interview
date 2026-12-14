@@ -320,11 +320,13 @@ def get_gold_task_evidence_examples() -> List[dspy.Example]:
                             )
                         ],
                         needs_verification=["Chưa có bằng chứng về cách xử lý idempotency khi nhận yêu cầu trùng lặp."],
+                        cv_suggestion="Nếu bạn từng xử lý yêu cầu trùng, hãy thêm vào dòng mô tả API đặt hàng cách bạn ngăn hệ thống tạo hai đơn cho cùng một yêu cầu.",
                     ),
                     TaskComparison(
                         task_id="t2",
                         evidence=[],
                         needs_verification=["CV chỉ liệt kê Kafka mà chưa nêu kinh nghiệm thiết kế consumer, retry hay dead-letter queue."],
+                        cv_suggestion="Nếu bạn phụ trách Kafka consumer, hãy nêu trong mục Dự án cách bạn cấu hình số lần thử lại và nơi chuyển các tin nhắn vẫn gặp lỗi.",
                     ),
                 ]
             ),

@@ -65,19 +65,21 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final AuthenticationManager authenticationManager;
     private final DocumentContentValidator documentValidator;
+    private final RegistrationOtpService registrationOtpService;
 
     public record AuthSession(AuthResponse response, String refreshToken) {}
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthSession register(RegisterRequest request) {
-        String normalizedEmail = request.email().trim();
-        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
-            throw new IllegalArgumentException(
-                    "Email address is already registered: " + normalizedEmail);
-        }
+        String normalizedEmail = RegistrationOtpService.normalizeEmail(request.email());
+        registrationOtpService.rejectRegisteredEmail(normalizedEmail);
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu vượt quá 72 byte.");
         }
+
+        registrationOtpService.consume(normalizedEmail, request.otp());
+        // Recheck after taking the OTP row lock to handle concurrent registrations.
+        registrationOtpService.rejectRegisteredEmail(normalizedEmail);
 
         User user = User.builder()
                 .username(request.username().trim())

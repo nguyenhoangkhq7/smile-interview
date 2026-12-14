@@ -23,6 +23,7 @@ from adaptive_questioning.evidence.dspy_modules import (
     GenerateCalibratedQuestion,
     LockedTaskRubricSignature,
     ObjectiveBlueprintDraft,
+    RequestedAnswerCheck,
     ReviewCalibratedTask,
     SkillRubricSignature,
     TaskReviewReading,
@@ -33,6 +34,7 @@ from adaptive_questioning.evidence.dspy_modules import (
 from adaptive_questioning.evidence.excerpts import evidence_passages
 from adaptive_questioning.evidence.models import Judgment, Question
 from adaptive_questioning.evidence.question_calibration import visible_task
+from adaptive_questioning.evidence.requirements import visible_answer_request
 from .dataset import get_gold_judge_examples, get_gold_question_examples
 from .extended_dataset import (
     get_alignment_examples,
@@ -187,7 +189,13 @@ def _project_task_review_demos(examples: list[dspy.Example]) -> list[dspy.Exampl
     return [
         dspy.Example(
             context=json.dumps(visible_task(json.loads(ex.context)), ensure_ascii=False),
-            review=ex.reading,
+            review=TaskReviewReading.model_validate(ex.reading).model_copy(update={
+                "required_checks": [],
+                "requested_checks": [RequestedAnswerCheck(
+                    prompt_excerpt=visible_answer_request(json.loads(ex.context)["question"]),
+                    check="Trả lời đúng yêu cầu được nêu trong câu hỏi, chấp nhận các cách làm tương đương.",
+                )] if ex.reading.safety_verdict == "ALIGNED" else [],
+            }),
         ).with_inputs("context")
         for ex in examples
     ]

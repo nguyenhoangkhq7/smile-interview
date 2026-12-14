@@ -90,10 +90,14 @@ def test_shared_skill_importance_is_distributed_across_joint_requirements(monkey
 
 @pytest.mark.skipif(os.getenv("RUN_MODULE1_LIVE") != "1", reason="requires running configured Module 1 API")
 def test_real_api_ranks_joint_evidence_only_when_required():
+    from app.ai_runtime import TOKEN_HEADER, key_bytes, machine_token
+
+    headers = {"Content-Type": "application/json", TOKEN_HEADER: machine_token(key_bytes())}
+
     def match(cv, jd):
         body = json.dumps({"cv_text": cv, "jd_text": jd}).encode()
         request = Request("http://localhost:8000/api/v1/match", data=body,
-                          headers={"Content-Type": "application/json"})
+                          headers=headers)
         with urlopen(request, timeout=360) as response:
             result = json.load(response)
         assert {s["skill_id"] for s in result["cv_skills"]} == {"python", "sql"}
