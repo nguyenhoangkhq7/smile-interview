@@ -23,6 +23,10 @@ export interface InterviewPage {
 }
 
 export interface InterviewEvidence {
+  questionDepth?: number | null;
+  questionDifficulty?: number | null;
+  evidenceRole?: import('@/services/evidenceInterview').EvidenceDepthRole | null;
+  independent?: boolean | null;
   criterionId: string | null;
   excerpt: string | null;
   rationale: string | null;
@@ -44,6 +48,8 @@ export interface InterviewTurn {
 }
 
 export interface InterviewObjective {
+  targetDepth?: number | null;
+  targetDifficulty?: number | null;
   skill: string;
   claim: string | null;
   assessment: Assessment | null;

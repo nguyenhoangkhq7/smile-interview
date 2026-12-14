@@ -26,8 +26,12 @@ def record_progress(state: ObjectiveState, turn: Turn) -> None:
         progress.unresolved_aspects = gaps
         progress.turns_spent += 1
         progress.clarification_spent |= turn.action == Action.CLARIFY
-        progress.easier_spent |= turn.action == Action.EASIER
-        progress.deeper_spent |= turn.action == Action.DEEPER
+        progress.easier_spent |= turn.action in {Action.EASIER, Action.SIMPLIFY}
+        if turn.evidence_role == "DIAGNOSTIC":
+            progress.simplified |= turn.question_depth == state.objective.target_depth
+            progress.lowered_depth |= turn.question_depth < state.objective.target_depth
+            progress.easier_spent = True
+        progress.deeper_spent |= turn.action in {Action.DEEPER, Action.INCREASE}
         progress.stop_reason = _stop_reason(progress)
         if (turn.judgment.explicit_inability and item.observation == "NO_EVIDENCE"
                 and (progress.turns_spent >= 2 or _requested_skip(turn.answer or ""))):
@@ -42,7 +46,8 @@ def _requested_skip(answer: str) -> bool:
 def _new_case(progress: CriterionProgress, turn: Turn, observation: str) -> bool:
     if observation not in {"SUPPORTS", "CONTRADICTS"} or not turn.question.evidence_scope.strip():
         return False
-    case = f"{turn.question_depth}:{turn.question.evidence_scope.casefold().strip()}"
+    scope = " ".join(turn.question.evidence_scope.casefold().split())
+    case = scope if turn.variant_id else f"{turn.question_depth}:{turn.question.evidence_scope.casefold().strip()}"
     if case in progress.observed_cases:
         return False
     progress.observed_cases.append(case)

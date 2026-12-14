@@ -1,5 +1,13 @@
 # Phỏng vấn theo bằng chứng — V2
 
+## Phiên hiệu chỉnh v1
+
+Khi backend bật `INTERVIEW_CALIBRATION_ENABLED=true`, blueprint mới khóa cấp tuyển dụng, độ sâu nhận thức `L1–L4` và độ phức tạp 3 bậc `D1–D3` (`D1` Cơ bản, `D2` Chuẩn thực tế, `D3` Nâng cao; `L1` giới hạn tối đa `D2`; vẫn đọc tương thích ngược các snapshot cũ `D1–D5`). Cờ mặc định tắt. Phiên đã bắt đầu tiếp tục dùng chính sách và revision lưu trong snapshot. Các mô tả chỉ dựa vào depth ở phần dưới áp dụng cho phiên chưa có `calibration_version`.
+
+- [Router](../ai-service/adaptive_questioning/evidence/routing.py) chọn biến thể đã duyệt (`TARGET`, `SIMPLIFY` giảm D, `PREREQUISITE` giảm L, `EXTEND` mở rộng). Judge chỉ nêu nguyên nhân dựa trên trích dẫn: thiếu chi tiết dẫn tới làm rõ, sai ràng buộc dẫn tới giảm D, thiếu kiến thức nền dẫn tới giảm L (nếu có cả hai, ưu tiên giảm D; mỗi hướng tối đa 1 lần cho mỗi tiêu chí).
+- Sinh câu hỏi dùng vòng lặp tối đa 2 lượt (`Best-of-2`) kèm duyệt mù 1 lời gọi trực giao `L ⊥ D` (`ReviewCalibratedTask`) và bộ dự phòng tất định phủ đủ 11 ô `(L, D)` để bảo đảm 0% lỗi crash; ngôn ngữ biên dịch chưa có sandbox (`java`/`cpp`/`go`) tự động hạ sang `CODING` non-sandbox.
+- Lượt đang chờ sinh giữ `next_question_plan`. Khi trả lời xong, kết quả ghi riêng chuẩn mục tiêu, `question_depth`/`question_difficulty`, `observed_difficulty`, vai trò và tính độc lập của bằng chứng; câu dễ hơn mục tiêu (`observed_difficulty < question_difficulty`) hoặc câu dự phòng được gắn `needs_target_check` nên không thể tự động xác nhận đạt chuẩn mục tiêu. Xem [báo cáo benchmark Clean V1](../ai-service/benchmarks/clean_v1_eval/v2/REPORT.md).
+
 Phạm vi: phân tích yêu cầu, lập kế hoạch, phỏng vấn thích nghi và báo cáo. Không triển khai module ôn luyện, ghi chú hoặc SBERT/GNN thật.
 
 ## Pipeline và trách nhiệm

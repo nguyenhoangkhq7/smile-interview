@@ -30,6 +30,15 @@ public class ApplicationProfileController {
     @PostMapping("/{id}/activate")
     public String activate(@PathVariable UUID id, @AuthenticationPrincipal User user,
             @Valid @RequestBody ApplicationProfileService.Activate request) { return json.tree(service.activate(user, id, request)).toString(); }
+    @GetMapping("/{id}/seniority")
+    public ApplicationProfileService.Suggestion seniority(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        return service.suggest(id, user);
+    }
+    @PutMapping("/{id}/seniority")
+    public Map<String, Integer> changeLevel(@PathVariable UUID id, @AuthenticationPrincipal User user,
+                                           @Valid @RequestBody ApplicationProfileService.ChangeLevel input) {
+        return Map.of("blueprintRevision", service.changeLevel(id, user, input));
+    }
     @GetMapping("/{id}")
     public String get(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         expiry.closeExpiredForProfile(id, user.getId());

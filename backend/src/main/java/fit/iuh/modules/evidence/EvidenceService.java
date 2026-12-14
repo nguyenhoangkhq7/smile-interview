@@ -2,6 +2,7 @@ package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.InterviewSeniority;
 import fit.iuh.modules.application.CompetencyProjection;
 import fit.iuh.modules.application.ProfileSkillRepository;
 import fit.iuh.modules.auth.entity.User;
@@ -111,13 +112,26 @@ public class EvidenceService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Cấu hình kiểm chứng không hợp lệ");
             start.put("recheck_target", study.recheckTarget(profile.getId(), user, config.recheck()));
         }
-        if (profile != null && profile.getBlueprintJson() != null) {
+        if (profile != null && profile.getTargetSeniority() != null
+                && start.get("recheck_target") instanceof JsonNode target && target.hasNonNull("source_session_id")) {
+            var source = sessions.findById(UUID.fromString(target.get("source_session_id").asText()))
+                    .filter(s -> s.getApplicationProfile() != null && profile.getId().equals(s.getApplicationProfile().getId()))
+                    .filter(s -> s.getBlueprintRevision() != null)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Không xác định được phiên bản nguồn."));
+            start.put("blueprint_revision", source.getBlueprintRevision());
+            start.put("blueprint", inputs.revision(profile.getId(), source.getBlueprintRevision()));
+        } else if (profile != null && profile.getBlueprintJson() != null) {
             start.put("blueprint", EvidenceInputs.leanBlueprint(json.read(profile.getBlueprintJson())));
             if (profile.getBlueprintRevision() > 0 || config.recheck() != null || "PRACTICE".equals(config.sessionPurpose())) {
                 start.put("blueprint_revision", profile.getBlueprintRevision());
             }
         }
-        var priorAttempts = priorAttemptContext(session, profile);
+        if (start.get("blueprint") instanceof JsonNode published && published.hasNonNull("seniority")) {
+            InterviewSeniority.resolved(published.get("seniority")).applyTo(start);
+        } else if (!start.containsKey("blueprint") && InterviewSeniority.from(profile) != null) {
+            InterviewSeniority.from(profile).applyTo(start);
+        }
+        var priorAttempts = config.recheck() == null ? priorAttemptContext(session, profile) : null;
         if (priorAttempts != null) {
             start.put("prior_attempts", priorAttempts);
         }
@@ -299,7 +313,9 @@ public class EvidenceService {
             if (attempt.getSnapshotJson() == null) continue;
             JsonNode snapshot = json.read(attempt.getSnapshotJson());
             boolean isPractice = "PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"));
-            if (!isPractice && (profile.getBlueprintRevision() == 0
+            // Only the validated projection may contribute calibrated outcomes.
+            if (!isPractice && profile.getTargetSeniority() == null && !snapshot.has("calibration_version")
+                    && (profile.getBlueprintRevision() == 0
                     || Objects.equals(attempt.getBlueprintRevision(), profile.getBlueprintRevision()))) {
                 snapshot.path("objectives").fields().forEachRemaining(entry -> {
                     String objId = entry.getKey();

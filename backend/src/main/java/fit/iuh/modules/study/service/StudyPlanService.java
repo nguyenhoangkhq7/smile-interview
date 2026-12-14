@@ -93,8 +93,10 @@ public class StudyPlanService {
                 suggestions.project(profile, result, attempts));
     }
 
-    public record RecheckTurn(String question, String answer, String code, String transcript) {}
-    public record CriterionAttempt(String sessionId, String assessment, List<RecheckTurn> turns) {}
+    public record RecheckTurn(String question, String answer, String code, String transcript,
+                              Integer questionDepth, Integer questionDifficulty, String evidenceRole) {}
+    public record CriterionAttempt(String sessionId, String assessment, List<RecheckTurn> turns,
+                                   Integer targetDepth, Integer targetDifficulty) {}
     public record RecheckResult(long checklistItemId, CriterionAttempt before, CriterionAttempt after) {}
     public record RecheckPreview(String description, CriterionAttempt before, String goal) {}
     private record RecheckTarget(JsonNode payload, String goal, RecheckState state) {}
@@ -129,11 +131,11 @@ public class StudyPlanService {
                 .orElseThrow(() -> notFound("Không tìm thấy mục checklist"));
         if (item.sourceCriterionId() == null || task.gapSourceObjectiveId() == null)
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Mục này chưa liên kết với tiêu chí");
-        var definition = objectiveDefinition(profile, task.gapSourceObjectiveId());
+        String sourceIdStr = item.sourceSessionId() == null ? task.gapSourceSessionId() : item.sourceSessionId();
+        var definition = sourceDefinition(profile, task.gapSourceObjectiveId(), sourceIdStr);
         var criterion = java.util.stream.StreamSupport.stream(definition.path("criteria").spliterator(), false)
                 .filter(c -> item.sourceCriterionId().equals(c.path("criterion_id").asText())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Tiêu chí nguồn đã thay đổi"));
-        String sourceIdStr = item.sourceSessionId() == null ? task.gapSourceSessionId() : item.sourceSessionId();
         var questions = new LinkedHashSet<String>();
         var scopes = new LinkedHashSet<String>();
         if (sourceIdStr != null) {
@@ -371,10 +373,13 @@ public class StudyPlanService {
     private CriterionAttempt criterionAttempt(Session run, String objective, String criterion) {
         var visible = json.read(run.getPublicJson());
         var answers = new ArrayList<RecheckTurn>();
-        for (var t : json.read(run.getSnapshotJson()).path("turns")) {
+        var snapshot = json.read(run.getSnapshotJson());
+        var definition = snapshot.path("objectives").path(objective).path("objective");
+        for (var t : snapshot.path("turns")) {
             if (matchesCriterion(t, objective, criterion) && t.hasNonNull("answer"))
                 answers.add(new RecheckTurn(t.path("question").path("text").asText(), t.path("answer").asText(),
-                        t.path("submitted_code").asText(null), t.path("transcript").asText(null)));
+                        t.path("submitted_code").asText(null), t.path("transcript").asText(null),
+                        axis(t, "question_depth"), axis(t, "question_difficulty"), t.path("evidence_role").asText(null)));
         }
         String status = answers.isEmpty() ? "NOT_ASSESSED" : "INSUFFICIENT_EVIDENCE";
         for (var obj : visible.path("report").path("objectives")) {
@@ -384,7 +389,12 @@ public class StudyPlanService {
         }
         var selected = visible.path("report").path("recheck_criterion");
         if (criterion.equals(selected.path("criterion_id").asText())) status = selected.path("assessment").asText(status);
-        return new CriterionAttempt(run.getId().toString(), status, answers);
+        return new CriterionAttempt(run.getId().toString(), status, answers,
+                axis(definition, "target_depth"), axis(definition, "target_difficulty"));
+    }
+
+    private static Integer axis(JsonNode node, String name) {
+        return node.path(name).isInt() ? node.path(name).asInt() : null;
     }
 
     public StudyTask createTask(UUID profileId, User user, CreateTaskInput input) {
@@ -744,6 +754,18 @@ public class StudyPlanService {
     private ProfileObjective requireObjectiveEntity(UUID profileId, String objectiveCode) {
         return profileObjectives.findByApplicationProfileIdAndObjectiveCode(profileId, objectiveCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Objective is outside this profile"));
+    }
+
+    private JsonNode sourceDefinition(ApplicationProfile profile, String id, String source) {
+        if (source == null || profile.getTargetSeniority() == null) return objectiveDefinition(profile, id);
+        var revision = sessions.findById(UUID.fromString(source))
+                .filter(s -> s.getApplicationProfile() != null && profile.getId().equals(s.getApplicationProfile().getId()))
+                .map(Session::getBlueprintRevision)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Không xác định được phiên bản nguồn."));
+        var saved = profiles.readRevision(profile.getId(), revision);
+        if (saved != null) for (var objective : json.read(saved).path("objectives"))
+            if (id.equals(objective.path("objective_id").asText())) return objective;
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Không tìm thấy mục tiêu ở phiên bản nguồn.");
     }
 
     private JsonNode objectiveDefinition(ApplicationProfile profile, String id) {

@@ -9,21 +9,28 @@ from typing import Literal
 import dspy
 
 from adaptive_questioning.evidence.dspy_modules import (
+    CalibratedQuestion,
     DiagnosticQuestionSignature,
+    DraftCalibratedVerbal,
     EvidenceAssessment,
     EvidenceAssessmentSignature,
     FollowUpQuestionSignature,
+    GenerateCalibratedQuestion,
     InitialQuestionSignature,
     QuestionGeneratorModule,
     ReflectiveJudgeModule,
+    VerbalDraft,
     build_judge_stage1_inputs,
     build_question_inputs,
 )
 from adaptive_questioning.evidence.models import BlueprintDraft, Judgment, Question
+from adaptive_questioning.evidence.question_material import ReviewCalibratedTask, TaskReviewReading
 from adaptive_questioning.evidence.provider import (
     AlignmentReview,
     BlueprintSignature,
+    CalibratedReview,
     QuestionAlignmentSignature,
+    ReviewCalibratedQuestion,
     compact_alignment_context,
     encode_context,
 )
@@ -61,6 +68,10 @@ def _fingerprint() -> str:
         "diagnostic_instructions": DiagnosticQuestionSignature.instructions,
         "assess_instructions": EvidenceAssessmentSignature.instructions,
         "question_schema": Question.model_json_schema(),
+        "calibrated_question": CalibratedQuestion.model_json_schema(),
+        "calibrated_instructions": GenerateCalibratedQuestion.instructions,
+        "calibrated_verbal": [DraftCalibratedVerbal.instructions, VerbalDraft.model_json_schema()],
+        "calibrated_review_task": [ReviewCalibratedTask.instructions, TaskReviewReading.model_json_schema()],
         "assessment_schema": EvidenceAssessment.model_json_schema(),
     }
     return hashlib.sha256(json.dumps(contract, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -71,6 +82,8 @@ def _full_fingerprint() -> str:
         "core": _fingerprint(),
         "alignment_instructions": QuestionAlignmentSignature.instructions,
         "alignment_schema": AlignmentReview.model_json_schema(),
+        "calibrated_review": CalibratedReview.model_json_schema(),
+        "calibrated_review_instructions": ReviewCalibratedQuestion.instructions,
         "blueprint_instructions": BlueprintSignature.instructions,
         "blueprint_schema": BlueprintDraft.model_json_schema(),
     }

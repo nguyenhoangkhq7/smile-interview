@@ -166,6 +166,7 @@ class AdminInterviewAuditExportTest {
         assertThat(xlsxEntries.get("xl/worksheets/sheet5.xml"))
                 .contains("PV-01", "xSplit=\"3\"", "Kỹ năng hành vi (STAR)", "Thử lại sau gợi ý",
                         "Hạ độ khó chẩn đoán", "• Đạt: Nêu rõ rollback", "Đạt 2/3 test",
+                        "Giảm độ khó, giữ độ sâu", "Đích L2 · D4", "Mức L2 · D3",
                         "ht=", "5 - Rất tốt,4 - Tốt,3 - Trung bình,2 - Kém,1 - Rất kém")
                 .doesNotContain("behavioral_competency", "[criterion-a]", "Luyện tập: RETRY", NAME, EMAIL, PHONE);
 
@@ -267,6 +268,15 @@ class AdminInterviewAuditExportTest {
         assertThat(firstRecord.at("/skills/0/tasks/0/cv_review_status").asText()).isEqualTo("NEEDS_VERIFICATION");
         assertThat(firstRecord.at("/skills/0").has("cv_text")).isFalse();
         assertThat(firstRecord.at("/turns/0/coding_checks/language").asText()).isEqualTo("python");
+        assertThat(firstRecord.at("/turns/0/question_difficulty").isNull()).isTrue();
+        var diagnostic = firstRecord.at("/turns/1");
+        assertThat(diagnostic.path("objective_target_difficulty").asInt()).isEqualTo(4);
+        assertThat(diagnostic.path("question_difficulty").asInt()).isEqualTo(3);
+        assertThat(diagnostic.path("evidence_role").asText()).isEqualTo("DIAGNOSTIC");
+        assertThat(diagnostic.path("variant_id").asText()).isEqualTo("given");
+        assertThat(diagnostic.path("requires_review").asBoolean(true)).isFalse();
+        assertThat(files.get("07_interview_turns.csv")).contains("objective_target_difficulty", "question_difficulty", "SIMPLIFY");
+        assertThat(files.get("08_turn_evidences.csv")).contains("question_difficulty", "variant_id", "given");
         assertThat(jsonl).doesNotContain("jobTasksSummaryForHr", "rubricAnchorsForHr", "cvText", "profileId");
     }
 
@@ -513,12 +523,13 @@ class AdminInterviewAuditExportTest {
                      ]},
                    "obj-behav":{
                      "objective":{"objective_id":"obj-behav","skill_id":"behavioral_competency","claim":"Mâu thuẫn nhóm",
-                       "requirement_kind":"REQUIRED","target_depth":2,
+                       "requirement_kind":"REQUIRED","target_depth":2,"target_difficulty":4,
                        "criteria":[{"criterion_id":"crit-b","description":"Giải quyết bất đồng","essential":true,
                          "below_target":"Né tránh","at_target":"Trình bày STAR rõ hành động","above_target":"Đo lường kết quả"}]},
                      "lifecycle":"CLOSED","assessment":"INSUFFICIENT_EVIDENCE",
                      "evidence_history":[
                        {"turn_id":"turn-b","criterion_id":"crit-b","question_depth":2,"observation":"NO_EVIDENCE",
+                        "question_difficulty":3,"evidence_role":"DIAGNOSTIC","variant_id":"given",
                         "performance":"UNDETERMINED","independent":true,"is_extension":false,"explicit_inability":false,
                         "evidence_scope":"team-conflict","response_excerpt":"","rationale":"Chưa nêu kết quả cụ thể"}
                      ]}
@@ -532,8 +543,8 @@ class AdminInterviewAuditExportTest {
                     "coding_checks":{"language":"python","passed":2,"total":3,"compile_error":"","hidden_failed_summaries":["hidden_case_timeout"]},
                     "judgment":{"feedback":"- Phản hồi","explicit_inability":false,"observations":[{"criterion_id":"criterion-a",
                       "observation":"CONTRADICTS","performance":"BELOW","response_excerpt":"@ %s","rationale":"Sai ca biên"}]}},
-                   {"turn_id":"turn-b","objective_id":"obj-behav","skill_id":"behavioral_competency","mode":"BEHAVIORAL","action":"INITIAL",
-                    "question_depth":2,
+                   {"turn_id":"turn-b","objective_id":"obj-behav","skill_id":"behavioral_competency","mode":"BEHAVIORAL","action":"SIMPLIFY",
+                    "question_depth":2,"question_difficulty":3,"evidence_role":"DIAGNOSTIC","variant_id":"given",
                     "question":{"text":"Kể về xung đột nhóm","criterion_ids":["crit-b"],"evidence_scope":"team-conflict","requires_code":false},
                     "clarifications":[],"answer":"Tôi đã trao đổi lại",
                     "judgment":{"feedback":"Cần nêu thêm kết quả","explicit_inability":false,"observations":[{"criterion_id":"crit-b",

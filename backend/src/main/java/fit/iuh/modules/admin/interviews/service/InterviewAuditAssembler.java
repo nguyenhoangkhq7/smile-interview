@@ -286,7 +286,7 @@ class InterviewAuditAssembler {
                     JsonNode prog = cid == null ? MissingNode.getInstance() : critProgressMap.path(cid);
                     rubricOut.add(new RubricCriterionItem(
                             sessionCode, row.id(), objId, skillId, claim,
-                            text(objDef, "requirement_kind"), targetDepth, extDepth, isCore, weight,
+                            text(objDef, "requirement_kind"), targetDepth, difficulty(objDef, pubObj), extDepth, isCore, weight,
                             text(state, "lifecycle"), text(state, "excluded_reason"),
                             first(text(state, "stop_reason"), text(pubObj, "stop_reason")),
                             objAssessment, strengths, weaknesses,
@@ -305,7 +305,7 @@ class InterviewAuditAssembler {
             } else {
                 rubricOut.add(new RubricCriterionItem(
                         sessionCode, row.id(), objId, skillId, claim,
-                        text(objDef, "requirement_kind"), targetDepth, extDepth, isCore, weight,
+                        text(objDef, "requirement_kind"), targetDepth, difficulty(objDef, pubObj), extDepth, isCore, weight,
                         text(state, "lifecycle"), text(state, "excluded_reason"),
                         first(text(state, "stop_reason"), text(pubObj, "stop_reason")),
                         objAssessment, strengths, weaknesses,
@@ -380,6 +380,7 @@ class InterviewAuditAssembler {
                 var updated = new EvidenceItem(
                         ev.sessionCode(), ev.sessionId(), turnIndex, ev.turnId(), ev.objectiveId(),
                         first(ev.skillId(), skillId), ev.criterionId(), critDesc, ev.isSecondary(), ev.depthRole(), ev.questionDepth(),
+                        ev.questionDifficulty(), ev.variantId(),
                         ev.observation(), ev.performance(), ev.isIndependent(), ev.isExtension(),
                         ev.explicitInability(), ev.evidenceScope(), ev.responseExcerpt(), ev.rationale());
                 numberedEvidences.add(updated);
@@ -400,10 +401,15 @@ class InterviewAuditAssembler {
                     row.matchingScore(), row.readinessPercent(),
                     integer(config, "max_questions"), focusedMode,
                     turnIndex, turnId, entry.pending(), objId, skillId, privacy.redactNeutral(skillDisplay),
-                    claim, targetDepth, criteriaSummary, rubricAnchorsHr,
+                    claim, targetDepth, difficulty(objDef, pubObj), criteriaSummary, rubricAnchorsHr,
                     text(t, "action"), first(text(t, "practice_step"), text(pubTurn, "practice_step")),
                     first(text(t, "mode"), text(pubTurn, "mode")),
-                    integer(t, "question_depth"),
+                    integer(t, "question_depth"), integer(t, "question_difficulty"),
+                    text(t, "evidence_role"), text(t, "variant_id"),
+                    first(text(snapshot, "calibration_version"), text(report, "calibration_version")),
+                    first(text(snapshot.path("seniority"), "target_seniority"), text(report, "target_seniority")),
+                    text(t.path("judgment"), "gap_cause"),
+                    needsReview(t, pubTurn, numberedEvidences) || differs(objDef, pubObj, "target_depth", "target_difficulty"),
                     targetCriterionIds, evidenceScope, privacy.redactNeutral(text(objState, "probe_reason")),
                     privacy.redactNeutral(text(t, "introduction")), questionText, requiresCode, clarifications,
                     privacy.redactCandidate(first(text(t, "answer"), text(pubTurn, "answer"))),
@@ -470,11 +476,12 @@ class InterviewAuditAssembler {
                     String cid = text(ev, "criterion_id");
                     Integer qDepth = integer(ev, "question_depth");
                     boolean isExt = ev.path("is_extension").asBoolean(false);
-                    String depthRole = isExt || (qDepth != null && qDepth > targetDepth) ? "EXTENSION"
-                            : (qDepth != null && qDepth < targetDepth) ? "DIAGNOSTIC" : "TARGET";
+                    String depthRole = first(text(ev, "evidence_role"), isExt || (qDepth != null && qDepth > targetDepth)
+                            ? "EXTENSION" : (qDepth != null && qDepth < targetDepth) ? "DIAGNOSTIC" : "TARGET");
                     boolean isSecondary = cid != null && secondaryByTurn.getOrDefault(tid, Set.of()).contains(cid);
                     byTurn.computeIfAbsent(tid, k -> new ArrayList<>()).add(new EvidenceItem(
                             sessionCode, sessionId, 0, tid, objId, objSkillId, cid, null, isSecondary, depthRole, qDepth,
+                            integer(ev, "question_difficulty"), text(ev, "variant_id"),
                             first(text(ev, "observation"), "NO_EVIDENCE"),
                             first(text(ev, "performance"), "UNDETERMINED"),
                             ev.path("independent").asBoolean(true),
@@ -497,10 +504,11 @@ class InterviewAuditAssembler {
                 if (tid == null) continue;
                 byTurn.computeIfAbsent(tid, k -> new ArrayList<>()).add(new EvidenceItem(
                         sessionCode, sessionId, 0, tid, objId, objSkillId, text(ev, "criterion_id"), null, false,
-                        first(text(ev, "depth_role"), "TARGET"), null,
+                        first(text(ev, "evidence_role"), first(text(ev, "depth_role"), "TARGET")),
+                        integer(ev, "question_depth"), integer(ev, "question_difficulty"), text(ev, "variant_id"),
                         first(text(ev, "observation"), "SUPPORTS"),
                         first(text(ev, "performance"), "UNDETERMINED"),
-                        true, false, false, null,
+                        ev.path("independent").asBoolean(true), "EXTENSION".equals(text(ev, "evidence_role")), false, null,
                         privacy.redactCandidate(text(ev, "response_excerpt")),
                         privacy.redactNeutral(text(ev, "rationale"))));
             }
@@ -691,6 +699,25 @@ class InterviewAuditAssembler {
 
     private static Boolean firstBool(Boolean primary, Boolean fallback) {
         return primary != null ? primary : fallback;
+    }
+
+    private static Integer difficulty(JsonNode definition, JsonNode report) {
+        return firstInt(integer(definition, "target_difficulty"), integer(report, "target_difficulty"));
+    }
+
+    private static boolean differs(JsonNode source, JsonNode other, String... fields) {
+        for (String key : fields)
+            if (source.hasNonNull(key) && other.hasNonNull(key) && !source.path(key).equals(other.path(key))) return true;
+        return false;
+    }
+
+    private static boolean needsReview(JsonNode turn, JsonNode visible, List<EvidenceItem> items) {
+        if (!turn.hasNonNull("variant_id")) return false;
+        return differs(turn, visible, "question_depth", "question_difficulty", "evidence_role", "variant_id")
+                || items.stream().anyMatch(e -> !java.util.Objects.equals(e.questionDepth(), integer(turn, "question_depth"))
+                || !java.util.Objects.equals(e.questionDifficulty(), integer(turn, "question_difficulty"))
+                || !java.util.Objects.equals(e.depthRole(), text(turn, "evidence_role"))
+                || !java.util.Objects.equals(e.variantId(), text(turn, "variant_id")));
     }
 
     private record TurnSource(JsonNode node, boolean pending) {}

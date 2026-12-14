@@ -244,6 +244,19 @@ def test_default_interview_workflow_loads_checked_in_training_demos(monkeypatch)
     assert all(demo["candidate_answer"] in train_j_answers and "reasoning" in demo
                for demo in provider.judge_module.assess.predict.demos)
     assert all(len(demo["reasoning"]) <= 200 for demo in provider.judge_module.assess.predict.demos)
+    # Stale demos can reintroduce conflicting feedback instructions after loading.
+    judge = provider.judge_module.assess.predict
+    inputs = build_judge_stage1_inputs(get_gold_judge_examples("dev")[0].context)
+    messages = provider.structured_adapter.format(judge.signature, judge.demos, inputs)
+    prompt = "\n".join(message["content"] for message in messages)
+    assert "at most ONE neutral sentence" in prompt
+    assert "For feedback write 1–2" not in prompt
+    assert "khá hợp lý" not in prompt
+    guidance = json.loads(inputs["turn_context"])["feedback_guidance"]
+    for demo in judge.demos:
+        turn = json.loads(demo["turn_context"])
+        if turn.get("session_purpose") != "PRACTICE":
+            assert turn["feedback_guidance"] == guidance
 
 
 def test_dev_evaluation_is_held_out_and_reports_failures():

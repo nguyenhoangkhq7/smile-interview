@@ -57,6 +57,7 @@ __pycache__/
 
 # Local benchmark artifacts
 /artifacts/
+/tmp/
 /ai-service/adaptive_questioning/optimization/results/*_cache.json
 /ai-service/adaptive_questioning/optimization/results/*.jsonl
 .vercel

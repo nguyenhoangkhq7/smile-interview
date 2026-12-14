@@ -34,7 +34,8 @@ public final class StudyPlanDtos {
                                 List<ObjectiveSuggestion> objectiveSuggestions) {}
 
     public record ObjectiveSuggestion(String skillId, String objectiveId, String claim,
-                                      CompetencyProjection.Source source, List<CriterionSuggestion> criteria) {}
+                                      CompetencyProjection.Source source, List<CriterionSuggestion> criteria,
+                                      Integer targetDepth, Integer targetDifficulty) {}
 
     public record CriterionSuggestion(String criterionId, String description, String assessment,
                                       String kind, String goal,

@@ -1,0 +1,39 @@
+{
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "incomplete": [
+    "s04-l3-r2-d1"
+  ],
+  "archive": {
+    "cases": 32,
+    "issued": 19,
+    "graded": 19,
+    "correct_L": 16,
+    "correct_D": 6,
+    "correct_both": 5,
+    "requests": 235,
+    "cost": 0.03537855988
+  },
+  "previous": {
+    "cases": 7,
+    "issued": 2,
+    "graded": 2,
+    "correct_L": 2,
+    "correct_D": 1,
+    "correct_both": 1,
+    "requests": 63,
+    "cost": 0.00970931576
+  },
+  "current": {
+    "cases": 7,
+    "issued": 1,
+    "graded": 1,
+    "correct_L": 1,
+    "correct_D": 0,
+    "correct_both": 0,
+    "requests": 35,
+    "cost": 0.0065197408
+  },
+  "rating_batches": 5,
+  "rating_cost": 0.0005180796,
+  "recorded_cost": 0.0070378204
+}

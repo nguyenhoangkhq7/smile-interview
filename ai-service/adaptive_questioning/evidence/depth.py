@@ -129,14 +129,20 @@ def _validate_task_depth(objective: Objective, requirement: GroundedRequirement)
         raise ValueError("Task-derived depth requires a rationale and basis")
 
 
+def task_verb_depth(requirement: GroundedRequirement) -> int | None:
+    if not requirement["has_task"]:
+        return None
+    return max((depth for pattern, depth in DEPTH_PATTERNS.items()
+                if re.search(pattern, requirement["description"], re.IGNORECASE)), default=None)
+
+
 def _infer_depth(objective: Objective, requirement: GroundedRequirement, policy: InterviewPolicy) -> None:
-    matches = [depth for pattern, depth in DEPTH_PATTERNS.items()
-               if requirement["has_task"] and re.search(pattern, requirement["description"], re.IGNORECASE)]
-    objective.target_depth = max(matches) if matches else policy.fallback_depth
-    objective.depth_basis = "TASK_HEURISTIC" if matches else "CONFIGURED_FALLBACK"
-    objective.depth_rationale = ("Task verbs matched the configured depth policy" if matches
+    matched = task_verb_depth(requirement)
+    objective.target_depth = matched or policy.fallback_depth
+    objective.depth_basis = "TASK_HEURISTIC" if matched else "CONFIGURED_FALLBACK"
+    objective.depth_rationale = ("Task verbs matched the configured depth policy" if matched
                                  else "No specific task depth; configured general fallback, not a proficiency conversion")
-    objective.depth_evidence_spans = requirement["jd_evidence_spans"] if matches else []
+    objective.depth_evidence_spans = requirement["jd_evidence_spans"] if matched else []
 
 
 def question_depth(state: ObjectiveState, action: Action) -> int:

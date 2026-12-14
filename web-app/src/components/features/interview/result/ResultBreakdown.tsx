@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { pair } from '@/lib/interviewAxes';
 import Link from 'next/link';
 import { BookOpen, ChevronDown, RotateCcw } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
@@ -47,6 +48,7 @@ function CriterionRow({ criterion }: { criterion: Criterion }) {
 function ObjectiveDetails({ objective, criteria }: { objective: ObjectiveReport; criteria: Criterion[] }) {
   const claim = isBoilerplateClaim(objective.claim, objective.skill_id) ? '' : objective.claim;
   const depth = objective.target_depth && depthLevelLabels[objective.target_depth];
+  const target = pair(objective.target_depth, objective.target_difficulty);
   const reason = objective.assessment === 'INSUFFICIENT_EVIDENCE' && objective.stop_reason
     && objective.stop_reason !== 'SUFFICIENT_EVIDENCE' && resultReasons[objective.stop_reason];
   if (!claim && !depth && !criteria.length && !reason) return null;
@@ -54,7 +56,7 @@ function ObjectiveDetails({ objective, criteria }: { objective: ObjectiveReport;
   return (
     <div className="space-y-2">
       {claim && <p className="text-sm font-medium wrap-anywhere">{claim}</p>}
-      {depth && <p className="text-xs text-muted-foreground">{depth}</p>}
+      {depth && <p className="text-xs text-muted-foreground">{target ? `Mục tiêu · ${depth} · Độ khó D${objective.target_difficulty}` : depth}</p>}
       {criteria.length > 0 && <ul className="space-y-1.5">{criteria.map(criterion => <CriterionRow key={criterion.criterion_id} criterion={criterion} />)}</ul>}
       {reason && <p className="text-sm text-(--result-caution)">{reason}.</p>}
     </div>

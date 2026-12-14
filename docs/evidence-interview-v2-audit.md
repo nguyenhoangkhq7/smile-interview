@@ -59,7 +59,7 @@ Tất cả đường dẫn Python sau tính từ `ai-service/adaptive_questionin
 1. Mỗi task trong C2 có một requirement/objective riêng. Thiếu task thì ghi inferred; không bịa task từ tên công nghệ.
 2. Proficiency C2 1–5 được bảo toàn. Blueprint diễn giải task để đề xuất depth L1–L4, kèm lý do và trích dẫn từ requirement. Không ánh xạ số proficiency sang depth.
 3. Khi không có diễn giải depth kèm provenance, dùng task-verb heuristic có cấu hình: foundation 1, application 2, analysis 3, design/trade-offs 4. Nếu nhiều cue cùng tồn tại thì chọn mức cao nhất; đây là fallback có giới hạn, không phải thang đo đã hiệu chuẩn.
-4. Nếu không xác định được depth từ task, dùng `fallback_depth` (mặc định 2, chủ động ghi CONFIGURED_FALLBACK). Seniority chỉ được dùng khi operator cấu hình mapping và có tên cấp độ trong JD evidence nhận được. Mapping mặc định rỗng, không có Intern=L2 hay Junior=L3. Task cụ thể luôn có ưu tiên.
+4. Phiên cũ dùng `fallback_depth` khi thiếu hành vi. Phiên hiệu chỉnh v1 áp dụng chính sách L và D riêng theo JD và cấp đã chốt. Không suy D từ L, mức proficiency hoặc CV.
 5. Target, proficiency, criteria, anchors và rubric fingerprint được khóa trước câu đầu. Candidate answer không được sửa chúng. Fingerprint thay đổi nếu tiêu chuẩn thay đổi; cùng objective ID chưa đủ để chứng minh hai rubric tương đương.
 
 ### Planner và mode
@@ -110,7 +110,9 @@ Operator có thể đặt JSON trong biến môi trường `EVIDENCE_POLICY_JSON
 {"fallback_depth":2,"core_importance":0.7,"reserve_followup_fraction":0.3,"min_failure_contexts":2,"allow_extension_probes":false,"generation_attempts":2}
 ```
 
-Có thể cấu hình `depth_patterns`, `mode_patterns`, `seniority_fallback_depths`. Đây là cấu hình server; không thêm vào form/API public. Policy được validate và copy sâu vào snapshot khi start; thay biến môi trường hoặc cấu hình workflow không thay chính sách của phiên đang chạy. Nếu cung cấp rule dictionary thì nó thay toàn bộ dictionary mặc định tương ứng.
+Chính sách máy chủ được kiểm tra và sao chép vào snapshot khi bắt đầu. Thay đổi cấu hình không sửa phiên đang chạy.
+
+Trong CSV và JSONL, so sánh `objective_target_depth`, `objective_target_difficulty` với `question_depth`, `question_difficulty`. Dùng `evidence_role` và `variant_id` để nhận biết lượt chẩn đoán cùng L và lượt mở rộng cùng D. Cột `depth_role` của bảng bằng chứng giữ tên để tương thích. D bị thiếu ở phiên cũ được để trống. Đối chiếu các dòng `requires_review` với snapshot, báo cáo và bằng chứng gốc trước khi tổng hợp.
 
 Snapshot cũ thiếu các field mới vẫn đọc được. Không chuyển số difficulty cũ thành question depth. Evidence chưa biết depth được giữ để audit nhưng khi objective đang hoạt động chuyển tiếp, không dùng nó làm evidence L1–L4 đã xác nhận; câu hỏi mới ở fallback/target đã ghi provenance. Public state đã lưu của phiên hoàn tất không bị chấm lại tự động. Backward compatibility này chủ động không khẳng định evidence cũ tương đương chuẩn mới.
 

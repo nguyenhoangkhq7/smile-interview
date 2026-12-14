@@ -34,6 +34,7 @@ class EvidencePersistenceTest {
     @Autowired private SessionRepository sessions;
     @Autowired private InterviewCommandRepository commands;
     @Autowired private InterviewTurnRepository turns;
+    @Autowired private InterviewEvidenceRepository evidence;
     @Autowired private InterviewObjectiveAssessmentRepository assessments;
     @Autowired private fit.iuh.config.AppProperties properties;
     @Autowired private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter mvc;
@@ -66,6 +67,45 @@ class EvidencePersistenceTest {
                 "report", Map.of("objectives", java.util.List.of(Map.of("objective_id", "obj-1", "skill_id", "sql")))));
         return new EvidenceStore.Commit(sessionId, version, requestId, requestHash, json.read("{}"),
                 json.tree(Map.of("snapshot", visible, "public", visible)));
+    }
+
+    @Test void persistsObservedDifficultyAndRoleIndependentlyOfBlueprintTarget() throws Exception {
+        var bp = json.read(java.nio.file.Files.readString(java.nio.file.Path.of(
+                "..", "tests", "fixtures", "interview", "calibrated_v1.json")));
+        var id = UUID.randomUUID();
+        sessions.save(Session.builder().id(id).userId(owner.getId())
+                .status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
+        try {
+            var snapshot = json.read("""
+                    {"schema_version":2,"state_version":1,"calibration_version":"v1","is_finished":false,
+                     "objectives":{"java-task":{"assessment":"INSUFFICIENT_EVIDENCE","evidence_history":[{
+                       "turn_id":"diagnosis","criterion_id":"java-c1","question_depth":3,"question_difficulty":4,
+                       "variant_id":"given","evidence_role":"DIAGNOSTIC","observation":"SUPPORTS","performance":"AT_TARGET",
+                       "independent":true,"evidence_scope":"counter","response_excerpt":"Two writes"}]}},
+                     "turns":[{"turn_id":"diagnosis","objective_id":"java-task","skill_id":"java","action":"SIMPLIFY",
+                       "mode":"DEBUGGING","question_depth":3,"question_difficulty":4,"variant_id":"given",
+                       "evidence_role":"DIAGNOSTIC","answer":"Two writes","question":{"text":"Which write replaced the update?",
+                         "criterion_ids":["java-c1"],"evidence_scope":"counter"}}]}
+                    """);
+            var root = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot;
+            root.put("session_id", id.toString());
+            root.set("seniority", bp.get("seniority"));
+            root.set("blueprint_seniority", bp.get("seniority"));
+            root.withObject("/objectives/java-task").set("objective", bp.at("/objectives/0"));
+            var visible = json.tree(Map.of("session_id", id.toString(), "state_version", 1, "schema_version", 2));
+            store.commit(new EvidenceStore.Commit(id, 0, null, null, json.read("{}"),
+                    json.tree(Map.of("snapshot", root, "public", visible))));
+            var turn = turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id).getFirst();
+            var row = evidence.findByTurnIdIn(java.util.List.of(turn.getId())).getFirst();
+            assertThat(turn.getQuestionDifficulty()).isEqualTo((short) 4);
+            assertThat(row.getQuestionDifficulty()).isEqualTo(turn.getQuestionDifficulty());
+            assertThat(row.getQuestionDepth()).isEqualTo(turn.getQuestionDepth());
+            assertThat(row.getVariantId()).isEqualTo("given");
+            assertThat(row.getEvidenceRole()).isEqualTo("DIAGNOSTIC");
+            assertThat(json.read(sessions.findById(id).orElseThrow().getSnapshotJson())).isEqualTo(root);
+        } finally {
+            sessions.deleteById(id);
+        }
     }
 
     @Test void snapshotAndReceiptSurviveSeparateTransactions() {

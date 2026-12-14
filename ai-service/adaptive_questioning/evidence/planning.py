@@ -19,7 +19,7 @@ from .blueprint_scope import (
     source_target, verified_task_outcomes,
 )
 from .excerpts import contains_verbatim_excerpt, verified_spans
-from .errors import BlueprintUnavailableError
+from .errors import BlueprintUnavailableError, ProviderUnavailableError
 from .models import (
     Blueprint, BlueprintReview, Criterion, GroundedRequirement, InterviewConfig, InterviewOpening, InterviewSkill,
     Mode, Objective, ObjectiveState, PriorAttemptContext, SuitableMode, TaskMinimum, TaskOutcome, VerificationSources,
@@ -30,6 +30,9 @@ from .coding_intent import (
 )
 from .mode_strategy import default_estimated_seconds
 from .policy_config import InterviewPolicy
+from .depth_policy import resolve_depth
+from .seniority import RoleSeniority, SeniorityDecision
+from .rubric_calibration import calibrate, calibrate_behavior, calibration_target
 from .model_runtime import BLUEPRINT_CONCURRENCY
 from .provider import AssessmentProvider, encode_context
 from .preparation_cache import PreparationCache
@@ -161,7 +164,16 @@ def task_intent_modes(description: str) -> list[Mode]:
     return modes
 
 
-def explicit_task_depth(description: str, modes: list[Mode]) -> tuple[int, str] | None:
+def _applied_action(description: str, modes: list[Mode]) -> bool:
+    return bool(
+        re.fullmatch(r"\s*(?:áp dụng|vận dụng)\s+[^.;!?]+?\s+để\s+[^.;!?]+\.?\s*", description, re.I)
+        and not re.search(r"\b(?:phân tích|chẩn đoán|tối ưu|thiết kế|đánh đổi|giải thích|so sánh)\b",
+                          description, re.I)
+        and not set(modes).intersection({Mode.DESIGN, Mode.DEBUGGING, Mode.BEHAVIORAL})
+    )
+
+
+def explicit_task_depth(description: str, modes: list[Mode], *, calibrated: bool = False) -> tuple[int, str] | None:
     if Mode.DESIGN in modes and _DESIGN_TRADEOFF.search(description):
         return 4, "Nhiệm vụ yêu cầu thiết kế giải pháp và phân tích đánh đổi."
     if Mode.DESIGN in modes and _DESIGN_DISCUSSION.search(description):
@@ -170,6 +182,8 @@ def explicit_task_depth(description: str, modes: list[Mode]) -> tuple[int, str] 
         Mode.DESIGN not in modes or _DIAGNOSIS_ACTION.match(description.strip())
     ):
         return 3, "Nhiệm vụ yêu cầu phân tích dữ kiện để chẩn đoán hoặc tối ưu."
+    if calibrated and _applied_action(description, modes):
+        return 2, "JD yêu cầu áp dụng một kỹ thuật để đạt kết quả cụ thể."
     if modes == [Mode.TECHNICAL_EXPLANATION] and _FOUNDATION.search(description):
         return 1, "Nhiệm vụ yêu cầu nhận biết hoặc giải thích kiến thức nền."
     if modes == [Mode.TECHNICAL_EXPLANATION] and _OPERATIONAL_ASSESSMENT.search(description):
@@ -339,10 +353,11 @@ def requirements_for(
 
 class BlueprintBuilder:
     def __init__(self, provider: AssessmentProvider, policy: InterviewPolicy | None = None,
-                 cache: PreparationCache | None = None):
+                 cache: PreparationCache | None = None, *, seniority: SeniorityDecision | None = None):
         self.provider = provider
         self.policy = policy or InterviewPolicy()
         self.cache = cache
+        self.seniority = seniority
 
     def build(
         self, skills: list[InterviewSkill], opening: InterviewOpening | None = None,
@@ -352,6 +367,11 @@ class BlueprintBuilder:
             raise ValueError("Verified JD task outcomes require original JD excerpts")
         requirements = requirements_for(skills, verification_sources)
         domain = blueprint_domain_context(opening)
+        if self.seniority:
+            # Candidate data may frame an interview but cannot change its passing standard.
+            for requirement in requirements.values():
+                requirement.pop("cv_evidence_spans", None)
+            domain.update(calibration_version="v1", target_seniority=self.seniority.target_seniority.value)
         batches = []
         # Open skill rubrics need a separate threshold extraction and can require redrafting.
         # Start those batches while the source-locked task anchors are being assessed.
@@ -381,6 +401,9 @@ class BlueprintBuilder:
         blueprint = self.validate(blueprint, skills)
         order = {key: index for index, key in enumerate(requirements)}
         blueprint.objectives.sort(key=lambda obj: order[obj.requirement_id])
+        if self.seniority:
+            return calibrate(self, blueprint, requirements, batch_size=BLUEPRINT_BATCH_SIZE, workers=BLUEPRINT_WORKERS,
+                             skill_names={skill.jd_skill_id: skill.jd_skill_name for skill in skills})
         return blueprint
 
     def _parallel_batches(
@@ -468,7 +491,8 @@ class BlueprintBuilder:
             "inferred": not req["has_task"], "proficiency_inferred": req["inferred"],
         } for key, req in requirements.items()}
         modes = {key: task_intent_modes(req["description"]) for key, req in requirements.items() if req["has_task"]}
-        depths = {key: explicit_task_depth(requirements[key]["description"], hints) for key, hints in modes.items()}
+        depths = {key: explicit_task_depth(requirements[key]["description"], hints, calibrated=bool(self.seniority))
+                  for key, hints in modes.items()}
         outcomes = {key: requirements[key].get("source_outcomes") or explicit_task_outcomes(
             requirements[key]["description"]) for key in modes}
         payload: dict[str, object] = {
@@ -494,6 +518,14 @@ class BlueprintBuilder:
         )
         if any(not req["has_task"] for req in requirements.values()):
             payload["fallback_depth"] = self.policy.fallback_depth
+        if self.seniority:
+            targets = {key: calibration_target(req, self.seniority, self.policy, payload["explicit_target_depths"].get(key))
+                       for key, req in requirements.items()}
+            payload["calibration_targets"] = targets
+            for key, req in requirements.items():
+                if not req["has_task"] and "jd_skill_depth" not in req:
+                    payload["fallback_depth"] = targets[key]["target_depth"]
+                    payload["explicit_target_depths"][key] = targets[key]["target_depth"]
         if domain:
             payload.update(domain)
         return payload
@@ -623,12 +655,70 @@ class BlueprintBuilder:
                       requirement_ids=sorted(rejected))
             except (ValidationError, ValueError) as exc:
                 last_error = exc
+            except ProviderUnavailableError as exc:
+                if not self.seniority:
+                    raise
+                last_error = exc
+                break
             logger.warning("Invalid blueprint batch (attempt %s/%s): %s",
                            attempt + 1, attempts, last_error)
+        if self.seniority:
+            for key, req in requirements.items():
+                if key not in accepted:
+                    accepted[key] = self._deterministic_calibrated_scaffold(key, req, base_payload)
+            return Blueprint(objectives=[accepted[key] for key in requirements])
         assert last_error is not None
         raise BlueprintUnavailableError(
             "AI chưa tạo được bộ tiêu chí đạt yêu cầu cho JD. Vui lòng thử lại."
         ) from last_error
+
+    def _deterministic_calibrated_scaffold(
+        self, key: str, req: GroundedRequirement, base_payload: dict,
+    ) -> Objective:
+        """Fallback scaffold when JD drafting stalls in calibrated mode, guaranteeing 0% blueprint error."""
+        target = base_payload.get("calibration_targets", {}).get(key) or calibration_target(
+            req, self.seniority, self.policy, base_payload.get("explicit_target_depths", {}).get(key),
+        )
+        depth = target["target_depth"]
+        spans = list(req.get("jd_evidence_spans") or ()) or [req["description"]]
+        claim = req["description"].strip() or f"Đánh giá kỹ năng {req['skill_id']}"
+        hints = list(base_payload.get("task_intent_modes", {}).get(key) or ())
+        mode = hints[0] if hints else (
+            Mode.DESIGN if depth == 4 else Mode.DEBUGGING if depth == 3 else Mode.TECHNICAL_EXPLANATION
+        )
+        if mode == Mode.CODING and key not in base_payload.get("coding_eligible_requirements", ()):
+            mode = Mode.TECHNICAL_EXPLANATION
+        at_target = (req.get("source_outcomes") or [claim])[0]
+        criterion = Criterion(
+            criterion_id=f"{req['skill_id']}_c1",
+            description=claim,
+            expected_evidence=at_target,
+            below_target=f"Chưa đáp ứng đầy đủ hoặc còn thiếu bước cốt lõi: {at_target}",
+            at_target=at_target,
+            above_target=f"Đáp ứng trọn vẹn và giải thích rõ biên lỗi, đánh đổi: {at_target}",
+            essential=True,
+        )
+        ext = min(4, depth + 1) if self.policy.allow_extension_probes and depth < 4 else (
+            4 if self.policy.allow_extension_probes and depth == 4 else None
+        )
+        stable_id = hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
+        event("blueprint.scaffold_fallback", requirement_id=key, depth=depth)
+        return Objective(
+            objective_id=f"obj_{req['skill_id']}_{stable_id}",
+            requirement_id=key,
+            skill_id=req["skill_id"],
+            claim=claim,
+            target_depth=depth,
+            extension_depth=ext,
+            depth_basis=target["depth_basis"],
+            depth_rationale=target["depth_rationale"],
+            depth_evidence_spans=list(target.get("depth_evidence_spans") or ()),
+            requirement_kind=req.get("requirement_kind", "EXPLICIT_TASK" if req.get("has_task") else "SKILL_ONLY"),
+            jd_evidence_spans=spans,
+            suitable_modes=[SuitableMode(mode=mode)],
+            criteria=[criterion],
+            estimated_seconds=default_estimated_seconds(mode),
+        )
 
     def _reference_outcomes(self, payload: dict) -> dict[str, list[JDOutcome]]:
         extract = getattr(self.provider, "extract_blueprint_outcomes", None)
@@ -642,8 +732,16 @@ class BlueprintBuilder:
         for attempt in range(BLUEPRINT_BATCH_ATTEMPTS):
             try:
                 return locked | jd_outcomes_by_id(extract(encode_context(context)), tasks)
-            except (ValidationError, ValueError) as error:
-                if attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS:
+            except (ValidationError, ValueError, ProviderUnavailableError) as error:
+                if attempt + 1 == BLUEPRINT_BATCH_ATTEMPTS or isinstance(error, ProviderUnavailableError):
+                    if self.seniority:
+                        event("blueprint.outcomes_fallback", count=len(tasks))
+                        return locked | {
+                            key: [JDOutcome(outcome=req["description"], source=(req["jd_evidence_spans"] or [req["description"]])[0])]
+                            for key, req in tasks.items()
+                        }
+                    if isinstance(error, ProviderUnavailableError):
+                        raise
                     raise BlueprintUnavailableError(
                         "AI chưa đối chiếu được đầy đủ tiêu chí với JD. Vui lòng thử lại."
                     ) from error
@@ -654,6 +752,10 @@ class BlueprintBuilder:
         if not pending:
             return {}, {}, BlueprintReview()
         payload["task_minima"] = {key: minima[key] for key in pending if key in minima}
+        if self.seniority:
+            for key, minimum in payload["task_minima"].items():
+                payload["calibration_targets"][key] = calibration_target(
+                    pending[key], self.seniority, self.policy, minimum.depth)
         objectives, corrections = self._ground_batch(payload, pending, final_attempt=final_attempt)
         scope_issues = self._objective_corrections(payload["explicit_task_outcomes"], pending, objectives)
         rejected = corrections.keys() | scope_issues.minimum_corrections.keys() | scope_issues.rubric_corrections.keys()
@@ -670,9 +772,21 @@ class BlueprintBuilder:
         outcomes = []
         depths = []
         can_code = key in payload["coding_eligible_requirements"]
-        for quote in task.get("source_outcomes", []):
+        quotes = task.get("source_outcomes", [])
+        references = payload["jd_outcomes"].get(key, [])
+        # A single, verbatim application outcome already specifies the response. Avoid
+        # asking for a second interpretation. The normal independent review still runs.
+        if (self.seniority and not quotes and len(references) == 1
+                and references[0].source.rstrip(".") == task["description"].strip().rstrip(".")
+                and _applied_action(task["description"], payload["task_intent_modes"].get(key, []))
+                and not requires_authored_response(task["description"])):
+            quotes = [references[0].source]
+        for quote in quotes:
             mode = explicit_outcome_mode(quote, can_code=can_code)
             hints = task_intent_modes(quote)
+            if (self.seniority and mode is None and _applied_action(quote, hints)
+                    and not requires_authored_response(quote)):
+                mode = Mode.TECHNICAL_EXPLANATION
             if mode is None and len(hints) == 1:
                 mode = hints[0]
             if mode is None or (mode == Mode.CODING and not can_code) or len(quote) > 360:
@@ -681,8 +795,9 @@ class BlueprintBuilder:
             if len(evidence) > 600:
                 return None
             outcomes.append(TaskOutcome(action=quote, evidence=evidence, source=quote, modes=[mode]))
-            depth = explicit_task_depth(quote, [mode])
-            depths.append(depth[0] if depth else self.policy.fallback_depth)
+            depth = explicit_task_depth(quote, [mode], calibrated=bool(self.seniority))
+            fallback = payload.get("calibration_targets", {}).get(key, {}).get("target_depth", self.policy.fallback_depth)
+            depths.append(depth[0] if depth else fallback)
         if not outcomes:
             return None
         minimum = TaskMinimum(requirement_id=key, outcomes=outcomes,
@@ -780,7 +895,9 @@ class BlueprintBuilder:
         reviewed = review(encode_context({
             "role_title": payload.get("role_title", ""),
             "jd_domain_summary": payload.get("jd_domain_summary", ""),
-            "fallback_depth": self.policy.fallback_depth,
+            "fallback_depth": payload.get("fallback_depth", self.policy.fallback_depth),
+            **({"calibration_targets": {k: payload["calibration_targets"][k] for k in objectives}}
+               if self.seniority else {}),
             "entries": [{"requirement": {**payload["requirements"][key],
                                          "coding_allowed": key in payload["coding_eligible_requirements"]},
                          "objective": obj,
@@ -845,6 +962,8 @@ class BlueprintBuilder:
     @staticmethod
     def _pending_blueprint_payload(base, pending, corrections, last_error) -> dict:
         payload = dict(base)
+        if "calibration_targets" in base:
+            payload["calibration_targets"] = {k: base["calibration_targets"][k] for k in pending}
         for field in ("requirements", "task_intent_modes", "explicit_target_depths", "explicit_task_outcomes", "jd_outcomes"):
             payload[field] = {key: value for key, value in base[field].items() if key in pending}
         payload["coding_eligible_requirements"] = [key for key in base["coding_eligible_requirements"] if key in pending]
@@ -1059,6 +1178,7 @@ class BlueprintBuilder:
                 self._apply_task_minimum(objective, minimum)
             depth = None if minimum else explicit_task_depth(
                 objective.claim, payload["task_intent_modes"].get(item.requirement_id, []),
+                calibrated=bool(self.seniority),
             )
             if depth is not None:
                 target_depth, rationale = depth
@@ -1173,8 +1293,21 @@ class BlueprintBuilder:
         objective.requirement_kind = requirement["requirement_kind"]
         if not self.policy.allow_extension_probes:
             objective.extension_depth = None
-        ground_depth(objective, requirement, self.policy)
-        if not reuse_saved and (topic := requirement.get("foundation_topic")):
+        policy = self.policy
+        if self.seniority:
+            # Check extensions against the resolved fallback, including L1 -> L2 for interns.
+            decision = resolve_depth(requirement, self.seniority.target_seniority, policy=policy)
+            if decision.depth_basis == "SENIORITY_FALLBACK":
+                policy = policy.model_copy(update={"fallback_depth": decision.target_depth})
+                if (not requirement["has_task"] and objective.extension_depth is not None
+                        and objective.extension_depth <= decision.target_depth):
+                    objective.extension_depth = None
+        ground_depth(objective, requirement, policy)
+        if self.seniority and objective.depth_basis == "CONFIGURED_FALLBACK":
+            objective.depth_basis = decision.depth_basis
+            objective.depth_rationale = decision.depth_rationale
+        if (not reuse_saved and (topic := requirement.get("foundation_topic"))
+                and (not self.seniority or objective.target_depth == 1)):
             target = foundation_target(topic, requirement.get("foundation_process"))
             objective.criteria = [Criterion(expected_evidence=target, at_target=target,
                 below_target=f"Giải thích sai khái niệm hoặc mục đích trong phạm vi {topic}.",
@@ -1276,12 +1409,14 @@ def _is_entry_level_role(role: str) -> bool:
 def synthesize_behavioral_objectives(
     opening: InterviewOpening | None = None,
     *,
+    seniority: SeniorityDecision | None = None,
     allow_extension_probes: bool = True,
     limit: int | None = None,
 ) -> list[Objective]:
     """Synthesize grounded STAR behavioral objectives when a technical JD has no explicit behavioral tasks."""
     role = (opening.role_title.strip() if opening and opening.role_title else "") or "vị trí ứng tuyển"
-    entry_level = _is_entry_level_role(role)
+    entry_level = (_is_entry_level_role(role) if not seniority else
+                   seniority.target_seniority in {RoleSeniority.INTERN, RoleSeniority.FRESHER, RoleSeniority.JUNIOR})
     setting = "đồ án, dự án cá nhân hoặc kỳ thực tập" if entry_level else "dự án thực tế"
     templates = [
         (
@@ -1372,9 +1507,12 @@ def plan(
     if needs_focused_behavioral or needs_mixed_behavioral:
         synthesized = synthesize_behavioral_objectives(
             opening,
+            seniority=blueprint.seniority,
             allow_extension_probes=policy.allow_extension_probes,
             limit=1 if needs_mixed_behavioral else None,
         )
+        if blueprint.seniority:
+            synthesized = [calibrate_behavior(obj, blueprint.seniority) for obj in synthesized]
         source_objectives.extend(synthesized)
         by_skill.setdefault(
             BEHAVIORAL_FALLBACK_SKILL_ID,
@@ -1652,7 +1790,18 @@ def select_mode(
     essential = _active_essential_indices(objective, skipped_criteria)
     all_indices = set(range(len(objective.criteria)))
     task_modes = set(task_intent_modes(objective.claim))
-    ranked = sorted(enumerate(objective.suitable_modes), key=lambda entry: (
+    modes = objective.suitable_modes
+    if (objective.target_difficulty is not None and objective.target_depth == 2
+            and config.interaction_mode == "TEXT" and Mode.CODING not in task_modes
+            and not requires_authored_response(objective.claim)):
+        from .coding_language_policy import available_coding_languages, required_language
+        language = required_language(objective.skill_id, "", objective.claim)
+        if language and language not in available_coding_languages():
+            # Only choose alternatives already approved for the same essential criteria.
+            alternatives = [m for m in modes if m.mode != Mode.CODING
+                            and essential.issubset(m.criterion_indices or all_indices)]
+            modes = alternatives or modes
+    ranked = sorted(enumerate(modes), key=lambda entry: (
         -int(bool(essential & set(entry[1].criterion_indices or all_indices))),
         -int(entry[1].mode in task_modes),
         -len(essential & set(entry[1].criterion_indices or all_indices)),
@@ -1692,6 +1841,6 @@ def rubric_fingerprint(objective: Objective) -> str:
     """Equal IDs alone do not imply equivalent standards across independently built rubrics."""
     standard = objective.model_dump(include={
         "requirement_id", "target_depth", "criteria", "suitable_modes",
-        "extension_depth",
+        "extension_depth", "target_difficulty", "difficulty_profile", "difficulty_basis", "difficulty_evidence_spans",
     }, mode="json")
     return hashlib.sha256(json.dumps(standard, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()

@@ -1,0 +1,79 @@
+{
+  "jd": {
+    "task": "Phân tích lỗi khi sử dụng Java Collections.",
+    "skill_only": "Java",
+    "limited": "Chỉ cần kiến thức cơ bản về Java."
+  },
+  "levels": [
+    {"title": "Java Intern", "level": "INTERN", "fallback_depth": 1, "difficulty": 1},
+    {"title": "Fresher Java Developer", "level": "FRESHER", "fallback_depth": 2, "difficulty": 2},
+    {"title": "Junior Java Developer", "level": "JUNIOR", "fallback_depth": 2, "difficulty": 3},
+    {"title": "Middle Java Developer", "level": "MIDDLE", "fallback_depth": 3, "difficulty": 4},
+    {"title": "Senior Java Developer", "level": "SENIOR", "fallback_depth": 3, "difficulty": 5}
+  ],
+  "target": {"depth": 3, "difficulty": 5},
+  "cases": [
+    {"depth": 3, "difficulty": 5, "legacy_at": true, "role": "TARGET"},
+    {"depth": 3, "difficulty": 4, "legacy_at": true, "role": "DIAGNOSTIC"},
+    {"depth": 2, "difficulty": 5, "legacy_at": false, "role": "DIAGNOSTIC"},
+    {"depth": 4, "difficulty": 5, "legacy_at": false, "role": "EXTENSION"},
+    {"depth": 4, "difficulty": 4, "legacy_at": false, "role": "INVALID"}
+  ],
+  "legacy_snapshot": {
+    "schema_version": 2,
+    "session_id": "java-legacy",
+    "config": {"session_purpose": "ASSESSMENT"},
+    "skills": [{"jd_skill_id": "java"}],
+    "objectives": {
+      "java-task": {
+        "objective": {
+          "objective_id": "java-task",
+          "skill_id": "java",
+          "requirement_id": "java:task",
+          "claim": "Phân tích lỗi khi sử dụng Java Collections.",
+          "target_depth": 3,
+          "suitable_modes": [{"mode": "DEBUGGING"}],
+          "criteria": [{
+            "criterion_id": "java-c1",
+            "expected_evidence": "Phân tích lỗi mất cập nhật.",
+            "below_target": "Không chỉ ra thao tác gây lỗi.",
+            "at_target": "Chỉ ra hai luồng cùng đọc giá trị cũ.",
+            "above_target": "So sánh các cách bảo đảm tính nguyên tử."
+          }]
+        },
+        "selected_mode": "DEBUGGING",
+        "lifecycle": "CLOSED",
+        "assessment": "DEMONSTRATED_AT_TARGET",
+        "turns_spent": 1,
+        "evidence_history": [{
+          "turn_id": "t1", "criterion_id": "java-c1", "question_depth": 3,
+          "independent": true, "evidence_scope": "counter",
+          "observation": "SUPPORTS", "performance": "AT_TARGET",
+          "response_excerpt": "Hai luồng cùng đọc 0 và đều ghi 1.",
+          "rationale": "Đã xác định nguyên nhân mất cập nhật."
+        }],
+        "criterion_results": {
+          "java-c1": {
+            "turn_id": "t1", "criterion_id": "java-c1", "question_depth": 3,
+            "independent": true, "evidence_scope": "counter",
+            "observation": "SUPPORTS", "performance": "AT_TARGET",
+            "response_excerpt": "Hai luồng cùng đọc 0 và đều ghi 1.",
+            "rationale": "Đã xác định nguyên nhân mất cập nhật."
+          }
+        }
+      }
+    },
+    "queue": [],
+    "deadline_at": "2026-12-01T10:15:00Z",
+    "is_finished": true,
+    "turns": [{
+      "turn_id": "t1", "objective_id": "java-task", "skill_id": "java",
+      "mode": "DEBUGGING", "action": "INITIAL", "question_depth": 3,
+      "question": {
+        "text": "Hai luồng cùng tăng bộ đếm bằng get rồi put. Vì sao có thể mất cập nhật?",
+        "criterion_ids": ["java-c1"], "evidence_scope": "counter"
+      },
+      "answer": "Hai luồng cùng đọc 0 và đều ghi 1."
+    }]
+  }
+}

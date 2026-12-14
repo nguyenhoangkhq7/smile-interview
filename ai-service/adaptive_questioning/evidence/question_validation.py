@@ -129,10 +129,18 @@ def has_code_block(text: str) -> bool:
     )
 
 
-def _missing_referenced_code(text: str) -> bool:
+_OPENING_REFERENCE = re.compile(
+    r"\b(?:lớp|hàm|phương thức|class|function)\s+`?\w+`?\s+(?:(?:ở|bên)\s+)?(?:trên|dưới đây)\b"
+    r"|\b(?:dựa (?:trên|vào)|căn cứ vào)\s+(?:đoạn mã|đoạn code)\b"
+    r"|\bvới đoạn (?:mã|code) (?:dùng|sử dụng) [^.!?\n]+,\s*(?:mong đợi|kỳ vọng)\b",
+    re.IGNORECASE,
+)
+
+
+def _missing_referenced_code(text: str, *, opening: bool = False) -> bool:
     prose = _CODE_FENCE.sub("", text)
     plain_text = _INLINE_CODE.sub("", prose)
-    if not _CODE_REFERENCE.search(plain_text) or has_code_block(text):
+    if has_code_block(text) or not (_CODE_REFERENCE.search(plain_text) or opening and _OPENING_REFERENCE.search(prose)):
         return False
     return not (
         _CODE_LINE.search(plain_text) or any(_CODE_LINE.search(code) for _, code in _INLINE_CODE.findall(prose))
@@ -348,6 +356,11 @@ def _grounding_errors(text: str, context: dict[str, object]) -> list[str]:
     prose = _INLINE_CODE.sub("", _CODE_FENCE.sub("", text))
     sentences = re.split(r"(?<=[.!?])\s+|\n+", prose.strip())
     framing = [sentence for sentence in sentences[:-1] if not sentence.rstrip().endswith("?")]
+    if "difficulty" in context.get("required_question_contract", {}):
+        # A short, explicitly separated source prefix can share a sentence with the task.
+        prefix = re.match(r"^([^.!?\n:]{1,100}):\s+\S", prose.strip())
+        if prefix and _JD_REFERENCE.search(prefix[1]):
+            framing.append(prefix[1])
     errors = []
     if jd_excerpt:
         objective = context.get("objective")
@@ -485,6 +498,33 @@ def _hard_contract_errors(question: Question, context: dict[str, object]) -> lis
             errors.append("Ask for a verbal explanation of the operation, without requiring a code or SQL submission.")
     if question.depth != contract["depth"]:
         errors.append("depth must equal required_question_contract.depth exactly (L1–L4, not proficiency)")
+    if "difficulty" in contract:
+        from .question_material import false_removal_premise, inconsistent_index_claim
+        prose = _INLINE_CODE.sub("", _CODE_FENCE.sub("", question.text))
+        request = re.search(r"(?im)(?:^|[.!?:]\s+)\s*(?:explain|describe|design|implement|identify|write)\s+"
+                            r"[^.!?\n]+", prose)
+        if request and len(re.findall(r"\b(?:the|and|of|from|with|how|what|which|this|that|when|to)\b",
+                                      request[0], re.I)) >= 4:
+            errors.append("Use Vietnamese throughout the question, including the task after the JD reference.")
+        if question.mode == Mode.DEBUGGING and inconsistent_index_claim(prose):
+            errors.append("The asserted get(index) result contradicts the stated list. Verify the trace before asking.")
+        if (context.get("interaction_mode") == "VOICE" and re.search(
+                r"\b(?:nêu|viết|đọc|cho biết)\s+(?:một\s+)?(?:câu lệnh|dòng (?:mã|code))\b", prose, re.I)):
+            errors.append("VOICE asks for the result or operation in words, without requiring source syntax.")
+        if false_removal_premise(question.text):
+            errors.append("False premise: removing the penultimate element here ends iteration without "
+                          "ConcurrentModificationException. Use an independently verifiable case.")
+        for key in ("difficulty", "variant_id", "evidence_role"):
+            if getattr(question, key, None) != contract[key]:
+                errors.append(f"{key} must match the approved variant exactly")
+        voice_hard_max = voice_word_limits(context)[1]
+        if context.get("interaction_mode") == "VOICE" and (question.requires_code or question.coding_spec
+                or "```" in question.text or len(question.text.split()) > voice_hard_max):
+            errors.append(f"VOICE requires a self-contained spoken task of at most {voice_hard_max} words")
+        if question.depth >= 3 and re.fullmatch(
+            r"(?:what is [^?]+|[^?.!]+ (?:là gì|nghĩa là gì))\s*\?", question.text.strip(), re.I
+        ):
+            errors.append("WRONG_DEPTH: a definition alone cannot demonstrate L3 or L4")
     if question.mode == Mode.CODING and (platform := _mismatched_native_ui_platform(question.text, context)):
         errors.append(f"Keep the selected criterion's {platform} platform. A CV or JD alternative does not change it.")
     errors.extend(_diagnostic_content_errors(question, context))
@@ -505,7 +545,7 @@ def _diagnostic_content_errors(question: Question, context: dict[str, object]) -
     if question.mode == Mode.DESIGN and question.depth == 4 and _asks_only_for_design_labels(prose):
         return ["L4 design must ask how one mechanism handles a constraint. "
                 "A component name, storage location or identifier alone is insufficient."]
-    if action != Action.EASIER:
+    if action not in {Action.EASIER, Action.SIMPLIFY}:
         return []
     if _LABELED_CHOICES.search(prose):
         return ["Ask an open-ended prerequisite question without labeled answer options."]
@@ -627,6 +667,13 @@ def validate_question(question: Question, context: dict[str, object]) -> Validat
     form_errors = question_form_errors(
         question.text, context.get("interaction_mode"), voice_max_words=voice_soft_limit,
     )
+    if ("difficulty" in context["required_question_contract"] and context.get("action") == Action.INITIAL
+            and not question.coding_spec and not context.get("history") and "MISSING_CODE" not in form_errors
+            and _missing_referenced_code(question.text, opening=True)):
+        form_errors["MISSING_CODE"] = (
+            "The opening refers to absent material. Include the actual snippet in TEXT or state the inputs, "
+            "operations and observed results explicitly in VOICE without referring to code."
+        )
     for code, message in form_errors.items():
         if code == "LONG_VOICE_QUESTION" and len(question.text.split()) <= voice_hard_limit:
             soft_errors.append(message)

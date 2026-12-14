@@ -1,0 +1,719 @@
+[
+  {
+    "id": 1,
+    "question": "JD nêu yêu cầu thiết kế giải pháp dùng nhánh Git cho chức năng tích hợp thay đổi mã nguồn. Giả sử nhóm bạn cần tích hợp một thay đổi lớn kéo dài nhiều tuần trong khi vẫn phát hành bản vá gấp mỗi tuần. Bạn chọn mô hình nhánh nào và vì sao nó phù hợp với ràng buộc phát hành đó?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 2,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên”.\n\nTrong một dịch vụ web chạy bằng Docker, người dùng tải tệp lên và tệp cần được lưu trữ bền vững qua các lần khởi động lại container. Bạn hãy giải thích cơ chế hoạt động của Docker volume để đáp ứng yêu cầu lưu trữ này, và nêu ý nghĩa của nó trong ngữ cảnh đó.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 3,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho”.\n\nTrong một chức năng cập nhật tồn kho, có hai giao dịch đồng thời cùng đọc số lượng hiện tại của một mặt hàng rồi mỗi giao dịch giảm số lượng dựa trên giá trị đã đọc. Giả sử mức cô lập mặc định của PostgreSQL là READ COMMITTED và không có khóa rõ ràng nào được dùng. Hãy giải thích cơ chế hoạt động của giao dịch PostgreSQL trong tình huống này, chỉ rõ điều gì xảy ra với xung đột và tính nhất quán của tồn kho, đồng thời nêu một giả định ảnh hưởng đến kết quả mà bạn phải tự làm rõ.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 4,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ”.\n\nTrong một chức năng tải dữ liệu hồ sơ bằng JavaScript, bạn cần thiết kế giải pháp sử dụng Promise để xử lý trường hợp biên khi một trong các yêu cầu tải dữ liệu thất bại. Hãy đề xuất một phương án và lý giải đánh đổi giữa hai lựa chọn: dùng Promise.all và Promise.allSettled. Bạn chọn cách nào và vì sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 5,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng HTTP caching trong chức năng cung cấp nội dung bài viết”.\n\nTrong một dự án, API cung cấp nội dung bài viết trả về header Cache-Control: max-age=3600, nhưng khi quản trị viên cập nhật bài viết, người dùng vẫn thấy nội dung cũ trong một giờ. Log cho thấy trình duyệt nhận 200 OK từ cache mà không gọi lại server. Hãy phân tích nguyên nhân gốc của lỗi này dựa trên bằng chứng đã nêu.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 6,
+    "question": "JD yêu cầu dùng giao dịch PostgreSQL cho chức năng cập nhật tồn kho. Giả sử hai đơn hàng đồng thời trừ cùng một mặt hàng và tồn kho không được âm, bạn chọn mức cô lập nào cho giao dịch cập nhật và vì sao mức đó phù hợp với ràng buộc này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 7,
+    "question": "JD có ghi “Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên”.\n\nTrong một dịch vụ web nhỏ, người dùng tải tệp lên và bạn cần lưu chúng bền vững bằng Docker volume. Container chạy ứng dụng ghi tệp vào thư mục /app/uploads. Hãy giải thích cách bạn cấu hình volume trong docker run hoặc docker-compose để tệp vẫn còn sau khi container bị xóa và tạo lại, và nêu cách xử lý trường hợp thư mục /app/uploads đã có sẵn dữ liệu cũ trước khi gắn volume?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 8,
+    "question": "JD của vị trí này yêu cầu giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho. Trong một giao dịch cập nhật số lượng tồn kho, PostgreSQL đảm bảo tính nguyên tử và cách ly giữa các giao dịch đồng thời như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 9,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm”.\n\nTrong một ô tìm kiếm React, bạn cần hiển thị kết quả khi người dùng gõ. Khi ô trống, cần hiển thị toàn bộ danh sách; khi có từ khóa, lọc theo từ khóa. Bạn sẽ chọn quản lý state tìm kiếm và state kết quả như thế nào, và lý giải đánh đổi giữa hai phương án: giữ nguyên mảng gốc và lọc khi render, so với cập nhật mảng kết quả mỗi lần gõ?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 10,
+    "question": "Vị trí này cần tổng hợp dữ liệu đơn hàng và thanh toán bằng SQL. Khi JOIN bảng đơn hàng với bảng thanh toán, bạn giải thích cơ chế JOIN hoạt động thế nào và ý nghĩa của nó trong việc ghép dữ liệu hai bảng này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 11,
+    "question": "Trong JD có nhắc phân tích lỗi dictionary khi thống kê lượt truy cập. Giả sử hàm đếm lượt truy cập nhận danh sách bản ghi, mỗi bản ghi có khóa 'page', và phải trả về dictionary với số lượt chính xác. Hiện hàm gán counts[page] = 1 mỗi lần gặp, nên với dữ liệu 'home', 'about', 'home' kết quả mong đợi là home:2, about:1 nhưng lại ra home:1, about:1. Dựa trên bằng chứng cụ thể trong mã, nguyên nhân gốc là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 12,
+    "question": "JD ghi rõ chức năng cập nhật tồn kho dùng giao dịch PostgreSQL. Giả sử hệ thống bán hàng có 300 đơn/giây, mỗi đơn trừ tồn của vài SKU, và hai đơn cùng SKU có thể về đồng thời; yêu cầu là không bán vượt tồn và không để đơn treo quá 2 giây. Bạn chọn cơ chế giao dịch nào cho bước trừ tồn, và vì sao cơ chế đó thỏa các ràng buộc trên so với lựa chọn thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 13,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm”.\n\nTrong chức năng hiển thị kết quả tìm kiếm bằng React, bạn cần quản lý state cho từ khóa và danh sách kết quả, đồng thời đảm bảo kết quả cập nhật mượt mà khi gõ nhanh. Bạn sẽ chọn cách xử lý state nào, và lý giải đánh đổi giữa hai lựa chọn đó?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 14,
+    "question": "Trong hệ thống tra cứu thông tin sản phẩm của một dự án giả định (JD mô tả việc phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis), API đọc Redis trước; nếu cache miss thì truy vấn DB rồi ghi lại cache. Đoạn mã xử lý cập nhật giá sản phẩm như sau:\n\n```python\n# Cập nhật giá sản phẩm\nKEY = f\"product:{product_id}\"\n\ndef update_price(product_id, new_price):\n    db.execute(\"UPDATE products SET price=%s WHERE id=%s\", (new_price, product_id))\n    db.commit()\n    # không thao tác gì với Redis\n\ndef get_product(product_id):\n    cached = redis.get(KEY)\n    if cached:\n        return json.loads(cached)\n    row = db.query(\"SELECT * FROM products WHERE id=%s\", (product_id,))\n    redis.set(KEY, json.dumps(row))\n    return row\n```\n\nHành vi mong đợi: sau khi `update_price` commit thành công, lần gọi `get_product` kế tiếp phải trả về giá mới. Triệu chứng thực tế: DB đã có giá mới nhưng `get_product` vẫn trả giá cũ trong nhiều giờ, cho tới khi key hết hạn TTL.\n\nDựa trên đúng đoạn mã và triệu chứng trên, hãy chỉ ra nguyên nhân gốc khiến kết quả tra cứu vẫn là giá cũ, và giải thích bằng lời (không cần nộp mã) cơ chế nào trong luồng cache dẫn tới hiện tượng đó.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 15,
+    "question": "JD nhắc tới việc phân tích lỗi dictionary trong Python ở chức năng thống kê lượt truy cập. Đoạn mã sau đếm lượt xem theo trang nhưng khi một trang xuất hiện lần đầu thì báo `KeyError`, dù mong đợi là khởi tạo bộ đếm bằng 0 rồi tăng lên 1:\n```python\ndef count_views(views):\n    stats = {}\n    for page in views:\n        stats[page] += 1\n    return stats\n```\nNguyên nhân gốc của lỗi này là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 16,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết”.\n\nBạn đang thiết kế API trả nội dung bài viết cho ứng dụng đọc tin, với hai ràng buộc: (1) bài viết có thể được cập nhật trong vòng 5 phút sau khi xuất bản, và (2) phải giảm tải cho máy chủ khi cùng một bài viết được đọc nhiều lần. Hãy chọn một cơ chế HTTP caching cụ thể (ví dụ: ETag/If-None-Match, Cache-Control với max-age, hoặc kết hợp) và giải thích cách nó hoạt động để thỏa cả hai ràng buộc, đồng thời nêu đánh đổi chính so với một lựa chọn thay thế.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 17,
+    "question": "JD có nhắc áp dụng Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử bạn cần tải song song hồ sơ và ảnh đại diện của người dùng, nhưng nếu một trong hai lỗi thì vẫn muốn hiển thị phần còn lại. Bạn dùng Promise thế nào để xử lý tình huống này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 18,
+    "question": "JD có nhắc đến việc dùng dictionary trong Python cho chức năng thống kê lượt truy cập. Bạn giải thích cho tôi cơ chế hoạt động của dictionary khi đếm số lượt truy cập theo từng đường dẫn, và vì sao nó phù hợp cho việc này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 19,
+    "question": "JD nêu rõ vị trí này cần thiết kế giải pháp dùng Redis làm bộ nhớ đệm cho chức năng tra cứu thông tin sản phẩm. Giả sử hệ thống có 5 triệu sản phẩm, mỗi giây khoảng 20.000 lượt tra cứu theo `product_id`, dữ liệu sản phẩm trong MySQL thay đổi vài trăm lần mỗi phút, và yêu cầu độ trễ đọc dưới 10ms với dữ liệu cũ chấp nhận tối đa 30 giây. Bạn chọn cơ chế nào để nạp và làm mới cache, và vì sao cơ chế đó phù hợp với ràng buộc nhất quán này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 20,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nTrong chức năng tra cứu thông tin sản phẩm, đoạn mã sau dùng Redis làm bộ nhớ đệm:\n\n```python\ndef get_product(product_id):\n    key = f\"product:{product_id}\"\n    cached = redis.get(key)\n    if cached:\n        return json.loads(cached)\n    product = db.query(\"SELECT * FROM products WHERE id = ?\", product_id)\n    redis.set(key, json.dumps(product))\n    return product\n```\n\nGiả định: `redis.get` trả về `None` nếu không có cache; sản phẩm có thể bị cập nhật trong DB nhưng không xóa cache. Quan sát: sau khi cập nhật giá sản phẩm trong DB, API vẫn trả về giá cũ. Hãy chỉ ra nguyên nhân gốc của lỗi dựa trên bằng chứng trong đoạn mã trên.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 21,
+    "question": "JD nêu yêu cầu thiết kế giải pháp dùng giao dịch PostgreSQL cho chức năng cập nhật tồn kho. Giả sử hệ thống bán hàng có 5.000 đơn/giây cùng trừ tồn một mặt hàng hot, và mỗi lần cập nhật phải đảm bảo tồn kho không âm, không mất cập nhật. Bạn chọn cơ chế khóa nào trong giao dịch — khóa dòng khi đọc hay cập nhật có điều kiện kèm kiểm tra số dòng ảnh hưởng — và vì sao cơ chế đó giữ đúng ràng buộc dưới tải tranh chấp cao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 22,
+    "question": "JD có ghi “Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên”.\n\nGiả sử bạn có một ứng dụng web chạy trong Docker container, và người dùng tải tệp lên được lưu trong thư mục /app/uploads bên trong container. Bạn cần đảm bảo các tệp này vẫn tồn tại khi container bị xóa và tạo lại. Hãy giải thích cách bạn sử dụng Docker volume để giải quyết vấn đề này, và nêu rõ các bước thực hiện.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 23,
+    "question": "JD yêu cầu phân tích lỗi khi dùng dictionary trong Python cho chức năng thống kê lượt truy cập. Đoạn code sau đếm lượt xem theo `page` nhưng khi chạy với `['/a', '/b', '/a']` lại báo `KeyError: '/b'`:\n```python\ndef count_views(pages):\n    counts = {}\n    for p in pages:\n        counts[p] += 1\n    return counts\n```\nHãy nói nguyên nhân gốc khiến lỗi này xảy ra.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 24,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng bộ nhớ đệm Redis cho chức năng tra cứu thông tin sản phẩm. Giả sử hệ thống có 5 triệu sản phẩm, mỗi bản ghi khoảng 4KB, đọc khoảng 20.000 request/giây với 95% là các sản phẩm phổ biến, và yêu cầu độ trễ p99 dưới 50ms; dữ liệu giá có thể cập nhật vài lần mỗi ngày nhưng không được trả giá cũ quá 5 phút. Bạn chọn cơ chế nào để nạp và làm mới bộ đệm, và vì sao cơ chế đó đáp ứng ràng buộc về độ trễ và độ tươi dữ liệu so với lựa chọn thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 25,
+    "question": "JD có nêu việc áp dụng Docker volume cho chức năng lưu trữ tệp người dùng tải lên. Giả sử container API ghi tệp vào thư mục nội bộ của nó và bị khởi động lại, tệp đã tải lên sẽ ra sao, và bạn sẽ dùng Docker volume thế nào để tránh mất tệp trong tình huống đó?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 26,
+    "question": "Trong JD có đề cập đến việc áp dụng Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử bạn cần tải thông tin người dùng và ảnh đại diện của họ, nhưng chỉ hiển thị hồ sơ khi cả hai đều thành công, và nếu một trong hai thất bại thì hiển thị thông báo lỗi. Bạn sẽ tự chọn cách xử lý bằng Promise như thế nào? Hãy giải thích bằng lời, không cần viết mã.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 27,
+    "question": "JD có nêu yêu cầu “Áp dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn”. Giả sử trên nhánh feature bạn đã sửa một tệp mà đồng nghiệp cũng vừa push thay đổi vào cùng tệp trên nhánh main, và quy định của nhóm là lịch sử commit trên main phải tuyến tính, không có merge commit. Hãy giải thích bằng lời cách bạn tích hợp thay đổi, cách xử lý xung đột, và nêu rõ giả định nào về trạng thái nhánh hoặc phạm vi thay đổi ảnh hưởng đến lựa chọn giữa merge và rebase của bạn?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 28,
+    "question": "JD của vị trí này yêu cầu giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng. Trong ngữ cảnh đó, bạn giải thích `ArrayList` lưu trữ và truy cập phần tử bên trong như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 29,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nBạn thiết kế chức năng quản lý danh sách đơn hàng bằng Java Collections. Hệ thống cần: tra cứu đơn theo mã trong O(1), duyệt đơn theo thứ tự thời gian tạo, và loại bỏ đơn hủy ngay khi có sự kiện. Giả định rằng các thao tác tra cứu chiếm 80% tải, nhưng bộ nhớ bị giới hạn và không được phép dùng thêm thư viện ngoài. Bạn chọn cấu trúc dữ liệu nào, và cơ chế nào đảm bảo cả ba yêu cầu? Hãy lý giải đánh đổi giữa hai lựa chọn khả dĩ dưới ràng buộc này.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 30,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập”.\n\nTrong chức năng thống kê lượt truy cập, hàm Python sau bị lỗi KeyError khi chạy với danh sách ['home', 'about', 'home']. Kết quả mong đợi là {'home': 2, 'about': 1}. Đoạn mã: def count_visits(visits): counts = {}; for page in visits: counts[page] += 1; return counts. Dựa trên bằng chứng cụ thể trong đoạn mã, hãy chỉ ra nguyên nhân gốc gây ra lỗi này.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 31,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử màn hình hồ sơ cần gọi song song ba API độc lập (thông tin cá nhân, lịch sử đơn hàng, số dư ví), mỗi API mất 300–800ms và có thể lỗi riêng lẻ; yêu cầu là hiển thị phần nào xong trước phần đó, không chặn toàn màn hình khi một API lỗi, và vẫn cho người dùng biết phần nào tải thất bại. Bạn chọn cơ chế Promise nào để điều phối ba lời gọi này, và vì sao cơ chế đó phù hợp với ràng buộc trên so với lựa chọn thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 32,
+    "question": "JD có ghi “Áp dụng Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nTrong một chức năng quản lý danh sách đơn hàng bằng Java, bạn cần vừa lọc các đơn có tổng tiền trên một ngưỡng vừa sắp xếp chúng theo ngày đặt hàng tăng dần. Bạn sẽ chọn cách xử lý nào với Java Collections, và giải thích bằng lời lý do chọn cấu trúc cùng các bước thao tác đó?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 33,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán”.\n\nTrong một chức năng tổng hợp dữ liệu đơn hàng và thanh toán, bạn cần kết hợp hai bảng với hai điều kiện lọc. Hãy giải thích bằng lời cơ chế hoạt động của JOIN trong SQL và ý nghĩa của nó trong ngữ cảnh này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 34,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn”.\n\nBạn đang thiết kế quy trình tích hợp thay đổi mã nguồn cho một nhóm 5 lập trình viên làm việc trên cùng một kho Git, với yêu cầu mỗi thay đổi phải được review trước khi vào nhánh chính và không được chặn công việc của người khác. Hãy đề xuất một mô hình nhánh cụ thể (ví dụ: nhánh tính năng, nhánh tích hợp, nhánh phát hành) và giải thích đánh đổi giữa mô hình đó với một lựa chọn thay thế (như trunk-based) về mặt xử lý xung đột và tốc độ tích hợp. Bạn chọn mô hình nào và vì sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 35,
+    "question": "Vị trí này yêu cầu giải thích cơ chế hoạt động của state trong React cho chức năng hiển thị kết quả tìm kiếm. Trong ngữ cảnh đó, state của React đóng vai trò gì và cơ chế cập nhật của nó hoạt động ra sao?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 36,
+    "question": "JD của vị trí này có mục thiết kế giải pháp HTTP caching cho chức năng cung cấp nội dung bài viết. Giả sử API đọc bài viết phục vụ 50.000 lượt/giây, phần lớn bài ít thay đổi nhưng một số bài nóng được biên tập lại vài lần mỗi giờ, và yêu cầu nội dung sửa phải hiển thị trong vòng 60 giây. Bạn chọn cơ chế caching nào cho tầng này, và vì sao nó đáp ứng ràng buộc 60 giây đó?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 37,
+    "question": "JD nêu rõ chức năng tổng hợp dữ liệu đơn hàng và thanh toán phải dùng JOIN trong SQL. Giả sử bảng `orders` khoảng 50 triệu dòng, bảng `payments` khoảng 80 triệu dòng, mỗi đơn có thể có nhiều lần thanh toán (thất bại rồi thử lại), và báo cáo cần tổng tiền đã thu theo từng đơn trong ngày, chạy dưới 2 giây. Bạn chọn kiểu JOIN nào giữa `orders` và `payments` để tránh nhân bản dòng và tính đúng tổng tiền, và cơ chế đó xử lý các lần thanh toán lặp lại ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 38,
+    "question": "JD có nêu chức năng thống kê lượt truy cập bằng dictionary trong Python. Hãy viết hàm `count_visits(logs)` nhận danh sách chuỗi tên trang theo thứ tự xuất hiện, trả về dictionary đếm số lượt mỗi trang.",
+    "mode": "CODING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 39,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết”.\n\nTrong chức năng cung cấp nội dung bài viết, hãy giải thích bằng lời cơ chế HTTP caching hoạt động và ý nghĩa của nó, đồng thời nêu một giả định quan trọng ảnh hưởng đến kết quả và vì sao bạn chọn giả định đó?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 40,
+    "question": "JD có nhắc tới việc phân tích lỗi khi dùng dictionary trong Python ở chức năng thống kê lượt truy cập. Đoạn code sau đếm lượt truy cập theo `path` nhưng khi gặp `path` mới lần đầu lại báo `KeyError`, dù ý định là khởi tạo bộ đếm bằng 0 rồi cộng dồn:\n```python\ndef count_visits(logs):\n    counts = {}\n    for entry in logs:\n        counts[entry[\"path\"]] += 1\n    return counts\n```\nNguyên nhân gốc của lỗi này là gì?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 41,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nTrong hệ thống của chúng tôi (giả định), endpoint GET /products/{id} dùng Redis làm bộ nhớ đệm: đọc cache trước, nếu miss thì truy vấn DB rồi ghi cache với TTL 1 giờ. Khi cập nhật giá sản phẩm, service cập nhật DB nhưng không xóa cache. Log ghi nhận: sau khi cập nhật giá, endpoint vẫn trả giá cũ trong nhiều giờ dù DB đã đúng. Đoạn mã liên quan:\n\n```python\ndef get_product(product_id):\n    key = f\"product:{product_id}\"\n    cached = redis.get(key)\n    if cached:\n        return json.loads(cached)\n    product = db.query(\"SELECT * FROM products WHERE id = ?\", product_id)\n    redis.set(key, json.dumps(product), ex=3600)\n    return product\n\ndef update_product_price(product_id, new_price):\n    db.execute(\"UPDATE products SET price = ? WHERE id = ?\", new_price, product_id)\n```\n\nDựa trên đoạn mã và log trên, hãy chỉ ra nguyên nhân gốc khiến endpoint trả giá cũ sau khi cập nhật. Nêu rõ bằng chứng cụ thể trong đoạn mã dẫn đến kết luận đó.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 42,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn”.\n\nTrong một dự án nhỏ, bạn cần thiết kế quy trình dùng nhánh Git để tích hợp thay đổi mã nguồn từ nhiều thành viên. Hãy chọn giữa mô hình feature branch với pull request và mô hình trunk-based development, rồi giải thích lý do và đánh đổi giữa hai lựa chọn?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 43,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán”.\n\nTrong một dự án nhỏ, bạn cần tổng hợp dữ liệu từ hai bảng: ĐơnHàng (mã đơn, ngày, mã khách) và ThanhToán (mã thanh toán, mã đơn, số tiền, ngày). Giả sử mỗi đơn hàng có thể có nhiều thanh toán và bạn muốn tạo báo cáo tổng số tiền đã thanh toán cho mỗi đơn hàng, bao gồm cả đơn chưa có thanh toán nào. Bạn sẽ thiết kế truy vấn SQL như thế nào, và giải thích đánh đổi giữa việc dùng INNER JOIN so với LEFT JOIN trong trường hợp này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 44,
+    "question": "JD của vị trí này yêu cầu giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên. Bạn giải thích cơ chế đó hoạt động thế nào trong ngữ cảnh này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 45,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng JOIN trong SQL cho chức năng tổng hợp dữ liệu đơn hàng và thanh toán. Giả sử bảng `orders` có 50 triệu dòng, bảng `payments` có 80 triệu dòng, mỗi đơn có thể có nhiều lần thanh toán, và báo cáo cần tổng số tiền đã thanh toán theo từng đơn trong khoảng thời gian 1 tháng với độ trễ dưới 2 giây. Bạn chọn một hướng JOIN nào cho truy vấn tổng hợp này, và cơ chế đó đáp ứng ràng buộc hiệu năng ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 46,
+    "question": "JD nêu rõ cần thiết kế giải pháp dùng Java Collections cho chức năng quản lý danh sách đơn hàng. Giả sử dịch vụ đơn hàng giữ khoảng 500.000 đơn đang hoạt động trong bộ nhớ, mỗi giây có vài nghìn thao tác tra cứu theo mã đơn và cập nhật trạng thái, đồng thời cần duyệt tuần tự toàn bộ đơn theo thứ tự tạo để đẩy sang hệ thống khác. Bạn chọn cấu trúc Collections nào làm chỉ mục chính, và cơ chế đó đáp ứng các ràng buộc tra cứu, cập nhật và duyệt có thứ tự này ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 47,
+    "question": "Trong JD có nêu việc dùng Docker volume để lưu tệp người dùng tải lên. Giả sử dịch vụ upload chạy trong container và ghi tệp vào thư mục bên trong container. Nếu container bị xóa và tạo lại từ image, dữ liệu tệp sẽ ra sao, và Docker volume giúp gì trong tình huống này? Hãy giải thích cơ chế và ý nghĩa của volume trong ngữ cảnh đó.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 48,
+    "question": "JD mô tả vị trí này cần giải thích cơ chế Docker volume cho chức năng lưu tệp người dùng tải lên. Trong ngữ cảnh đó, Docker volume lưu dữ liệu tệp tải lên ở đâu và vì sao dữ liệu vẫn còn khi container bị xóa?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 49,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nTrong một chức năng quản lý danh sách đơn hàng bằng Java, bạn dùng ArrayList để lưu các đơn hàng. Khi cần thêm một đơn hàng mới vào vị trí bất kỳ, ArrayList sẽ xử lý như thế nào và điều đó ảnh hưởng gì đến hiệu năng? Hãy giải thích cơ chế.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 50,
+    "question": "Vị trí này yêu cầu giải thích cơ chế hoạt động của state trong React cho chức năng hiển thị kết quả tìm kiếm. Bạn giải thích thế nào về cách state React cập nhật và hiển thị kết quả tìm kiếm?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 51,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán”.\n\nBạn cần thiết kế truy vấn SQL tổng hợp dữ liệu đơn hàng và thanh toán, trong đó mỗi đơn hàng có thể có nhiều lần thanh toán một phần hoặc hoàn tiền, và một số đơn hàng chưa có thanh toán. Báo cáo phải hiển thị tổng tiền đã thanh toán và số dư còn lại cho mỗi đơn hàng, đồng thời đảm bảo hiệu năng khi bảng thanh toán có hàng triệu bản ghi. Bạn sẽ chọn loại JOIN nào và giải thích đánh đổi giữa lựa chọn đó với một lựa chọn thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 52,
+    "question": "JD yêu cầu dùng Java Collections cho chức năng quản lý danh sách đơn hàng. Giả sử bạn cần vừa tra cứu đơn theo mã vừa giữ thứ tự đơn theo thời gian tạo, bạn chọn cấu trúc Collections nào và giải thích lý do cho lựa chọn đó?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 53,
+    "question": "JD yêu cầu thiết kế giải pháp dùng nhánh Git cho chức năng tích hợp thay đổi mã nguồn. Giả sử nhóm 8 người, mỗi ngày có khoảng 30 pull request và bản phát hành lên production mỗi tuần một lần, cần vừa giữ nhánh chính luôn ổn định vừa cho phép nhiều tính năng lớn chạy song song. Bạn chọn mô hình nhánh nào cho quy trình này, và cơ chế đó đáp ứng ràng buộc trên ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 54,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho”.\n\nTrong một chức năng cập nhật tồn kho, có hai điều kiện: đảm bảo không bán quá số lượng tồn và xử lý nhiều yêu cầu đồng thời. Bạn sẽ thiết kế giải pháp dùng giao dịch PostgreSQL như thế nào, và giải thích đánh đổi giữa hai lựa chọn thiết kế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 55,
+    "question": "JD có nêu việc dùng Redis làm bộ nhớ đệm cho chức năng tra cứu thông tin sản phẩm. Giả sử hệ thống có 5 triệu sản phẩm, mỗi bản ghi khoảng 2KB, lưu ở MySQL; 90% lượt đọc tập trung vào 1% sản phẩm hot, yêu cầu độ trễ đọc dưới 50ms và dữ liệu giá có thể chấp nhận lệch tối đa 30 giây. Bạn chọn cơ chế nạp và cập nhật cache nào, và vì sao nó phù hợp với ràng buộc trên so với lựa chọn thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 56,
+    "question": "JD có nêu việc dùng JOIN trong SQL để tổng hợp dữ liệu đơn hàng và thanh toán. Giả sử bảng `orders` có 50 triệu dòng, bảng `payments` có 80 triệu dòng, mỗi đơn có thể có nhiều lần thanh toán, và báo cáo phải trả về tổng tiền đã thanh toán theo từng đơn trong dưới 2 giây. Bạn chọn cách JOIN nào giữa `orders` và `payments` để tổng hợp, và vì sao cách đó phù hợp với ràng buộc này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 57,
+    "question": "Vị trí này cần tổng hợp dữ liệu đơn hàng và thanh toán bằng SQL. Trong ngữ cảnh đó, bạn giải thích cơ chế JOIN hoạt động thế nào và ý nghĩa của nó khi ghép hai bảng này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 58,
+    "question": "Trong JD có yêu cầu phân tích nguyên nhân lỗi khi dùng Promise trong JavaScript ở chức năng tải dữ liệu hồ sơ. Giả sử đoạn mã sau đây đáng lẽ trả về hồ sơ đã tải xong nhưng lại trả về `undefined`:\n\n```js\nfunction loadProfile(id) {\n  let profile;\n  fetch('/api/profile/' + id)\n    .then(res => res.json())\n    .then(data => { profile = data; });\n  return profile;\n}\n\nconsole.log(loadProfile(42)); // in ra undefined\n```\n\nHành vi mong muốn: `loadProfile(42)` trả về đối tượng hồ sơ (ví dụ `{ id: 42, name: 'An' }`), và nếu API trả về lỗi HTTP 500 thì hàm phải reject. Hãy phân tích nguyên nhân gốc khiến `profile` là `undefined` tại thời điểm `return`, dựa trên bằng chứng cụ thể trong đoạn mã (thứ tự thực thi và cách `fetch`/Promise hoạt động).",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 59,
+    "question": "Vị trí này yêu cầu thiết kế giải pháp dùng nhánh Git cho chức năng tích hợp thay đổi mã nguồn. Giả sử nhóm bạn cần tích hợp nhiều thay đổi song song vào một nhánh chính, bạn chọn mô hình nhánh nào và vì sao nó phù hợp với ràng buộc đó?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 60,
+    "question": "JD nêu yêu cầu thiết kế giải pháp dùng nhánh Git cho chức năng tích hợp thay đổi mã nguồn. Giả sử nhóm bạn có 6 kỹ sư cùng sửa một module dịch vụ thanh toán, mỗi tuần phát hành một lần, và cần đưa bản sửa lỗi gấp lên production trong vòng 30 phút mà không chặn các thay đổi đang dở. Bạn chọn mô hình nhánh nào (ví dụ nhánh dài hạn theo môi trường hay nhánh ngắn hạn theo tính năng kèm nhánh hotfix), và cơ chế đó đáp ứng ràng buộc phát hành nhanh và cô lập thay đổi dở ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 61,
+    "question": "JD nêu rõ cần thiết kế giải pháp HTTP caching cho chức năng cung cấp nội dung bài viết. Giả sử hệ thống phục vụ khoảng 50.000 lượt đọc bài mỗi phút, phần lớn độc giả ẩn danh, và bài viết chỉ được biên tập sửa lại vài lần mỗi ngày. Bạn chọn cơ chế caching nào cho endpoint đọc bài, và giải thích vì sao cơ chế đó phù hợp với ràng buộc tải đọc lớn nhưng nội dung ít thay đổi này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 62,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết”.\n\nTrong chức năng cung cấp nội dung bài viết, hãy giải thích bằng lời cơ chế HTTP caching hoạt động giữa trình duyệt và máy chủ. Khi một bài viết vừa được cập nhật nhưng người dùng vẫn thấy bản cũ do cache, theo bạn điều gì đang xảy ra và ý nghĩa của nó là gì?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 63,
+    "question": "JD mô tả vị trí này cần giải thích cơ chế Java Collections trong chức năng quản lý danh sách đơn hàng. Trong ngữ cảnh đó, bạn giải thích cơ chế hoạt động của `ArrayList` và `HashMap` khi thêm, tra cứu và duyệt danh sách đơn hàng như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 64,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nTrong chức năng quản lý danh sách đơn hàng bằng Java Collections, giả sử hệ thống cần vừa tra cứu đơn hàng theo mã rất nhanh, vừa duyệt toàn bộ đơn theo thứ tự thời gian tạo để xử lý hàng loạt, và số lượng đơn có thể lên tới hàng trăm nghìn. Bạn sẽ chọn cấu trúc dữ liệu Java Collections nào cho thành phần lưu trữ chính, và giải thích đánh đổi giữa lựa chọn đó với một phương án thay thế?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 65,
+    "question": "JD có nêu vị trí này dùng nhánh Git trong chức năng tích hợp thay đổi mã nguồn. Giả sử bạn đang phát triển một tính năng trên nhánh riêng và cần đưa nó vào nhánh chính mà vẫn giữ lịch sử thay đổi rõ ràng, bạn sẽ chọn cách tích hợp nào và vì sao?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 66,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán”.\n\nTrong chức năng tổng hợp dữ liệu đơn hàng và thanh toán, có hai cách dùng JOIN: INNER JOIN chỉ lấy đơn có thanh toán, hoặc LEFT JOIN giữ tất cả đơn kể cả chưa thanh toán. Với yêu cầu báo cáo phải hiển thị cả đơn chưa thanh toán với giá trị 0, bạn chọn cách nào và giải thích đánh đổi chính giữa hai lựa chọn?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 67,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán”.\n\nTrong một hệ thống bán hàng, bảng ĐơnHàng lưu mỗi đơn hàng một dòng, còn bảng ThanhToán có thể có nhiều dòng cho cùng một đơn hàng (nhiều lần thanh toán, gồm cả thanh toán thất bại). Khi tổng hợp dữ liệu đơn hàng và thanh toán, bạn giải thích cơ chế hoạt động của JOIN trong SQL và ý nghĩa của nó như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 68,
+    "question": "JD yêu cầu thiết kế giải pháp dùng nhánh Git để tích hợp thay đổi mã nguồn. Giả sử nhóm bạn cần tích hợp thay đổi từ nhiều thành viên vào nhánh chính mà không làm gián đoạn bản phát hành đang chạy. Bạn sẽ thiết kế quy trình nhánh Git như thế nào, và giải thích đánh đổi giữa việc dùng nhánh tính năng ngắn hạn với rebase so với nhánh dài hạn với merge?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 69,
+    "question": "JD có nêu việc giải thích cơ chế giao dịch PostgreSQL trong chức năng cập nhật tồn kho. Trong ngữ cảnh đó, bạn giải thích giao dịch PostgreSQL đảm bảo tính nguyên tử khi trừ tồn kho như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 70,
+    "question": "JD có nêu chức năng lưu trữ tệp người dùng tải lên chạy trong container Docker. Giả sử container chứa thư mục tải lên bị xóa và tạo lại khi triển khai phiên bản mới, bạn xử lý thế nào để tệp đã tải lên vẫn còn?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 71,
+    "question": "JD của vị trí này yêu cầu áp dụng Docker volume cho chức năng lưu trữ tệp người dùng tải lên. Giả sử service upload chạy trong container và bạn mount một volume vào thư mục lưu tệp: bạn giải thích thao tác mount đó giải quyết vấn đề gì so với việc ghi tệp thẳng vào filesystem của container?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 72,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm”.\n\nTrong một trang tìm kiếm React, bạn cần hiển thị kết quả vừa lấy từ API. Có hai lựa chọn: (A) lưu toàn bộ kết quả vào state của component cha và truyền xuống qua props; (B) mỗi component con tự gọi API và giữ state riêng. Giả định rằng danh sách có thể lên tới 500 mục và người dùng có thể lọc, sắp xếp lại nhiều lần. Bạn chọn phương án nào, và lý giải đánh đổi chính giữa hai phương án trong bối cảnh này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 73,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nMột API tra cứu sản phẩm dùng Redis làm bộ nhớ đệm: khi cache hit, trả về dữ liệu từ Redis; khi cache miss, truy vấn DB, ghi vào Redis với TTL 300 giây, rồi trả về. Gần đây, sau khi cập nhật thông tin sản phẩm trong DB, API vẫn trả về dữ liệu cũ trong tối đa 5 phút. Log cho thấy các lần gọi liên tiếp đều cache hit sau lần cập nhật. Hãy phân tích nguyên nhân gốc của lỗi dựa trên bằng chứng trong mô tả.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 74,
+    "question": "Trong JD có nhắc đến chức năng thống kê lượt truy cập bằng Python. Giả sử bạn dùng dictionary để đếm số lần mỗi trang được xem, nhưng có hai yêu cầu xung đột: phải giữ thứ tự các trang theo lần xuất hiện đầu tiên và vẫn tra cứu nhanh theo tên trang. Bạn hãy giải thích cơ chế dictionary trong Python đáp ứng hoặc không đáp ứng được hai yêu cầu này, và nêu rõ giả định nào về phiên bản Python ảnh hưởng đến kết quả?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 75,
+    "question": "JD có ghi “Áp dụng dictionary trong Python trong chức năng thống kê lượt truy cập”.\n\nViết hàm `count_visits(logs)` trong Python, nhận vào danh sách các chuỗi dạng `'YYYY-MM-DD user_id'` (ví dụ `'2024-01-01 u1'`). Hàm trả về dictionary ánh xạ mỗi ngày sang số lượt truy cập duy nhất của ngày đó, nhưng chỉ tính những ngày có ít nhất 2 lượt truy cập khác nhau. Nếu không có ngày nào thỏa mãn, trả về dictionary rỗng. Bạn tự chọn cách xử lý, không cần từng bước.",
+    "mode": "CODING",
+    "coding_spec": {
+      "language": "python",
+      "entry_point": "count_visits",
+      "starter_code": "def count_visits(logs):\n    # Viết code của bạn ở đây\n    pass",
+      "setup_sql": "",
+      "sample_tests": [
+        {
+          "name": "sample1",
+          "input_data": "[\"2024-01-01 u1\", \"2024-01-01 u2\", \"2024-01-02 u1\"]",
+          "expected_output": "{\"2024-01-01\": 2}"
+        },
+        {
+          "name": "sample2",
+          "input_data": "[\"2024-01-01 u1\", \"2024-01-02 u2\", \"2024-01-03 u3\"]",
+          "expected_output": "{}"
+        }
+      ]
+    },
+    "history": []
+  },
+  {
+    "id": 76,
+    "question": "Trong JD có nhắc đến việc thiết kế giải pháp dùng Promise để tải dữ liệu hồ sơ. Giả sử bạn cần hiển thị dữ liệu cache ngay để giảm chờ, nhưng vẫn phải đảm bảo cuối cùng dữ liệu là mới nhất từ server, mà server có thể chậm hoặc lỗi. Bạn sẽ thiết kế cơ chế Promise thế nào để cân bằng hai yêu cầu này, và lý giải đánh đổi giữa hai lựa chọn chính?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 77,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết”.\n\nGiả sử bạn thiết kế endpoint GET /articles/{id} cho một blog nhỏ, nội dung bài viết ít thay đổi và có thể công khai. Hãy chọn giữa hai phương án: (A) trả Cache-Control: public, max-age=3600 và dùng ETag; (B) trả Cache-Control: no-store. Hãy nêu phương án bạn chọn và giải thích đánh đổi chính giữa hai lựa chọn này về tải máy chủ và độ tươi của nội dung.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 78,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho”.\n\nTrong một chức năng cập nhật tồn kho, khi nhiều yêu cầu đồng thời cùng giảm số lượng của một mặt hàng, cơ chế giao dịch của PostgreSQL đảm bảo tính nhất quán như thế nào? Hãy giải thích bằng lời.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 79,
+    "question": "Vị trí này cần giải thích cơ chế HTTP caching cho chức năng cung cấp nội dung bài viết. Bạn giải thích ngắn gọn cơ chế đó hoạt động thế nào trong ngữ cảnh này?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 80,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nTrong một hệ thống thương mại điện tử, chức năng tra cứu thông tin sản phẩm cần đáp ứng: 90% lượt đọc có độ trễ dưới 50ms, dữ liệu sản phẩm thay đổi không quá 5 phút một lần, và hệ thống phải chịu được 10.000 yêu cầu/giây. Bạn hãy thiết kế giải pháp dùng Redis làm bộ nhớ đệm cho chức năng này, và giải thích đánh đổi giữa hai lựa chọn: (A) cache-aside với TTL ngắn và (B) write-through với cập nhật đồng bộ. Bạn chọn phương án nào và vì sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 81,
+    "question": "JD có nêu yêu cầu phân tích nguyên nhân lỗi khi dùng HTTP caching trong chức năng cung cấp nội dung bài viết. Giả sử API lấy bài viết trả về header `Cache-Control: public, max-age=3600` và không có `ETag` hay `Last-Modified`. Khi tác giả sửa bài, server đã cập nhật nội dung mới, nhưng người đọc vẫn thấy nội dung cũ trong tối đa một giờ. Dựa trên các header và hành vi vừa mô tả, bạn hãy chỉ ra nguyên nhân gốc khiến nội dung cũ tiếp tục được phục vụ. Trả lời bằng lời, không cần viết code.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 82,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ”.\n\nTrong một chức năng tải dữ liệu hồ sơ bằng JavaScript, bạn cần dùng Promise để xử lý việc tải. Hãy đề xuất một phương án thiết kế và giải thích đánh đổi giữa hai lựa chọn khác nhau, ví dụ giữa việc dùng Promise thuần và dùng async/await, trong bối cảnh này?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 83,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng”.\n\nTrong một chức năng quản lý danh sách đơn hàng nhỏ, bạn dùng Java Collections để lưu các đơn hàng. Hãy giải thích bằng lời cơ chế hoạt động của Java Collections trong ngữ cảnh này và ý nghĩa của nó đối với việc quản lý danh sách đơn hàng.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 84,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử trang hồ sơ cần gọi song song ba API độc lập và vẫn hiển thị được phần dữ liệu đã tải khi một API lỗi. Bạn chọn cách xử lý Promise nào cho tình huống này, và vì sao cách đó phù hợp với ràng buộc trên?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 85,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nBạn thiết kế bộ nhớ đệm Redis cho chức năng tra cứu thông tin sản phẩm. Hệ thống có 10 triệu sản phẩm, mỗi sản phẩm có giá và tồn kho thay đổi vài lần mỗi giờ, nhưng yêu cầu độ trễ đọc dưới 50ms và dữ liệu tồn kho phải chính xác tại thời điểm hiển thị. Bạn chọn cơ chế cache-aside với TTL ngắn hay write-through kèm invalidation? Hãy trình bày một quyết định kiến trúc chính và lý giải đánh đổi giữa hai lựa chọn dưới ràng buộc trên.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 86,
+    "question": "JD của vị trí này có nhắc đến việc giải thích cơ chế HTTP caching cho chức năng cung cấp nội dung bài viết. Trong ngữ cảnh đó, HTTP caching hoạt động như thế nào?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 87,
+    "question": "Vị trí này cần thiết kế state React cho chức năng hiển thị kết quả tìm kiếm. Giả sử ô tìm kiếm gọi API mỗi khi người dùng gõ, và kết quả cũ có thể về muộn hơn kết quả mới. Bạn chọn đặt state tìm kiếm ở đâu và cơ chế nào đảm bảo chỉ hiển thị kết quả của lần gõ gần nhất, giải thích vì sao cách đó phù hợp?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 88,
+    "question": "JD có ghi “Giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm”.\n\nHãy giải thích cơ chế hoạt động của state trong React và ý nghĩa của nó khi triển khai chức năng hiển thị kết quả tìm kiếm, trong đó có ít nhất hai state tương tác với nhau và chịu ràng buộc là kết quả chỉ được cập nhật sau khi người dùng ngừng gõ 300ms.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 89,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho”.\n\nTrong một chức năng cập nhật tồn kho nhỏ, khi hai yêu cầu đồng thời cùng giảm số lượng của một mặt hàng, bạn thiết kế giao dịch PostgreSQL như thế nào để tránh bán quá số lượng tồn? Hãy nêu một phương án và giải thích đánh đổi giữa hai lựa chọn (ví dụ: khóa dòng so với kiểm tra phiên bản) trong bối cảnh trường hợp biên này.",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 90,
+    "question": "Trong JD có nhắc đến việc phân tích lỗi Promise trong JavaScript khi tải dữ liệu hồ sơ. Giả sử bạn gặp tình huống: một hàm tải hồ sơ dùng fetch để lấy dữ liệu, nhưng hàm lại trả về ngay sau khi gọi fetch mà không chờ kết quả, nên giá trị trả về luôn là undefined dù API thành công. Bạn hãy phân tích nguyên nhân gốc của lỗi này dựa trên cách Promise hoạt động và giải thích cách sửa.",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 91,
+    "question": "JD ghi rõ chức năng quản lý danh sách đơn hàng dùng Java Collections. Giả sử dịch vụ đơn hàng giữ khoảng 500.000 đơn đang hoạt động trong bộ nhớ, mỗi giây có vài nghìn thao tác tra cứu theo mã đơn và cập nhật trạng thái, đồng thời cần duyệt tuần tự để xuất báo cáo theo thứ tự tạo. Bạn chọn cấu trúc Collections nào làm kho lưu chính, và cơ chế đó đáp ứng các ràng buộc tra cứu, cập nhật và duyệt tuần tự này ra sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 92,
+    "question": "JD có ghi “Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập”.\n\nTrong chức năng thống kê lượt truy cập, đoạn mã Python sau trả về kết quả sai khi có lượt truy cập từ người dùng chưa từng xuất hiện:\n\n```python\ndef count_visits(visits):\n    counts = {}\n    for user in visits:\n        counts[user] += 1\n    return counts\n\n# visits = ['alice', 'bob', 'alice', 'charlie']\n# Kỳ vọng: {'alice': 2, 'bob': 1, 'charlie': 1}\n# Thực tế: KeyError: 'alice'\n```\n\nDựa trên đoạn mã và kết quả thực tế, hãy chỉ ra nguyên nhân gốc khiến hàm không trả về đúng kết quả mong đợi?",
+    "mode": "DEBUGGING",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 93,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm”.\n\nBạn thiết kế bộ nhớ đệm Redis cho chức năng tra cứu thông tin sản phẩm. Giả sử một sản phẩm có thể hết hàng ngay sau khi được đệm, và yêu cầu là không trả về thông tin tồn kho sai lệch quá 5 giây. Hãy chọn giữa hai phương án: (A) đặt TTL ngắn 5 giây cho mọi bản ghi, hoặc (B) dùng TTL dài nhưng chủ động xóa cache khi tồn kho thay đổi. Bạn chọn phương án nào và lý giải đánh đổi chính về tính nhất quán và tải hệ thống?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 94,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng Promise trong JavaScript cho chức năng tải dữ liệu hồ sơ. Giả sử màn hình hồ sơ cần gọi song song ba nguồn dữ liệu độc lập, mỗi nguồn có thể lỗi riêng, và phải hiển thị phần nào tải xong trước. Bạn chọn cách xử lý Promise nào cho ba lời gọi này, và vì sao cách đó phù hợp với ràng buộc trên?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 95,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho”.\n\nTrong một chức năng cập nhật tồn kho nhỏ, bạn có hai lựa chọn: (A) dùng giao dịch PostgreSQL với khóa dòng (SELECT ... FOR UPDATE) trên bản ghi tồn kho trước khi trừ số lượng, hoặc (B) dùng câu lệnh UPDATE có điều kiện (WHERE số_lượng >= n) và kiểm tra số dòng bị ảnh hưởng. Giả định lưu lượng thấp, không có ngoại lệ ẩn. Bạn chọn phương án nào và lý giải đánh đổi chính giữa hai lựa chọn?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 96,
+    "question": "Trong JD có yêu cầu giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm. Giả sử bạn có một ô tìm kiếm và danh sách kết quả; khi người dùng gõ, danh sách cập nhật. Bạn giải thích bằng lời: state được khai báo và cập nhật thế nào, và vì sao việc cập nhật đó khiến giao diện hiển thị kết quả mới?",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 97,
+    "question": "JD của vị trí này yêu cầu thiết kế giải pháp dùng state trong React cho chức năng hiển thị kết quả tìm kiếm. Giả sử ô tìm kiếm gọi API mỗi khi người dùng gõ, kết quả trả về có thể đến sai thứ tự và mỗi lần gõ đều tốn một request. Bạn chọn đặt state tìm kiếm và kết quả ở đâu, và cơ chế đó xử lý các ràng buộc trên thế nào?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 98,
+    "question": "JD có ghi “Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn”.\n\nTrong một dự án nhỏ, nhóm bạn cần tích hợp các thay đổi mã nguồn từ nhiều nhánh Git. Giả sử có một trường hợp biên: một nhánh chứa thay đổi lớn và một nhánh chứa sửa lỗi nhỏ, cả hai đều sửa cùng một tệp. Hãy thiết kế quy trình sử dụng nhánh Git để tích hợp các thay đổi này, và giải thích đánh đổi giữa hai lựa chọn: hợp nhất trực tiếp (merge) so với việc tạo nhánh tích hợp riêng để kiểm thử trước khi hợp nhất. Bạn chọn phương án nào và vì sao?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 99,
+    "question": "JD có nhắc tới việc thiết kế giải pháp dùng state trong React cho chức năng hiển thị kết quả tìm kiếm. Giả sử ô tìm kiếm gọi API mỗi khi người dùng gõ, mạng chậm 800ms và phản hồi có thể về sai thứ tự; kết quả cần hiển thị mượt, không nhấp nháy. Bạn chọn đặt state tìm kiếm và kết quả ở đâu, và cơ chế đó xử lý phản hồi lỗi thời thế nào để vẫn đúng khi độ trễ thay đổi?",
+    "mode": "DESIGN",
+    "coding_spec": null,
+    "history": []
+  },
+  {
+    "id": 100,
+    "question": "JD có ghi “Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên”.\n\nGiả sử dịch vụ tải tệp của bạn chạy nhiều container trên cùng một máy chủ, và bạn gắn một Docker volume dùng chung vào tất cả các container đó để lưu tệp người dùng tải lên. Khi một container bị xóa và tạo lại, tệp vẫn còn, nhưng bạn nhận thấy một số tệp mới tải lên đôi khi không hiển thị với các container khác. Bạn hãy giải thích bằng lời cách bạn xử lý tình huống này, nêu rõ giả định nào về cách volume được gắn kết và chia sẻ mà bạn phải tự làm rõ để đảm bảo dữ liệu bền vững và nhất quán.",
+    "mode": "TECHNICAL_EXPLANATION",
+    "coding_spec": null,
+    "history": []
+  }
+]

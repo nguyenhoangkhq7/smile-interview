@@ -40,7 +40,7 @@ def test_extended_corpus_counts_and_splits():
     assert summary == {
         "questions": {"train": 21, "dev": 9, "test": 9},
         "judgments": {"train": 21, "dev": 9, "test": 9},
-        "alignments": {"train": 18, "dev": 9, "test": 8},
+        "alignments": {"train": 18, "dev": 9, "test": 11},
         "blueprints": {"train": 9, "dev": 5, "test": 4},
         "dialogues": {"train": 6, "dev": 3, "test": 3},
     }
@@ -50,7 +50,7 @@ def test_extended_corpus_counts_and_splits():
     assert len(get_extended_judge_examples("all")) == 39
     assert len(get_extended_judge_examples("all", include_base=True)) == 63
     assert len(get_extended_judge_examples("test", include_base=True)) == 9
-    assert len(get_alignment_examples("all")) == 35
+    assert len(get_alignment_examples("all")) == 38
     assert len(get_blueprint_examples("all")) == 18
     assert len(get_extended_dialogue_examples("all")) == 12
     assert [ex.context for ex in get_extended_question_examples("val")] == [

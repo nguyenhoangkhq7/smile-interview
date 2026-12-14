@@ -164,6 +164,9 @@ public class InterviewProjectionSyncService {
                             .responseExcerpt(excerpt)
                             .rationale(rationale)
                             .questionDepth(depth)
+                            .questionDifficulty(difficulty(ev))
+                            .evidenceRole(ev.path("evidence_role").asText(null))
+                            .variantId(ev.path("variant_id").asText(null))
                             .isIndependent(independent)
                             .isExtension(isExtension)
                             .explicitInability(explicitInability)
@@ -182,6 +185,14 @@ public class InterviewProjectionSyncService {
         } else {
             session.setWeightedReadinessPercent(null);
         }
+    }
+
+    private static Short difficulty(JsonNode row) {
+        if (!row.hasNonNull("question_difficulty")) return null;
+        JsonNode value = row.get("question_difficulty");
+        if (!value.isInt() || value.intValue() < 1 || value.intValue() > 5)
+            throw new IllegalArgumentException("Invalid question difficulty");
+        return value.shortValue();
     }
 
     private InterviewTurn upsertTurn(
@@ -219,6 +230,9 @@ public class InterviewProjectionSyncService {
         entity.setObjectiveCode(objectiveCode);
         entity.setQuestionMode(mode);
         entity.setQuestionDepth(depth);
+        entity.setQuestionDifficulty(difficulty(turnNode));
+        entity.setEvidenceRole(turnNode.path("evidence_role").asText(null));
+        entity.setVariantId(turnNode.path("variant_id").asText(null));
         entity.setAction(action);
         entity.setQuestionText(questionText);
         entity.setAnswerText(answerText);

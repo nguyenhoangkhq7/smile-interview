@@ -2,7 +2,7 @@ import axiosClient from '@/lib/axiosClient';
 import type {
   NewStudyTask, StudyChecklistItem, StudyProgress, StudyTask, StudyTaskFields, StudyResource,
 } from '@/components/features/practice/studyPlan';
-import type { CompetencySource, CompetencyStatus, CurrentCompetency, InterviewAttempt } from './applicationProfiles';
+import type { CompetencySource, CompetencyStatus, CurrentCompetency, InterviewAttempt, Seniority } from './applicationProfiles';
 
 type TaskRecord = Omit<StudyTask, 'checklist' | 'resources'>;
 export type StudySkill = CurrentCompetency['skills'][number];
@@ -22,6 +22,7 @@ export function isCriterionRecommended(criterion: Pick<CriterionSuggestion, 'kin
 }
 
 export interface ObjectiveSuggestion {
+  targetDepth?: number | null; targetDifficulty?: number | null;
   skillId: string;
   objectiveId: string;
   claim: string;
@@ -61,6 +62,7 @@ interface PlanProgress {
 }
 
 export interface PracticeProfile {
+  seniority?: Seniority | null;
   id: string;
   title: string;
   roleTitle: string;
@@ -81,8 +83,11 @@ function toPlanView({ plan, progress, tasks }: PlanResponse): StudyPlanView {
 }
 
 export interface CriterionAttempt {
+  targetDepth?: number | null; targetDifficulty?: number | null;
   sessionId: string; assessment: import('./evidenceInterview').Assessment;
-  turns: { question: string; answer: string; code?: string | null; transcript?: string | null }[];
+  turns: { question: string; answer: string; code?: string | null; transcript?: string | null;
+    questionDepth?: number | null; questionDifficulty?: number | null;
+    evidenceRole?: import('./evidenceInterview').EvidenceDepthRole | null }[];
 }
 export interface RecheckResult { checklistItemId: number; before: CriterionAttempt | null; after: CriterionAttempt }
 export const studyPlans = {

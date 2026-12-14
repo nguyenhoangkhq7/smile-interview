@@ -1,0 +1,30 @@
+{
+  "calibration_version": "v1",
+  "seniority": {"target_seniority": "SENIOR", "source": "USER_CONFIRMED", "evidence": []},
+  "objectives": [{
+    "objective_id": "java-task", "requirement_id": "java:task", "skill_id": "java",
+    "claim": "Phân tích lỗi khi sử dụng Java Collections.",
+    "requirement_kind": "REQUIRED", "target_depth": 3, "target_difficulty": 5,
+    "depth_basis": "TASK_INTERPRETATION", "depth_rationale": "Phân tích nguyên nhân.",
+    "depth_evidence_spans": ["Phân tích lỗi"], "jd_evidence_spans": ["Phân tích lỗi khi sử dụng Java Collections."],
+    "difficulty_basis": "ROLE_SENIORITY", "difficulty_rationale": "Tự suy luận từ log.", "difficulty_evidence_spans": [],
+    "difficulty_profile": {
+      "scope": "Java Collections", "constraints": ["Ghi đồng thời", "Không mất cập nhật"],
+      "ambiguity": "Thiếu thứ tự toàn cục.", "autonomy": "Tự xây dựng giả thuyết.",
+      "technical_complexity": "Chuỗi đọc và ghi không nguyên tử."
+    },
+    "estimated_seconds": 155,
+    "suitable_modes": [{"mode": "DEBUGGING", "criterion_indices": [0]}],
+    "criteria": [{
+      "criterion_id": "java-c1", "essential": true,
+      "below_target": "Không xác định được lỗi.", "above_target": "So sánh hai cách khắc phục.",
+      "at_target": "Dựng được lịch mất cập nhật.", "expected_evidence": "Dựng được lịch mất cập nhật.",
+      "variants": [
+        {"variant_id": "target", "depth": 3, "difficulty": 5, "evidence_role": "TARGET",
+         "task_features": "Tự dựng lịch từ log.", "expected_evidence": "Dựng được lịch mất cập nhật."},
+        {"variant_id": "given", "depth": 3, "difficulty": 4, "evidence_role": "DIAGNOSTIC",
+         "task_features": "Cho sẵn lịch.", "expected_evidence": "Chỉ ra lần ghi đè."}
+      ]
+    }]
+  }]
+}

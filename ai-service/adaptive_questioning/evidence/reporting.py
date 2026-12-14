@@ -9,7 +9,8 @@ from .models import (
     ObjectiveState, PendingTurn, PublicEvidence, PublicSession, PublicTurn,
     RecordedEvidence, Report, SessionCoaching, Snapshot, Turn, TurnReview,
 )
-from .assessment import criterion_resolved
+from .assessment import _above_target, criterion_resolved
+from .turn_calibration import selected_variant
 from .blueprint_scope import cache_load_wording
 from .policy_config import InterviewPolicy
 from .conversation import MAX_FEEDBACK_LENGTH, MAX_PRACTICE_FEEDBACK_LENGTH, brief_feedback, display_skill_name
@@ -23,6 +24,8 @@ _DEBUG_VERIFY = re.compile(r"\b(?:kiểm thử|test|unit\s*test|tái hiện|repr
 
 
 def _depth_role(item: RecordedEvidence, target_depth: int) -> Literal["TARGET", "DIAGNOSTIC", "EXTENSION"]:
+    if item.evidence_role:
+        return item.evidence_role
     if item.is_extension or item.question_depth > target_depth:
         return "EXTENSION"
     if item.question_depth < target_depth:
@@ -66,6 +69,8 @@ def _study_recommendations(state: ObjectiveState) -> list[str]:
             )
         elif had_struggle:
             recommendations.append(f"{obj.skill_id} ({obj.claim}): Luyện áp dụng trong tình huống mới: {c.at_target}")
+    if obj.target_difficulty and any(e.variant_id for e in history):
+        recommendations = [f"Mục tiêu L{obj.target_depth} · D{obj.target_difficulty} — {r}" for r in recommendations]
     return list(dict.fromkeys(recommendations))
 
 
@@ -77,6 +82,12 @@ def criterion_report(state: ObjectiveState, criterion: Criterion, policy: Interv
     assessment = Assessment.INSUFFICIENT if progress.turns_spent else Assessment.NOT_ASSESSED
     if criterion_resolved(state, key, active_policy):
         assessment = _positive_assessment(state, key) if result and result.performance in {"AT_TARGET", "ABOVE"} else Assessment.BELOW
+        samples = [e for e in state.evidence_history if e.criterion_id == key and e.independent
+                   and e.evidence_role in {"TARGET", "DIAGNOSTIC"}]
+        if assessment == Assessment.BELOW and samples and not any(
+            e.observation == "SUPPORTS" and e.performance in {"AT_TARGET", "ABOVE"} for e in samples
+        ):
+            assessment = Assessment.NOT_DEMONSTRATED
     follow_up_status = None
     if assessment == Assessment.INSUFFICIENT and progress.turns_spent == 1 and not progress.stop_reason:
         follow_up_status = "NO_OPPORTUNITY" if state.lifecycle == "CLOSED" else "AWAITING_ANSWER"
@@ -91,6 +102,8 @@ def criterion_report(state: ObjectiveState, criterion: Criterion, policy: Interv
 
 
 def _positive_assessment(state: ObjectiveState, key: str) -> Assessment:
+    if state.criterion_results[key].variant_id:
+        return Assessment.ABOVE if _above_target(state, [key]) else Assessment.AT
     extension = state.objective.extension_depth
     target = state.objective.target_depth
     evidence = [
@@ -122,10 +135,11 @@ def objective_report(
             performance=item.performance,
             rationale=item.rationale,
             depth_role=_depth_role(item, obj.target_depth),
+            **(_observed_pair(item) | {"independent": item.independent} if item.variant_id else {}),
             observation=item.observation,
         )
         for item in history
-        if item.independent and (
+        if item.variant_id or item.independent and (
             item.observation in {"SUPPORTS", "CONTRADICTS"}
             or item.explicit_inability
             or (item.observation == "UNCLEAR" and item.rationale.strip())
@@ -134,13 +148,14 @@ def objective_report(
     target_results = list(state.criterion_results.values())
     weaknesses = list(dict.fromkeys([
         *[e.rationale for e in target_results if e.performance == "BELOW" and e.criterion_id not in state.contradictions],
-        *[e.rationale for e in history if e.independent and e.explicit_inability],
+        *[e.rationale for e in history if e.independent and e.explicit_inability and e.evidence_role is None],
     ]))
     criteria_reports = [criterion_report(state, c, active_policy) for c in obj.criteria]
     return ObjectiveReport(
         objective_id=obj.objective_id, skill_id=obj.skill_id, claim=cache_load_wording(obj.claim, obj.jd_evidence_spans),
         jd_evidence_spans=obj.jd_evidence_spans,
         target_depth=obj.target_depth,
+        target_difficulty=obj.target_difficulty,
         importance_weight=weight,
         is_core=weight >= active_policy.core_importance,
         hinted=bool(state.hinted_criteria) or any(c.hinted for c in criteria_reports),
@@ -278,6 +293,18 @@ def _default_level_up_tip(criterion: Criterion, performance: str) -> str:
     return f"Để đạt mức xuất sắc (Senior), hãy mở rộng thêm: {above}."
 
 
+def _observed_pair(row: Turn | RecordedEvidence | PublicEvidence) -> dict:
+    return row.model_dump(include={"question_depth", "question_difficulty", "variant_id", "evidence_role"}) if row.variant_id else {}
+
+
+def _observed_criterion(state: ObjectiveState, turn: Turn, criterion: Criterion) -> Criterion:
+    if not turn.variant_id or turn.evidence_role == "TARGET":
+        return criterion
+    variant = selected_variant(state.objective, criterion.criterion_id, turn.variant_id)
+    return criterion.model_copy(update={"expected_evidence": variant.expected_evidence,
+                                        "at_target": variant.expected_evidence, "above_target": criterion.at_target})
+
+
 def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> dict[str, object]:
     """Assemble safe, evidence-grounded coaching inputs for end-of-session synthesis."""
     reports = [objective_report(state, snapshot.policy) for state in snapshot.objectives.values() if state.turns_spent > 0]
@@ -306,6 +333,7 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
                 crit = criteria.get(obs.criterion_id)
                 if crit is None:
                     continue
+                crit = _observed_criterion(snapshot.objectives[turn.objective_id], turn, crit)
                 if obs.performance == "AT_TARGET":
                     turns_for_level_up.append({
                         "turn_id": turn.turn_id,
@@ -340,8 +368,9 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
         "objectives_sampled": len(reports),
         "report_scope": "Assess only what each question elicited. State untested parts as unverified, never as "
                         "weaknesses. Candidate assertions are not technical facts. SELECT * alone does not "
-                        "determine an access plan.",
-        "assessed_questions": [{"objective_id": t.objective_id, "question": t.question.text,
+                        "determine an access plan. Keep each observed depth and difficulty together. A diagnostic "
+                        "or assisted success cannot establish target attainment or overall seniority.",
+        "assessed_questions": [{"objective_id": t.objective_id, "question": t.question.text, **_observed_pair(t),
                                 "checks": [r.check for r in t.evidence_requirements],
                                 "answer_points": _answer_points(t),
                                 "answer": (t.answer or "")[:800]} for t in snapshot.turns],
@@ -354,12 +383,15 @@ def coaching_context(snapshot: Snapshot, *, include_turn_maps: bool = True) -> d
                 "skill": display_skill_name(item.skill_id, snapshot.skills),
                 "asked_scope": [t.question.text for t in snapshot.turns if t.objective_id == item.objective_id],
                 "assessment": item.assessment.value,
+                **({"target_depth": item.target_depth, "target_difficulty": item.target_difficulty}
+                   if item.target_difficulty else {}),
                 "strengths": item.strengths[:3],
                 "weaknesses": item.weaknesses[:3],
                 "study_recommendations": item.study_recommendations[:3],
                 "evidence": [
                     {
                         "depth_role": ev.depth_role,
+                        **(_observed_pair(ev) | {"independent": ev.independent} if ev.variant_id else {}),
                         "observation": ev.observation,
                         "performance": ev.performance,
                         "rationale": ev.rationale,
@@ -396,6 +428,7 @@ def _turn_reviews(snapshot: Snapshot) -> list[TurnReview]:
             criterion = criteria.get(obs.criterion_id)
             if criterion is None:
                 continue
+            criterion = _observed_criterion(state, turn, criterion)
             excerpt = obs.response_excerpt or turn.judgment.inability_excerpt
             gaps = [part.strip() for part in obs.unresolved_aspects if part.strip()]
             if gaps:
@@ -405,6 +438,14 @@ def _turn_reviews(snapshot: Snapshot) -> list[TurnReview]:
             else:
                 step = f"Khi trả lời lại, hãy thể hiện: {criterion.at_target}"
             reason = obs.rationale
+            if turn.needs_target_check:
+                level = "chưa được đo" if turn.local_reserve else f"ước tính D{turn.observed_difficulty}"
+                reason = (f"Độ khó câu này {level}. Lượt này chưa đủ để kết luận ở mức "
+                          f"L{turn.question_depth}-D{turn.question_difficulty}. {reason}")
+            if turn.evidence_role == "DIAGNOSTIC":
+                reason = (f"Lượt chẩn đoán L{turn.question_depth}-D{turn.question_difficulty} "
+                          f"chưa xác nhận chuẩn L{state.objective.target_depth}-D{state.objective.target_difficulty}. "
+                          + reason)
             if obs.observation == "NO_EVIDENCE" and not turn.judgment.explicit_inability:
                 reason = f"Chưa có bằng chứng cho yêu cầu sau: {criterion.at_target} {reason}"
             reference = (ref_map.get(turn.turn_id, "").strip()
@@ -444,12 +485,17 @@ def report(snapshot: Snapshot) -> Report:
         selected = selected.model_copy(update={"assessment": Assessment.INSUFFICIENT})
     if not snapshot.is_finished:
         for objective in objectives:
+            if snapshot.calibration_version:
+                for criterion in objective.criteria:
+                    criterion.at_target = ""
             objective.strengths = []
             objective.weaknesses = []
             objective.study_recommendations = []
             for evidence in objective.evidence:
                 evidence.rationale = ""
     return Report(
+        calibration_version=snapshot.calibration_version,
+        target_seniority=snapshot.seniority.target_seniority.value if snapshot.calibration_version else None,
         termination_reason=snapshot.termination_reason,
         recheck_criterion=selected,
         turn_reviews=_turn_reviews(snapshot) if snapshot.is_finished else [],
@@ -483,6 +529,8 @@ def public_turn(
         if turn.coding_checks is not None else None
     )
     return PublicTurn(
+        action=turn.action if turn.variant_id else None,
+        **_observed_pair(turn),
         practice_step=turn.practice_step,
         turn_id=turn.turn_id, objective_id=turn.objective_id,
         mode=turn.mode, question=turn.question.text, answer=turn.answer,

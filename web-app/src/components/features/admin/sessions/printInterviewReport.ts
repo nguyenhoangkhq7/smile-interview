@@ -1,5 +1,6 @@
 import { percent } from '@/components/features/interview/result/resultData';
 import { applyPrintTheme } from '@/lib/printTheme';
+import { pair, taskLabel } from '@/lib/interviewAxes';
 import { assessmentLabel, dateLabel, durationLabel, modeLabel, statusLabels, terminationLabel } from './sessionDisplay';
 import type { InterviewDetail } from './types';
 
@@ -41,6 +42,8 @@ export function printInterviewReport(detail: InterviewDetail) {
     for (const objective of report.objectives) {
       add('h3', objective.skill + (objective.assessment ? ' · ' + assessmentLabel(objective.assessment) : ''));
       add('p', objective.claim);
+      const target = pair(objective.targetDepth, objective.targetDifficulty);
+      if (target) add('p', 'Mục tiêu · ' + target);
       add('p', objective.strengths.join('\n'));
       add('p', objective.weaknesses.join('\n'));
     }
@@ -62,6 +65,7 @@ export function printInterviewReport(detail: InterviewDetail) {
       add('p', turn.improvements);
       add('p', turn.suggestedAnswer);
       for (const evidence of turn.evidence) {
+        add('p', taskLabel(evidence));
         if (evidence.excerpt) add('p', 'Bằng chứng\n' + evidence.excerpt);
         add('p', evidence.rationale);
       }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { pair, taskLabel } from '@/lib/interviewAxes';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -177,6 +178,9 @@ function ObjectiveDetails({
       <header className="flex min-h-8 items-start gap-2">
         <div id={titleId} role="heading" aria-level={4} className="min-w-0 flex-1">
           <MarkdownContent className="max-w-prose text-lg! leading-snug! font-semibold tracking-tight" content={title} />
+          {pair(objective.targetDepth, objective.targetDifficulty) && (
+            <p className="mt-1 text-xs text-muted-foreground">Mục tiêu · {pair(objective.targetDepth, objective.targetDifficulty)}</p>
+          )}
         </div>
         {onToggle && (
           <Button variant="ghost" size="sm" className="shrink-0 px-2 text-xs text-muted-foreground" aria-describedby={titleId} aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
@@ -264,13 +268,17 @@ function CriterionContent({ criterion }: { criterion: CompetencyCriterion }) {
       </div>
       {criterion.evidence.length > 0 && <h3 className="text-sm font-semibold">Câu trả lời và nhận xét ({criterion.evidence.length})</h3>}
       {[...criterion.evidence].reverse().map(evidence => {
-        const assessment = evidenceAssessment[evidence.performance];
+        const label = taskLabel(evidence);
+        const assessment = !label || (evidence.evidenceRole === 'TARGET' && evidence.independent)
+          ? evidenceAssessment[evidence.performance] : null;
         return (
           <article key={`${evidence.source.sessionId}:${evidence.turnId}`} className="space-y-3 border-b pb-5 last:border-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SourceLink source={evidence.source}>Xem kết quả lượt {evidence.source.attemptNumber}</SourceLink>
+              {label && <span className="text-xs font-medium">{label}</span>}
               {assessment && <Status value={assessment} criterion />}
             </div>
+            {label && <p className="text-sm font-medium wrap-anywhere">{evidence.question}</p>}
             <blockquote className="rounded-xl border-l-2 border-brand-orange/40 bg-muted/30 p-4 text-sm leading-6">
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">“{evidence.responseExcerpt}”</p>
             </blockquote>

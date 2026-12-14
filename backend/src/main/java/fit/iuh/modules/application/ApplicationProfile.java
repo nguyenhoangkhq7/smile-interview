@@ -34,6 +34,15 @@ public class ApplicationProfile {
     @Column(name = "role_title", nullable = false)
     private String roleTitle;
 
+    @Column(name = "target_seniority", length = 16)
+    private String targetSeniority;
+
+    @Column(name = "seniority_source", length = 20)
+    private String senioritySource;
+
+    @Column(name = "seniority_evidence", columnDefinition = "text[]")
+    private String[] seniorityEvidence;
+
     @ManyToOne
     @JoinColumn(name = "resume_id")
     private Resume resume;

@@ -80,7 +80,7 @@ _DEFAULT_ALIGNMENT_REASONS = {
 
 
 def get_alignment_examples(split: ExtendedSplit = "all") -> list[dspy.Example]:
-    """Load curated QuestionAlignment examples balanced across all 7 AlignmentVerdict labels."""
+    """Load curated examples including held-out calibration failures."""
     return [
         dspy.Example(
             context=encode_context(record["context"]),

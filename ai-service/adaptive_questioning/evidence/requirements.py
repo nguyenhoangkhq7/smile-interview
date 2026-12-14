@@ -25,6 +25,10 @@ def fallback_requirements(turn: Turn, state: ObjectiveState) -> list[EvidenceReq
     """Support existing snapshots, including questions with only generator metadata."""
     if len(turn.question.criterion_ids) != 1:
         return []
+    if turn.variant_id:
+        from .turn_calibration import selected_variant
+        variant = selected_variant(state.objective, turn.question.criterion_ids[0], turn.variant_id)
+        return [EvidenceRequirement(requirement_id=1, check=variant.expected_evidence)]
     if turn.question_depth < state.objective.target_depth or turn.action == Action.EASIER:
         return freeze_requirements(["Đáp ứng yêu cầu tiền đề được hỏi ở câu hiện tại."])
     criterion_id = turn.question.criterion_ids[0]
@@ -37,6 +41,10 @@ def requirement_scope(turn: Turn) -> str:
     scope = turn.question.evidence_scope.strip().casefold() or turn.turn_id
     checks = "\n".join(requirement.check for requirement in turn.evidence_requirements)
     digest = sha256(checks.encode("utf-8")).hexdigest()[:16]
+    if turn.variant_id:
+        import json
+        return json.dumps([turn.question.criterion_ids, turn.question_depth, turn.question_difficulty,
+                           turn.evidence_role, turn.variant_id, scope, digest], ensure_ascii=False)
     return f"{turn.question_depth}:{scope}:{digest}"
 
 

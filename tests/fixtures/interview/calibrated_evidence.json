@@ -1,0 +1,21 @@
+{
+  "extension": {
+    "variant_id": "deeper", "depth": 4, "difficulty": 5, "evidence_role": "EXTENSION",
+    "task_features": "Hai cách cập nhật có ràng buộc khác nhau.",
+    "expected_evidence": "So sánh hai cách khắc phục."
+  },
+  "cases": [
+    {"id":"diagnostic_only","steps":[["given","A","pass"]],"expected":"INSUFFICIENT_EVIDENCE"},
+    {"id":"same_case","steps":[["target","A","fail"],["given","A","pass"]],"expected":"INSUFFICIENT_EVIDENCE"},
+    {"id":"independent_cases","steps":[["target","A","fail"],["given","B","pass"]],"expected":"DEMONSTRATED_BELOW_TARGET"},
+    {"id":"recovery","steps":[["target","A","fail"],["given","B","pass"],["target","C","pass"]],"expected":"DEMONSTRATED_AT_TARGET"},
+    {"id":"both_failed","steps":[["target","A","fail"],["given","B","fail"]],"expected":"NOT_DEMONSTRATED"},
+    {"id":"admissions","steps":[["target","A","unknown"],["given","B","unknown"]],"expected":"INSUFFICIENT_EVIDENCE"},
+    {"id":"target_only","steps":[["target","A","pass"]],"expected":"DEMONSTRATED_AT_TARGET"},
+    {"id":"hint","steps":[["target","A","hint"]],"expected":"INSUFFICIENT_EVIDENCE"},
+    {"id":"retry","steps":[["target","A","fail"],["target","A","retry"]],"expected":"INSUFFICIENT_EVIDENCE"},
+    {"id":"extension_failure","steps":[["target","A","pass"],["deeper","B","fail"]],"expected":"DEMONSTRATED_AT_TARGET"},
+    {"id":"extension_success","steps":[["target","A","pass"],["deeper","B","pass"]],"expected":"DEMONSTRATED_ABOVE_TARGET"},
+    {"id":"conflicting_extension","steps":[["target","A","pass"],["deeper","B","pass"],["deeper","C","fail"]],"expected":"DEMONSTRATED_AT_TARGET"}
+  ]
+}

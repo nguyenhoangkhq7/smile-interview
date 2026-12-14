@@ -1,0 +1,22 @@
+# Generated reports and model responses
+report.html
+comparison.csv
+questions.csv
+blind_grades.json
+pilot.json
+*.jsonl
+
+# Offline regression data read by test_pr12_benchmark.py
+!/depth_difficulty_20261214/mini_accuracy/matrix_v1.jsonl
+!/depth_difficulty_20261214/mini_accuracy/review_deepseek.jsonl
+!/depth_difficulty_20261214/paired_fix/matrix_v1.jsonl
+!/depth_difficulty_20261214/paired_fix/review_deepseek.jsonl
+
+# Local checks and experiments for the retired five-level difficulty profile
+/depth_difficulty_20261214/CheckCollections.java
+/depth_difficulty_20261214/CheckCollections.txt
+/depth_difficulty_20261214/pr89/CheckRemoval.java
+/depth_difficulty_20261214/pr89/CheckRemoval.txt
+/depth_difficulty_20261214/calibrate_reviewer.py
+/depth_difficulty_20261214/compare_p3_small.py
+/depth_difficulty_20261214/profile_*.py

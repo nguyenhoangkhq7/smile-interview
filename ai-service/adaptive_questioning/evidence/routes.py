@@ -26,6 +26,7 @@ from .workflow import EvidenceWorkflow
 from .errors import BlueprintUnavailableError, JudgmentUnavailableError, QuestionUnavailableError, ProviderUnavailableError
 from .telemetry import event, session_id
 from .preparation_cache import PreparationCache
+from .seniority import SeniorityInput, SeniorityDecision, resolve_seniority
 
 router = APIRouter(prefix="/api/v2/interview", tags=["Evidence Interview V2"])
 _workflow_lock = Lock()
@@ -108,6 +109,11 @@ def execute(operation, payload):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         session_id.reset(token)
+
+
+@router.post("/seniority", response_model=SeniorityDecision)
+def seniority(payload: SeniorityInput):
+    return resolve_seniority(payload.role_title, payload.jd)
 
 
 @router.post("/blueprint", response_model=Blueprint)

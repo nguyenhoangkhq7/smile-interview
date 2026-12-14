@@ -25,12 +25,13 @@ public final class AdminInterviewDtos {
                             String questionMode, Integer objectiveCount, Policy policy) {}
     public record Policy(Double coreImportance, Double reserveFollowupFraction, Integer fallbackDepth,
                          Integer minFailureContexts, Boolean allowExtensionProbes) {}
-    public record Evidence(String criterionId, String excerpt, String rationale, String performance) {}
+    public record Evidence(String criterionId, String excerpt, String rationale, String performance,
+                           Integer questionDepth, Integer questionDifficulty, String evidenceRole, Boolean independent) {}
     public record Turn(String id, String skill, String mode, String question, String answer, String feedback,
                        Integer score, String strengths, String improvements, String suggestedAnswer,
                        List<Evidence> evidence) {}
     public record Objective(String skill, String claim, String assessment, List<String> strengths,
-                            List<String> weaknesses) {}
+                            List<String> weaknesses, Integer targetDepth, Integer targetDifficulty) {}
     public record Transcript(String opening, String introduction, String closing, List<Turn> turns) {}
     public record Report(String terminationReason, List<Objective> objectives, Integer overallScore, String feedback) {}
     public record Detail(Summary session, Inputs inputs, Matching matching, Blueprint blueprint,

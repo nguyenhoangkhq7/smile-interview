@@ -9,6 +9,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, mo
 from skill_gap.domain.models import JDTaskCoverage, JobTask
 from .code_runner import CodingCaseResult, CodingSpec, PublicCodingSpec, SupportedLanguage
 from .policy_config import InterviewPolicy
+from .seniority import SeniorityDecision
 
 
 NonBlankText = Annotated[str, Field(min_length=1, pattern=r"\S")]
@@ -55,6 +56,8 @@ class Action(str, Enum):
     DEEPER = "PROBE_DEEPER"
     EASIER = "ASK_EASIER"
     VERIFY = "VERIFY_CONTRADICTION"
+    SIMPLIFY = "SIMPLIFY"
+    INCREASE = "INCREASE_COMPLEXITY"
 
 
 class ChecklistRef(BaseModel):
@@ -149,6 +152,7 @@ class CriterionDraft(CriterionRubric):
 
 class Criterion(CriterionRubric):
     criterion_id: str = ""
+    variants: list[dict[str, object]] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="before")
     @classmethod
@@ -224,10 +228,17 @@ class Objective(ObjectiveDraft):
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
     criteria: list[Criterion] = Field(min_length=1)
     jd_evidence_spans: list[str] = Field(default_factory=list)
+    target_difficulty: int | None = Field(default=None, strict=True, ge=1, le=5, exclude_if=lambda v: v is None)
+    difficulty_basis: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    difficulty_rationale: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    difficulty_profile: dict[str, object] | None = Field(default=None, exclude_if=lambda v: v is None)
+    difficulty_evidence_spans: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Blueprint(BaseModel):
     objectives: list[Objective] = Field(min_length=1, max_length=100)
+    calibration_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    seniority: SeniorityDecision | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Observation(BaseModel):
@@ -250,7 +261,15 @@ class _EvidenceBase(BaseModel):
     rationale: str = Field(min_length=3)
 
 
-class PublicEvidence(_EvidenceBase):
+class VariantReference(BaseModel):
+    question_difficulty: int | None = Field(default=None, strict=True, ge=1, le=5, exclude_if=lambda v: v is None)
+    evidence_role: Literal["TARGET", "DIAGNOSTIC", "EXTENSION"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    variant_id: NonBlankText | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class PublicEvidence(_EvidenceBase, VariantReference):
+    question_depth: int | None = Field(default=None, ge=1, le=4, exclude_if=lambda v: v is None)
+    independent: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     depth_role: Literal["TARGET", "DIAGNOSTIC", "EXTENSION"] = "TARGET"
     observation: Literal["SUPPORTS", "CONTRADICTS", "UNCLEAR", "NO_EVIDENCE"] = "SUPPORTS"
 
@@ -273,7 +292,7 @@ class PriorAttemptContext(BaseModel):
     prior_question_stems: list[str] = Field(default_factory=list, max_length=20)
 
 
-class RecordedEvidence(_EvidenceBase):
+class RecordedEvidence(_EvidenceBase, VariantReference):
     model_config = ConfigDict(extra="forbid")
     observation: Literal["SUPPORTS", "CONTRADICTS", "UNCLEAR", "NO_EVIDENCE"]
     question_depth: int = Field(ge=1, le=4)
@@ -295,7 +314,11 @@ class RequirementCheck(BaseModel):
     response_line_range: tuple[int, int] | None = None
 
 
+GapCause = Literal["MISSING_DETAIL", "CONSTRAINTS", "PREREQUISITE", "BOTH", "UNCERTAIN"]
+
+
 class Judgment(BaseModel):
+    gap_cause: GapCause | None = Field(default=None, exclude_if=lambda v: v is None)
     observations: list[Observation]
     secondary_observations: list[Observation] = Field(default_factory=list)
     feedback: str
@@ -331,9 +354,13 @@ class Question(StoredQuestion):
     mode: Mode | None = None
     depth: int | None = Field(default=None, ge=1, le=4)
     _rubric_checks: list[str] = PrivateAttr(default_factory=list)
+    _observed_difficulty: int | None = PrivateAttr(default=None)
+    _local_reserve: bool = PrivateAttr(default=False)
 
 
 class CriterionProgress(BaseModel):
+    simplified: bool = Field(default=False, exclude_if=lambda v: not v)
+    lowered_depth: bool = Field(default=False, exclude_if=lambda v: not v)
     transfer_verified: bool = False
     turns_spent: int = 0
     clarification_spent: bool = False
@@ -348,6 +375,7 @@ class CriterionProgress(BaseModel):
 
 class ObjectiveState(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    practice_warmup: bool = Field(default=False, exclude_if=lambda v: not v)
     objective: Objective
     selected_mode: Mode | None = None
     excluded_reason: str | None = None
@@ -420,8 +448,24 @@ class TurnClarification(BaseModel):
     answer: str = Field(min_length=3, max_length=1500)
 
 
-class Turn(BaseModel):
+class TurnPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    criterion_id: NonBlankText
+    action: Action
+    mode: Mode
+    depth: int = Field(strict=True, ge=1, le=4)
+    difficulty: int = Field(strict=True, ge=1, le=5)
+    evidence_role: Literal["TARGET", "DIAGNOSTIC", "EXTENSION"]
+    variant_id: NonBlankText
+    reason: NonBlankText
+
+
+class Turn(VariantReference):
     model_config = ConfigDict(extra="forbid")
+    # question_difficulty identifies the immutable variant, never a reviewer measurement.
+    observed_difficulty: int | None = Field(default=None, strict=True, ge=1, le=5, exclude_if=lambda v: v is None)
+    local_reserve: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+
     turn_id: str
     objective_id: str
     skill_id: str
@@ -441,9 +485,23 @@ class Turn(BaseModel):
     introduction: str = ""
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
 
+    @property
+    def needs_target_check(self) -> bool:
+        """True when a delivered TARGET turn is unmeasured fallback or easier than its planned difficulty."""
+        if self.evidence_role not in (None, "TARGET"):
+            return False
+        return self.local_reserve or (
+            self.observed_difficulty is not None and self.observed_difficulty < self.question_difficulty
+        )
+
 
 class Snapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    # A V2 session can carry a V1 rubric before the turn-level policy is enabled.
+    blueprint_seniority: SeniorityDecision | None = Field(default=None, exclude_if=lambda v: v is None)
+    calibration_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    seniority: SeniorityDecision | None = Field(default=None, exclude_if=lambda v: v is None)
+    next_question_plan: TurnPlan | None = Field(default=None, exclude_if=lambda v: v is None)
     schema_version: Literal[2] = 2
     session_id: str
     state_version: int = 0
@@ -465,6 +523,28 @@ class Snapshot(BaseModel):
     opening_context: "InterviewOpening | None" = None
     coaching: SessionCoaching | None = None
     prior_question_stems: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_calibration(self):
+        if type(self) is not Snapshot:
+            return self
+        if self.calibration_version:
+            from .calibration import CalibratedSnapshot
+            CalibratedSnapshot.model_validate(self.model_dump())
+        else:
+            turns = [*self.turns, *([self.pending_turn] if self.pending_turn else [])]
+            rows = list(turns)
+            for state in self.objectives.values():
+                if not self.blueprint_seniority and (state.objective.target_difficulty is not None
+                        or any(c.variants is not None for c in state.objective.criteria)):
+                    raise ValueError("Missing calibration version for objective")
+                rows.extend([*state.evidence_history, *state.criterion_results.values()])
+            if ("calibration_version" in self.model_fields_set or self.seniority or self.next_question_plan
+                    or any(row.question_difficulty or row.evidence_role or row.variant_id for row in rows)
+                    or any(t.action in {Action.SIMPLIFY, Action.INCREASE} for t in turns)
+                    or self.next_question_action in {Action.SIMPLIFY, Action.INCREASE}):
+                raise ValueError("Missing calibration version for turn metadata")
+        return self
 
 
 _RETIRED_OBJECTIVE_FIELDS = frozenset({
@@ -500,7 +580,20 @@ def _strip_retired_blueprint_fields(blueprint: object) -> object:
     return {**blueprint, "objectives": [_strip_retired_objective_fields(obj) for obj in objectives]}
 
 
-class StartRequest(BaseModel):
+class CalibrationInput(BaseModel):
+    calibration_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    seniority: SeniorityDecision | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def check_calibration_input(self):
+        if self.model_fields_set.intersection({"calibration_version", "seniority"}) and (
+            self.seniority is None or self.calibration_version is None
+        ):
+            raise ValueError("Supply both calibration version and seniority")
+        return self
+
+
+class StartRequest(CalibrationInput):
     session_id: str
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     config: InterviewConfig = Field(default_factory=InterviewConfig)
@@ -516,11 +609,15 @@ class StartRequest(BaseModel):
     def sanitize_legacy_blueprint(cls, values: object) -> object:
         """Drop retired rubric metadata from persisted blueprints while keeping strict validation elsewhere."""
         if isinstance(values, dict) and isinstance(values.get("blueprint"), dict):
-            return {**values, "blueprint": _strip_retired_blueprint_fields(values["blueprint"])}
+            blueprint = _strip_retired_blueprint_fields(values["blueprint"])
+            if "calibration_version" in blueprint:
+                from .calibration import read_blueprint
+                read_blueprint(blueprint)
+            return {**values, "blueprint": blueprint}
         return values
 
 
-class BlueprintRequest(BaseModel):
+class BlueprintRequest(CalibrationInput):
     skills: list[InterviewSkill] = Field(min_length=1, max_length=100)
     opening: "InterviewOpening | None" = None
     verification_sources: VerificationSources | None = None
@@ -674,6 +771,7 @@ class CriterionReport(BaseModel):
 
 
 class ObjectiveReport(BaseModel):
+    target_difficulty: int | None = Field(default=None, ge=1, le=5, exclude_if=lambda v: v is None)
     objective_id: str
     skill_id: str
     claim: str
@@ -692,6 +790,8 @@ class ObjectiveReport(BaseModel):
 
 
 class Report(BaseModel):
+    calibration_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    target_seniority: str | None = Field(default=None, exclude_if=lambda v: v is None)
     termination_reason: str | None
     recheck_criterion: CriterionReport | None = None
     turn_reviews: list[TurnReview] = Field(default_factory=list)
@@ -711,7 +811,9 @@ class PendingTurn(BaseModel):
     introduction: str = ""
 
 
-class PublicTurn(BaseModel):
+class PublicTurn(VariantReference):
+    action: Action | None = Field(default=None, exclude_if=lambda v: v is None)
+    question_depth: int | None = Field(default=None, ge=1, le=4, exclude_if=lambda v: v is None)
     practice_step: Literal["RETRY", "TRANSFER"] | None = None
     submitted_code: str | None = None
     transcript: str | None = None

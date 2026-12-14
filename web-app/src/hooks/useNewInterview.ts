@@ -7,7 +7,7 @@ import { isAxiosError } from 'axios';
 import axiosClient from '@/lib/axiosClient';
 import { cvJdMatchingService, documentUploadError, type AnalysisProgress, type AnalyzeWithReportResponse, type DocumentField } from '@/services/cvJdMatching';
 import { historyService } from '@/services/historyService';
-import { applicationProfiles } from '@/services/applicationProfiles';
+import { applicationProfiles, type RoleLevel } from '@/services/applicationProfiles';
 import { interviewError } from '@/services/evidenceInterview';
 import { classifyActiveSessions, type ActiveSession } from '@/components/features/interview/NewInterview/activeSessions';
 import { useAuthStore } from '@/store/authStore';
@@ -61,6 +61,7 @@ export function useNewInterview() {
   const [roleTitle, setRoleTitle] = useState('Software Engineer');
   const [profileTitle, setProfileTitle] = useState('');
   const [company, setCompany] = useState('');
+  const [levelChoice, setLevelChoice] = useState<{ id: string; value: RoleLevel } | null>(null);
   const [ingested, setIngested] = useState(false);
   const [analysis, setAnalysis] = useState<AnalyzeWithReportResponse | null>(null);
   const [activeSessions, setActiveSessions] = useState<ActiveSession[]>([]);
@@ -447,6 +448,7 @@ export function useNewInterview() {
         title: profileTitle.trim() || roleTitle,
         company: company.trim(),
         analysisVersion: analysis.analysis_version,
+        targetSeniority: levelChoice?.id === targetProfileId ? levelChoice.value : undefined,
       });
       router.push(`/applications/${profile.id}`);
     } catch (cause) {
@@ -462,7 +464,7 @@ export function useNewInterview() {
       }
     }
     finally { setGenerating(false); }
-  }, [analysis, router, sessionId, profileTitle, company, roleTitle, handleRunAssessment]);
+  }, [analysis, router, sessionId, profileTitle, company, roleTitle, handleRunAssessment, levelChoice]);
 
   const handleUploadAndIngest = useCallback(async () => {
     if (uploading || cvError || jdError) return;
@@ -576,6 +578,8 @@ export function useNewInterview() {
     roleTitle,
     profileTitle,
     setProfileTitle,
+    levelChoice,
+    setLevelChoice,
     company,
     setCompany,
     ingested,

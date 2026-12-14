@@ -8,6 +8,9 @@ from .criterion_progress import CRITERION_SOFT_LIMIT, progress_for, record_progr
 from .conversation import INABILITY_ACKNOWLEDGMENT, MAX_FEEDBACK_LENGTH, format_candidate_feedback
 from .excerpts import source_excerpt, source_lines
 from .telemetry import event
+from .turn_calibration import case_key, matches_variant, selected_variant, variants
+from .calibration import CalibratedObjective, CalibratedTurn, _check_turn
+from .routing import extension_action, gap_action
 
 VALID_PERFORMANCE = {"BELOW", "AT_TARGET", "ABOVE"}
 SUBSTANTIVE = {"SUPPORTS", "CONTRADICTS"}
@@ -123,6 +126,8 @@ def validate_judgment(
             raise ValueError("Missing evidence cannot be scored")
         if item.observation == "CONTRADICTS" and item.performance != "BELOW":
             raise ValueError("Contradictory performance must be below its criterion anchor")
+        if turn.variant_id and judgment.explicit_inability and item.performance in {"AT_TARGET", "ABOVE"}:
+            raise ValueError("An admission of inability cannot support the target")
 
 
 def eligible_secondary_criteria(
@@ -135,7 +140,9 @@ def eligible_secondary_criteria(
     """Return unresolved sibling criteria in the same objective eligible for opportunistic positive credit."""
     active_policy = policy or InterviewPolicy()
     if (
-        turn.question_depth != state.objective.target_depth
+        turn.needs_target_check or turn.question_depth != state.objective.target_depth
+        or (turn.variant_id and (turn.evidence_role != "TARGET"
+                                or turn.question_difficulty != state.objective.target_difficulty))
         or turn.action in {Action.EASIER, Action.VERIFY, Action.DEEPER}
         or turn.practice_step == "RETRY"
         or any(item.kind == "HINT" for item in turn.clarifications)
@@ -154,6 +161,12 @@ def eligible_secondary_criteria(
         and criterion.criterion_id not in excluded
         and not criterion_resolved(state, criterion.criterion_id, active_policy)
     ]
+    if turn.variant_id:
+        main = selected_variant(state.objective, turn.question.criterion_ids[0], turn.variant_id)
+        candidates = [c for c in candidates if any(
+            v.variant_id == main.variant_id and v.evidence_role == "TARGET"
+            and (v.depth, v.difficulty, v.task_features) == (main.depth, main.difficulty, main.task_features)
+            for v in variants(c))]
     candidates.sort(key=lambda c: (not c.essential,))
     return candidates[:MAX_SECONDARY_CRITERIA_IN_PROMPT]
 
@@ -219,6 +232,10 @@ def sanitize_secondary_observations(
         ):
             dropped += 1
             continue
+        if turn.variant_id and any(grounded in other.response_excerpt or other.response_excerpt in grounded
+                                   for other in [*judgment.observations, *accepted] if other.response_excerpt):
+            dropped += 1
+            continue
         seen_ids.add(item.criterion_id)
         accepted.append(item.model_copy(update={"response_excerpt": grounded, "resolves_contradiction": False}))
     if dropped:
@@ -238,6 +255,13 @@ def apply_judgment(
 ) -> None:
     judgment = turn.judgment
     assert judgment is not None
+    if turn.variant_id is not None:
+        if turn.objective_id != state.objective.objective_id:
+            raise ValueError("Turn belongs to a different objective")
+        if turn.evidence_role == "EXTENSION" and policy and not policy.allow_extension_probes:
+            raise ValueError("Extensions are disabled by the session policy")
+        _check_turn(CalibratedTurn.model_validate(turn.model_dump()),
+                    CalibratedObjective.model_validate(state.objective.model_dump()))
     validate_judgment(
         judgment,
         turn,
@@ -250,7 +274,12 @@ def apply_judgment(
     )
     state.turns_spent += 1
     for observation in judgment.observations:
-        if observation.performance == "ABOVE" and not (
+        if turn.evidence_role == "EXTENSION" and observation.performance == "AT_TARGET" and (
+            observation.observation == "SUPPORTS" and not judgment.explicit_inability
+        ):
+            # AT_TARGET is local to the approved higher anchor.
+            observation.performance = "ABOVE"
+        if observation.performance == "ABOVE" and turn.evidence_role != "EXTENSION" and not (
             policy and policy.allow_extension_probes and turn.action == Action.DEEPER
             and turn.question_depth == state.objective.extension_depth
         ):
@@ -274,19 +303,29 @@ def _record_observation(
     evidence = RecordedEvidence(
         **observation.model_dump(exclude={"response_line_range", "resolves_contradiction", "unresolved_aspects"}),
         turn_id=turn.turn_id,
-        question_depth=state.objective.target_depth if is_secondary else turn.question_depth,
+        question_depth=turn.question_depth,
+        question_difficulty=turn.question_difficulty, evidence_role=turn.evidence_role, variant_id=turn.variant_id,
         evidence_scope=turn.question.evidence_scope,
-        independent=(observation.criterion_id not in state.assisted_criteria
+        independent=(not turn.needs_target_check and observation.criterion_id not in state.assisted_criteria
                      and turn.practice_step != "RETRY"
                      and not any(item.kind == "HINT" for item in turn.clarifications)),
         explicit_inability=False if is_secondary else bool(turn.judgment and turn.judgment.explicit_inability),
-        is_extension=False if is_secondary else (turn.action == Action.DEEPER),
+        is_extension=turn.evidence_role == "EXTENSION" if turn.variant_id else (not is_secondary and turn.action == Action.DEEPER),
     )
+    if turn.variant_id:
+        if not matches_variant(state.objective, evidence):
+            raise ValueError("Observation has no approved variant for this criterion")
+        previous = [e for e in state.evidence_history if e.criterion_id == evidence.criterion_id
+                    and case_key(e.evidence_scope) == case_key(evidence.evidence_scope)]
+        if previous and (turn.action != Action.CLARIFY or previous[-1].variant_id != turn.variant_id
+                         or not previous[-1].independent):
+            evidence.independent = False
     if evidence.explicit_inability and evidence.observation not in SUBSTANTIVE:
         evidence.response_excerpt = turn.judgment.inability_excerpt
     if not any(_fingerprint(previous) == _fingerprint(evidence) for previous in state.evidence_history):
         state.evidence_history.append(evidence)
-    if not evidence.independent or evidence.is_extension or evidence.question_depth != state.objective.target_depth:
+    if (not evidence.independent or evidence.evidence_role == "DIAGNOSTIC" or evidence.is_extension
+            or evidence.question_depth != state.objective.target_depth):
         return  # diagnostics and extensions never overwrite target results
     if not is_secondary and turn.practice_step == "TRANSFER":
         progress_for(state, observation.criterion_id).transfer_verified = (
@@ -322,6 +361,7 @@ def _update_target_result(
         and previous.performance == "BELOW"
         and evidence.performance in {"AT_TARGET", "ABOVE"}
         and turn.action == Action.CLARIFY
+        and not turn.variant_id
         and key not in state.contradictions
     )
     if incompatible and not (recovered_after_easier or recovered_after_clarify or turn.practice_step == "TRANSFER") and key not in state.contradictions:
@@ -332,13 +372,18 @@ def _update_target_result(
 
 
 def _fingerprint(evidence: RecordedEvidence) -> tuple[object, ...]:
-    return (evidence.criterion_id, evidence.question_depth, evidence.evidence_scope.casefold().strip(),
+    if evidence.variant_id:
+        # Preserve each observation for audit. Independence is determined by the underlying case.
+        return (evidence.turn_id, evidence.criterion_id)
+    return (evidence.criterion_id, evidence.question_depth, evidence.question_difficulty, evidence.evidence_role,
+            evidence.variant_id, evidence.evidence_scope.casefold().strip(),
             evidence.performance, evidence.observation, " ".join(evidence.response_excerpt.casefold().split()),
             evidence.independent, evidence.explicit_inability)
 
 
 def _criterion_evidence(state: ObjectiveState, key: str) -> list[RecordedEvidence]:
-    return [item for item in state.evidence_history if item.criterion_id == key and item.independent]
+    return [item for item in state.evidence_history if item.criterion_id == key and item.independent
+            and (not item.variant_id or matches_variant(state.objective, item))]
 
 
 def _failure(item: RecordedEvidence) -> bool:
@@ -350,6 +395,13 @@ def _diagnosed_failure(state: ObjectiveState, key: str, policy: InterviewPolicy)
     if current and current.performance in {"AT_TARGET", "ABOVE"}:
         return False
     evidence = _criterion_evidence(state, key)
+    if any(item.variant_id for item in evidence):
+        observations = [e for e in evidence if e.evidence_role in {"TARGET", "DIAGNOSTIC"}
+                        and (e.observation in SUBSTANTIVE or e.explicit_inability)]
+        contexts = {case_key(e.evidence_scope) for e in observations if e.evidence_scope.strip()}
+        return (any(e.evidence_role == "TARGET" and _failure(e) for e in observations)
+                and any(e.observation in SUBSTANTIVE for e in observations)
+                and len(contexts) >= policy.min_failure_contexts)
     if not any(item.observation in SUBSTANTIVE for item in evidence):
         return False  # Repeated admissions show a lack of evidence, not a demonstrated error.
     target = state.objective.target_depth
@@ -373,6 +425,10 @@ def assess(state: ObjectiveState, policy: InterviewPolicy | None = None) -> Asse
     required = [criterion.criterion_id for criterion in state.objective.criteria if criterion.essential]
     if state.contradictions:
         return Assessment.INSUFFICIENT
+    if any(e.variant_id for e in state.evidence_history) and any(
+        not valid_target_result(state, key) for key in state.criterion_results
+    ):
+        return Assessment.INSUFFICIENT
     diagnosed = {key for key in required if _diagnosed_failure(state, key, policy)}
     if len(diagnosed) == len(required) and not any(
             item.performance in {"AT_TARGET", "ABOVE"} and item.observation == "SUPPORTS"
@@ -389,7 +445,25 @@ def assess(state: ObjectiveState, policy: InterviewPolicy | None = None) -> Asse
     return Assessment.AT
 
 
+def valid_target_result(state: ObjectiveState, key: str) -> bool:
+    result = state.criterion_results.get(key)
+    if result is None:
+        return False
+    if not result.variant_id:
+        return not any(e.variant_id for e in state.evidence_history)
+    return (result.evidence_role == "TARGET" and result.independent and result.criterion_id == key
+            and result in state.evidence_history and matches_variant(state.objective, result)
+            and (result.performance == "BELOW" or (result.observation == "SUPPORTS" and not result.explicit_inability)))
+
+
 def _above_target(state: ObjectiveState, required: list[str]) -> bool:
+    if any(e.variant_id for e in state.evidence_history):
+        for key in required:
+            extensions = [e for e in _criterion_evidence(state, key) if e.evidence_role == "EXTENSION"
+                          and (e.observation in SUBSTANTIVE or e.explicit_inability)]
+            if not extensions or any(e.performance != "ABOVE" or e.observation != "SUPPORTS" for e in extensions):
+                return False
+        return bool(required)
     extension = state.objective.extension_depth
     if extension is None or not required:
         return False
@@ -424,6 +498,16 @@ def next_action(
     recovery = _diagnostic_recovery(state, turn, eligible)
     if recovery is not None:
         return recovery
+    if turn.variant_id and turn.evidence_role != "EXTENSION" and turn.judgment:
+        key, = turn.question.criterion_ids
+        check_prerequisite = (turn.evidence_role == "DIAGNOSTIC" and turn.judgment.gap_cause in {"BOTH", "PREREQUISITE"}
+                              and turn.judgment.observations[0].performance == "BELOW")
+        if key in eligible and (check_prerequisite or not criterion_resolved(state, key, policy)):
+            if action := criterion_action(state, key, mode=turn.mode, last_turn=turn):
+                unasked = any(k != key and not progress_for(state, k).turns_spent for k in eligible)
+                if progress_for(state, key).turns_spent < CRITERION_SOFT_LIMIT or not unasked:
+                    return action
+            eligible.remove(key)
     if state.assessment in TERMINAL:
         return _extension_action(state, eligible, policy)
     essential = {c.criterion_id for c in state.objective.criteria if c.essential}
@@ -436,7 +520,7 @@ def next_action(
 
 
 def _diagnostic_recovery(state: ObjectiveState, turn: Turn, eligible: list[str]) -> Action | None:
-    diagnostic = (turn.action == Action.EASIER
+    diagnostic = (turn.evidence_role == "DIAGNOSTIC" or turn.action == Action.EASIER
                   or (turn.action == Action.CLARIFY and turn.question_depth < state.objective.target_depth))
     if not diagnostic or not turn.judgment or turn.judgment.explicit_inability:
         return None
@@ -462,7 +546,7 @@ def criterion_action(
     *,
     mode: Mode | None = None,
     last_turn: Turn | None = None,
-) -> Action:
+) -> Action | None:
     progress = progress_for(state, key)
     if key in state.contradictions:
         return _probe(state, key, Action.VERIFY, "Resolve conflicting target-level evidence")
@@ -471,14 +555,27 @@ def criterion_action(
     evidence = [e for e in state.evidence_history if e.criterion_id == key]
     last = evidence[-1] if evidence else None
     active_mode = mode or state.selected_mode
-    if last and last.observation == "NO_EVIDENCE" and active_mode == Mode.BEHAVIORAL:
+    if last and not last.variant_id and last.observation == "NO_EVIDENCE" and active_mode == Mode.BEHAVIORAL:
         return _probe(state, key, Action.FOLLOW_UP,
                       "Invite one comparable example from work, coursework, or a personal project")
-    if _should_offer_code_repair(last_turn, key) and not progress.clarification_spent:
+    if (not (last and last.variant_id) and _should_offer_code_repair(last_turn, key)
+            and not progress.clarification_spent):
         return _probe(
             state, key, Action.CLARIFY,
             "Ask the candidate to inspect and fix the remaining failing edge or logic case in their submitted code",
         )
+    if last and last.variant_id:
+        if not last_turn or last_turn.question.criterion_ids != [key] or last_turn.needs_target_check:
+            return _probe(state, key, Action.FOLLOW_UP, "Collect independent target evidence")
+        if last.evidence_role == "DIAGNOSTIC" and last.performance in {"AT_TARGET", "ABOVE"}:
+            return _probe(state, key, Action.FOLLOW_UP, "Verify independent application at the target pair")
+        action = gap_action(state, last_turn, active_mode)
+        if not action:
+            return None
+        reason = {Action.CLARIFY: "Clarify the missing detail without changing the task",
+                  Action.SIMPLIFY: "Reduce constraints at the same depth",
+                  Action.EASIER: "Check the approved prerequisite behavior"}
+        return _probe(state, key, action, reason[action])
     if (last and last_turn and last_turn.judgment and last.performance == "BELOW"
             and not progress.clarification_spent and last_turn.question.criterion_ids == [key]
             and any(check.status == "PRESENT" for check in last_turn.judgment.requirement_checks or [])):
@@ -507,7 +604,7 @@ def criterion_resolved(state: ObjectiveState, key: str, policy: InterviewPolicy)
     if key in state.contradictions:
         return False
     result = state.criterion_results.get(key)
-    return bool(result and result.performance in {"AT_TARGET", "ABOVE"}) or _diagnosed_failure(state, key, policy)
+    return bool(result and valid_target_result(state, key) and result.performance in {"AT_TARGET", "ABOVE"}) or _diagnosed_failure(state, key, policy)
 
 
 def _choose_criterion(state: ObjectiveState, candidates: list[str]) -> str:
@@ -524,11 +621,20 @@ def _probe(state: ObjectiveState, key: str, action: Action, reason: str) -> Acti
 
 
 def _extension_action(state: ObjectiveState, eligible: list[str], policy: InterviewPolicy) -> Action | None:
-    if state.assessment != Assessment.AT or not policy.allow_extension_probes or state.objective.extension_depth is None:
+    calibrated = any(e.variant_id for e in state.evidence_history)
+    if state.assessment != Assessment.AT or not policy.allow_extension_probes or (
+        not calibrated and state.objective.extension_depth is None
+    ):
         return None
     for criterion in state.objective.criteria:
         key = criterion.criterion_id
         if criterion.essential and key in eligible and not progress_for(state, key).deeper_spent:
+            if calibrated:
+                direction = extension_action(state, key)
+                if not direction:
+                    continue
+                if direction == Action.INCREASE:
+                    return _probe(state, key, Action.INCREASE, "Check a more complex case at the same depth")
             return _probe(state, key, Action.DEEPER, "Measure the predefined higher standard after target attainment")
     return None
 

@@ -248,6 +248,22 @@ def _verify_reference_solution(
         return ""
 
 
+def coding_spec_error(
+    spec: CodingSpec, *, runner: CodeExecutionProvider | None, strict_reference: bool,
+    reference_cache: ReferenceVerificationCache | None,
+) -> str:
+    cases = [*spec.sample_tests, *spec.hidden_tests]
+    reason = _validate_static_coding_spec(spec, cases)
+    if not reason:
+        reason = _verify_reference_solution(
+            spec, cases, runner, strict=strict_reference, reference_cache=reference_cache,
+        )
+    if reason:
+        logger.info("Stripping non-runnable coding_spec (%s) for language=%s", reason, spec.language)
+        event("coding_spec.stripped", language=spec.language, reason=reason)
+    return reason
+
+
 def sanitize_coding_spec(
     question: Question,
     *,
@@ -259,16 +275,9 @@ def sanitize_coding_spec(
     spec = question.coding_spec
     if spec is None:
         return question
-    all_cases = [*spec.sample_tests, *spec.hidden_tests]
-    reason = _validate_static_coding_spec(spec, all_cases)
-    if not reason:
-        reason = _verify_reference_solution(
-            spec, all_cases, runner, strict=strict_reference, reference_cache=reference_cache,
-        )
+    reason = coding_spec_error(spec, runner=runner, strict_reference=strict_reference, reference_cache=reference_cache)
     if not reason:
         return question
-    logger.info("Stripping non-runnable coding_spec (%s) for language=%s", reason, spec.language)
-    event("coding_spec.stripped", language=spec.language, reason=reason)
     return question.model_copy(update={"coding_spec": None})
 
 

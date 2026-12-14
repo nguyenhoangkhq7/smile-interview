@@ -1,4 +1,5 @@
 import { Award } from 'lucide-react';
+import { pair } from '@/lib/interviewAxes';
 import { assessmentLabel, terminationLabel } from './sessionDisplay';
 import type { InterviewDetail } from './types';
 
@@ -26,6 +27,9 @@ export default function InterviewEvaluation({ report }: { report: InterviewDetai
             {assessmentLabel(objective.assessment)}
           </p>}
           {objective.claim && <p className="break-words">{objective.claim}</p>}
+          {pair(objective.targetDepth, objective.targetDifficulty) && (
+            <p className="text-xs font-medium">Mục tiêu · {pair(objective.targetDepth, objective.targetDifficulty)}</p>
+          )}
           {objective.strengths.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-soft-text">

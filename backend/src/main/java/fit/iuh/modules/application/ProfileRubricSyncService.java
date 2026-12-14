@@ -387,6 +387,16 @@ public class ProfileRubricSyncService {
         return profiles.bindInterviewBlueprint(profileId, snapshot.toString());
     }
 
+    public String readRevision(UUID profileId, int revision) {
+        return profiles.readRevision(profileId, revision);
+    }
+
+    @Transactional
+    public int publishRevision(ApplicationProfile profile, JsonNode blueprint) {
+        return profiles.publishRevision(profile.getId(), profile.getBlueprintRevision(),
+                profile.getAnalysisReport().getVersion(), blueprint.toString());
+    }
+
     public static BigDecimal extractMatchingScore(JsonNode gapReport) {
         if (gapReport == null || !gapReport.path("matching_score").isNumber()) return null;
         BigDecimal value = BigDecimal.valueOf(gapReport.path("matching_score").asDouble()).setScale(4, RoundingMode.HALF_UP);

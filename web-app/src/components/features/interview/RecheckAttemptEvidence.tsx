@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import type { CriterionAttempt } from '@/services/studyPlans';
 import { assessmentLabels } from './result/resultData';
+import { pair, taskLabel } from '@/lib/interviewAxes';
 
 export function RecheckAttemptEvidence({ attempt, label, empty, collapsibleTurns = false }: {
   attempt: CriterionAttempt | null;
@@ -15,6 +16,9 @@ export function RecheckAttemptEvidence({ attempt, label, empty, collapsibleTurns
         <h4 className="text-xs font-medium text-muted-foreground">{label}</h4>
         {attempt && <p className="mt-0.5 text-sm leading-snug font-semibold">{assessmentLabels[attempt.assessment]}</p>}
       </div>}
+      {attempt && pair(attempt.targetDepth, attempt.targetDifficulty) && (
+        <p className="px-3 pt-2 text-xs font-medium">Mục tiêu · {pair(attempt.targetDepth, attempt.targetDifficulty)}</p>
+      )}
       {attempt?.turns.length ? (
         <ol className="divide-y px-3 text-xs leading-relaxed">
           {attempt.turns.map((turn, index) => {
@@ -25,6 +29,7 @@ export function RecheckAttemptEvidence({ attempt, label, empty, collapsibleTurns
             </>;
             return (
               <li key={index} className="space-y-1.5 py-2.5 wrap-anywhere">
+                {taskLabel(turn) && <p className="font-medium text-muted-foreground">{taskLabel(turn)}</p>}
                 {collapsibleTurns ? (
                   <details className="group/question">
                     <summary className="flex cursor-pointer list-none items-start gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
