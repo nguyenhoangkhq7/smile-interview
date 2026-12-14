@@ -245,6 +245,20 @@ def test_coding_spec_error_accepts_curated_and_rejects_unsupported_or_failing():
     )
     assert coding_spec_error(sqlite_spec) == ""
 
+    empty_sql_setup = CodingSpec(
+        language="sql",
+        setup_sql="",
+        sample_tests=[CodingTestCase(name="c1", input_data="CREATE TABLE t(id INT);", expected_output="[]")],
+    )
+    assert coding_spec_error(empty_sql_setup) == "invalid_sqlite_setup_sql"
+
+    comment_only_sql_setup = CodingSpec(
+        language="sql",
+        setup_sql="-- missing table definition",
+        sample_tests=[CodingTestCase(name="c1", input_data="CREATE TABLE t(id INT);", expected_output="[]")],
+    )
+    assert coding_spec_error(comment_only_sql_setup) == "invalid_sqlite_setup_sql"
+
     # Enriched failure details for RepairReference
     failing_spec = CodingSpec(
         language="python",

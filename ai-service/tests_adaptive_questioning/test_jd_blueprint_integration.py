@@ -350,3 +350,40 @@ def test_unmapped_task_reaches_blueprint_as_a_source_backed_duty():
     assert original["job_tasks"] == []
     assert duties["jd_skill_id"] == JD_DUTIES_SKILL_ID
     assert_blueprint_covers(duties, task, [task], modes=["TECHNICAL_EXPLANATION"])
+
+
+@pytest.mark.parametrize("source", ["verified", "unrelated", "missing"])
+def test_start_reuses_only_grounded_published_tasks(source):
+    from test_evidence_workflow import ScriptedProvider
+
+    outcomes = [DIAGNOSE, CONFIRM]
+    jd, text, _, skill = parse_jd(outcomes)
+    task, = skill["job_tasks"]
+    lm = calibrated_blueprint_lm(f"{SKILL_ID}:{task['task_id']}", outcomes)
+    published = run_blueprint(skill, {text: text}, lm)
+    assert published.status_code == 200
+    payload = {
+        "session_id": "published-verified",
+        "skills": [skill],
+        "blueprint": published.json(),
+        "blueprint_revision": 1,
+    }
+    if source == "verified":
+        payload["verification_sources"] = {"jd": {text: text}, "jd_document": jd}
+    elif source == "unrelated":
+        payload["verification_sources"] = {"jd_document": "Different responsibilities."}
+
+    app = FastAPI()
+    app.include_router(router)
+    provider = ScriptedProvider()
+    provider.blueprint = lambda _: pytest.fail("A published blueprint must be reused")
+    app.state.evidence_workflow = EvidenceWorkflow(provider)
+    with TestClient(app) as client:
+        response = client.post("/api/v2/interview/start", json=payload)
+    if source == "verified":
+        assert response.status_code == 200, response.text
+        turn = response.json()["snapshot"]["pending_turn"]
+        assert turn["objective_id"] == published.json()["objectives"][0]["objective_id"]
+    else:
+        assert response.status_code == 422
+        assert provider.question_number == 0

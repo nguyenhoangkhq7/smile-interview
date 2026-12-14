@@ -35,10 +35,6 @@ class EvidenceServiceTest {
     private final User owner = User.builder().id(UUID.randomUUID()).build();
     private final UUID sid = UUID.randomUUID();
 
-    {
-        when(inputs.enrichPersonalization(any(), any(Session.class))).thenAnswer(call -> call.getArgument(0));
-    }
-
     private Session session() {
         var s = Session.builder().id(sid).userId(owner.getId()).status(SessionStatus.NOT_STARTED).stateVersion(0L).build();
         when(sessions.findById(sid)).thenReturn(Optional.of(s));
@@ -84,6 +80,22 @@ class EvidenceServiceTest {
         assertThatThrownBy(() -> service.candidateIntent(sid, owner, new EvidenceDtos.CandidateIntent("t", 2, "Test", false)))
                 .isInstanceOf(ResponseStatusException.class);
         verifyNoMoreInteractions(ai);
+        verifyNoInteractions(store);
+    }
+
+    @Test void intentOutageStillAllowsAnswerButDoesNotBypassStaleTurnChecks() {
+        var s = session();
+        s.setStateVersion(1);
+        s.setSnapshotJson("{}");
+        s.setPublicJson("""
+                {"deadline_at":"2099-01-01T00:00:00Z","pending_turn":{"turn_id":"current","question":"SQL?"}}
+                """);
+        when(ai.candidateIntent(any())).thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+        var command = new EvidenceDtos.CandidateIntent("current", 1, "EXPLAIN ANALYZE", false);
+        assertThat(service.candidateIntent(sid, owner, command).path("intent").asText()).isEqualTo("ANSWER");
+        assertThatThrownBy(() -> service.candidateIntent(sid, owner, new EvidenceDtos.CandidateIntent("old", 1, "SQL", false)))
+                .isInstanceOf(ResponseStatusException.class);
+        verify(ai).candidateIntent(any());
         verifyNoInteractions(store);
     }
 

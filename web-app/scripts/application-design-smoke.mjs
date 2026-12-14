@@ -161,7 +161,7 @@ try {
   await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), {}, criterionButton);
   await page.click(`${typeScriptSkill} > summary`);
   const typeScriptOverview = await page.$eval(`${typeScriptSkill} > summary`, e => e.innerText);
-  assert.match(typeScriptOverview, /TypeScript[\s\S]+Kết quả kỹ năng · Chưa đủ bằng chứng/);
+  assert.match(typeScriptOverview, /TypeScript\s+Chưa đủ bằng chứng/);
   const typeScriptCriterion = await page.$eval(`${typeScriptSkill} article ul > li`, e => e.innerText);
   assert.equal(await page.$eval(`${typeScriptSkill} article [role="heading"]`, e => e.innerText), 'Thực hành · TypeScript');
   assert.match(typeScriptCriterion, /Khai báo các thuộc tính và kiểu dữ liệu phù hợp với phản hồi API\.[\s\S]+Chưa đánh giá/);

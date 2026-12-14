@@ -21,6 +21,7 @@ from matching_cv.app.schemas.skill_extraction import (
 from matching_cv.app.services.document_parser import document_parser_service
 from matching_cv.app.services.prompt_templates import (
     EXPLICIT_SKILL_SYSTEM_PROMPT,
+    EXPLICIT_SKILL_SYSTEM_PROMPT_EN,
     EXPLICIT_SKILL_SYSTEM_PROMPT_V2A,
     EXPLICIT_SKILL_SYSTEM_PROMPT_V2B,
     EXPLICIT_SKILL_SYSTEM_PROMPT_C1,
@@ -32,7 +33,7 @@ from matching_cv.app.services.prompt_templates import (
     VERIFIER_PROMPT_V2,
 )
 from matching_cv.app.services.section_tagger import SectionSpan, find_section_spans, section_at
-from matching_cv.app.services.text_locator import locate_sentence
+from matching_cv.app.services.text_locator import locate_sentence, norm_casefold
 
 
 @pytest.fixture
@@ -534,18 +535,8 @@ def test_golden_01_backend_cv_and_jd_extraction():
     assert jd_result.text_sha256 == hashlib.sha256(jd_cleaned.encode("utf-8")).hexdigest()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Frozen JD fixture contains non-verbatim mention ('unit tests' in coordinated phrase 'unit and integration tests')",
-)
 def test_golden_surface_form_verbatim():
-    """
-    Assert verbatim_ok is True and stats.non_verbatim_mentions == 0 for all evidences
-    in frozen real-document extractions (01_Backend_CV.pdf and 01_Backend_JD.pdf).
-    Marked xfail(strict=True, raises=AssertionError) due to non-verbatim mention 'unit tests'
-    in 01_Backend_JD.pdf.
-    """
+    """Verify every source citation after matching, including the frozen model's abbreviated label."""
     from matching_cv.app.services.skill_postprocessor import skill_postprocessor
 
     with open("tests/fixtures/01_Backend_CV.pdf", "rb") as f:
@@ -572,19 +563,69 @@ def test_golden_surface_form_verbatim():
         document_type="JD",
     )
 
+    # Keep the historical model output auditable. The label is not itself a quote.
+    assert jd_result.stats.non_verbatim_mentions == 1
+    raw_unit = next(s for s in jd_result.skills if s.skill_id == "unit-tests").evidences[0]
+    assert raw_unit.surface_form == "unit tests" and raw_unit.verbatim_ok is False
+    assert raw_unit.mention_start is raw_unit.mention_end is None
+
+    def check_document(raw, extracted, text, side):
+        cached = skill_postprocessor.refine_cached_extraction(extracted, text, side)
+        live = skill_postprocessor.process_extraction(
+            raw, text, extracted.filename, side, ground_coordinated_mentions=True,
+        )
+        assert live == cached
+        assert live.stats.total_mentions == extracted.stats.total_mentions == len(raw["explicit_skills"])
+        assert [s.skill_id for s in live.skills] == [s.skill_id for s in extracted.skills]
+        for skill in live.skills + live.non_skill_entities:
+            for ev in skill.evidences:
+                assert ev.verbatim_ok and ev.start <= ev.mention_start < ev.mention_end <= ev.end
+                assert norm_casefold(text[ev.mention_start:ev.mention_end]) == norm_casefold(ev.surface_form)
+        return live
+
+    cv_result = check_document(frozen_data["cv"], cv_result, cv_cleaned, "CV")
+    jd_result = check_document(frozen_data["jd"], jd_result, jd_cleaned, "JD")
+    unit = next(s for s in jd_result.skills if s.skill_id == "unit-tests")
+    assert unit.label == "unit tests"
+    assert unit.evidences[0].surface_form == "unit and integration tests"
+    assert raw_unit.verbatim_ok is False
+
     # CV has 0 non-verbatim mentions
     assert cv_result.stats.non_verbatim_mentions == 0
     for s in cv_result.skills:
         for ev in s.evidences:
             assert ev.verbatim_ok is True, f"CV evidence not verbatim: {ev.surface_form} in {ev.sentence}"
 
-    # JD contains 1 non-verbatim mention ('unit tests'), asserting verbatim_ok raises AssertionError
     for s in jd_result.skills:
         for ev in s.evidences:
             assert ev.verbatim_ok is True, f"JD evidence not verbatim: {ev.surface_form} in {ev.sentence}"
     assert jd_result.stats.non_verbatim_mentions == 0
 
 
+
+
+@pytest.mark.parametrize(("sentence", "label", "expected"), [
+    ("Write UNIT and end-to-end tests.", "unit tests", "UNIT and end-to-end tests"),
+    ("Run unit & regression testing.", "unit testing", "unit & regression testing"),
+    ("Run unit and integration tests.", "backend microservices", None),
+    ("Run unit and integration tests.", "unit testing", None),
+    ("Use a unit and document the tests.", "unit tests", None),
+    ("Run unit and integration tests or unit and regression tests.", "unit tests", None),
+])
+def test_grounded_coordinated_quote_requires_unambiguous_source(sentence, label, expected):
+    from matching_cv.app.services.skill_postprocessor import skill_postprocessor
+
+    text = "Experience\n" + sentence
+    raw = {"skills": [{"mention": label, "category": "Engineering Practice", "sentence": sentence}]}
+    result = skill_postprocessor.process_extraction(raw, text, document_type="CV", ground_coordinated_mentions=True)
+    skill = next(s for s in result.skills if s.label == label)
+    ev, = skill.evidences
+    assert ev.verbatim_ok is (expected is not None)
+    if expected is None:
+        assert ev.surface_form == label and ev.mention_start is ev.mention_end is None
+    else:
+        assert text[ev.mention_start:ev.mention_end] == ev.surface_form == expected
+        assert skill_postprocessor.refine_cached_extraction(result, text, "CV") == result
 
 
 def test_extraction_result_text_sha256():
@@ -618,7 +659,7 @@ def test_negative_control_altered_source_sentence():
     Negative control test (test of the test):
     Alters a single token ('38%' -> '39%') in one source sentence of frozen CV LLM extractions.
     Asserts that unresolved_evidences equals exactly 5 (the number of mentions sharing that sentence)
-    and that the other mentions, including recovered payments, still resolve with valid offsets.
+    and that all other mentions still resolve with valid offsets.
     """
     from matching_cv.app.services.skill_postprocessor import skill_postprocessor
 
@@ -656,17 +697,13 @@ def test_negative_control_altered_source_sentence():
     )
 
     assert result.stats.unresolved_evidences == expected_unresolved
-    resolved_count = sum(1 for s in result.skills for ev in s.evidences if ev.offset_resolved)
-    unresolved_count = sum(1 for s in result.skills for ev in s.evidences if not ev.offset_resolved)
-    non_skill_resolved = sum(1 for s in result.non_skill_entities for ev in s.evidences if ev.offset_resolved)
-    non_skill_unresolved = sum(1 for s in result.non_skill_entities for ev in s.evidences if not ev.offset_resolved)
-    assert unresolved_count == 4
-    assert resolved_count == 43
-    assert non_skill_unresolved == 1
-    assert non_skill_resolved == 4
-    assert unresolved_count + non_skill_unresolved == 5
-    assert resolved_count + non_skill_resolved == 47
-    assert result.stats.total_mentions == 52
+    mentions = [ev for item in result.skills + result.non_skill_entities for ev in item.evidences]
+    assert len(mentions) == result.stats.total_mentions == len(cv_altered["explicit_skills"]) == 51
+    # Only the five mentions on the tampered line may lose their source offsets.
+    assert sorted(ev.surface_form for ev in mentions if not ev.offset_resolved) == sorted(
+        item["mention"] for item in target_mentions
+    )
+    assert all(ev.offset_resolved == ("39%" not in ev.sentence) for ev in mentions)
 
 
 def test_invalid_skill_id_pattern():
@@ -1144,7 +1181,7 @@ def test_prompt_template_contents_and_sha256():
         assert phrase in EXPLICIT_SKILL_SYSTEM_PROMPT, f"Missing phrase in prompt: '{phrase}'"
 
     prompt_sha256 = hashlib.sha256(EXPLICIT_SKILL_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
-    assert prompt_sha256 == "0b3a3b5112b086d35b28274cb7470455e27a022d1d53ce3703ee6b7ade4e4fce"
+    assert prompt_sha256 == "edcf6c438b5f963a365609db71417ef69a9c7663416690029a089932e36f21dd"
 
 
 def test_prompt_rule_10_precision_and_non_skill_entities_excluded():
@@ -1153,7 +1190,7 @@ def test_prompt_rule_10_precision_and_non_skill_entities_excluded():
 
     rule_10_phrases = [
         "Do NOT extract: numbers, metrics or results",
-        "38%, 120k orders/day, GPA",
+        "15%, 3M requests/day, GPA 3.8",
         "years of experience",
         "company names",
         "job titles, including those in experience-entry headings",
@@ -1162,7 +1199,7 @@ def test_prompt_rule_10_precision_and_non_skill_entities_excluded():
         "dates",
         "benefits",
         "abstract qualities that are not skills",
-        "fast, correct, and auditable",
+        "reliable, robust, and scalable",
         "Senior Data Analyst at Acme Corp (2019-2023): cut report turnaround by 40% using SQL.",
     ]
     for phrase in rule_10_phrases:
@@ -1175,7 +1212,13 @@ def test_production_prompt_sha256_constant():
     from matching_cv.app.services.prompt_templates import EXPLICIT_SKILL_SYSTEM_PROMPT
 
     prompt_sha256 = hashlib.sha256(EXPLICIT_SKILL_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
-    assert prompt_sha256 == "0b3a3b5112b086d35b28274cb7470455e27a022d1d53ce3703ee6b7ade4e4fce"
+    assert prompt_sha256 == "edcf6c438b5f963a365609db71417ef69a9c7663416690029a089932e36f21dd"
+
+    # The rest of the production prompt must still match the frozen pre-migration bytes.
+    previous = EXPLICIT_SKILL_SYSTEM_PROMPT.replace(
+        "15%, 3M requests/day, GPA 3.8", "38%, 120k orders/day, GPA"
+    ).replace("reliable, robust, and scalable", "fast, correct, and auditable")
+    assert hashlib.sha256(previous.encode("utf-8")).hexdigest() == "0b3a3b5112b086d35b28274cb7470455e27a022d1d53ce3703ee6b7ade4e4fce"
 
 
 def test_prompt_examples_do_not_leak_eval_text():
@@ -1249,6 +1292,7 @@ def test_prompt_examples_do_not_leak_eval_text():
 
 PROMPT_VARIANTS = {
     "V1": EXPLICIT_SKILL_SYSTEM_PROMPT,
+    "EN": EXPLICIT_SKILL_SYSTEM_PROMPT_EN,
     "V2A": EXPLICIT_SKILL_SYSTEM_PROMPT_V2A,
     "V2B": EXPLICIT_SKILL_SYSTEM_PROMPT_V2B,
     "C1": EXPLICIT_SKILL_SYSTEM_PROMPT_C1,
@@ -1261,30 +1305,7 @@ PROMPT_VARIANTS = {
 }
 
 
-@pytest.mark.parametrize(
-    "variant_name",
-    [
-        pytest.param(
-            "V1",
-            marks=pytest.mark.xfail(strict=True, reason="Contamination from development documents"),
-        ),
-        pytest.param(
-            "V2A",
-            marks=pytest.mark.xfail(strict=True, reason="Contamination from development documents"),
-        ),
-        pytest.param(
-            "V2B",
-            marks=pytest.mark.xfail(strict=True, reason="Contamination from development documents"),
-        ),
-        pytest.param("C1"),
-        pytest.param("C2"),
-        pytest.param("C3"),
-        pytest.param("IMPLICIT_DEFAULT"),
-        pytest.param("IMPLICIT_V2"),
-        pytest.param("VERIFIER_V1"),
-        pytest.param("VERIFIER_V2"),
-    ],
-)
+@pytest.mark.parametrize("variant_name", PROMPT_VARIANTS)
 def test_prompt_contamination_eval_text(variant_name):
     """Assert that for every prompt variant, none of the development document strings occurs
     anywhere in the prompt text (casefold, whitespace-tolerant; substring match for strings
@@ -1633,14 +1654,10 @@ def test_schema_invariants_mismatched_mention_stats():
 
 def test_stored_runs_mention_offsets_and_invariants():
     """
-    GATE D3 Golden Test on real fixtures using the 10 stored run files in experiments/runs/.
-    - Asserts all invariants hold.
-    - Asserts every resolved mention span is inside evidence span: ev.start <= ev.mention_start < ev.mention_end <= ev.end.
-    - Asserts norm_casefold(cleaned_text[mention_start:mention_end]) == norm_casefold(surface_form).
-    - Asserts the CV bullet containing 'checkout' twice has mention_ambiguous == True.
-    - Measures and asserts ambiguous, unresolved, and unknown_category mentions per run.
+    Check explicit skills and context entities on every checked-in raw CV/JD extraction.
+    Include the full research archive when present, validating its size before use.
     """
-    import glob
+    from pathlib import Path
     from matching_cv.app.services.skill_postprocessor import skill_postprocessor
     from matching_cv.app.services.text_locator import norm_casefold
 
@@ -1652,26 +1669,35 @@ def test_stored_runs_mention_offsets_and_invariants():
         jd_raw, _ = document_parser_service.extract_text_from_pdf(f.read())
         jd_cleaned = document_parser_service.clean_extracted_text(jd_raw)
 
-    run_files = sorted(glob.glob("tests/fixtures/stored_runs/*.json"))
-    assert len(run_files) == 10, f"Expected 10 stored runs, found {len(run_files)}"
+    fixtures = Path(__file__).parent / "fixtures"
+    pair = json.loads((fixtures / "01_Backend_llm_raw.json").read_text(encoding="utf-8"))
+    # "unit and integration tests" does not contain a contiguous "unit tests".
+    cases = [("CV", pair["cv"], 0, []), ("JD", pair["jd"], 0, ["unit tests"])]
+    saved = json.loads((fixtures / "01_Backend_CV_run1_d7.json").read_text(encoding="utf-8"))
+    cases.append(("CV", saved["raw_llm"], 0, []))
+    archive = fixtures / "stored_runs"
+    if archive.exists():
+        runs = sorted(archive.glob("*.json"))
+        assert len(runs) == 10
+        for path in runs:
+            side = "CV" if "CV" in path.name else "JD"
+            expected_unknown = {"run1": 3, "run2": 2, "run5": 2}.get(path.stem.split("_")[-1], 0)
+            cases.append((side, json.loads(path.read_text(encoding="utf-8"))["raw_llm"], expected_unknown, []))
 
-    for rf in run_files:
-        with open(rf, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        fname = os.path.basename(rf)
-        doc_type = "CV" if "CV" in fname else "JD"
+    for doc_type, raw, expected_unknown, unlocated in cases:
+        fname = f"01_Backend_{doc_type}.pdf"
         cleaned_text = cv_cleaned if doc_type == "CV" else jd_cleaned
 
         # Process directly from raw_llm without manual sanitization
         res = skill_postprocessor.process_extraction(
-            raw_result=data["raw_llm"],
+            raw_result=raw,
             text=cleaned_text,
             filename=fname,
             document_type=doc_type,
         )
 
-        # Invariants on every mention
-        for s in res.skills:
+        unresolved = []
+        for s in res.skills + res.non_skill_entities:
             for ev in s.evidences:
                 if ev.mention_start is not None and ev.mention_end is not None:
                     assert ev.start is not None and ev.end is not None
@@ -1679,23 +1705,21 @@ def test_stored_runs_mention_offsets_and_invariants():
                     mention_text = cleaned_text[ev.mention_start:ev.mention_end]
                     assert norm_casefold(mention_text) == norm_casefold(ev.surface_form)
 
-        # Verified counts: all 10 runs have 0 unresolved mentions
-        assert res.stats.unresolved_mentions == 0
-
-        # Verified counts for unknown_category_mentions
+                else:
+                    assert ev.mention_start is None and ev.mention_end is None
+                    assert ev.offset_resolved and not ev.verbatim_ok
+                    assert ev.surface_form.casefold() not in norm_casefold(ev.sentence)
+                    unresolved.append(ev.surface_form)
+        assert res.stats.total_mentions == len(raw["explicit_skills"])
+        assert unresolved == unlocated
+        assert res.stats.unresolved_mentions == len(unlocated)
         if doc_type == "CV":
-            if "run1" in fname:
-                assert res.stats.unknown_category_mentions == 3
-            elif "run2" in fname or "run5" in fname:
-                assert res.stats.unknown_category_mentions == 2
-            else:
-                assert res.stats.unknown_category_mentions == 0
-
+            assert res.stats.unknown_category_mentions == expected_unknown
             # Exactly 1 ambiguous mention: "checkout" in the inventory updates bullet
             assert res.stats.ambiguous_mentions == 1
             # Check the checkout bullet specifically
             checkout_evs = [
-                ev for s in res.skills for ev in s.evidences
+                ev for s in res.skills + res.non_skill_entities for ev in s.evidences
                 if norm_casefold(ev.surface_form) == "checkout" and "inventory updates" in ev.sentence.lower()
             ]
             assert len(checkout_evs) >= 1

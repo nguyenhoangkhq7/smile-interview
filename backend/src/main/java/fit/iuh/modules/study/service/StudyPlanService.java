@@ -360,7 +360,9 @@ public class StudyPlanService {
             var config = json.read(attempt.getConfigJson()).path("recheck");
             if (config.path("taskId").asLong() != taskId) continue;
             var snapshot = json.read(attempt.getSnapshotJson());
-            if (!snapshot.path("is_finished").asBoolean() || !json.read(attempt.getPublicJson()).path("is_finished").asBoolean()) continue;
+            var visible = json.read(attempt.getPublicJson());
+            if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()
+                    || visible.path("pending_evaluations").asInt() > 0) continue;
             var target = snapshot.path("recheck_target");
             String obj = target.path("objective_id").asText(), criterion = target.path("criterion_id").asText();
             var source = byId.get(target.path("source_session_id").asText(""));

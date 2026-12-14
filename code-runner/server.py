@@ -653,7 +653,9 @@ def _preview_result(job: Job[ExecuteResponse]) -> PreviewResult:
 
 def _require_runtime(request: ExecuteRequest) -> None:
     if request.language in COMPILED_LANGUAGES and os.getenv("CODE_RUNNER_COMPILED") != "true":
-        raise HTTPException(status_code=503, detail="Ngôn ngữ này chưa được bật trong sandbox.")
+        raise HTTPException(status_code=503, detail={
+            "code": "SANDBOX_LANGUAGE_UNAVAILABLE", "message": "Ngôn ngữ này chưa được bật trong sandbox.",
+        })
 
 
 def _execute(request: ExecuteRequest) -> ExecuteResponse:

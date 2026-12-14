@@ -5,6 +5,7 @@ import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.auth.repository.UserRepository;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.EvidenceInputs;
 import fit.iuh.modules.session.entity.JobDescription;
 import fit.iuh.modules.session.entity.Resume;
 import fit.iuh.modules.session.repository.JobDescriptionRepository;
@@ -114,7 +115,8 @@ class ProfileAnalysis3nfRoundtripTest {
                               "cv_quote": "PostgreSQL query tuning"
                             }
                           ],
-                          "needs_verification": ["Verify p95 latency before and after indexing"]
+                          "needs_verification": ["Verify p95 latency before and after indexing"],
+                          "cv_suggestion": "If measured, compare p95 latency before and after indexing."
                         }
                       }
                     ]
@@ -244,6 +246,9 @@ class ProfileAnalysis3nfRoundtripTest {
         // Verify reconstructed API payloads match original contract.
         JsonNode reconstructedSkills = rubricSync.reconstructSkillsNode(profileId);
         JsonNode reconstructedReport = rubricSync.reconstructReportNode(profileId);
+        JsonNode interviewReview = EvidenceInputs.profileSkills(reconstructedSkills).at("/0/job_tasks/0/cv_review");
+        assertThat(interviewReview.has("cv_suggestion")).isFalse();
+        assertThat(interviewReview.path("needs_verification").size()).isEqualTo(1);
         assertThat(reconstructedSkills).isEqualTo(skillsInput);
         assertThat(reconstructedReport).isEqualTo(reportInput);
         assertThat(reconstructedReport.path("cv_skills").get(0).has("confidence")).isFalse();

@@ -245,7 +245,7 @@ test('cookie-setting auth calls use the frontend origin and preserve bearer requ
   const app = setup();
   const jwt = token(Math.floor(Date.now() / 1000) + 3600);
   login(app, jwt);
-  for (const [action, needsBearer] of [['login', false], ['register', false], ['change-password', true], ['logout-all', true]]) {
+  for (const [action, needsBearer] of [['login', false], ['register', false], ['register-otp', false], ['change-password', true], ['logout-all', true]]) {
     const path = '/api/auth/' + action;
     await app.client.post(path, {}, { adapter: async config => {
       assert.equal(app.client.getUri(config), path);

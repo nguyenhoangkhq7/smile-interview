@@ -22,6 +22,37 @@ class DefaultEmailServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void sendsRegistrationOtpWithRegistrationSubjectViaExistingProvider() throws Exception {
+        AtomicReference<String> capturedBody = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/emails", exchange -> {
+            capturedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = "{\"id\":\"registration-test\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        try {
+            DefaultEmailService service = new DefaultEmailService(objectMapper, mock(ObjectProvider.class));
+            ReflectionTestUtils.setField(service, "provider", "resend");
+            ReflectionTestUtils.setField(service, "fromEmail", "no-reply@smile.test");
+            ReflectionTestUtils.setField(service, "resendApiKey", "test-only-key");
+            ReflectionTestUtils.setField(service, "resendApiUrl",
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/emails");
+            service.sendRegistrationOtp("new@smile.test", "012345", 5);
+            JsonNode payload = objectMapper.readTree(capturedBody.get());
+            assertThat(payload.path("subject").asText()).contains("đăng ký");
+            assertThat(org.springframework.web.util.HtmlUtils.htmlUnescape(payload.path("html").asText()))
+                    .contains("012345").contains("5 phút");
+            assertThat(payload.path("text").asText()).contains("đăng ký").contains("012345");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void sendsPasswordResetOtpViaResendApi() throws Exception {
         AtomicReference<String> authHeader = new AtomicReference<>();
         AtomicReference<String> capturedBody = new AtomicReference<>();

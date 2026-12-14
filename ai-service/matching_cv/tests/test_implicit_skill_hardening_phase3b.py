@@ -1,5 +1,4 @@
 """Unit and regression tests for Phase 3B Evidence-Grounded Implicit Skill Hardening."""
-import json
 import pytest
 
 from matching_cv.app.schemas.implicit_skill_extraction import ImplicitEvidence, ImplicitEvidenceSnippet, ImplicitExtractedSkill
@@ -8,67 +7,42 @@ from matching_cv.app.services.implicit_evidence_verifier import ImplicitEvidence
 from matching_cv.app.services.skill_postprocessor import skill_postprocessor
 
 
-@pytest.fixture
-def regression_cases():
-    with open("docs/verification/phase3b/regression_cases.json", "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return data["cases"]
-
-
-def test_regression_cases_matrix(regression_cases):
-    """Execute all 15 regression cases and verify exact expected dispositions."""
-    for case in regression_cases:
-        cid = case["case_id"]
-        doc_type = case["document_type"]
-        cand = ImplicitExtractedSkill(
-            skill_id=skill_postprocessor.slugify_skill(case["candidate_label"]),
-            label=case["candidate_label"],
-            category="Engineering Practice",
-            basis="activity",
-            evidences=[
-                ImplicitEvidence(
-                    inferred_from_raw=case["source_evidence"],
-                    snippets=[ImplicitEvidenceSnippet(text=case["source_evidence"])],
-                    reasoning=case["inference_rationale"],
-                    llm_confidence_raw=0.85,
-                )
-            ],
-        )
-
-        accepted, rejected, verifications = ImplicitEvidenceVerifier.verify_candidates(
-            [cand], explicit_result=None, document_type=doc_type
-        )
-
-        assert len(verifications) == 1, f"[{cid}] Expected 1 verification record"
-        v = verifications[0]
-
-        # Verify acceptance status
-        assert v.is_accepted == case["expected_is_accepted"], (
-            f"[{cid}] Expected is_accepted={case['expected_is_accepted']}, got {v.is_accepted}. Reason: {v.assessment_reason}"
-        )
-        if case["expected_is_accepted"]:
-            assert len(accepted) == 1, f"[{cid}] Expected candidate to be accepted"
-            assert len(rejected) == 0, f"[{cid}] Expected rejected list to be empty"
-        else:
-            assert len(accepted) == 0, f"[{cid}] Expected candidate to be rejected/quarantined"
-            assert len(rejected) == 1, f"[{cid}] Expected candidate in rejected list"
-
-        # Verify support status
-        if case.get("expected_support_status"):
-            assert v.support_status == case["expected_support_status"] or v.assessment == case["expected_support_status"], (
-                f"[{cid}] Expected status {case['expected_support_status']}, got support_status={v.support_status}, assessment={v.assessment}"
-            )
-
-        # Verify acceptance decision
-        if case.get("expected_acceptance_decision"):
-            assert v.acceptance_decision == case["expected_acceptance_decision"], (
-                f"[{cid}] Expected decision {case['expected_acceptance_decision']}, got {v.acceptance_decision}"
-            )
-
-        # Verify explanatory reason
-        assert case["expected_reason_substr"].lower() in v.assessment_reason.lower(), (
-            f"[{cid}] Expected '{case['expected_reason_substr']}' in '{v.assessment_reason}'"
-        )
+# Independent CV/JD evidence cases. Expected dispositions are part of the test, not a local audit file.
+@pytest.mark.parametrize(("side", "label", "evidence", "decision", "reason"), [
+    ("CV", "Release Automation", "Engineered automated release pipelines with automated rollback hooks and canary deployments.", "accepted", "reasonably inferred"),
+    ("CV", "Incident Management", "Managed incidents, responded to outages and mitigated production incidents.", "accepted", "reasonably inferred"),
+    ("CV", "Architecture", "Deployed a service.", "rejected", "generic"),
+    ("JD", "Automation", "Maintain the CI jobs.", "rejected", "generic"),
+    ("CV", "Stakeholder Management", "Implemented the scheduled delivery job and shipped patches.", "rejected", "project tasks"),
+    ("CV", "Post-Mortem Analysis", "Participated in the on-call rotation and resolved production incidents.", "quarantined", "on-call"),
+    ("CV", "Cloud Governance", "Standardized server configuration files and wrote automation playbooks.", "rejected", "configuration"),
+    ("JD", "Cloud Cost Optimization", "Operate cloud infrastructure on AWS.", "rejected", "specialized claims"),
+    ("JD", "Kubernetes Orchestration Internals", "Operate and maintain Kubernetes clusters on EKS.", "quarantined", "Kubernetes"),
+    ("JD", "Video Transcoding", "Our video streaming platform serves customers. Build backend APIs.", "rejected", "video streaming"),
+    ("CV", "Microservices Architecture Design", "Deployed and monitored microservices in production.", "rejected", "microservices"),
+    ("CV", "PCI DSS Compliance", "Migrated a payment service and maintained checkout APIs.", "rejected", "standard"),
+    ("CV", "Database Indexing", "Created indexes on database tables to speed up queries.", "accepted", "reasonably inferred"),
+    ("JD", "Integration Testing", "Write integration tests for API endpoints.", "accepted", "reasonably inferred"),
+    ("CV", "Code Coverage Analysis", "Raised line coverage to 85% by adding tests.", "rejected", "coverage"),
+])
+def test_regression_cases_matrix(side, label, evidence, decision, reason):
+    candidate = ImplicitExtractedSkill(
+        skill_id=skill_postprocessor.slugify_skill(label), label=label,
+        category="Engineering Practice", basis="activity",
+        evidences=[ImplicitEvidence(
+            inferred_from_raw=evidence, snippets=[ImplicitEvidenceSnippet(text=evidence)],
+            reasoning="Candidate may demonstrate " + label, llm_confidence_raw=0.85,
+        )],
+    )
+    accepted, rejected, records = ImplicitEvidenceVerifier.verify_candidates([candidate], document_type=side)
+    record, = records
+    assert record.acceptance_decision == decision
+    assert record.support_status == {
+        "accepted": "supported", "quarantined": "plausible", "rejected": "unsupported",
+    }[decision]
+    assert record.is_accepted == (decision == "accepted")
+    assert (len(accepted), len(rejected)) == ((1, 0) if decision == "accepted" else (0, 1))
+    assert reason.casefold() in record.assessment_reason.casefold()
 
 
 def test_compound_skill_decomposition_partial_support():

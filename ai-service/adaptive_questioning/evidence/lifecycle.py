@@ -170,6 +170,7 @@ def begin(
 
 
 def finish_state(snapshot: Snapshot, reason: str) -> bool:
+    snapshot.question_reserve.clear()
     snapshot.is_finished, snapshot.termination_reason = True, reason
     snapshot.paused_remaining_seconds = None
     for key in snapshot.queue:

@@ -909,6 +909,10 @@ class ExtractionDataAdapter:
                     line_end = curr_offset + len(line_raw)
                     curr_offset += len(line)
 
+                    # Section spans include the heading itself. Keep its width in source offsets.
+                    if req_spans and line_start == sec_start:
+                        continue
+
                     cleaned = re.sub(r"^\s*[\*\-\•\+\d\.\)\(\]]+\s*", "", line_raw).strip()
                     # Filter out headers and trivial short lines
                     if len(cleaned) >= 15 and cleaned.casefold() not in seen_lines:

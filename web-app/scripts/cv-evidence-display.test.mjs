@@ -14,12 +14,49 @@ const compiled = ts.transpileModule(source, {
 const sandbox = { exports: {} };
 vm.runInNewContext(compiled.outputText, sandbox);
 const {
+  cvReviewSummary,
   effectiveAlignment,
   formatCvQuote,
   hasDemonstratedTaskEvidence,
   taskVerificationPoints,
   unifiedCvQuotes,
 } = sandbox.exports;
+
+test('CV advice follows the reviewed duty, preserves limitations and deduplicates legacy gaps', () => {
+  const gap = 'Chưa rõ trách nhiệm khi phát hành.';
+  const suggestion = 'Nếu có tham gia, nêu bước bạn đã phụ trách khi phát hành.';
+  const review = {
+    status: 'PARTIAL', needs_verification: [gap, gap], cv_suggestion: suggestion,
+    evidence: [
+      { kind: 'DEMONSTRATED', statement: 'Đã viết kiểm thử.', cv_quote: 'Tự viết kiểm thử tích hợp.' },
+      { kind: 'LIMITATION', statement: 'Chỉ ở staging.', cv_quote: 'Môi trường staging' },
+    ],
+  };
+  const data = cvReviewSummary([
+    { cv_review: { ...review, cv_suggestion: undefined } },
+    { requirement_kind: 'REQUIRED', cv_review: review },
+    { cv_review: { ...review, status: 'UNAVAILABLE', cv_suggestion: 'Ignore' } },
+  ]);
+  assert.deepEqual([...data.demonstrated], ['Đã viết kiểm thử.']);
+  assert.equal(data.limitations[0].quote, 'Môi trường staging');
+  assert.equal(data.edits.length, 1);
+  assert.deepEqual([...data.edits[0].points], [gap]);
+  assert.equal(data.edits[0].suggestion, suggestion);
+  assert.equal(data.unavailable, true);
+  assert.equal(data.supported, false);
+});
+
+test('CV advice keeps legacy verification points and avoids invented edits for supported or absent reviews', () => {
+  const legacy = { status: 'NEEDS_VERIFICATION', evidence: [], needs_verification: ['Làm rõ nhiệm vụ viết API.'] };
+  const data = cvReviewSummary([{ cv_review: legacy }]);
+  assert.equal(data.edits[0].suggestion, undefined);
+  assert.equal(data.edits[0].points[0], legacy.needs_verification[0]);
+  const supported = { status: 'SUPPORTED', evidence: [], needs_verification: [], cv_suggestion: 'Ignore' };
+  assert.equal(cvReviewSummary([{ cv_review: supported }]).supported, true);
+  assert.equal(cvReviewSummary([{ cv_review: supported }]).edits.length, 0);
+  assert.equal(cvReviewSummary([]).supported, false);
+  assert.equal(cvReviewSummary([{}]).unavailable, true);
+});
 
 test('formatCvQuote strips leading CV header/contact noise, preserves pipe tech stacks, and unwraps PDF line breaks', () => {
   const headerPolluted = [

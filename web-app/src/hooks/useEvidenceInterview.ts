@@ -66,12 +66,13 @@ export function useEvidenceInterview(id: string, readOnly = false) {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const gradingVersion = session?.submission?.status === 'QUEUED' ? session.state_version : null;
+  const recovering = Boolean(session?.is_finished && session.pending_evaluations);
+  const gradingVersion = session?.submission?.status === 'QUEUED' || recovering ? session?.state_version ?? null : null;
   useEffect(() => {
     if (gradingVersion === null) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const delays = [300, 400, 500, 500, 750, 1000, 1500];
+    const delays = recovering ? [5000, 10000, 15000, 30000, 60000] : [300, 400, 500, 500, 750, 1000, 1500];
     let attempt = 0;
     async function poll() {
       try {
@@ -80,10 +81,10 @@ export function useEvidenceInterview(id: string, readOnly = false) {
         if (current && current.state_version >= gradingVersion!) {
           setError('');
           setSession(previous => previous && previous.state_version > current.state_version ? previous : current);
-          if (current.submission?.status !== 'QUEUED') return;
+          if (current.submission?.status !== 'QUEUED' && !(current.is_finished && current.pending_evaluations)) return;
         }
       } catch (cause) {
-        if (!cancelled) setError(interviewError(cause));
+        if (!cancelled && !recovering) setError(interviewError(cause));
       }
       if (!cancelled) {
         attempt++;
@@ -92,7 +93,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     }
     timer = setTimeout(poll, delays[0]);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [id, gradingVersion]);
+  }, [id, gradingVersion, recovering]);
 
   const run = useCallback(async (operation: () => Promise<EvidenceSession>) => {
     if (inFlight.current) return;

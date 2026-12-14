@@ -123,6 +123,35 @@
   padding-right: 2.75rem;
 }
 
+.otpInput {
+  padding: 0.875rem 1rem;
+  text-align: center;
+  font-size: 1.5rem;
+  letter-spacing: 0.5rem;
+}
+
+.otpActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.secondaryBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.secondaryBtn:disabled {
+  color: var(--muted-foreground);
+  cursor: not-allowed;
+}
+
 .eyeBtn {
   position: absolute;
   right: 0.875rem;

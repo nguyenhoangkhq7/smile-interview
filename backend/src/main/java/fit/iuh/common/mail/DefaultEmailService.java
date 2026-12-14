@@ -69,6 +69,25 @@ public class DefaultEmailService implements EmailService {
     private String smtpHost;
 
     @Override
+    public void sendRegistrationOtp(String toEmail, String otpCode, int expiresInMinutes) {
+        String subject = "Mã xác thực đăng ký tài khoản — Smile Interview";
+        String text = "Mã OTP đăng ký Smile Interview của bạn là: " + otpCode
+                + ". Mã có hiệu lực trong " + expiresInMinutes + " phút và chỉ dùng một lần. "
+                + "Nếu bạn không đăng ký tài khoản, hãy bỏ qua email này. Không chia sẻ mã với bất kỳ ai.";
+        String html = "<html lang=\"vi\"><body><h2>Xác thực đăng ký Smile Interview</h2><p>"
+                + HtmlUtils.htmlEscape(text) + "</p></body></html>";
+        String normalizedProvider = provider == null ? "console" : provider.trim().toLowerCase(Locale.ROOT);
+        switch (normalizedProvider) {
+            case "console" -> log.info("[MAIL][CONSOLE] Registration OTP for {} is {} (expires in {} minutes)",
+                    toEmail, otpCode, expiresInMinutes);
+            case "resend" -> sendViaResend(toEmail, subject, html, text);
+            case "brevo" -> sendViaBrevo(toEmail, "bạn", subject, html, text);
+            case "smtp" -> sendViaSmtp(toEmail, subject, html, text);
+            default -> throw new IllegalStateException("Unsupported app.mail.provider: " + provider);
+        }
+    }
+
+    @Override
     public void sendPasswordResetOtp(String toEmail, String recipientName, String otpCode, int expiresInMinutes) {
         String normalizedProvider = provider == null ? "console" : provider.trim().toLowerCase(Locale.ROOT);
         String safeName = (recipientName == null || recipientName.isBlank()) ? "bạn" : recipientName.trim();
@@ -146,7 +165,7 @@ public class DefaultEmailService implements EmailService {
                         toEmail, response.statusCode(), response.body());
                 throw new IllegalStateException("Resend API returned HTTP " + response.statusCode());
             }
-            log.info("[MAIL][RESEND] Password reset OTP sent to {}", toEmail);
+            log.info("[MAIL][RESEND] Email sent to {}", toEmail);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while sending email via Resend", ex);
@@ -202,7 +221,7 @@ public class DefaultEmailService implements EmailService {
                         toEmail, response.statusCode(), response.body());
                 throw new IllegalStateException("Brevo API returned HTTP " + response.statusCode());
             }
-            log.info("[MAIL][BREVO] Password reset OTP sent to {}", toEmail);
+            log.info("[MAIL][BREVO] Email sent to {}", toEmail);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while sending email via Brevo", ex);
@@ -230,7 +249,7 @@ public class DefaultEmailService implements EmailService {
             helper.setSubject(subject);
             helper.setText(textContent, htmlContent);
             mailSender.send(message);
-            log.info("[MAIL][SMTP] Password reset OTP sent to {}", toEmail);
+            log.info("[MAIL][SMTP] Email sent to {}", toEmail);
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to send email via SMTP", ex);
         }

@@ -2,7 +2,7 @@
 from collections.abc import Sequence
 import re
 
-from .models import InterviewSkillContext, Snapshot, Turn
+from .models import InterviewSkillContext, Judgment, Snapshot, Turn
 
 MAX_FEEDBACK_LENGTH = 420
 MAX_PRACTICE_FEEDBACK_LENGTH = 550
@@ -74,8 +74,10 @@ def feedback_policy_instruction(session_purpose: str | None) -> str:
     if session_purpose == "PRACTICE":
         return (
             f"PRACTICE feedback: 1-2 constructive Vietnamese sentences (<= {MAX_PRACTICE_FEEDBACK_LENGTH} chars) "
-            "noting what was right and ONE concrete technical gap or edge case to watch out for, "
-            "without pasting a full code solution or leaking hidden test inputs."
+            "noting what the answer demonstrated. Mention a gap only when an explicitly asked check is "
+            "actually missing or incorrect; a complete correct answer needs no invented gap. Never suggest "
+            "adding something already stated, and never require an unasked fix, test or above-target extension. "
+            "Do not paste a full solution or leak hidden test inputs."
         )
     return (
         f"ASSESSMENT feedback: at most ONE neutral Vietnamese sentence (<= {MAX_FEEDBACK_LENGTH} chars) "
@@ -83,6 +85,27 @@ def feedback_policy_instruction(session_purpose: str | None) -> str:
         f"or '{INABILITY_ACKNOWLEDGMENT}' for bare inability). Never praise, evaluate, correct, identify "
         "omissions, ask a question, instruct the candidate what to do next, or hint at a solution."
     )
+
+
+def grounded_practice_feedback(judgment: Judgment, turn: Turn) -> str:
+    """Coach only deficits established by the grounded checks for the visible task."""
+    checks = judgment.requirement_checks
+    if not checks or judgment.explicit_inability:
+        return judgment.feedback
+    present = next((item.response_excerpt for item in checks if item.status == "PRESENT"), "")
+    acknowledgment = f'Bạn đã thể hiện: “{" ".join(present.split())[:180]}”.' if present else ""
+    unresolved = {item.requirement_id: item.status for item in checks if item.status in {"MISSING", "INCORRECT"}}
+    for requirement in turn.evidence_requirements:
+        if requirement.requirement_id in unresolved:
+            verb = "kiểm tra lại" if unresolved[requirement.requirement_id] == "INCORRECT" else "làm rõ"
+            detail = f"Phần cần {verb}: {requirement.check}"
+            return fit_feedback_length(" ".join(filter(None, (acknowledgment, detail))),
+                                       max_length=MAX_PRACTICE_FEEDBACK_LENGTH, allow_sentence_trim=True)
+    if turn.coding_checks and turn.coding_checks.passed < turn.coding_checks.total:
+        return f"Mã chạy đạt {turn.coding_checks.passed}/{turn.coding_checks.total} kiểm thử. Hãy kiểm tra lại hành vi chưa đúng."
+    if present:
+        return acknowledgment + " Nội dung này đáp ứng yêu cầu đã hỏi."
+    return INABILITY_ACKNOWLEDGMENT
 
 
 def format_skill_slug(skill_id: str) -> str:

@@ -176,8 +176,7 @@ public class ApplicationProfileService {
     }
 
     Map<String, Object> buildBlueprintPayload(ApplicationProfile profile, JsonNode rawSkills) {
-        var evidenceInputs = new EvidenceInputs(null, null, json);
-        JsonNode interviewSkills = evidenceInputs.enrichPersonalization(evidenceInputs.interviewSkills(rawSkills), rawSkills);
+        JsonNode interviewSkills = EvidenceInputs.profileSkills(rawSkills);
         var opening = new HashMap<String, Object>();
         opening.put("company", clip(profile.getCompany(), MAX_COMPANY_LENGTH));
         opening.put("role_title", clip(firstNonBlank(profile.getRoleTitle(), profile.getJdTitle(), DEFAULT_ROLE_TITLE), MAX_ROLE_TITLE_LENGTH));

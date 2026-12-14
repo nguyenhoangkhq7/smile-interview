@@ -19,8 +19,16 @@ def freeze_requirements(checks: list[str]) -> list[EvidenceRequirement]:
     ]
 
 
+def visible_answer_request(question: str) -> str:
+    """Use the actual requested response instead of expanding a broader rubric anchor."""
+    task = question.rsplit("\n\n", 1)[-1].strip()
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", task)
+    request = next((sentence for sentence in reversed(sentences) if sentence.endswith("?")), task)
+    return request[:180]
+
+
 def fallback_requirements(turn: Turn, state: ObjectiveState) -> list[EvidenceRequirement]:
-    """Derive checks from the turn's approved calibrated variant."""
+    """Legacy/reserve questions are graded on the deliverable visible in the question."""
     if len(turn.question.criterion_ids) != 1:
         return []
     variant = state.objective.variant(turn.question.criterion_ids[0], turn.variant_id)
@@ -29,11 +37,12 @@ def fallback_requirements(turn: Turn, state: ObjectiveState) -> list[EvidenceReq
     if (re.search(r"\b(?:test class|lớp kiểm thử)\b", anchor, re.I)
             and re.search(r"\b(?:test method|phương thức kiểm thử)\b", anchor, re.I)
             and re.search(r"\b(?:chạy|thực thi|run|execute)\b", anchor, re.I)
+            and re.search(r"\b(?:chạy|thực thi|run|execute)\b", turn.question.text, re.I)
             and not re.search(r"(?:class|lớp)\s+(?:or|hoặc)\s+", anchor, re.I)):
         return freeze_requirements(["Khai báo lớp kiểm thử đúng framework.",
                                     "Viết phương thức kiểm thử cho hành vi được hỏi.",
                                     "Nêu cách chạy kiểm thử với framework đã chọn."])
-    return [EvidenceRequirement(requirement_id=1, check=anchor)]
+    return freeze_requirements([f"Trả lời chính xác yêu cầu đã hỏi: {visible_answer_request(turn.question.text)}"])
 
 
 def requirement_scope(turn: Turn) -> str:
@@ -123,7 +132,7 @@ def reconcile_requirements(
     observation = judgment.observations[0]
     present = [check for check in checks if check.status == "PRESENT"]
     incorrect = next((check for check in checks if check.status == "INCORRECT"), None)
-    missing = {check.requirement_id for check in checks if check.status in {"MISSING", "NOT_ASKED"}} - prior_set
+    missing = {check.requirement_id for check in checks if check.status == "MISSING"} - prior_set
     observation.response_line_range = None
     observation.passage_id = None
     if incorrect is not None:
@@ -145,6 +154,10 @@ def reconcile_requirements(
         observation.observation = "NO_EVIDENCE" if not present and observation.observation == "NO_EVIDENCE" else "UNCLEAR"
         observation.performance = "UNDETERMINED"
         observation.response_excerpt = present[0].response_excerpt if present else ""
+        if all(check.status == "NOT_ASKED" for check in checks):
+            observation.unresolved_aspects = []
+            observation.resolves_contradiction = False
+            return
     unresolved = missing | {check.requirement_id for check in checks if check.status == "INCORRECT"}
     if len(turn.evidence_requirements) > 1 or not observation.unresolved_aspects:
         observation.unresolved_aspects = [req.check for req in turn.evidence_requirements if req.requirement_id in unresolved]

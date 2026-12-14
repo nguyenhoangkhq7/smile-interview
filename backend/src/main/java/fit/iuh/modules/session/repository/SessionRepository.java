@@ -51,7 +51,7 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
 
     @Query(value = """
             SELECT id FROM interview_sessions WHERE grading_due_at <= CURRENT_TIMESTAMP
-            ORDER BY grading_due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            ORDER BY (ended_at IS NOT NULL), grading_due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     Optional<UUID> lockNextSubmissionId();
 

@@ -292,7 +292,7 @@ def test_case_05_partial_extraction_response_with_stage_errors(integration_servi
 
 def test_case_06_historical_fixture_compatibility():
     """Case 6: Historical stored fixtures load cleanly and extract expected skills."""
-    with open("tests/fixtures/stored_runs/01_Backend_CV_run1.json", "r", encoding="utf-8") as f:
+    with open("tests/fixtures/01_Backend_CV_run1_d7.json", "r", encoding="utf-8") as f:
         run1 = json.load(f)
     with open("tests/fixtures/01_Backend_CV.pdf", "rb") as f:
         cv_raw, _ = document_parser_service.extract_text_from_pdf(f.read())
@@ -304,7 +304,11 @@ def test_case_06_historical_fixture_compatibility():
         filename="01_Backend_CV.pdf",
         document_type="CV",
     )
-    assert len(res.skills) == 47
+    # Check conservation of mentions across normalization, merging and context filtering.
+    assert res.stats.total_mentions == len(run1["raw_llm"]["explicit_skills"]) == 51
+    assert res.stats.unresolved_evidences == 0
+    assert {"java", "spring-boot", "kafka", "postgresql", "docker"} <= {s.skill_id for s in res.skills}
+    assert "checkout" in {s.skill_id for s in res.non_skill_entities}
 
 
 # =============================================================================

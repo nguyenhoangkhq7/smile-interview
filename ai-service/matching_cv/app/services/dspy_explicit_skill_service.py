@@ -36,13 +36,9 @@ from matching_cv.app.services.span_first_locator import (
     SpanFirstLocator,
     filter_grounded_mentions_by_context,
 )
-from matching_cv.app.services.text_locator import locate_sentence
+from matching_cv.app.services.text_locator import COORDINATE_TEST_PHRASE_RE, locate_sentence
 from matching_cv.dspy_modules.dataset import get_train_val_split
 
-COORDINATE_TEST_PHRASE_RE = re.compile(
-    r"\b(unit)\s+(?:and|or|&)\s+(?:end-to-end|e2e|integration|functional|regression)\s+(tests?|testing)\b",
-    re.IGNORECASE,
-)
 STANDALONE_ACRONYM_BEFORE_PARENS_RE = re.compile(r"\b(PWA)\s*\(")
 
 logger = logging.getLogger(__name__)

@@ -3,6 +3,14 @@
 # Note: The old transferability rule that excluded project-specific context
 # is intentionally superseded by kind "context".
 
+# Share the exclusions across languages and variants. Examples must be independent of evaluation data.
+_NON_SKILL_RULE = (
+    "10. Do NOT extract: numbers, metrics or results (e.g. 15%, 3M requests/day, GPA 3.8); "
+    "years of experience; company names; job titles, including those in experience-entry headings; "
+    "schools and degrees; locations; dates; benefits; abstract qualities that are not skills "
+    "(e.g. 'reliable, robust, and scalable')."
+)
+
 EXPLICIT_SKILL_SYSTEM_PROMPT = """Bạn là Chuyên gia Khai phá Dữ liệu Tuyển dụng (HR Data Mining Expert).
 Nhiệm vụ của bạn là đọc văn bản (CV/JD) và trích xuất TOÀN BỘ các "Cụm từ Kỹ năng Tường minh" (Explicit Skill Mentions).
 
@@ -23,7 +31,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 38%, 120k orders/day, GPA); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'fast, correct, and auditable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:
@@ -155,7 +163,7 @@ MENTION-LEVEL FIDELITY RULES (ACCURATE & COMPREHENSIVE EXTRACTION):
 7. DO NOT EXTRACT FROM TOP TITLE BLOCK: DO NOT extract from the header/title block at the very top of the document (title block: person's name, document title, job title of the position/CV title, contact line/email/phone number). All sentences and bullet points in the body content of the document ALWAYS fall within the extraction scope, including documents without section headings.
 8. CERTIFICATION REQUIREMENT AS A SINGLE MENTION: A certification requirement like "PMP or Scrum certification" is ONE mention with kind "certification". Do not also return PMP and Scrum separately from that sentence (Absolutely DO NOT extract PMP and Scrum individually from that sentence).
 9. DOMAIN-NEUTRAL: Apply extraction rules across all domains, including non-software examples such as "inventory forecasting" (supply chain management), "post-operative patient care" (nursing/healthcare).
-10. Do NOT extract: numbers, metrics or results (e.g. 38%, 120k orders/day, GPA); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'fast, correct, and auditable').
+""" + _NON_SKILL_RULE + """
 
 OUTPUT FORMAT (JSON FORMAT):
 The `category` field MUST belong to 1 of the 6 categories:
@@ -287,7 +295,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 38%, 120k orders/day, GPA); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'fast, correct, and auditable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:
@@ -461,7 +469,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 38%, 120k orders/day, GPA); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'fast, correct, and auditable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:
@@ -667,7 +675,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 15%, 3M requests/day, GPA 3.8); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'reliable, robust, and scalable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:
@@ -798,7 +806,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 15%, 3M requests/day, GPA 3.8); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'reliable, robust, and scalable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:
@@ -971,7 +979,7 @@ QUY TẮC MENTION-LEVEL FIDELITY (TRÍCH XUẤT CHUẨN XÁC & TOÀN DIỆN):
 7. KHÔNG TRÍCH XUẤT TỪ TITLE BLOCK ĐẦU TRANG: KHÔNG trích xuất từ khối tiêu đề ở phần trên cùng của văn bản (title block: tên người, tiêu đề tài liệu, chức danh công việc của vị trí/tiêu đề CV, dòng liên hệ/email/số điện thoại). Toàn bộ các câu văn và gạch đầu dòng (sentences và bullet points) trong nội dung tài liệu LUÔN LUÔN nằm trong phạm vi trích xuất, bao gồm cả các tài liệu không có tiêu đề mục (section headings).
 8. YÊU CẦU CHỨNG CHỈ LÀ MỘT MENTION DUY NHẤT: Một yêu cầu chứng chỉ như "PMP or Scrum certification" là ONE mention với kind "certification". Do not also return PMP and Scrum separately from that sentence (Tuyệt đối KHÔNG trích xuất riêng lẻ PMP và Scrum từ câu đó).
 9. ĐA DẠNG NGÀNH NGHỀ (DOMAIN-NEUTRAL): Áp dụng quy tắc trích xuất cho mọi ngành nghề, bao gồm các ví dụ phi phần mềm như "inventory forecasting" (quản lý chuỗi cung ứng), "post-operative patient care" (chăm sóc y tế điều dưỡng).
-10. Do NOT extract: numbers, metrics or results (e.g. 15%, 3M requests/day, GPA 3.8); years of experience; company names; job titles, including those in experience-entry headings; schools and degrees; locations; dates; benefits; abstract qualities that are not skills (e.g. 'reliable, robust, and scalable').
+""" + _NON_SKILL_RULE + """
 
 ĐỊNH DẠNG ĐẦU RA (JSON FORMAT):
 Trường `category` BẮT BUỘC phải thuộc 1 trong 6 loại:

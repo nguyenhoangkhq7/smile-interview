@@ -25,6 +25,11 @@ _LANGUAGE_NAMES: dict[SupportedLanguage, tuple[str, ...]] = {
     "go": ("go", "golang", "go lang"),
 }
 _LANGUAGE_BY_NAME = {name: language for language, names in _LANGUAGE_NAMES.items() for name in names}
+_FRAMEWORK_LANGUAGES: dict[str, SupportedLanguage] = {
+    "spring boot": "java", "springboot": "java", "junit": "java",
+    "react": "javascript", "reactjs": "javascript", "node js": "javascript",
+    "expressjs": "javascript", "nestjs": "javascript", "jest": "javascript",
+}
 _LANGUAGE_PATTERN = "|".join(map(re.escape, sorted(_LANGUAGE_BY_NAME, key=len, reverse=True)))
 _NAMED_LANGUAGE = re.compile(
     rf"\b(?:in|using|use|bang|su dung|voi)\s+({_LANGUAGE_PATTERN})(?=\s|$)"
@@ -50,6 +55,8 @@ def required_language(skill_id: str, skill_name: str, requirement: str) -> Suppo
         name = _normalize(label).removesuffix(" programming").removeprefix("lap trinh ")
         if name in _LANGUAGE_BY_NAME:
             return _LANGUAGE_BY_NAME[name]
+        if name in _FRAMEWORK_LANGUAGES:
+            return _FRAMEWORK_LANGUAGES[name]
     grounded_requirement = _normalize(requirement)
     match = _NAMED_LANGUAGE.search(grounded_requirement) or _LANGUAGE_ARTIFACT.search(grounded_requirement)
     return _LANGUAGE_BY_NAME[match[1]] if match else None

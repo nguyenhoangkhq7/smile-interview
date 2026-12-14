@@ -149,11 +149,23 @@ def recover_engineering_competencies(entities: list[ExtractedSkill], text: str, 
     if not missing_rules:
         return []
 
+    # A longer project-specific phrase classified as context is not a standalone skill.
+    # Only exclude that exact occurrence, never a later independent mention.
+    context_spans = [
+        (ev.mention_start, ev.mention_end)
+        for item in entities if item.kind == "context"
+        for ev in item.evidences if ev.verbatim_ok and ev.mention_start is not None and ev.mention_end is not None
+    ]
     citations: dict[str, list[Evidence]] = defaultdict(list)
     for section, start, clause in _clauses(text, side):
         for rule in missing_rules:
-            mention = rule.mention.search(clause)
-            if mention is None or not _qualified(rule, mention, clause, section, side):
+            mention = next((
+                m for m in rule.mention.finditer(clause)
+                if not any(lo <= start + m.start() and start + m.end() <= hi
+                           and hi - lo > m.end() - m.start() for lo, hi in context_spans)
+                and _qualified(rule, m, clause, section, side)
+            ), None)
+            if mention is None:
                 continue
             citations[rule.skill_id].append(Evidence(
                 sentence=clause, surface_form=mention.group(), kind="skill", category="Engineering Practice",

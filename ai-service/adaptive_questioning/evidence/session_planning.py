@@ -186,6 +186,7 @@ def plan(
         focus_skills=focus_skills,
         allow_synthesized_behavioral=needs_focused_behavioral,
         skipped_by_obj=skipped_by_obj,
+        covered_aliases=aliases,
     )
 
 
@@ -279,6 +280,7 @@ def _allocate(
     focus_skills: set[str] | None = None,
     allow_synthesized_behavioral: bool = False,
     skipped_by_obj: dict[str, tuple[list[str], bool]] | None = None,
+    covered_aliases: dict[str, str] | None = None,
 ) -> tuple[dict[str, ObjectiveState], list[str]]:
     states, queue, remaining = {}, [], config.duration_seconds
     mode_usage: Counter[Mode] = Counter()
@@ -293,8 +295,14 @@ def _allocate(
     mastered_in_mode = False
     unmet_filtered_in_mode = False
     skipped_lookup = skipped_by_obj or {}
+    available_skills = {obj.skill_id for obj in objectives}
     for obj in objectives:
         modes = [item.mode for item in obj.suitable_modes]
+        if covered_aliases and covered_aliases.get(obj.skill_id) in available_skills:
+            states[obj.objective_id] = ObjectiveState(
+                objective=obj, lifecycle="EXCLUDED", excluded_reason="SKILL_FILTER", stop_reason="SKILL_FILTER",
+            )
+            continue
         if (focus_skills and obj.skill_id not in focus_skills
                 and not (allow_synthesized_behavioral and obj.skill_id == BEHAVIORAL_FALLBACK_SKILL_ID)):
             states[obj.objective_id] = ObjectiveState(

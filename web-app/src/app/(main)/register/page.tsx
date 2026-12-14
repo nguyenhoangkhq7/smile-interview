@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import styles from './register.module.css';
@@ -19,6 +19,51 @@ export default function RegisterPage() {
   const [passwordError, setPasswordError] = useState('');
   const [apiError, setApiError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [expiresInMinutes, setExpiresInMinutes] = useState(5);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => router.push('/login'), 1500);
+    return () => clearTimeout(timer);
+  }, [success, router]);
+
+  const sendOtp = async () => {
+    const { data } = await axiosClient.post<{
+      message: string; resendCooldownSeconds: number; otpExpiresInMinutes: number;
+    }>('/api/auth/register-otp', { email: form.email.trim() });
+    setOtpSent(true);
+    setOtpEmail(form.email.trim().toLowerCase());
+    setOtp('');
+    setOtpMessage(data.message);
+    setCooldown(data.resendCooldownSeconds);
+    setExpiresInMinutes(data.otpExpiresInMinutes);
+  };
+
+  const resendOtp = async () => {
+    if (loading || cooldown > 0 || success) return;
+    setLoading(true);
+    setApiError('');
+    setOtpMessage('');
+    try {
+      await sendOtp();
+    } catch (err) {
+      const error = err as { response?: { data?: { message?: string } } };
+      setApiError(error.response?.data?.message || 'Không thể gửi lại mã OTP. Vui lòng thử lại.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const strength = (() => {
     const p = form.password;
@@ -30,6 +75,12 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || success) return;
+
+    if (form.fullName.trim().length < 2) {
+      setApiError('Họ và tên phải có ít nhất 2 ký tự.');
+      return;
+    }
 
     if (form.password.length < MIN_PASSWORD_LENGTH) {
       setPasswordError('Mật khẩu phải có ít nhất 8 ký tự.');
@@ -48,15 +99,25 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
+      if (!otpSent) {
+        if (otpEmail === form.email.trim().toLowerCase()) {
+          setOtpSent(true);
+        } else {
+          await sendOtp();
+        }
+        return;
+      }
       await axiosClient.post('/api/auth/register', {
         username: form.fullName,
         email: form.email,
         password: form.password,
+        otp,
       });
 
       setSuccess(true);
-      // Brief success flash, then redirect to login
-      setTimeout(() => router.push('/login'), 1500);
+      setOtpMessage('');
+      setForm({ fullName: '', email: '', password: '', confirmPassword: '' });
+      setOtp('');
     } catch (err) {
       const axiosError = err as { response?: { data?: { detail?: string; message?: string } } };
       const msg =
@@ -91,8 +152,8 @@ export default function RegisterPage() {
                 <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <h1 className={styles.cardTitle}>Tạo tài khoản</h1>
-            <p className={styles.cardSub}>Miễn phí — bắt đầu ngay hôm nay</p>
+            <h1 className={styles.cardTitle}>{otpSent ? 'Xác thực email' : 'Tạo tài khoản'}</h1>
+            <p className={styles.cardSub}>{otpSent ? 'Nhập mã OTP để hoàn tất đăng ký' : 'Miễn phí — bắt đầu ngay hôm nay'}</p>
           </div>
 
           {/* Success banner */}
@@ -115,7 +176,8 @@ export default function RegisterPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className={styles.form}>
+          {!success && <form onSubmit={handleSubmit} className={styles.form}>
+            {!otpSent && <>
             {/* Full Name */}
             <div className={styles.field}>
               <label htmlFor="fullName" className={styles.label}>Họ và tên</label>
@@ -125,7 +187,7 @@ export default function RegisterPage() {
                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
                   </svg>
                 </span>
-                <input id="fullName" type="text" placeholder="Nguyễn Văn An" required value={form.fullName}
+                <input id="fullName" type="text" placeholder="Nguyễn Văn An" required minLength={2} maxLength={50} disabled={loading} value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })} className={styles.input}
                   autoComplete="name" />
               </div>
@@ -140,7 +202,7 @@ export default function RegisterPage() {
                     <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" />
                   </svg>
                 </span>
-                <input id="reg-email" type="email" placeholder="you@example.com" required value={form.email}
+                <input id="reg-email" type="email" placeholder="you@example.com" required maxLength={254} disabled={loading} value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })} className={styles.input}
                   autoComplete="email" />
               </div>
@@ -156,7 +218,7 @@ export default function RegisterPage() {
                   </svg>
                 </span>
                 <input id="reg-password" type={showPassword ? 'text' : 'password'} placeholder="Ít nhất 8 ký tự"
-                  required minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.password}
+                  required disabled={loading} minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.password}
                   onChange={(e) => { setForm({ ...form, password: e.target.value }); setPasswordError(''); }}
                   className={`${styles.input} ${styles.inputWithEye}`}
                   autoComplete="new-password" />
@@ -184,7 +246,7 @@ export default function RegisterPage() {
                   </svg>
                 </span>
                 <input id="confirm-password" type={showConfirm ? 'text' : 'password'} placeholder="Nhập lại mật khẩu"
-                  required minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.confirmPassword}
+                  required disabled={loading} minLength={MIN_PASSWORD_LENGTH} maxLength={72} value={form.confirmPassword}
                   onChange={(e) => { setForm({ ...form, confirmPassword: e.target.value }); setPasswordError(''); }}
                   className={`${styles.input} ${styles.inputWithEye} ${passwordError ? styles.inputError : ''}`}
                   autoComplete="new-password" />
@@ -201,6 +263,32 @@ export default function RegisterPage() {
               <Link href="#" className={styles.termsLink}>Điều khoản sử dụng</Link>{' '}và{' '}
               <Link href="#" className={styles.termsLink}>Chính sách bảo mật</Link>.
             </p>
+            </>}
+
+            {otpSent && <>
+              <p className={styles.cardSub}>
+                Mã gồm 6 chữ số đã được gửi đến <strong>{form.email.trim()}</strong>.
+                Mã có hiệu lực trong {expiresInMinutes} phút. Vui lòng kiểm tra cả thư mục spam.
+              </p>
+              {otpMessage && <p role="status" className={styles.cardSub}>{otpMessage}</p>}
+              <div className={styles.field}>
+                <label htmlFor="registration-otp" className={styles.label}>Mã xác thực OTP</label>
+                <input id="registration-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+                  autoFocus required pattern="[0-9]{6}" maxLength={6} disabled={loading}
+                  value={otp} onChange={(event) => setOtp(event.target.value.replace(/[^0-9]/g, ''))}
+                  className={`${styles.input} ${styles.otpInput}`} placeholder="000000" />
+              </div>
+              <div className={styles.otpActions}>
+                <button type="button" className={styles.secondaryBtn} disabled={loading || cooldown > 0}
+                  onClick={resendOtp}>
+                  {cooldown > 0 ? `Gửi lại sau ${cooldown}s` : 'Gửi lại mã OTP'}
+                </button>
+                <button type="button" className={styles.secondaryBtn} disabled={loading}
+                  onClick={() => { setOtpSent(false); setOtp(''); setApiError(''); setOtpMessage(''); }}>
+                  Sửa thông tin đăng ký
+                </button>
+              </div>
+            </>}
 
             {/* Submit */}
             <button type="submit" disabled={loading || success} className={styles.submitBtn}>
@@ -213,9 +301,9 @@ export default function RegisterPage() {
                   <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
                 </svg>
               )}
-              {loading ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}
+              {loading ? (otpSent ? 'Đang xử lý...' : 'Đang gửi mã OTP...') : (otpSent ? 'Xác thực và tạo tài khoản' : 'Gửi mã xác thực')}
             </button>
-          </form>
+          </form>}
 
           <p className={styles.footerText}>
             Đã có tài khoản?{' '}

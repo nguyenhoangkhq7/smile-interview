@@ -215,8 +215,8 @@ class DSPyAssessmentProvider:
         return CalibratedReview.model_validate(result.review)
 
     def judge(self, context: str) -> Judgment:
-        lm = self._select_judge_lm(context)
         data = json.loads(context)
+        lm = self._select_judge_lm(data)
         result = self._structured("judge", self.judge_module, context, lm=lm, workload=INTERVIEW)
         judgment = Judgment.model_validate(result.judgment)
         # Audit ungrounded answers and explicit experience requirements only.
@@ -333,9 +333,9 @@ class DSPyAssessmentProvider:
             obs.rationale = ("Câu trả lời chưa có bằng chứng về việc ứng viên đã trực tiếp thực hiện "
                              "phần được hỏi trong tình huống thực tế.")
 
-    def _select_judge_lm(self, context: str) -> dspy.LM:
+    def _select_judge_lm(self, context: str | dict) -> dspy.LM:
         try:
-            data = json.loads(context)
+            data = json.loads(context) if isinstance(context, str) else context
         except (TypeError, ValueError):
             return self.judge_lm
         if not isinstance(data, dict):

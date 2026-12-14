@@ -23,6 +23,7 @@ function VoiceCodeAnswer({ room }: { room: VoiceInterviewRoom }) {
     <div id="voice-code-wrapper" className={styles.codeSection}>
       <p className={styles.codeSectionTitle}>Mã nguồn</p>
       <InterviewCodeEditor
+        key={pending.turn_id}
         sessionId={room.session.session_id}
         turnId={pending.turn_id}
         value={room.code}

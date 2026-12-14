@@ -123,7 +123,9 @@ def _js_declares_entry_point(source: str, entry_point: str) -> bool:
     return bool(re.search(pattern, source))
 
 
-def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "") -> bool:
+def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "", *, require_schema: bool = False) -> bool:
+    if require_schema and not setup_sql.strip():
+        return False
     combined = "\n".join(part for part in (setup_sql, extra_sql) if part and part.strip())
     if not combined.strip():
         return True
@@ -132,6 +134,11 @@ def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "") -> bool:
     conn = sqlite3.connect(":memory:")
     try:
         conn.executescript(combined)
+        if require_schema:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' LIMIT 1"
+            ).fetchone()
+            return has_table is not None
         return True
     except sqlite3.Error:
         return False
@@ -168,7 +175,7 @@ def _validate_static_coding_spec(spec: CodingSpec, all_cases: list[CodingTestCas
         if not _js_declares_entry_point(spec.starter_code, spec.entry_point):
             return f"missing_js_entry_point:{spec.entry_point}"
     elif spec.language == "sql":
-        if not _sqlite_setup_valid(spec.setup_sql):
+        if not _sqlite_setup_valid(spec.setup_sql, require_schema=True):
             return "invalid_sqlite_setup_sql"
         if any(not _sqlite_setup_valid(spec.setup_sql, case.input_data) for case in all_cases):
             return "invalid_sqlite_case_input"
@@ -372,6 +379,14 @@ def check_coding_answer(
     scope: str | None = None,
 ) -> CodingCheck | None:
     """Execute generic test cases from Turn.question.coding_spec via the configured sandbox runner."""
+    if turn.coding_checks is not None:
+        # A grading retry must reuse the original sandbox outcome, including hidden-test summaries.
+        saved = turn.coding_checks
+        return CodingCheck(
+            line_range=_code_line_range(turn.submitted_code or turn.answer or ""),
+            language=saved.language, passed=saved.passed, total=saved.total, compile_error=saved.compile_error,
+            sample_results=tuple(saved.sample_results), hidden_failed_summaries=tuple(saved.hidden_failed_summaries),
+        )
     spec: CodingSpec | None = turn.question.coding_spec
     if spec is None or len(turn.question.criterion_ids) != 1:
         return None

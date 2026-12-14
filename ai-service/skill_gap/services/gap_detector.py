@@ -30,6 +30,10 @@ class GapDetector:
     def compute_substitution_factor(self, soft_match: float, *, verified_equivalent: bool = False) -> float:
         """Reserve full transfer for verified pairs and retain the score for partial matches."""
         alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified_equivalent)
+        return self._transfer(soft_match, alignment)
+
+    @staticmethod
+    def _transfer(soft_match: float, alignment: SemanticAlignment) -> float:
         if alignment == SemanticAlignment.MATCH:
             return 1.0
         if alignment == SemanticAlignment.MISSING:
@@ -92,7 +96,7 @@ class GapDetector:
             soft_match = match.soft_match if match.matched_cv_skill_id not in ("", "none") else 0.0
             verified = match.has_verified_equivalence
             alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified)
-            substitution_factor = self.compute_substitution_factor(soft_match, verified_equivalent=verified)
+            substitution_factor = self._transfer(soft_match, alignment)
             is_substituted = (alignment == SemanticAlignment.PARTIAL)
 
             # Cleanly isolate MISSING skills so rejected SBERT top-1 noise never leaks into P_CV or spans

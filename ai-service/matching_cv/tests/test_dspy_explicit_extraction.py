@@ -1,7 +1,7 @@
 """DSPy explicit extraction contract and precision-focused metric tests."""
 
 import asyncio
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import dspy
 import pytest
@@ -46,6 +46,8 @@ async def test_jd_extraction_recovers_after_two_failures_when_pinned_to_one_mode
     model = "test/pinned"
     monkeypatch.setattr(settings, "MATCHING_CV_FALLBACK_MODEL", model)
     backoff = AsyncMock()
+    jitter = Mock(side_effect=[0.125, 0.25])
+    monkeypatch.setattr("matching_cv.app.services.model_routing.retry_jitter_seconds", jitter)
     monkeypatch.setattr("matching_cv.app.services.model_routing.asyncio.sleep", backoff)
     expected = {"explicit_skills": [{"mention": "PostgreSQL"}]}
     extract = AsyncMock(side_effect=[ProviderUnavailable(500), ProviderUnavailable(500), expected])
@@ -55,7 +57,8 @@ async def test_jd_extraction_recovers_after_two_failures_when_pinned_to_one_mode
     assert result == expected
     assert actual_model == model
     assert extract.await_args_list == [call("Need PostgreSQL", model)] * 3
-    assert backoff.await_args_list == [call(1.0), call(2.5)]
+    assert jitter.call_args_list == [call(1.0), call(2.5)]
+    assert backoff.await_args_list == [call(1.125), call(2.75)]
 
 
 @pytest.mark.asyncio
@@ -381,6 +384,24 @@ def test_non_skill_entities_with_category_none_routed_not_dropped():
     assert non_skills["Computer Science"] == ("education", None)
     assert non_skills["5 years"] == ("experience_years", None)
     assert non_skills["Fintech"] == ("industry", None)
+
+
+def test_recovery_does_not_promote_a_context_phrase_or_hide_an_independent_claim():
+    from matching_cv.app.services.skill_postprocessor import skill_postprocessor
+
+    phrase = "rule-based auto-scheduling algorithm"
+    line = f"Built a {phrase} and implemented sorting algorithms."
+    text = "PROJECTS\n" + line
+    result = skill_postprocessor.process_extraction(
+        raw_result={"explicit_skills": [
+            {"mention": phrase, "kind": "skill", "category": "Engineering Practice", "source_sentence": line},
+        ]},
+        text=text, filename="cv.txt", document_type="CV",
+    )
+    recovered, = (s for s in result.skills if s.skill_id == "algorithms")
+    evidence, = recovered.evidences
+    assert evidence.mention_start == text.index("algorithms")
+    assert text[evidence.mention_start:evidence.mention_end] == "algorithms"
 
 
 def test_core_skills_filtering_and_in_document_consolidation():

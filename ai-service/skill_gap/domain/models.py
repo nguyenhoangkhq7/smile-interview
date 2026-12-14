@@ -88,6 +88,7 @@ class TaskEvidenceReview(BaseModel):
     status: Literal["SUPPORTED", "PARTIAL", "NEEDS_VERIFICATION", "UNAVAILABLE"]
     evidence: list[TaskCvFinding] = Field(default_factory=list)
     needs_verification: list[str] = Field(default_factory=list)
+    cv_suggestion: str | None = None
 
 
 class JobTask(BaseModel):
@@ -109,6 +110,8 @@ class JobTask(BaseModel):
             data.pop("source_start", None)
         if self.cv_review is None:
             data.pop("cv_review", None)
+        elif self.cv_review.cv_suggestion is None and "cv_review" in data:
+            data["cv_review"].pop("cv_suggestion", None)
         return data
 
     @property

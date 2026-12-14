@@ -69,6 +69,14 @@ class CompetencyProjectionTest {
         return new Attempt(session, snapshot);
     }
 
+    @Test void pendingEvaluationsCannotPublishPartialReadiness() {
+        var pending = attempt(1, Map.of("sql", AT), "first");
+        pending.snapshot().put("pending_evaluations", 1);
+        assertThat(view(pending).timeline()).isEmpty();
+        pending.snapshot().remove("pending_evaluations");
+        assertThat(view(pending).timeline()).hasSize(1);
+    }
+
     private View view(Attempt... attempts) {
         for (Attempt attempt : attempts) {
             attempt.session().setSnapshotJson(attempt.snapshot().toString());

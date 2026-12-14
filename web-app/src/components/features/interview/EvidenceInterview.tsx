@@ -47,7 +47,7 @@ export function EvidenceInterview() {
   const conversationVisible = ['OPENING', 'SELF_INTRODUCTION', 'CLOSING'].includes(phase);
   const profileId = interview.metadata?.applicationProfileId;
   const recheck = session?.config.recheck;
-  const returnHref = !interview.loading && !conversationVisible && session?.session_id === id
+  const returnHref = !interview.loading && !conversationVisible && !session?.pending_evaluations && session?.session_id === id
     ? finishedRecheckHref(session, profileId) : null;
   useEffect(() => {
     if (returnHref) router.replace(returnHref);
@@ -124,6 +124,11 @@ export function EvidenceInterview() {
       <Button variant="outline" onClick={() => void interview.loadNextQuestion()}>Thử tải lại câu hỏi</Button>
     </div>}
     {error && !session?.awaiting_question && <div role="alert" className={isVoiceCallRoom ? 'flex shrink-0 items-center justify-between gap-3 border-b border-destructive/30 bg-card px-4 py-3' : 'rounded border border-destructive/30 p-4'}><p>{error}</p><Button variant="outline" onClick={() => void interview.reload()}>Tải lại phiên</Button></div>}
+    {session && !session.is_finished && Boolean(session.pending_evaluations) && (
+      <p role="status" className="shrink-0 border-b bg-muted/40 px-4 py-2 text-sm">
+        Đã lưu câu trả lời. Bạn cứ tiếp tục phỏng vấn, hệ thống sẽ chấm sau.
+      </p>
+    )}
     {!session && <EvidenceSetup busy={busy} profileId={interview.metadata?.applicationProfileId} onStart={config => void interview.start(config)} />}
     {session?.submission && !grading && (!session.is_finished || conversationVisible) && <InterviewSubmissionStatus submission={session.submission} busy={busy}
       retry={() => void interview.submit(session.submission!.candidate_response, session.submission!.submitted_code)}

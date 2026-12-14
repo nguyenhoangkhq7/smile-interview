@@ -35,6 +35,7 @@ from matching_cv.app.schemas.unified_skill_extraction import (
     UnifiedExtractionSummary,
 )
 from matching_cv.app.container import pipeline_orchestrator
+from matching_cv.app.services.gnn_inference_service import PaperGNNCheckpointUnavailableError, gnn_inference_service
 from matching_cv.app.services.pipeline_semantic_stage import SemanticStageError
 
 FRONTEND_FIXTURE_PATH = os.path.join("tests", "fixtures", "02_Frontend_run.json")
@@ -64,6 +65,12 @@ def frontend_unified_resp() -> UnifiedExtractFileResponse:
     with open(FRONTEND_FIXTURE_PATH, "r", encoding="utf-8") as f:
         data = json.load(f)
     return UnifiedExtractFileResponse.model_validate(data)
+
+
+@pytest.fixture
+def unavailable_checkpoint():
+    with patch.object(gnn_inference_service, "predict_graph", side_effect=PaperGNNCheckpointUnavailableError):
+        yield
 
 
 # -----------------------------------------------------------------------------
@@ -165,15 +172,39 @@ async def test_validation_invalid_graph_mode(valid_cv_file, valid_jd_file):
 # 2. STAGE EXECUTION & MULTI-MODE TESTS
 # -----------------------------------------------------------------------------
 
+def assert_grouped_frontend_graph(result):
+    # This is the orchestrated graph after alternative requirements have been grouped.
+    # The ungrouped, bipartite-only fixture is verified separately in test_frontend_semantic_integrity.
+    assert result.graph is not None
+    assert result._public_context.unified_response.jd._requirement_groups == {
+        "regulated-domain-experience": ("healthcare",),
+        "utility-first-css-framework": ("tailwind-css",),
+        "state-management": ("redux-toolkit", "zustand", "react-query"),
+        "component-documentation": ("storybook",),
+    }
+    nodes = result.graph.node_counts
+    assert nodes["resume"] == nodes["job"] == 1
+    assert nodes["skill"] == 62 and nodes["total"] == 64
+    edges = result.graph.edge_counts
+    assert edges["resume__has_skill__skill"] == edges["skill__in_resume__resume"] == 42
+    assert edges["job__requires_skill__skill"] == edges["skill__required_by_job__job"] == 30
+    assert edges["skill__prerequisite_of__skill"] == edges["skill__prerequisite_to__skill"] == 4
+    assert edges["total"] == 152
+    assert "similar_to_candidate" not in edges
+    assert "equivalent_to" not in edges
+
+
 @pytest.mark.anyio
-async def test_mode_a_evidence_only_execution(valid_cv_file, valid_jd_file, frontend_unified_resp):
+@pytest.mark.usefixtures("unavailable_checkpoint")
+async def test_mode_a_evidence_only_execution(grounded_frontend):
     """Verify Mode A execution skips SBERT and LLM reasoning and constructs grounded skeleton."""
     with patch("matching_cv.app.services.unified_skill_service.unified_skill_service.extract_unified_from_files", new_callable=AsyncMock) as mock_extract:
-        mock_extract.return_value = frontend_unified_resp
+        mock_extract.return_value = grounded_frontend
 
         res = await pipeline_orchestrator.execute_pipeline(
-            cv_file=valid_cv_file,
-            jd_file=valid_jd_file,
+            cv_file=make_dummy_upload("frontend-cv.txt", grounded_frontend.cv.raw_text.encode()),
+            jd_file=make_dummy_upload("frontend-jd.txt", grounded_frontend.jd.raw_text.encode()),
+            enable_skill_importance=False,
             graph_mode="evidence_only",
             include_details=True,
             include_embeddings=False,
@@ -203,25 +234,20 @@ async def test_mode_a_evidence_only_execution(valid_cv_file, valid_jd_file, fron
         assert reason_diag.status == "skipped"
 
         # Verify Mode A paper-aligned bipartite graph stats (no skill-skill similarity or LLM edges)
-        assert res.graph is not None
-        assert res.graph.node_counts["resume"] == 1
-        assert res.graph.node_counts["job"] == 1
-        assert res.graph.node_counts["skill"] == 67
-        assert res.graph.node_counts["total"] == 69
-        assert res.graph.edge_counts["total"] == 156
-        assert "similar_to_candidate" not in res.graph.edge_counts
-        assert "equivalent_to" not in res.graph.edge_counts
+        assert_grouped_frontend_graph(res)
 
 
 @pytest.mark.anyio
-async def test_mode_b_similarity_enriched_execution(valid_cv_file, valid_jd_file, frontend_unified_resp):
+@pytest.mark.usefixtures("unavailable_checkpoint")
+async def test_mode_b_similarity_enriched_execution(grounded_frontend):
     """Verify Mode B executes SBERT representation but skips LLM reasoning and keeps bipartite graph."""
     with patch("matching_cv.app.services.unified_skill_service.unified_skill_service.extract_unified_from_files", new_callable=AsyncMock) as mock_extract:
-        mock_extract.return_value = frontend_unified_resp
+        mock_extract.return_value = grounded_frontend
 
         res = await pipeline_orchestrator.execute_pipeline(
-            cv_file=valid_cv_file,
-            jd_file=valid_jd_file,
+            cv_file=make_dummy_upload("frontend-cv.txt", grounded_frontend.cv.raw_text.encode()),
+            jd_file=make_dummy_upload("frontend-jd.txt", grounded_frontend.jd.raw_text.encode()),
+            enable_skill_importance=False,
             graph_mode="similarity_enriched",
             top_k=5,
         )
@@ -240,14 +266,7 @@ async def test_mode_b_similarity_enriched_execution(valid_cv_file, valid_jd_file
         assert reason_diag.status == "skipped"
 
         # Verify paper-aligned bipartite graph does not inject skill-skill edges
-        assert res.graph is not None
-        assert res.graph.node_counts["resume"] == 1
-        assert res.graph.node_counts["job"] == 1
-        assert res.graph.node_counts["skill"] == 67
-        assert res.graph.node_counts["total"] == 69
-        assert res.graph.edge_counts["total"] == 156
-        assert "similar_to_candidate" not in res.graph.edge_counts
-        assert "equivalent_to" not in res.graph.edge_counts
+        assert_grouped_frontend_graph(res)
 
 
 @pytest.mark.anyio

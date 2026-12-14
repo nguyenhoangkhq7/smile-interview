@@ -180,7 +180,7 @@ public class InterviewProjectionSyncService {
         }
 
         // 4. Derive weighted_readiness_percent when session finishes.
-        if (visible != null && visible.path("is_finished").asBoolean()) {
+        if (visible != null && visible.path("is_finished").asBoolean() && visible.path("pending_evaluations").asInt() == 0) {
             session.setWeightedReadinessPercent(computeWeightedReadiness(visible));
         } else {
             session.setWeightedReadinessPercent(null);

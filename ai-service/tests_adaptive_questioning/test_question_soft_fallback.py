@@ -94,7 +94,7 @@ def test_easier_probe_cannot_supply_the_method_or_labeled_answers(text):
     assert validate_question(question, context).hard_errors
 
 
-@pytest.mark.parametrize("verdict", ["GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL", "MULTIPLE_TASKS"])
+@pytest.mark.parametrize("verdict", ["GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL", "MULTIPLE_TASKS", "RUBRIC_MISMATCH", "INSUFFICIENT_EVIDENCE"])
 def test_hard_alignment_verdicts_never_leak_and_fall_back_to_deterministic_reserve(setup, monkeypatch, verdict):
     provider, engine, _ = setup
     first = start(engine)

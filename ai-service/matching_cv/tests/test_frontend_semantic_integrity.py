@@ -6,76 +6,12 @@ Scientific Reference: Baghbanzadeh & Wu (ICIT 2025)
 DOI: https://doi.org/10.1145/3787330.3787359
 Contract: standardized-output-v1
 """
-import copy
-import hashlib
-import io
-import json
-import math
 import os
-from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-from matching_cv.app.core.config import settings
-from matching_cv.app.main import app
-from matching_cv.app.schemas.standardized_output import (
-    STANDARDIZED_OUTPUT_SCHEMA_VERSION,
-    STANDARDIZED_OUTPUT_VERSION_HEADER,
-    SkillGapRow,
-    StandardizedPipelineOutput,
-)
-from matching_cv.app.schemas.unified_skill_extraction import UnifiedExtractFileResponse
-from matching_cv.app.services.standardized_output_builder import (
-    IDENTITY_MERGE_REASONS,
-    PublicOutputContext,
-    build_skill_gap,
-    build_standardized_output,
-)
+from matching_cv.app.services.standardized_output_builder import IDENTITY_MERGE_REASONS, build_skill_gap
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
-from matching_cv.research.paper_aligned_gnn.graph_builder import PaperAlignedGraphBuilder
-from matching_cv.research.paper_aligned_gnn.schemas import (
-    PaperAlignedGraphData,
-    PaperAlignedSkillNode,
-)
-
-FRONTEND_FIXTURE_PATH = os.path.join("tests", "fixtures", "02_Frontend_run.json")
-FRONTEND_PUBLIC_PATH = os.path.join("scratch", "frontend_public_output.json")
-FRONTEND_INTERNAL_PATH = os.path.join("scratch", "frontend_internal_output.json")
-FRONTEND_GRAPH_PATH = os.path.join("scratch", "frontend_graph_data.json")
-
-
-@pytest.fixture
-def client() -> TestClient:
-    return TestClient(app)
-
-
-@pytest.fixture
-def frontend_fixture() -> UnifiedExtractFileResponse:
-    assert os.path.exists(FRONTEND_FIXTURE_PATH), f"Fixture {FRONTEND_FIXTURE_PATH} missing"
-    with open(FRONTEND_FIXTURE_PATH, "r", encoding="utf-8") as f:
-        return UnifiedExtractFileResponse.model_validate(json.load(f))
-
-
-@pytest.fixture
-def frontend_public():
-    assert os.path.exists(FRONTEND_PUBLIC_PATH), f"Public output {FRONTEND_PUBLIC_PATH} missing"
-    with open(FRONTEND_PUBLIC_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-@pytest.fixture
-def frontend_internal():
-    assert os.path.exists(FRONTEND_INTERNAL_PATH), f"Internal output {FRONTEND_INTERNAL_PATH} missing"
-    with open(FRONTEND_INTERNAL_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-@pytest.fixture
-def frontend_graph():
-    assert os.path.exists(FRONTEND_GRAPH_PATH), f"Graph data {FRONTEND_GRAPH_PATH} missing"
-    with open(FRONTEND_GRAPH_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
 
 
 # ==============================================================================
@@ -128,7 +64,8 @@ def test_point2_core_web_vitals_webpack_not_treated_as_identical(frontend_graph,
     assert wp.get("jd_canonical_id") is None
 
     details = {d["jd_skill_id"]: d for d in frontend_internal["skill_gap_details"]}
-    assert details["core-web-vitals"]["match_type"] == "semantic_related"
+    assert details["core-web-vitals"]["match_type"] == "no_match"
+    assert details["core-web-vitals"]["matched_cv_skill_id"] is None
 
 
 # ==============================================================================
@@ -259,19 +196,22 @@ def test_point11_sbert_similarity_matrix_orientation_is_correct(frontend_interna
 # ==============================================================================
 # Point 12: Reverse retrieval uses actual cosine values
 # ==============================================================================
-def test_point12_reverse_retrieval_uses_actual_cosine_values(frontend_public):
-    """soft_match in skill_gap_input contains authentic un-clipped cosines rounded to 6 decimals."""
-    for row in frontend_public["skill_gap_input"]:
+def test_point12_reverse_retrieval_uses_actual_cosine_values(frontend_public, frontend_context):
+    """Keep raw SBERT scores measurable and enforce the production confusable-pair guard."""
+    rows = {r["jd_skill_id"]: r for r in frontend_public["skill_gap_input"]}
+    raw, _ = build_skill_gap(
+        frontend_context.graph_data, frontend_context.stage3_response, list(rows),
+        min_soft_match=0.5, suppress_cross_category_soft_match=False,
+    )
+    raw = {row.jd_skill_id: row for row in raw}
+    for jd, cv, cosine in [("zustand", "jest", 0.632484), ("core-web-vitals", "webpack", 0.565302)]:
+        assert raw[jd].matched_cv_skill_id == cv
+        assert raw[jd].soft_match == pytest.approx(cosine, abs=1e-5)
+        assert rows[jd]["matched_cv_skill_id"] != cv
+    assert rows["core-web-vitals"]["soft_match"] is None
+    for row in rows.values():
         if row["matched_cv_skill_id"] is not None:
-            assert row["soft_match"] is not None
             assert -1.0 <= row["soft_match"] <= 1.0
-            # Ensure not artificially forced to 1.0 (unless exact same embedding)
-            if row["jd_skill_id"] == "zustand":
-                assert row["matched_cv_skill_id"] == "jest"
-                assert math.isclose(row["soft_match"], 0.632484, abs_tol=1e-5)
-            elif row["jd_skill_id"] == "core-web-vitals":
-                assert row["matched_cv_skill_id"] == "webpack"
-                assert math.isclose(row["soft_match"], 0.565302, abs_tol=1e-5)
 
 
 # ==============================================================================
@@ -357,10 +297,16 @@ def test_point18_no_production_checkpoint_changed():
 # ==============================================================================
 # Point 19: No new LLM call is required for regression tests
 # ==============================================================================
-def test_point19_no_new_llm_call_required():
-    """Regression test runs 100% locally from static test fixtures."""
-    assert os.path.exists(FRONTEND_FIXTURE_PATH)
-    assert os.path.exists(FRONTEND_PUBLIC_PATH)
+def test_point19_no_new_llm_call_required(monkeypatch, replay_frontend):
+    """Replay frozen extraction without an LLM or precomputed output files."""
+    from matching_cv.app.services.llm_service import llm_service
+
+    def reject(*args, **kwargs):
+        pytest.fail("Offline replay may not call a language model")
+
+    monkeypatch.setattr(llm_service, "extract_explicit_skills", reject)
+    monkeypatch.setattr(llm_service, "extract_implicit_skills", reject)
+    assert replay_frontend().public.skill_gap_input
 
 
 # ==============================================================================

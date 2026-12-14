@@ -1,12 +1,12 @@
 {
   "version": "skill-gap-dspy-v2",
-  "contract_fingerprint": "aa3d1b3d7efd9bc076b6391032e269ab871741c0aed6f6275fab623c8972f802",
+  "contract_fingerprint": "d21c2cfe0ea960eee57d4e223aa68a89fc3db455c1424235ed0078dbfb502992",
   "digest_format": "canonical-json-sha256",
   "files": {
     "job_extractor.json": "ac2a684051de08952fd386e648e847964938538fe44fa563819eed5ff71b7da1",
     "span_mapper.json": "749dd6db30530652549af4d45d1a78691966a7a66806ab094d3d51d92f9b822b",
     "jd_auditor.json": "b670852f283f424aa9844da266af93b749f12b8ed91081cb667bb4a4b3be6f3b",
     "span_richness.json": "797957ccaee93e8edb89d41b5d1fe94ef0722cac254a8eb53af209bfd472a334",
-    "task_evidence.json": "0933e25e7cb635ccdcf8d5e6ca5ebea62a23d95473964f49c2437edd521b751c"
+    "task_evidence.json": "c386e4542576e004441ac2bdd6d325d39f732d0c91fdd7019635a56017a11550"
   }
 }

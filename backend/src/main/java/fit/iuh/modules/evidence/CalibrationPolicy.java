@@ -22,9 +22,26 @@ public final class CalibrationPolicy {
                 return false;
         }
         if (previous.path("turns").size() > next.path("turns").size()) return false;
-        for (int i = 0; i < previous.path("turns").size(); i++)
-            if (!previous.path("turns").get(i).equals(next.path("turns").get(i))) return false;
+        boolean canRecover = previous.path("is_finished").asBoolean() && next.path("is_finished").asBoolean();
+        for (int i = 0; i < previous.path("turns").size(); i++) {
+            var oldTurn = previous.path("turns").get(i);
+            var newTurn = next.path("turns").get(i);
+            if (oldTurn.equals(newTurn)) continue;
+            if (!canRecover || !recoveredTurn(oldTurn, newTurn)) return false;
+            canRecover = false;
+        }
         return unchangedPending(previous, next) && followsPlan(previous, next);
+    }
+
+    static boolean recoveredTurn(JsonNode before, JsonNode after) {
+        if (!before.path("evaluation_pending").asBoolean() || before.hasNonNull("judgment")
+                || after.path("evaluation_pending").asBoolean() || !after.path("judgment").isObject()) return false;
+        var expected = (com.fasterxml.jackson.databind.node.ObjectNode) before.deepCopy();
+        expected.remove("evaluation_pending");
+        expected.set("judgment", after.get("judgment"));
+        if (!before.hasNonNull("coding_checks") && after.hasNonNull("coding_checks"))
+            expected.set("coding_checks", after.get("coding_checks"));
+        return expected.equals(after);
     }
 
     private static boolean followsPlan(JsonNode previous, JsonNode next) {
@@ -60,7 +77,8 @@ public final class CalibrationPolicy {
         if (!snapshot.has("calibration_version")) return legacy(snapshot);
         if (!"v1".equals(snapshot.path("calibration_version").asText()) || !snapshot.path("seniority").isObject()
                 || !snapshot.path("objectives").isObject() || snapshot.path("objectives").isEmpty()
-                || !snapshot.path("seniority").equals(snapshot.path("blueprint_seniority"))) return false;
+                || (snapshot.has("blueprint_seniority")
+                    && !snapshot.path("seniority").equals(snapshot.path("blueprint_seniority")))) return false;
         Map<String, JsonNode> turns = new HashMap<>();
         for (JsonNode turn : snapshot.path("turns")) {
             if (turns.put(turn.path("turn_id").asText(), turn) != null || !validTurn(snapshot, turn)) return false;

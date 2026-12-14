@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 import logging
 from typing import List, Optional, Tuple
-import uuid
 
 from app.ai_runtime import active as active_runtime
 from app.analysis_progress import Phase, Step, report_step
@@ -215,7 +214,6 @@ class SkillGapWorkflow:
         match_results: List[MatchResult],
         analysis_id: Optional[str] = None,
     ) -> Tuple[List[SkillGapResult], SkillGapReportSummary]:
-        _ = analysis_id or str(uuid.uuid4())
         report_step(Phase.SKILL_GAPS, Step.PREPARE_EVIDENCE)
 
         # Compute shared deterministic structures ONCE per request.

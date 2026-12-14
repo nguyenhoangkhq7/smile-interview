@@ -4,6 +4,8 @@ import fit.iuh.modules.auth.dto.AuthResponse;
 import fit.iuh.modules.auth.dto.ChangePasswordRequest;
 import fit.iuh.modules.auth.dto.LoginRequest;
 import fit.iuh.modules.auth.dto.RegisterRequest;
+import fit.iuh.modules.auth.dto.RegistrationOtpDtos;
+import fit.iuh.modules.auth.service.RegistrationOtpService;
 import fit.iuh.modules.auth.dto.UpdateProfileRequest;
 import fit.iuh.modules.auth.entity.User;
 import fit.iuh.modules.auth.security.InvalidRefreshTokenException;
@@ -48,6 +50,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final RefreshTokenCookieManager refreshCookieManager;
+    private final RegistrationOtpService registrationOtpService;
+
+    @PostMapping("/register-otp")
+    public ResponseEntity<RegistrationOtpDtos.RequestOtpResponse> requestRegistrationOtp(
+            @Valid @RequestBody RegistrationOtpDtos.RequestOtpRequest request) {
+        return ResponseEntity.ok(registrationOtpService.requestOtp(request.email()));
+    }
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(

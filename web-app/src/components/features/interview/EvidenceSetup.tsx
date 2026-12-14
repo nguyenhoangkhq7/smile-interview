@@ -94,10 +94,9 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
             id: s.jd_skill_id.trim(),
             label: skillLabel(s.jd_skill_id, s.jd_skill_name ?? null, s.jd_evidence_spans ?? []),
             isCore: (s.importance_weight ?? 0) >= 0.7,
-            priority: s.priority ?? 0,
             importance: s.importance_weight ?? 0,
           }))
-          .sort((a, b) => Number(b.isCore) - Number(a.isCore) || b.priority - a.priority || b.importance - a.importance);
+          .sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id));
         const deduped: FocusableSkill[] = [];
         const seen = new Set<string>();
         for (const item of mapped) {
@@ -437,7 +436,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
           </p>
         )}
 
-        {availableSkills.length > 1 && config.focused_question_mode !== 'BEHAVIORAL' && (
+        {availableSkills.length > 0 && config.focused_question_mode !== 'BEHAVIORAL' && (
           <div className="space-y-2 border-t border-border/60 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">
@@ -455,7 +454,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
               )}
             </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn kỹ năng muốn tập trung">
-              {availableSkills.slice(0, 14).map(skillItem => {
+              {availableSkills.map(skillItem => {
                 const active = selectedFocusSkills.includes(skillItem.id);
                 return (
                   <button

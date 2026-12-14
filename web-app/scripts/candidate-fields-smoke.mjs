@@ -7,15 +7,25 @@ const errors = [];
 const requiredJdQuote = 'Bắt buộc xây dựng dịch vụ quản lý đơn hàng bằng Spring Boot.';
 const marketJdQuote = 'Giải thích biến động giá trong báo cáo tuần cho Thị trường chứng khoán.';
 const cvQuote = 'Tối ưu SQL trong dự án bán hàng.';
+const gap = 'CV chưa nêu cách xử lý đơn hàng gửi trùng.';
+const suggestion = 'Nếu đã xử lý đơn trùng, hãy bổ sung cách bạn nhận biết yêu cầu lặp vào mục Dự án bán hàng.';
 const skills = ['MATCH', 'PARTIAL', 'MISSING'].map((alignment, index) => ({
   jd_skill_id: ['postgresql', 'spring_boot', 'docker'][index], semantic_alignment: alignment,
   matched_cv_skill_id: index === 1 ? 'java' : null,
   cv_evidence_spans: index < 2 ? [cvQuote] : [],
   context_job: 'Xây dựng dịch vụ quản lý đơn hàng', required_proficiency: 4,
-  priority: 0.8, importance_weight: 0.9,
+  priority: [0, 0.36, 0.12][index], importance_weight: [0.95, 0.9, 0.3][index],
   job_tasks: index === 1 ? [{
     task_id: 'spring-orders',
     evidence_spans: [requiredJdQuote], required_level: 4, requirement_kind: 'REQUIRED', level_basis: 'INFERRED',
+    cv_review: {
+      status: 'PARTIAL',
+      evidence: [
+        { kind: 'DEMONSTRATED', statement: 'Đã tối ưu truy vấn bán hàng.', cv_quote: cvQuote },
+        { kind: 'LIMITATION', statement: 'Chỉ thử nghiệm trong môi trường nội bộ.', cv_quote: 'Thử nghiệm nội bộ.' },
+      ],
+      needs_verification: [gap, gap], cv_suggestion: suggestion,
+    },
   }] : [],
 }));
 const audit = { matching_score: 0.7654, degraded: false, items: [],
@@ -60,7 +70,9 @@ try {
     if (!url.pathname.startsWith('/api/')) return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     const send = (body, status = 200) => request.respond({ status,
       headers: { 'content-type': 'application/json', 'access-control-allow-origin': base,
-        'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? 'authorization, content-type',
+        'access-control-allow-methods': 'GET, POST, OPTIONS' }, body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
     if (url.pathname.endsWith('/interview')) return send({}, 404);
     if (url.pathname === '/api/auth/me') return send({ username: 'Test', role: 'USER' });
@@ -96,15 +108,56 @@ try {
     const text = await page.$eval(summary, element => element.innerText);
     assert.match(text, /77%/);
     assert.match(text, /CV chưa thể hiện/);
-    assert.match(text, /chưa phải kết quả đánh giá qua phỏng vấn/);
+    assert.match(text, /Điểm ước tính mức tương đồng giữa CV và JD/);
     assert.doesNotMatch(await page.$eval('body', element => element.innerText), /INTERNAL_AUDIT|PROBE_DEPTH|P_JD|P_CV|Priority|GNN|Mã phiên phân tích|Độ khớp năng lực/);
-    assert.equal(await page.$eval(`${summary} [data-cv-skill]`, element => element.dataset.cvSkill), 'docker');
+    assert.deepEqual(await skillOrder(), ['spring_boot', 'docker', 'postgresql']);
+    await changeSort('Tầm quan trọng với vị trí');
+    assert.deepEqual(await skillOrder(), ['postgresql', 'spring_boot', 'docker']);
+    await changeSort('Trạng thái đối chiếu');
+    assert.deepEqual(await skillOrder(), ['docker', 'spring_boot', 'postgresql']);
+    await changeSort('Ưu tiên cải thiện');
     await page.click(`${summary} [data-cv-skill="spring_boot"]`);
     await page.waitForSelector('[role="dialog"]');
     assert.match(await page.$eval('[role="dialog"]', element => element.innerText), /Tối ưu SQL/);
+    checkCvGuidance(await page.$eval('[role="dialog"]', element => element.innerText));
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="dialog"]', { hidden: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  };
+  const checkCvGuidance = text => {
+    assert.match(text, /Gợi ý cải thiện CV[\s\S]*Đã tối ưu truy vấn bán hàng[\s\S]*Chỉ thử nghiệm trong môi trường nội bộ/);
+    assert.equal(text.split(gap).length, 2);
+    assert.equal(text.split(suggestion).length, 2);
+    assert.doesNotMatch(text, /Cần xác minh khi phỏng vấn|tính năng bạn trực tiếp triển khai/);
+  };
+  const skillOrder = () => page.$$eval(`${summary} [data-cv-skill]`, rows => rows.map(row => row.dataset.cvSkill));
+  const checkSortHelp = async method => {
+    const trigger = '[aria-label="Giải thích cách sắp xếp theo Ưu tiên cải thiện"]';
+    const tooltip = '[role="tooltip"]';
+    if (method === 'keyboard') {
+      await page.focus('[aria-label="Sắp xếp kỹ năng theo"]');
+      await page.keyboard.press('Tab');
+    } else if (method === 'touch') {
+      await page.tap(trigger);
+    } else {
+      await page.hover(trigger);
+    }
+    await page.waitForSelector(tooltip, { visible: true, timeout: 3000 });
+    assert.equal(await page.$eval(trigger, element => element.getAttribute('aria-describedby')),
+      await page.$eval(tooltip, element => element.id));
+    assert.match(await page.$eval(tooltip, element => element.innerText), /tầm quan trọng.*mức thành thạo.*khoảng cách/);
+    assert.ok(await page.$eval(tooltip, element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth;
+    }));
+    if (method === 'touch') await page.tap(trigger);
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector(tooltip, { hidden: true, timeout: 3000 });
+  };
+  const changeSort = async label => {
+    await page.click('[aria-label="Sắp xếp kỹ năng theo"]');
+    await page.locator(`::-p-aria([name="${label}"][role="option"])`).click();
+    await page.waitForSelector('[role="listbox"]', { hidden: true });
   };
   const openEvidence = async (id, keyboard = false) => {
     const row = `${summary} [data-cv-skill="${id}"]`;
@@ -120,9 +173,13 @@ try {
   await page.setViewport({ width: 1365, height: 1000 });
   await visit('/interview/new?profileId=candidate');
   await checkAnalysis();
+  await checkSortHelp('hover');
+  await page.mouse.move(0, 0);
+  await checkSortHelp('keyboard');
   await page.screenshot({ path: '.next/candidate-analysis-desktop.png', fullPage: true });
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, hasTouch: true });
   await checkAnalysis();
+  await checkSortHelp('touch');
   await page.screenshot({ path: '.next/candidate-analysis-mobile.png', fullPage: true });
   await visit('/applications/candidate#documents');
   await page.waitForSelector(`${summary} [data-cv-skill]`);
@@ -135,6 +192,7 @@ try {
   assert.doesNotMatch(await page.$eval('[data-cv-skill="docker"]', element => element.innerText), /Có yêu cầu bắt buộc/);
   const springEvidence = await openEvidence('spring_boot', true);
   const springText = await page.$eval(springEvidence, element => element.innerText);
+  checkCvGuidance(springText);
   assert.ok(springText.includes(requiredJdQuote) && springText.includes(cvQuote));
   assert.match(springText, /Gợi ý chuẩn bị/);
   assert.match(springText, /Chuẩn bị một luồng xử lý và cách kiểm tra/);
@@ -142,9 +200,12 @@ try {
   assert.equal(await page.$('[role="dialog"]'), null);
   const dockerEvidence = await openEvidence('docker');
   const dockerText = await page.$eval(dockerEvidence, element => element.innerText);
+  assert.match(dockerText, /Chưa đủ dữ liệu[\s\S]*Docker/);
   assert.match(dockerText, /Chưa có trích dẫn từ JD/);
   assert.doesNotMatch(dockerText, /Gợi ý chuẩn bị/);
   assert.deepEqual(await page.$$eval(`${summary} details[open] > summary`, rows => rows.map(row => row.dataset.cvSkill)), ['docker']);
+  const matched = await openEvidence('postgresql');
+  assert.match(await page.$eval(matched, element => element.innerText), /Gợi ý cải thiện CV[\s\S]*PostgreSQL/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   assert.equal(documentRequests, 0, 'Document text is loaded on demand');
@@ -180,6 +241,9 @@ try {
     await page.click('[aria-label="Trang kỹ năng tiếp"]');
   }
   assert.equal(reached.size, manySkills.length, 'All skills remain reachable through pagination');
+  await changeSort('Trạng thái đối chiếu');
+  assert.equal(await page.$eval('[aria-label="Trang kỹ năng trước"]', element => element.disabled), true);
+  await page.click('[aria-label="Trang kỹ năng tiếp"]');
   await page.click('[aria-label="Lọc đối chiếu kỹ năng"] button:nth-child(2)');
   assert.equal(await page.$eval('[aria-label="Trang kỹ năng trước"]', element => element.disabled), true, 'Changing filters resets the page');
   assert.ok((await page.$$eval('[data-cv-skill]', elements => elements.map(element => element.dataset.cvSkill)))

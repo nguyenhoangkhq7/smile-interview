@@ -86,10 +86,24 @@ class ScriptedProvider:
         contract = values["required_question_contract"]
         ids = contract["criterion_ids"]
         action = values.get("action")
-        if action == Action.CLARIFY:
+        if action == Action.CLARIFY and ids[0].endswith(":c1"):
             text = f"Ở bước xử lý vừa nêu, bạn hãy làm rõ cụ thể hơn tiêu chí phân biệt cho trường hợp {self.question_number}?"
         else:
-            text = f"Trong tình huống sự cố số {self.question_number}, bạn phân tích nguyên nhân gốc như thế nào?"
+            tasks = [
+                "Cache dùng khóa profile cho mọi user nên B đọc được dữ liệu A. Nguyên nhân trực tiếp là gì?",
+                "Một vòng lặp duyệt n phần tử, mỗi lượt làm một phép cộng. Chi phí thời gian phụ thuộc n thế nào?",
+                "API trả JSON có items nhưng client đọc data rồi mặc định thành []. Vì sao giao diện không hiện bản ghi?",
+                "Hai giao dịch giữ khóa A và B theo thứ tự ngược nhau rồi chờ vô hạn. Cơ chế nào gây ra sự chờ này?",
+                "Một request cũ về sau request mới và mọi response đều ghi state. Vì sao kết quả cũ xuất hiện cuối cùng?",
+                "Bảng events có id 1 active, id 2 inactive. SELECT id WHERE status='active' trả tập kết quả nào?",
+                "HashSet được thêm lần lượt 7, 7, 9. Có bao nhiêu phần tử sau ba lần thêm?",
+                "Callback dùng biến đếm chụp lúc khởi tạo dù giá trị hiện tại đã tăng. Vì sao log luôn hiển thị 0?",
+                "Máy chủ chỉ cho phép GET nhưng client gửi POST và nhận 405. Nguyên nhân phản hồi đó là gì?",
+                "Giá trị n là 0 và vòng lặp kiểm tra i<n từ i=0. Có bao nhiêu lượt lặp được thực hiện?",
+                "Một chỉ mục duy nhất đã chứa email A, thao tác chèn lại A bị từ chối. Ràng buộc nào gây ra kết quả này?",
+                "Một tiến trình mở file rồi thoát khỏi hàm trước khi đóng. Tài nguyên nào cần được giải phóng?",
+            ]
+            text = tasks[(self.question_number - 1) % len(tasks)]
         return Question(
             text=text,
             criterion_ids=ids[:1] if self.limit_criteria else ids,
@@ -637,7 +651,7 @@ def test_checklist_recheck_uses_frozen_optional_criterion_and_records_answer(set
                         "rubric_fingerprint": "same", "source_questions": [first.public.pending_turn.question]},
     )
     current = engine.start(request)
-    assert provider.question_number == 3
+    assert provider.question_number == 2
     assert current.snapshot.pending_turn.question.criterion_ids == [criterion.criterion_id]
     assert current.public.pending_turn.requires_code == bool(code)
     assert current.public.pending_turn.question != first.public.pending_turn.question
@@ -837,6 +851,7 @@ def test_class_method_and_execution_are_independent_obligations(setup):
     criterion = state.objective.criteria[0]
     variant = state.objective.variant(criterion.criterion_id, turn.variant_id)
     criterion.at_target = "Khai báo test class, test method và cách chạy với mã giả hoặc mã cụ thể."
+    turn.question.text = "Hãy khai báo test class, test method và nêu cách chạy kiểm thử JUnit?"
     criterion.variants[criterion.variants.index(variant)] = variant.model_copy(update={"expected_evidence": criterion.at_target})
     assert len(fallback_requirements(turn, state)) == 3
 

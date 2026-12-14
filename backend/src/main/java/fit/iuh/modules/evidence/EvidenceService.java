@@ -100,10 +100,9 @@ public class EvidenceService {
         var start = new HashMap<String, Object>();
         start.put("session_id", sessionId.toString());
         start.put("config", config);
-        JsonNode baseSkills = inputs.skills(session);
-        JsonNode enrichedSkills = inputs.enrichPersonalization(baseSkills, session);
-        start.put("skills", enrichedSkills);
-        start.put("verification_sources", EvidenceInputs.verificationSources(session, enrichedSkills));
+        JsonNode skills = inputs.skills(session);
+        start.put("skills", skills);
+        start.put("verification_sources", EvidenceInputs.verificationSources(session, skills));
         var profile = session.getApplicationProfile();
         if (config.recheck() == null) {
             start.put("opening", openingContext(session, user));
@@ -162,9 +161,16 @@ public class EvidenceService {
             throw EvidenceStore.conflict("Câu hỏi này không còn mở.");
         }
         var clarifications = pending.path("clarifications");
-        return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
-                "clarifications", clarifications.isArray() ? clarifications : List.of(),
-                "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
+        if (visible.path("pending_evaluations").asInt() > 0) return json.tree(Map.of("intent", "ANSWER"));
+        try {
+            return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
+                    "clarifications", clarifications.isArray() ? clarifications : List.of(),
+                    "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
+        } catch (ResponseStatusException error) {
+            if (error.getStatusCode().value() != 503) throw error;
+            log.warn("Intent classifier unavailable session_id={} turn_id={}", sessionId, command.turnId());
+            return json.tree(Map.of("intent", "ANSWER"));
+        }
     }
 
     public JsonNode nextQuestion(UUID sessionId, User user, EvidenceDtos.NextQuestion command) {
@@ -395,7 +401,7 @@ public class EvidenceService {
     private Session current(Session session, long version, boolean allowFailedSubmission) {
         Session started = startedSession(session);
         if (started.getStateVersion() != version) throw EvidenceStore.conflict("State changed; refresh the interview");
-        if (started.getGradingDueAt() != null || (!allowFailedSubmission && started.getGradingAttempt() > 0))
+        if (started.getEndedAt() == null && (started.getGradingDueAt() != null || (!allowFailedSubmission && started.getGradingAttempt() > 0)))
             throw EvidenceStore.conflict("Bài đã nộp đang chờ kết quả chấm.");
         return started;
     }

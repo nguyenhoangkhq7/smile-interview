@@ -405,6 +405,7 @@ class UnifiedSkillService:
                 text=raw_text,
                 filename=filename,
                 document_type=document_type,
+                ground_coordinated_mentions=True,
             )
         except Exception as exc:
             logger.error(
