@@ -10,10 +10,13 @@ import fit.iuh.modules.session.repository.*;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapResultDto;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ApplicationProfileServiceTest {
     private final ApplicationProfileRepository profiles = mock(ApplicationProfileRepository.class);
@@ -45,75 +48,71 @@ class ApplicationProfileServiceTest {
         return enabled;
     }
 
-    private ApplicationProfileService.ChangeLevel senior(ApplicationProfile profile) {
-        return new ApplicationProfileService.ChangeLevel(InterviewSeniority.Level.SENIOR,
-                profile.getAnalysisReport().getVersion(), profile.getBlueprintRevision());
-    }
-
-    @Test void resolvesFullJdBeforePrewarmAndHonorsExplicitLevel() {
+    @Test void resolvesFullJdBeforePrewarmAndKeepsTheInitialLevel() {
         var enabled = calibratedService();
         var profile = profile();
-        String jd = "Java ".repeat(2000) + "Fresher";
+        profile.setStatus(ApplicationProfile.STATUS_DRAFT);
+        String jd = "Java ".repeat(2000) + "3 năm kinh nghiệm";
         profile.getJobDescription().setRawText(jd);
         when(ai.resolveSeniority("Backend", jd)).thenReturn(json.read("""
-                {"target_seniority":"FRESHER","source":"JD","evidence":["Fresher"]}
+                {"target_seniority":"MIDDLE","source":"JD","evidence":["3 năm kinh nghiệm"]}
                 """));
         enabled.setInitialLevel(profile, null);
+        enabled.setInitialLevel(profile, InterviewSeniority.Level.SENIOR);
         var payload = enabled.buildBlueprintPayload(profile, json.read(defaultSkillsJson));
         assertThat(payload).containsEntry("calibration_version", "v1")
-                .containsEntry("seniority", Map.of("target_seniority", "FRESHER", "source", "JD",
-                        "evidence", List.of("Fresher")));
-        enabled.setInitialLevel(profile, InterviewSeniority.Level.INTERN);
-        assertThat(InterviewSeniority.from(profile)).isEqualTo(InterviewSeniority.selected(InterviewSeniority.Level.INTERN));
+                .containsEntry("seniority", Map.of("target_seniority", "MIDDLE", "source", "JD",
+                        "evidence", List.of("3 năm kinh nghiệm")));
         verify(ai, only()).resolveSeniority("Backend", jd);
     }
 
-    @Test void onlyOwnerMayReadOrChangeLevel() {
+    @Test void onlyTheOwnerOfADraftCanRequestASuggestion() {
         var enabled = calibratedService();
         var profile = profile();
         var other = User.builder().id(UUID.randomUUID()).build();
         when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
+        assertThat(enabled.suggest(profile.getId(), owner).enabled()).isFalse();
+        profile.setStatus(ApplicationProfile.STATUS_DRAFT);
         assertThatThrownBy(() -> enabled.suggest(profile.getId(), other))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
-        assertThatThrownBy(() -> enabled.changeLevel(profile.getId(), other, senior(profile)))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        assertThat(service.suggest(profile.getId(), owner).enabled()).isFalse();
         verifyNoInteractions(ai);
     }
 
-    @Test void rejectsDisabledAndStalePublicationBeforeGeneration() {
+    @Test void savingADraftLocksTheSelectedLevelEvenWhenActivationIsRetried() {
         var enabled = calibratedService();
-        var profile = profile();
-        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
-        var request = senior(profile);
-        assertThatThrownBy(() -> service.changeLevel(profile.getId(), owner, request))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
-        profile.setBlueprintRevision(1);
-        assertThatThrownBy(() -> enabled.changeLevel(profile.getId(), owner, request))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
-        var stale = new ApplicationProfileService.ChangeLevel(request.targetSeniority(), UUID.randomUUID(), 1);
-        assertThatThrownBy(() -> enabled.changeLevel(profile.getId(), owner, stale))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
-        verifyNoInteractions(ai);
-    }
-
-    @Test void publishesOnlyMatchingSeniorityAndReportsConcurrentChanges() throws Exception {
-        var enabled = calibratedService();
-        var profile = profile();
-        profile.setBlueprintRevision(1);
-        var request = senior(profile);
-        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
-        when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
-        var blueprint = json.read(java.nio.file.Files.readString(java.nio.file.Path.of(
-                "..", "tests", "fixtures", "interview", "calibrated_v1.json")));
-        when(ai.blueprint(any())).thenReturn(json.read("{\"calibration_version\":\"v1\"}"), blueprint);
-        assertThatThrownBy(() -> enabled.changeLevel(profile.getId(), owner, request))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(502));
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.findById(draft.getId())).thenReturn(Optional.of(draft));
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(profiles.saveAndFlush(draft)).thenReturn(draft);
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        when(ai.resolveSeniority("Backend", draft.getJdText())).thenReturn(json.read("""
+                {"target_seniority":"MIDDLE","source":"JD","evidence":["3 năm kinh nghiệm"]}
+                """));
+        var version = draft.getAnalysisReport().getVersion();
+        assertThat(enabled.suggest(draft.getId(), owner).seniority().targetSeniority()).isEqualTo(InterviewSeniority.Level.MIDDLE);
+        var first = enabled.activate(owner, draft.getId(), new ApplicationProfileService.Activate(
+                "Backend", null, version, InterviewSeniority.Level.JUNIOR));
+        var retry = enabled.activate(owner, draft.getId(), new ApplicationProfileService.Activate(
+                "Backend", null, version, InterviewSeniority.Level.SENIOR));
+        assertThat(first.seniority()).isEqualTo(InterviewSeniority.selected(InterviewSeniority.Level.JUNIOR));
+        assertThat(retry.seniority()).isEqualTo(first.seniority());
+        assertThat(enabled.suggest(draft.getId(), owner).enabled()).isFalse();
+        verify(ai).resolveSeniority(anyString(), anyString());
+        verify(profiles).saveAndFlush(draft);
+        verify(sessions).save(any());
         verify(rubricSync, never()).publishRevision(any(), any());
-        when(rubricSync.publishRevision(profile, blueprint)).thenReturn(-1, 2);
-        assertThatThrownBy(() -> enabled.changeLevel(profile.getId(), owner, request))
-                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
-        assertThat(enabled.changeLevel(profile.getId(), owner, request)).isEqualTo(2);
-        verify(ai, times(3)).blueprint(argThat(p -> json.tree(p).path("seniority").equals(blueprint.path("seniority"))));
+    }
+
+    @Test void seniorityEndpointDoesNotAcceptUpdates() throws Exception {
+        var controller = new ApplicationProfileController(service, json, mock(ApplicationCompetencyService.class),
+                mock(InterviewExpiry.class));
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mvc.perform(put("/api/v1/application-profiles/{id}/seniority", UUID.randomUUID())
+                .contentType("application/json").content("{\"targetSeniority\":\"SENIOR\"}"))
+                .andExpect(status().isMethodNotAllowed());
+        verifyNoInteractions(profiles, ai);
     }
 
     @Test void activatesDraftProfileAndIsIdempotent() {

@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from .jd_experience import required_experience
+
 
 class RoleSeniority(str, Enum):
     INTERN = "INTERN"
@@ -72,12 +74,25 @@ def _hiring_lines(jd: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(lines))
 
 
+def _experience_level(years: float) -> RoleSeniority:
+    if years < 1:
+        return RoleSeniority.FRESHER
+    if years < 3:
+        return RoleSeniority.JUNIOR
+    if years < 5:
+        return RoleSeniority.MIDDLE
+    return RoleSeniority.SENIOR
+
+
 def resolve_seniority(role_title: str, jd: str = "", confirmed: RoleSeniority | None = None) -> SeniorityDecision:
     if confirmed is not None and confirmed != RoleSeniority.UNKNOWN:
         return SeniorityDecision(target_seniority=confirmed, source="USER_CONFIRMED")
     title = _COLLEAGUE.split(role_title, maxsplit=1)[0].strip()
     title_levels = _signals(title)
     evidence = ((title,) if title_levels or _UNSUPPORTED.search(title) else ()) + _hiring_lines(jd)
+    if not evidence and (requirement := required_experience(jd)):
+        years, excerpt = requirement
+        return SeniorityDecision(target_seniority=_experience_level(years), source="JD", evidence=(excerpt,))
     levels = {level for line in evidence for level in _signals(line)}
     if any(_UNSUPPORTED.search(line) for line in evidence):
         return SeniorityDecision(target_seniority=RoleSeniority.UNKNOWN, source="UNSUPPORTED", evidence=evidence)

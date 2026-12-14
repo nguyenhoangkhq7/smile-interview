@@ -373,6 +373,7 @@ export function useNewInterview() {
     setApiError(null);
     setIngested(false);
     setSessionId(null);
+    setLevelChoice(null);
     setProfileTitle('');
     setCompany('');
     if (typeof window !== 'undefined') {

@@ -67,8 +67,6 @@ public class ApplicationProfileService {
             this(title, company, analysisVersion, null);
         }
     }
-    public record ChangeLevel(@NotNull InterviewSeniority.Level targetSeniority, @NotNull UUID analysisVersion,
-                              @NotNull @Min(0) Integer expectedRevision) {}
     public record Suggestion(boolean enabled, InterviewSeniority seniority) {}
     public record Draft(UUID id, String title, String roleTitle, String cvFilename, String jdTitle,
                         Instant createdAt, boolean analyzed, InterviewSeniority seniority) {}
@@ -194,11 +192,8 @@ public class ApplicationProfileService {
         return payload;
     }
 
-    Map<String, Object> buildBlueprintPayload(ApplicationProfile profile) {
-        return buildBlueprintPayload(profile, rubricSync.reconstructSkillsNode(profile.getId()));
-    }
-
     void setInitialLevel(ApplicationProfile profile, InterviewSeniority.Level choice) {
+        if (profile.getTargetSeniority() != null) return;
         if (choice != null && !calibrationEnabled)
             throw error(HttpStatus.CONFLICT, "Tính năng chọn cấp độ chưa được bật.");
         if (calibrationEnabled) resolveLevel(profile, choice).saveOn(profile);
@@ -214,32 +209,8 @@ public class ApplicationProfileService {
         var profile = profiles.findById(id).filter(p -> p.getDeletedAt() == null)
                 .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
         requireOwner(profile.getUserId(), user);
-        return new Suggestion(calibrationEnabled, calibrationEnabled ? resolveLevel(profile, null) : null);
-    }
-
-    /** Build outside the publication transaction. Only a matching revision can win the SQL update. */
-    public int changeLevel(UUID id, User user, ChangeLevel request) {
-        var profile = profiles.findById(id).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
-        requireOwner(profile.getUserId(), user);
-        requireActive(profile);
-        if (!calibrationEnabled || profile.getAnalysisReport() == null
-                || !request.analysisVersion().equals(profile.getAnalysisReport().getVersion())
-                || request.expectedRevision() != profile.getBlueprintRevision()) throw staleRevision();
-        var choice = InterviewSeniority.selected(request.targetSeniority());
-        if (choice.equals(InterviewSeniority.from(profile))) return profile.getBlueprintRevision();
-        var payload = buildBlueprintPayload(profile);
-        choice.applyTo(payload);
-        var blueprint = ai.blueprint(payload);
-        if (blueprint == null || !"v1".equals(blueprint.path("calibration_version").asText())
-                || !json.tree(payload.get("seniority")).equals(blueprint.path("seniority")))
-            throw error(HttpStatus.BAD_GATEWAY, "Bộ tiêu chí trả về không khớp với cấp độ.");
-        int revision = rubricSync.publishRevision(profile, blueprint);
-        if (revision < 0) throw staleRevision();
-        return revision;
-    }
-
-    private ResponseStatusException staleRevision() {
-        return error(HttpStatus.CONFLICT, "Không thể đổi cấp độ trên phiên bản này. Hãy tải lại hồ sơ.");
+        if (!calibrationEnabled || !profile.isDraft()) return new Suggestion(false, null);
+        return new Suggestion(true, resolveLevel(profile, null));
     }
 
     private static String firstNonBlank(String... values) {

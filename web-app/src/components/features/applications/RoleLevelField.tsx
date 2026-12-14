@@ -1,26 +1,34 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { isAxiosError } from 'axios';
-import { toast } from 'sonner';
-import { applicationProfiles, type ApplicationProfile, type RoleLevel, type Seniority } from '@/services/applicationProfiles';
-import { interviewError } from '@/services/evidenceInterview';
-import { Button } from '@/components/ui/button';
-
-const labels: Record<RoleLevel, string> = {
-  INTERN: 'Intern', FRESHER: 'Fresher', JUNIOR: 'Junior', MIDDLE: 'Middle', SENIOR: 'Senior', UNKNOWN: 'Chưa xác định',
-};
+import { applicationProfiles, roleLevelLabels, type RoleLevel, type Seniority } from '@/services/applicationProfiles';
 
 function LevelSelect({ value, onChange, disabled }: {
   value: RoleLevel; onChange: (level: RoleLevel) => void; disabled: boolean;
 }) {
   return <label className="block space-y-1.5 text-sm font-medium">
     <span>Cấp độ vị trí ứng tuyển</span>
-    <select value={value} disabled={disabled} onChange={event => onChange(event.target.value as RoleLevel)}
+    <select name="targetSeniority" value={value} disabled={disabled} onChange={event => onChange(event.target.value as RoleLevel)}
       className="w-full rounded-lg border bg-background p-3 text-sm focus:ring-1 focus:ring-brand-orange">
-      {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      {Object.entries(roleLevelLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
   </label>;
+}
+
+function levelHint(suggestion: Seniority, choice?: RoleLevel) {
+  const { targetSeniority, source, evidence } = suggestion;
+  if (choice && choice !== targetSeniority) {
+    return `Hồ sơ sẽ dùng cấp độ bạn chọn là ${roleLevelLabels[choice]}. Gợi ý ban đầu là ${roleLevelLabels[targetSeniority]}.`;
+  }
+  if (targetSeniority === 'UNKNOWN') {
+    return source === 'CONFLICT'
+      ? 'Chức danh hoặc JD có nhiều cấp độ. Hãy chọn cấp phù hợp.'
+      : 'Chưa xác định được cấp độ từ JD. Bạn có thể chọn cấp phù hợp hoặc giữ “Chưa xác định”.';
+  }
+  const excerpt = evidence[0]?.trim();
+  const basis = source === 'ROLE_TITLE' ? 'chức danh'
+    : excerpt && excerpt.length <= 120 ? `“${excerpt}” trong JD` : 'JD';
+  return `Gợi ý ${roleLevelLabels[targetSeniority]} dựa trên ${basis}. Bạn có thể chọn lại trước khi lưu.`;
 }
 
 export function DraftLevel({ id, value, onChange, disabled }: {
@@ -37,50 +45,9 @@ export function DraftLevel({ id, value, onChange, disabled }: {
   }, [id]);
   if (failed) return <p className="text-sm text-muted-foreground">Chưa tải được gợi ý cấp độ. Hãy tải lại trang để kiểm tra.</p>;
   if (!suggestion) return null;
-  const source = suggestion.source === 'ROLE_TITLE' ? 'chức danh' : 'JD';
   return <div className="space-y-2">
     <LevelSelect value={value ?? suggestion.targetSeniority} onChange={onChange} disabled={disabled} />
-    <p className="text-xs text-muted-foreground">
-      {suggestion.targetSeniority === 'UNKNOWN'
-        ? (suggestion.source === 'CONFLICT' ? 'Chức danh hoặc JD có nhiều cấp độ. Hãy chọn cấp phù hợp.' : 'Bạn có thể giữ “Chưa xác định” nếu JD chưa nêu rõ cấp độ.')
-        : `Gợi ý từ ${source} là ${labels[suggestion.targetSeniority]}. Bạn có thể chọn cấp khác trước khi lưu.`}
-    </p>
+    <p aria-live="polite" className="text-xs text-muted-foreground wrap-anywhere">{levelHint(suggestion, value)}</p>
+    <p className="text-xs font-medium">Sau khi lưu, mọi lượt phỏng vấn của hồ sơ này sẽ dùng cùng cấp độ.</p>
   </div>;
-}
-
-export function ProfileLevel({ profile, reload }: { profile: ApplicationProfile; reload: () => Promise<void> }) {
-  const current = profile.seniority?.targetSeniority;
-  const [choice, setChoice] = useState<RoleLevel>(current ?? 'UNKNOWN');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  if (!profile.calibrationEnabled || !profile.analysisVersion) {
-    return current ? <p className="text-sm">Cấp độ ứng tuyển · {labels[current]}</p> : null;
-  }
-  async function change() {
-    setSaving(true);
-    setError('');
-    try {
-      await applicationProfiles.changeLevel(profile, choice);
-      await reload();
-    } catch (cause) {
-      if (isAxiosError(cause) && cause.response?.status === 409) {
-        toast.info('Hồ sơ đã thay đổi. Hãy kiểm tra cấp độ mới nhất trước khi áp dụng lại.');
-        await reload();
-        return;
-      }
-      setError(interviewError(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-  return <section className="space-y-2 rounded-xl border bg-card p-4">
-    <div className="flex flex-wrap items-end gap-3">
-      <LevelSelect value={choice} onChange={setChoice} disabled={saving} />
-      <Button variant="outline" disabled={saving || choice === current} onClick={() => void change()}>
-        {saving ? 'Đang tạo bộ tiêu chí…' : 'Áp dụng cho lượt mới'}
-      </Button>
-    </div>
-    <p className="text-sm text-muted-foreground">Đổi cấp độ sẽ tạo bộ tiêu chí mới. Các lượt đã bắt đầu vẫn giữ tiêu chí ban đầu.</p>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-  </section>;
 }

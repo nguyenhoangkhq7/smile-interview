@@ -17,7 +17,7 @@ const states = new Map();
 const skills = [{ jd_skill_id: 'postgresql', semantic_alignment: 'MATCH',
   required_proficiency: 4, priority: 0, importance_weight: 0.9,
   cv_evidence_spans: ['SQL'], jd_evidence_spans: ['Tối ưu truy vấn SQL'], job_tasks: [] }];
-const analysis = { matching_score: 0.8, degraded: false };
+const analysis = { matching_score: 0.8, scoring: { method: 'GNN' }, degraded: false };
 const emptyReport = { termination_reason: null,
   objectives: [{ objective_id: 'objective', skill_id: 'postgresql', claim: 'Chẩn đoán truy vấn SQL chậm',
     jd_evidence_spans: ['SQL'], assessment: 'NOT_ASSESSED', stop_reason: null, strengths: [], weaknesses: [], evidence: [] }] };
@@ -50,8 +50,10 @@ try {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     const send = (body, status = 200) => request.respond({ status,
-      headers: { 'access-control-allow-origin': base, 'access-control-allow-headers': '*',
-        'access-control-allow-methods': '*', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      headers: { 'access-control-allow-origin': base, 'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': 'authorization,content-type',
+        'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', 'content-type': 'application/json' },
+      body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
     const path = url.pathname;
     if (path === '/api/v1/analysis-push/config') return send({ publicKey: 'fixture' });
@@ -70,9 +72,14 @@ try {
       result: jobReady ? { analysis_id: 'prepared', analysis_version: 'fixture-job', skills, report: analysis } : null,
     });
     if (path === '/api/v1/application-profiles/drafts') return send([]);
+    if (path === '/api/v1/application-profiles/prepared/seniority') return send({
+      enabled: true, seniority: { targetSeniority: 'MIDDLE', source: 'JD', evidence: ['3 năm kinh nghiệm'] },
+    });
     if (path.endsWith('/activate') && request.method() === 'POST') {
       creationPayload = JSON.parse(request.postData());
       profile = { id: profileId, title: creationPayload.title, company: creationPayload.company,
+        seniority: { targetSeniority: creationPayload.targetSeniority, source: 'USER_CONFIRMED', evidence: [] },
+        calibrationEnabled: true, analysisVersion: creationPayload.analysisVersion, blueprintRevision: 1,
         roleTitle: 'Backend Developer', cvFilename: 'Backend CV.pdf', jdTitle: 'Backend Developer',
         createdAt: new Date().toISOString(), skills, analysis, attempts: [attempt(1)] };
       return send(profile);
@@ -93,7 +100,10 @@ try {
     if (path === '/api/v1/sessions/user') return send(profile ? profile.attempts.map(a => metadata(a.id)) : [metadata('prepared')]);
     if (path.startsWith('/api/v1/sessions/')) return send(metadata(path.split('/')[4]));
     if (path === '/api/v1/resumes' || path === '/api/v1/job-descriptions') return send([]);
-    const match = path.match(/^\/api\/v2\/sessions\/([^/]+)\/interview(?:\/(\w+))?$/);
+    if (path === '/api/v2/interview/limits') return send({
+      maxQuestions: 40, durationSeconds: 7200, maxQuestionsPerObjective: 8, voiceEnabled: false,
+    });
+    const match = path.match(/^\/api\/v2\/sessions\/([^/]+)\/interview(?:\/([\w-]+))?$/);
     if (match) {
       const [, id, operation] = match;
       const item = profile?.attempts.find(a => a.id === id);
@@ -181,6 +191,12 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('jobId'), 'fixture-job');
   jobReady = true;
   await text('Đặt tên hồ sơ ứng tuyển');
+  await text('Gợi ý Middle dựa trên “3 năm kinh nghiệm” trong JD');
+  await text('Sau khi lưu, mọi lượt phỏng vấn của hồ sơ này sẽ dùng cùng cấp độ.');
+  const level = 'select[name="targetSeniority"]';
+  assert.equal(await page.$eval(level, field => field.value), 'MIDDLE');
+  await page.select(level, 'JUNIOR');
+  await text('Hồ sơ sẽ dùng cấp độ bạn chọn là Junior');
   await page.$$eval('summary', summaries => summaries.find(summary => summary.textContent.includes('Xem các bước phân tích')).click());
   assert.equal(await page.$$eval('details[open] section li', rows => rows.filter(row => row.textContent.includes('Đã hoàn tất')).length), 11);
   await page.$$eval('summary', summaries => summaries.find(summary => summary.textContent.includes('Thuật toán tính điểm')).click());
@@ -189,11 +205,20 @@ try {
   await text('Tối ưu truy vấn SQL');
   await text('Mức JD yêu cầu 4/5');
   await page.keyboard.press('Escape');
+  await click('(Đổi tên vị trí)');
+  await page.waitForSelector('input[maxlength="200"]:focus');
+  await page.$eval('input[maxlength="200"]:focus', input => input.select());
+  await page.keyboard.type('Backend Developer');
+  await click('Xong');
   await page.type('input[placeholder="Ví dụ: Công ty A"]', 'Công ty A');
   await click('Lưu hồ sơ ứng tuyển'); await text('Năng lực hiện tại theo JD');
   assert.equal(creationPayload.title, 'Backend Developer');
   assert.equal(creationPayload.company, 'Công ty A');
   assert.equal(creationPayload.analysisVersion, 'fixture-job');
+  assert.equal(creationPayload.targetSeniority, 'JUNIOR');
+  await text('Cấp độ · Junior');
+  assert.equal(await page.$(level), null);
+  assert.ok(!await page.evaluate(() => document.body.innerText.includes('Áp dụng cho lượt mới')));
   await click('Bắt đầu lượt 1'); await text('Chuẩn bị phỏng vấn');
   await click('Bắt đầu phỏng vấn'); await page.waitForSelector('textarea');
   await click('Kết thúc phiên'); await text('Kết thúc lượt phỏng vấn?');
@@ -222,6 +247,8 @@ try {
   assert.equal(states.get('attempt-3').is_finished, true);
   assert.equal(states.has('attempt-4'), false, 'New attempt starts without copied answers');
   await visit(`/applications/${profileId}`);
+  await text('Cấp độ · Junior');
+  assert.equal(await page.$(level), null);
   await historyTab(); await page.setViewport({ width: 390, height: 844 }); await text('Các lượt phỏng vấn');
   await page.screenshot({ path: '.next/application-profile-mobile.png', fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Mobile must not overflow horizontally');

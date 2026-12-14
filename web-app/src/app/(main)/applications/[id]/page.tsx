@@ -9,10 +9,9 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { ApplicationProfile, applicationProfiles } from '@/services/applicationProfiles';
+import { ApplicationProfile, applicationProfiles, roleLevelLabels } from '@/services/applicationProfiles';
 import { evidenceInterview, interviewError } from '@/services/evidenceInterview';
 import { ApplicationDocumentsPanel } from '@/components/features/applications/ApplicationDocumentsPanel';
-import { ProfileLevel } from '@/components/features/applications/RoleLevelField';
 import { CurrentCompetencyPanel } from '@/components/features/applications/CurrentCompetencyPanel';
 import { activeAttempt, AttemptBadge, finishedAttempt, formatProfileDate } from '@/components/features/applications/applicationUi';
 
@@ -115,7 +114,18 @@ function ProfileDetail({ id }: { id: string }) {
     {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={loading} onClick={() => void load()}>Tải lại hồ sơ</Button></div>}
     {profile && <>
       <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-6">
-        <div className="flex min-w-0 flex-1 basis-full items-start gap-4 sm:basis-56"><span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span><div className="min-w-0 space-y-2"><h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">{profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}<span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span><span>{profile.skills.length} kỹ năng theo JD</span></p></div></div>
+        <div className="flex min-w-0 flex-1 basis-full items-start gap-4 sm:basis-56">
+          <span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span>
+          <div className="min-w-0 space-y-2">
+            <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1>
+            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              {profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}
+              {profile.seniority && <span>Cấp độ · {roleLevelLabels[profile.seniority.targetSeniority]}</span>}
+              <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span>
+              <span>{profile.skills.length} kỹ năng theo JD</span>
+            </p>
+          </div>
+        </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
           {tab !== 'competency' && interviewAction}
           <Link
@@ -143,15 +153,13 @@ function ProfileDetail({ id }: { id: string }) {
         </div>
       </header>
 
-      <ProfileLevel key={profile.blueprintRevision} profile={profile} reload={load} />
-
       {active && tab !== 'competency' && <aside className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-soft-border bg-orange-soft px-4 py-3"><div className="flex items-start gap-2.5"><Clock3 className="mt-0.5 shrink-0 text-brand-orange" size={17} /><p className="text-sm"><span className="font-medium">{active.status === 'In progress' ? `Lượt ${active.number} đang diễn ra.` : `Lượt ${active.number} đã sẵn sàng.`}</span><span className="ml-1 text-muted-foreground">{activeHint}</span></p></div>{restartAction}</aside>}
 
       <Tabs value={tab} onValueChange={value => { if (typeof value === 'string') { setTab(value); window.history.replaceState(null, '', `#${value}`); } }} className="gap-5">
         <div className="border-b"><TabsList variant="line" aria-label="Nội dung hồ sơ ứng tuyển" className="h-12 w-full gap-2 p-0 sm:w-fit sm:gap-5"><TabsTrigger value="competency" className={tabClass}><ChartNoAxesCombined size={16} /><span className="sm:hidden">Năng lực</span><span className="hidden sm:inline">Năng lực hiện tại</span></TabsTrigger><TabsTrigger value="history" className={tabClass}><History size={16} /><span className="sm:hidden">Lịch sử</span><span className="hidden sm:inline">Lịch sử phỏng vấn</span><span className="hidden rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums sm:inline">{profile.attempts.length}</span></TabsTrigger><TabsTrigger value="documents" className={tabClass}><FileText size={16} />CV & JD</TabsTrigger></TabsList></div>
         <TabsContent value="competency">
           <CurrentCompetencyPanel
-            key={`${initialSkillFilter ?? 'default'}-${profile.blueprintRevision ?? 0}`}
+            key={initialSkillFilter ?? 'default'}
             profileId={id}
             baselineSkills={profile.skills}
             initialFilter={initialSkillFilter}

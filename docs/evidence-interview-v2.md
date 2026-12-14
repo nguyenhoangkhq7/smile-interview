@@ -2,6 +2,19 @@
 
 ## Phiên hiệu chỉnh v1
 
+Trên màn hình phân tích hồ sơ, người dùng có thể chọn lại cấp độ trước khi lưu. Lựa chọn này được ưu tiên hơn gợi ý tự động. Hệ thống tìm cấp độ ghi rõ trong chức danh và JD trước. Khi cả hai đều không nêu cấp độ, hệ thống dùng yêu cầu kinh nghiệm trong JD và hiển thị trích dẫn để người dùng kiểm tra. Kinh nghiệm trong CV không quyết định cấp tuyển dụng.
+
+Lần lưu đầu tiên chốt cấp độ cho toàn bộ hồ sơ. Trang chi tiết chỉ hiển thị cấp độ đã lưu. Gửi lại yêu cầu lưu hoặc bắt đầu lượt phỏng vấn mới vẫn dùng cấp độ cũ. Để luyện tập ở cấp độ khác, người dùng tạo hồ sơ mới.
+
+| Kinh nghiệm tối thiểu trong JD | Cấp độ gợi ý |
+|---|---|
+| Dưới 1 năm | Fresher |
+| Từ 1 đến dưới 3 năm | Junior |
+| Từ 3 đến dưới 5 năm | Middle |
+| Từ 5 năm | Senior |
+
+Với khoảng 2–4 năm, hệ thống dùng mốc 2 năm. Nếu có nhiều yêu cầu bắt buộc, hệ thống lấy mức tối thiểu cao nhất và không cộng số năm của từng kỹ năng. Intern chỉ được chọn khi có tín hiệu rõ ràng hoặc do người dùng chọn. Khi thiếu căn cứ hoặc các cấp độ ghi rõ mâu thuẫn nhau, gợi ý là “Chưa xác định”.
+
 Khi backend bật `INTERVIEW_CALIBRATION_ENABLED=true`, blueprint mới khóa cấp tuyển dụng, độ sâu nhận thức `L1–L4` và độ phức tạp 3 bậc `D1–D3` (`D1` Cơ bản, `D2` Chuẩn thực tế, `D3` Nâng cao; `L1` giới hạn tối đa `D2`; vẫn đọc tương thích ngược các snapshot cũ `D1–D5`). Cờ mặc định tắt. Phiên đã bắt đầu tiếp tục dùng chính sách và revision lưu trong snapshot. Các mô tả chỉ dựa vào depth ở phần dưới áp dụng cho phiên chưa có `calibration_version`.
 
 - [Router](../ai-service/adaptive_questioning/evidence/routing.py) chọn biến thể đã duyệt (`TARGET`, `SIMPLIFY` giảm D, `PREREQUISITE` giảm L, `EXTEND` mở rộng). Judge chỉ nêu nguyên nhân dựa trên trích dẫn: thiếu chi tiết dẫn tới làm rõ, sai ràng buộc dẫn tới giảm D, thiếu kiến thức nền dẫn tới giảm L (nếu có cả hai, ưu tiên giảm D; mỗi hướng tối đa 1 lần cho mỗi tiêu chí).

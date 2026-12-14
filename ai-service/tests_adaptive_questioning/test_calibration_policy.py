@@ -34,7 +34,11 @@ THREE_TIER_LEVELS = [
     ("", "Cấp bậc Senior", Level.SENIOR, "JD"),
     ("Java", "We are hiring a Fresher to work with Senior developers.", Level.FRESHER, "JD"),
     ("Support Engineer (Senior)", "", Level.SENIOR, "ROLE_TITLE"),
-    ("Java", "5+ years of experience", Level.UNKNOWN, "UNKNOWN"),
+    ("Java", "5+ years of experience", Level.SENIOR, "JD"),
+    ("Junior Developer", "5+ years of experience", Level.JUNIOR, "ROLE_TITLE"),
+    ("Backend", "Cấp bậc: Fresher\n3 năm kinh nghiệm", Level.FRESHER, "JD"),
+    ("Senior", "Level: Junior\n3 years of experience", Level.UNKNOWN, "CONFLICT"),
+    ("Tech Lead", "5 năm kinh nghiệm", Level.UNKNOWN, "UNSUPPORTED"),
     ("Software Engineer", "Làm việc với Senior Developer", Level.UNKNOWN, "UNKNOWN"),
     ("", "Work with senior engineers", Level.UNKNOWN, "UNKNOWN"),
     ("", "Yêu cầu\n- Hướng dẫn thực tập sinh", Level.UNKNOWN, "UNKNOWN"),
@@ -49,6 +53,59 @@ def test_hiring_signals(title, jd, expected, source):
     result = resolve_seniority(title, jd)
     assert (result.target_seniority, result.source) == (expected, source)
     assert all(quote in title or quote in jd for quote in result.evidence)
+
+
+@pytest.mark.parametrize(("requirement", "expected"), [
+    ("0–1 năm kinh nghiệm", Level.FRESHER),
+    ("6 tháng kinh nghiệm", Level.FRESHER),
+    ("Dưới 1 năm kinh nghiệm", Level.FRESHER),
+    ("1 năm kinh nghiệm", Level.JUNIOR),
+    ("1,5 năm kinh nghiệm", Level.JUNIOR),
+    ("Từ 2 đến 4 năm kinh nghiệm", Level.JUNIOR),
+    ("2-3 years of relevant experience", Level.JUNIOR),
+    ("Ít nhất 3 năm kinh nghiệm", Level.MIDDLE),
+    ("Kinh nghiệm làm việc: 3 - 5 năm", Level.MIDDLE),
+    ("3+ years' experience", Level.MIDDLE),
+    ("3 years of software development experience", Level.MIDDLE),
+    ("Experience: 4+ years", Level.MIDDLE),
+    ("Tối thiểu 05 năm kinh nghiệm", Level.SENIOR),
+    ("5+ years of professional experience", Level.SENIOR),
+    ("6 YOE", Level.SENIOR),
+])
+def test_experience_fallback_quotes_the_minimum(requirement, expected):
+    result = resolve_seniority("Software Engineer", f"Yêu cầu\n• {requirement} với Java.")
+    assert (result.target_seniority, result.source, result.evidence) == (expected, "JD", (requirement,))
+
+
+@pytest.mark.parametrize("jd", [
+    "Công ty có 10 năm kinh nghiệm phát triển phần mềm.",
+    "Làm việc cùng đồng nghiệp có 8 năm kinh nghiệm.",
+    "Work with engineers who have 8 years of experience.",
+    "Hợp đồng 3 năm. Thưởng mỗi năm 2 tháng lương.",
+    "5 years of experience preferred.",
+    "Ưu tiên ứng viên có 5 năm kinh nghiệm.",
+    "Tối đa 5 năm kinh nghiệm",
+    "5-2 năm kinh nghiệm",
+    "Đã tốt nghiệp đại học hệ 4 năm.",
+])
+def test_unrelated_or_optional_durations_do_not_set_a_level(jd):
+    assert resolve_seniority("Developer", jd).target_seniority == Level.UNKNOWN
+
+
+def test_multiple_experience_minimums_are_not_added_and_choice_wins():
+    jd = "3 năm kinh nghiệm lập trình\n2 năm kinh nghiệm SQL\n5 năm kinh nghiệm AWS là lợi thế"
+    suggestion = resolve_seniority("Backend", jd)
+    assert suggestion.target_seniority == Level.MIDDLE
+    assert suggestion.evidence == ("3 năm kinh nghiệm",)
+    choice = resolve_seniority("Backend", jd, Level.JUNIOR)
+    assert (choice.source, choice.target_seniority) == ("USER_CONFIRMED", Level.JUNIOR)
+
+
+def test_required_experience_is_separate_from_company_and_preferred_experience():
+    jd = ("Công ty có hơn 10 năm kinh nghiệm. Yêu cầu 2 năm kinh nghiệm làm việc với Java, "
+          "ưu tiên 5 năm kinh nghiệm phát triển API.")
+    result = resolve_seniority("Backend", jd)
+    assert (result.target_seniority, result.evidence) == (Level.JUNIOR, ("2 năm kinh nghiệm",))
 
 
 def test_confirmation_overrides_ambiguous_signals():

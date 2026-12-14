@@ -82,6 +82,9 @@ export interface InterviewAttempt {
   recheck?: InterviewStartConfig['recheck'] | null;
 }
 export type RoleLevel = 'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'UNKNOWN';
+export const roleLevelLabels: Record<RoleLevel, string> = {
+  INTERN: 'Intern', FRESHER: 'Fresher', JUNIOR: 'Junior', MIDDLE: 'Middle', SENIOR: 'Senior', UNKNOWN: 'Chưa xác định',
+};
 export interface Seniority {
   targetSeniority: RoleLevel;
   source: 'ROLE_TITLE' | 'JD' | 'USER_CONFIRMED' | 'CONFLICT' | 'UNKNOWN' | 'UNSUPPORTED';
@@ -146,11 +149,6 @@ export const applicationProfiles = {
   },
   async seniority(id: string, signal: AbortSignal): Promise<{ enabled: boolean; seniority: Seniority | null }> {
     return (await axiosClient.get(`${base}/${encodeURIComponent(id)}/seniority`, { signal })).data;
-  },
-  async changeLevel(profile: ApplicationProfile, targetSeniority: RoleLevel) {
-    await axiosClient.put(`${base}/${encodeURIComponent(profile.id)}/seniority`, {
-      targetSeniority, expectedRevision: profile.blueprintRevision, analysisVersion: profile.analysisVersion,
-    }, { timeout: 180000 });
   },
   async activate(id: string, input: { title: string; company: string; analysisVersion: string; targetSeniority?: RoleLevel }): Promise<ApplicationProfile> {
     return (await axiosClient.post(`${base}/${encodeURIComponent(id)}/activate`, input)).data;

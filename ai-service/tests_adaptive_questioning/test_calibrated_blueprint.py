@@ -253,14 +253,15 @@ def test_multi_batch_matches_singles_and_star_fallback_has_own_pair():
     assert star.criteria[0].variants[0]["evidence_role"] == "TARGET"
 
 
-def test_api_prewarm_start_and_published_reuse():
+@pytest.mark.parametrize("jd", ["Vị trí: Senior Java Developer", "Yêu cầu: 5 năm kinh nghiệm lập trình Java"])
+def test_api_prewarm_start_and_published_reuse(jd):
     provider = Provider()
     app = FastAPI()
     app.include_router(router)
     app.state.evidence_workflow = EvidenceWorkflow(provider, preparation_cache=PreparationCache())
     base = "/api/v2/interview/"
     with TestClient(app) as client:
-        signal = client.post(base + "seniority", json={"role_title": "Backend", "jd": "Vị trí: Senior Java Developer"})
+        signal = client.post(base + "seniority", json={"role_title": "Backend", "jd": jd})
         assert signal.json()["target_seniority"] == "SENIOR"
         data = dict(skills=[java().model_dump(mode="json")], calibration_version="v1", seniority=signal.json())
         response = client.post(base + "blueprint", json=data)
