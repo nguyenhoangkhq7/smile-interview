@@ -34,6 +34,8 @@ import java.util.zip.ZipInputStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -55,6 +57,7 @@ class AdminInterviewAuditExportTest {
     @MockitoBean AiPolicySources ai;
     @MockitoBean S3Client s3;
 
+    @MockitoBean fit.iuh.common.mail.EmailService mail;
     private MockMvc mvc;
     private UUID candidate;
     private UUID actor;
@@ -330,6 +333,101 @@ class AdminInterviewAuditExportTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get(LOG).param("actorId", actor.toString()).header("Authorization", admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
+    void frozenHrReviewRequiresOtpValidatesWorkbookAndClosesAfterFinalSubmission() throws Exception {
+        storeRichAnalysis(profile);
+        storeBlueprint(profile);
+        UUID session = storedRichSession(new Scenario("COMPLETED","TEXT","ASSESSMENT","PLAN_COMPLETE","2026-11-08T03:00:00Z"),profile);
+        String api = "/api/v1/admin/hr-batches";
+        mvc.perform(get(api).header("Authorization",authorization(candidate))).andExpect(status().isForbidden());
+        String create = """
+                {"title":"Java Backend","reviewer":"HR","email":"hr@example.test","deadline":"2099-01-01",
+                 "notes":"","scope":"BOTH","filters":{"dataset":"HR_WORKBOOK","id":"%s","includeDocuments":true}}
+                """.formatted(session);
+        var response = mvc.perform(post(api+"/preview").header("Authorization",admin).contentType("application/json").content(create))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        UUID id = UUID.fromString(json.readTree(response.getContentAsByteArray()).get("id").asText());
+        String path = api+"/"+id;
+        String portal = "/api/v1/hr-review/"+id;
+        try {
+            for (String action : List.of("publish","revoke","renew")) {
+                mvc.perform(post(path+"/manage").header("Authorization",admin).contentType("application/json")
+                        .content("{\"action\":\""+action+"\"}")).andExpect(status().isOk());
+            }
+            var link = mvc.perform(post(path+"/manage").header("Authorization",admin).contentType("application/json")
+                    .content("{\"action\":\"link\"}")).andExpect(status().isOk()).andReturn().getResponse();
+            String invite = json.readTree(link.getContentAsByteArray()).get("key").asText();
+            mvc.perform(get(portal).header("X-HR-Key",invite)).andExpect(status().isForbidden());
+            mvc.perform(post(portal+"/otp").contentType("application/json").content(json.writeValueAsString(Map.of("link",invite))))
+                    .andExpect(status().isOk());
+            var code = org.mockito.ArgumentCaptor.forClass(String.class);
+            org.mockito.Mockito.verify(mail).sendAuditOtp(org.mockito.Mockito.eq("hr@example.test"),code.capture());
+            String challenge = json.writeValueAsString(Map.of("link",invite,"code",code.getValue()));
+            var verify = mvc.perform(post(portal+"/verify").contentType("application/json").content(challenge))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String key = json.readTree(verify.getContentAsByteArray()).get("key").asText();
+            mvc.perform(post(portal+"/verify").contentType("application/json").content(challenge)).andExpect(status().isBadRequest());
+            mvc.perform(get(portal).header("X-HR-Key",key)).andExpect(status().isOk()).andExpect(jsonPath("$.email").doesNotExist());
+            var original = mvc.perform(get(portal+"/download").header("X-HR-Key",key)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertThat(mvc.perform(get(path+"/download").header("Authorization",admin)).andReturn().getResponse()
+                    .getContentAsByteArray()).isEqualTo(original);
+            var entries = unzipText(original);
+            assertValidXmlEntries(entries);
+            assertThat(entries.get("xl/worksheets/sheet5.xml")).contains("sheetProtection","conditionalFormatting","D2:D3");
+            mvc.perform(multipart(portal+"/submit").file(excel(original)).header("X-HR-Key",key)
+                    .param("mode","final").param("revision","0")).andExpect(status().isBadRequest());
+            entries.computeIfPresent("xl/worksheets/sheet2.xml",(k,v)->v.replace(
+                    "E2\" s=\"4\" t=\"inlineStr\"><is><t xml:space=\"preserve\">",
+                    "E2\" s=\"4\" t=\"inlineStr\"><is><t xml:space=\"preserve\">Khá sát"));
+            mvc.perform(multipart(path+"/submit").file(excel(zip(entries))).header("Authorization",admin)
+                    .param("mode","draft").param("revision","0")).andExpect(status().isOk()).andExpect(jsonPath("$.reviewed").value(1));
+            byte[] draft = mvc.perform(get(portal+"/download").param("filled","true").header("X-HR-Key",key))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+            mvc.perform(multipart(portal+"/submit").file(excel(draft)).header("X-HR-Key",key)
+                    .param("mode","preview").param("revision","1")).andExpect(status().isOk()).andExpect(jsonPath("$.reviewed").value(1));
+            var answers = List.of(Map.of("E","Khá sát"),Map.of("D","Đúng","E","Hợp lý"),Map.of("D","Đồng ý"),
+                    Map.of("D","4 - Tốt","E","Hợp lý","F","Đồng ý","G","Không có lỗi"));
+            for (int i=0;i<answers.size();i++) {
+                String name="xl/worksheets/sheet"+(i+2)+".xml";
+                String sheet=entries.get(name);
+                for (var a:answers.get(i).entrySet()) sheet=sheet.replaceAll(
+                        "(<c r=\""+a.getKey()+"[0-9]+\" s=\"4\"[^>]*><is><t[^>]*>)</t>", "$1"+a.getValue()+"</t>");
+                entries.put(name,sheet);
+            }
+            byte[] done=zip(entries);
+            entries.computeIfPresent("xl/worksheets/sheet2.xml",(k,v)->v.replace(session.toString(),UUID.randomUUID().toString()));
+            mvc.perform(multipart(portal+"/submit").file(excel(zip(entries))).header("X-HR-Key",key)
+                    .param("mode","preview").param("revision","1")).andExpect(status().isBadRequest());
+            for (String mode : List.of("preview","final")) {
+                mvc.perform(multipart(portal+"/submit").file(excel(done)).header("X-HR-Key",key)
+                        .param("mode",mode).param("revision","1")).andExpect(status().isOk()).andExpect(jsonPath("$.missing").isEmpty());
+            }
+            mvc.perform(get(portal).header("X-HR-Key",key)).andExpect(status().isForbidden());
+            mvc.perform(get(api+"/report").param("id",id.toString()).header("Authorization",admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].rows[0].answers[0]").value("Khá sát"));
+        } finally {
+            db.update("DELETE FROM ai_audit_batches WHERE id=?",id);
+            db.update("DELETE FROM admin_audit_log WHERE target_code=?","#INT-"+id);
+        }
+    }
+
+    private static org.springframework.mock.web.MockMultipartFile excel(byte[] content) {
+        return new org.springframework.mock.web.MockMultipartFile("file","test.xlsx","application/octet-stream",content);
+    }
+
+    private static byte[] zip(Map<String,String> entries) throws Exception {
+        var buffer = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(buffer)) {
+            for (var item : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(item.getKey()));
+                zip.write(item.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return buffer.toByteArray();
     }
 
     private void verifyAudit(UUID session, String dataset, int sessionCount, int rowCount) throws Exception {

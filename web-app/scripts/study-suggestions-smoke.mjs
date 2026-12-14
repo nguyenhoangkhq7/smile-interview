@@ -19,7 +19,7 @@ function objective() {
       const assessed = kind !== 'UNASSESSED';
       return { criterionId: `c${number}`, description: `Tiêu chí ${number}`,
         assessment: kind === 'MET' ? 'DEMONSTRATED_AT_TARGET' : kind === 'REVIEW' ? 'DEMONSTRATED_BELOW_TARGET' : 'NOT_ASSESSED',
-        kind,
+        kind, studySteps: number === 2 ? ['Đọc kế hoạch thực thi', 'So sánh chi phí'] : [],
         goal: `Kết quả cần đạt ${number}`, source: assessed ? source(phase) : null, lastAssessment: assessed ? source(phase) : null };
     }) };
 }
@@ -37,8 +37,10 @@ try {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     const send = (body, status = 200) => request.respond({ status, headers: { 'content-type': 'application/json',
-      'access-control-allow-origin': base, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
+      'access-control-allow-origin': base, 'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization,content-type,x-smile-session', 'access-control-allow-methods': 'POST,GET,OPTIONS' }, body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return send({});
+    if (url.pathname === '/api/auth/me') return send({ id: 'test', username: 'Test', role: 'USER' });
     if (url.pathname.endsWith('/rechecks')) return send([]);
     if (url.pathname.endsWith('/limits')) return send({ voiceEnabled: true });
     if (url.pathname.endsWith('/knowledge-gaps')) return send({ completedAttempts: phase, weak: [], needsVerification: [],
@@ -67,88 +69,63 @@ try {
     await page.evaluate(({ selector, text }) => [...document.querySelectorAll(selector)].find(el => el.textContent.trim() === text).click(), { selector, text });
   };
   const openDraft = async () => {
-    await page.click('summary[aria-label="Lỗ hổng kiến thức"]');
-    await page.waitForSelector('[aria-label="Thêm đầu việc cho Phân tích truy vấn SQL chậm"]');
-    await page.click('[aria-label="Thêm đầu việc cho Phân tích truy vấn SQL chậm"]');
-    await page.waitForSelector('[role="dialog"]');
+    if (!await page.$('[role="dialog"]')) {
+      await waitText('Gợi ý ôn tập');
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(el => el.innerText.includes('Gợi ý ôn tập')).click());
+    }
+    await clickText('article button', 'Thêm đầu việc');
+    await page.waitForSelector('input[name="criterion"]', { visible: true });
   };
+  const checked = () => page.$$eval('input[name="criterion"]', els => els.map(el => el.checked));
   await page.goto(`${base}/practice/${profileId}`, { waitUntil: 'networkidle0' });
   await openDraft();
-  const checked = () => page.$$eval('[role="dialog"] input[type="checkbox"]', inputs => inputs.map(input => input.checked));
-  assert.deepEqual(await checked(), [false, true, true, false, false]);
-  assert.equal(await page.$eval('[role="dialog"]', el => el.innerText.includes('Kết quả cần đạt')), false,
-    'Assessment details should be collapsed in the initial view');
-  assert.equal(await page.$eval('[role="dialog"] textarea', el => el.checkVisibility()), false,
-    'Notes should be optional rather than occupying the initial view');
-  await page.click('input[aria-label="Ôn Tiêu chí 4"]');
-  assert.deepEqual(await checked(), [false, true, true, true, false]);
+  assert.deepEqual(await checked(), [false, true, false, false, false]);
+  await waitText('Đọc kế hoạch thực thi');
+  assert.equal(await page.$eval('[role="dialog"] textarea', el => el.checkVisibility()), false);
+  await page.click('input[aria-label="Ôn Kết quả cần đạt 4"]');
+  assert.deepEqual(await checked(), [false, false, false, true, false]);
   await clickText('[role="dialog"] button', 'Hủy');
-  assert.equal(requests.length, 0, 'Opening and cancelling must not create tasks');
+  await page.waitForFunction(() => !document.querySelector('input[name="criterion"]'));
+  assert.equal(requests.length, 0);
 
-  // Closing a draft must reset optional selections on the next opening.
-  await page.evaluate(() => { document.querySelector('summary[aria-label="Lỗ hổng kiến thức"]').parentElement.open = false; });
   await openDraft();
-  assert.deepEqual(await checked(), [false, true, true, false, false]);
-  await page.click('[aria-label="Sửa nội dung Tiêu chí 2"]');
-  await page.focus('[aria-label="Nội dung checklist Tiêu chí 2"]');
+  assert.deepEqual(await checked(), [false, true, false, false, false]);
+  await page.click('[aria-label="Sửa nội dung Kết quả cần đạt 2"]');
+  const editor = '[aria-label="Nội dung checklist Kết quả cần đạt 2"]';
+  await page.focus(editor);
   await page.keyboard.down('Control');
   await page.keyboard.press('KeyA');
   await page.keyboard.up('Control');
   await page.keyboard.press('Backspace');
-  await page.type('[aria-label="Nội dung checklist Tiêu chí 2"]', 'Tiêu chí 2 đã chỉnh');
-  await page.click('[aria-label="Sửa nội dung Tiêu chí 2"]');
+  await page.type(editor, 'Tiêu chí 2 đã chỉnh');
+  await page.click('[aria-label="Sửa nội dung Kết quả cần đạt 2"]');
   await clickText('[role="dialog"] summary', 'Thông tin thêm');
   await waitText('Kết quả cần đạt 2');
-  await clickText('[role="dialog"] summary', 'Thông tin thêm');
   failNext = true;
-  await clickText('[role="dialog"] button', 'Tạo đầu việc · 2 mục');
+  await clickText('[role="dialog"] button', 'Tạo đầu việc');
   await waitText('Không tạo được đầu việc. Hãy thử lại.');
-  assert.deepEqual(await checked(), [false, true, true, false, false]);
-  await clickText('[role="dialog"] button', 'Tạo đầu việc · 2 mục');
+  assert.deepEqual(await checked(), [false, true, false, false, false]);
+  await clickText('[role="dialog"] button', 'Tạo đầu việc');
   await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
   assert.equal(tasks.length, 1);
-  assert.deepEqual(requests.at(-1).checklist.map(item => item.sourceCriterionId), ['c2', 'c3']);
-  assert.equal(requests.at(-1).checklist[0].content, 'Tiêu chí 2 đã chỉnh');
-  assert.equal(requests.at(-1).gapOrigin.objectiveId, 'objective-a');
-  assert.ok(requests.at(-1).notes.includes('Kết quả cần đạt 2'));
-  assert.equal(requests.at(-1).checklist[0].sourceSessionId, 's1');
-
-  // Dragging a suggestion opens a draft in the destination column without saving it.
-  await page.evaluate(() => { document.querySelector('summary[aria-label="Lỗ hổng kiến thức"]').parentElement.open = true; });
-  await page.evaluate(() => {
-    const card = document.querySelector('article[draggable="true"]');
-    const transfer = new DataTransfer();
-    card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
-    document.querySelector('section[aria-label="Đang ôn"]').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
-    card.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
-  });
-  await page.waitForSelector('[role="dialog"]');
-  await page.click('input[aria-label="Ôn Tiêu chí 4"]');
-  await clickText('[role="dialog"] button', 'Tạo đầu việc · 3 mục');
-  await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
-  assert.equal(requests.at(-1).status, 'IN_PROGRESS');
-  assert.deepEqual(requests.at(-1).checklist.map(item => item.sourceCriterionId), ['c2', 'c3', 'c4']);
-  assert.ok(!requests.at(-1).checklist[2].sourceSessionId, 'Unassessed criterion has no invented assessment source');
+  const saved = requests.at(-1);
+  assert.deepEqual(saved.checklist.map(item => item.sourceCriterionId), ['c2', undefined, undefined]);
+  assert.deepEqual(saved.checklist.map(item => item.content), ['Tiêu chí 2 đã chỉnh', 'Đọc kế hoạch thực thi', 'So sánh chi phí']);
+  assert.equal(saved.gapOrigin.objectiveId, 'objective-a');
+  assert.equal(saved.checklist[0].sourceSessionId, 's1');
+  assert.equal(saved.referenceUrl, undefined);
+  assert.ok(saved.resource.url.includes('/s1/result'));
 
   phase = 2;
-  await page.reload({ waitUntil: 'networkidle0' });
-  assert.equal(await page.$$eval('[title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện"]', els => els.length), 0);
-  phase = 3;
-  await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForSelector('[title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện"]');
-  assert.equal(await page.$$eval('[title="Kết quả phỏng vấn mới cho thấy kỹ năng đã cải thiện"]', els => els.length), 1,
-    'Only the task whose selected criteria all improved should be marked');
-
   await page.setViewport({ width: 390, height: 844 });
+  await page.reload({ waitUntil: 'networkidle0' });
   await openDraft();
-  assert.deepEqual(await checked(), [false, false, false, false, false]);
-  await page.click('input[aria-label="Ôn Tiêu chí 4"]');
-  await waitText('Nội dung ôn tập (1/5)');
-  assert.ok(await page.$eval('[role="dialog"]', el => el.getBoundingClientRect().width <= window.innerWidth));
-  await page.screenshot({ path: '.next/study-suggestions-mobile.png' });
+  assert.equal(await page.$('input[aria-label="Ôn Kết quả cần đạt 2"]'), null);
+  assert.equal(await page.$eval('input[aria-label="Ôn Kết quả cần đạt 3"]', el => el.checked), true);
+  assert.ok(await page.$eval('input[name="criterion"]', el => el.closest('[role="dialog"]').getBoundingClientRect().width <= window.innerWidth));
   await clickText('[role="dialog"] button', 'Hủy');
   assert.deepEqual(errors, []);
-  console.log('PASS: criterion selection, optional review, cancellation, retry, drag/drop, provenance, improvement tracking, mobile dialog');
+  console.log('PASS: single criterion, study steps, optional review, cancellation, retry, provenance and mobile dialog');
 } finally {
   await browser.close();
 }

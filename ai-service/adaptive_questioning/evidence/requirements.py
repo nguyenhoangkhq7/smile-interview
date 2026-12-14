@@ -2,6 +2,7 @@
 from collections import Counter
 from hashlib import sha256
 import json
+import re
 
 from .excerpts import evidence_passages, source_excerpt, source_lines
 from .models import Action, EvidenceRequirement, Judgment, ObjectiveState, RequirementCheck, Turn
@@ -19,11 +20,20 @@ def freeze_requirements(checks: list[str]) -> list[EvidenceRequirement]:
 
 
 def fallback_requirements(turn: Turn, state: ObjectiveState) -> list[EvidenceRequirement]:
-    """Derive a single-check requirement from the turn's approved calibrated variant."""
+    """Derive checks from the turn's approved calibrated variant."""
     if len(turn.question.criterion_ids) != 1:
         return []
     variant = state.objective.variant(turn.question.criterion_ids[0], turn.variant_id)
-    return [EvidenceRequirement(requirement_id=1, check=variant.expected_evidence)]
+    anchor = variant.expected_evidence
+    # Code and pseudocode are alternative representations. Both still require execution instructions.
+    if (re.search(r"\b(?:test class|lớp kiểm thử)\b", anchor, re.I)
+            and re.search(r"\b(?:test method|phương thức kiểm thử)\b", anchor, re.I)
+            and re.search(r"\b(?:chạy|thực thi|run|execute)\b", anchor, re.I)
+            and not re.search(r"(?:class|lớp)\s+(?:or|hoặc)\s+", anchor, re.I)):
+        return freeze_requirements(["Khai báo lớp kiểm thử đúng framework.",
+                                    "Viết phương thức kiểm thử cho hành vi được hỏi.",
+                                    "Nêu cách chạy kiểm thử với framework đã chọn."])
+    return [EvidenceRequirement(requirement_id=1, check=anchor)]
 
 
 def requirement_scope(turn: Turn) -> str:

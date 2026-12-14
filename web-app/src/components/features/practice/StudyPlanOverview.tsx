@@ -49,6 +49,8 @@ export function StudyPlanOverview({ tasks, interviewContext, application, descri
           <DialogTitle>Tiến độ ôn tập</DialogTitle>
         </DialogHeader>
         <section aria-label="Tiến độ Kanban" className="space-y-4">
+          <TrackProgress label="Tổng tiến độ kế hoạch" empty="Chưa có thẻ"
+            progress={{ done: tasks.filter(task => task.status === 'DONE').length, total: tasks.length }} />
           {interviewContext && (
             <div className="space-y-2">
               <TrackProgress label="Tiêu chí đã kiểm chứng đạt" progress={verification} empty="Chưa có thẻ tiêu chí" interview />

@@ -27,6 +27,8 @@ public final class SimpleXlsxWriter {
 
     private final List<Sheet> sheets = new ArrayList<>();
 
+    public Sheet sheet(int index) { return sheets.get(index); }
+
     public Sheet addSheet(String name) {
         var sheet = new Sheet(sanitizeSheetName(name));
         sheets.add(sheet);
@@ -154,10 +156,12 @@ public final class SimpleXlsxWriter {
                     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
                     <xf numFmtId="0" fontId="2" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
                     <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
-                    <xf numFmtId="0" fontId="0" fillId="5" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+                    <xf numFmtId="0" fontId="0" fillId="5" borderId="2" xfId="0" applyProtection="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/><protection locked="0"/></xf>
                     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>
                     <xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
                   </cellXfs>
+                  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+                  <dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FFD1FAE5"/></patternFill></fill></dxf></dxfs>
                 </styleSheet>
                 """;
     }
@@ -232,6 +236,34 @@ public final class SimpleXlsxWriter {
         private final List<DropdownSpec> dropdowns = new ArrayList<>();
         private int freezeRows = 1;
         private int freezeCols = 0;
+        private final java.util.Map<String,String> links = new java.util.LinkedHashMap<>();
+        public void jumpToSheet(String cell, String title) { links.put(cell,title); }
+
+        private String tabColor;
+        private int requiredStart;
+        private int requiredCount;
+
+        /** Reorder a finished sheet, keeping cell values, widths and validation ranges together. */
+        public void layout(String color, List<Integer> order, int firstInput, int required, List<String> labels) {
+            tabColor = color;
+            requiredStart = firstInput;
+            requiredCount = required;
+            var reordered = order.stream().map(columns::get).toList();
+            columns(reordered);
+            rows.replaceAll(row -> new RowSpec(order.stream().map(row.cells()::get).toList(), row.height()));
+            dropdowns.replaceAll(d -> new DropdownSpec(order.indexOf(d.colIndex()), d.firstRow(), d.lastRow(), d.options()));
+            var header = new ArrayList<>(rows.getFirst().cells());
+            for (int i = 0; i < labels.size(); i++) {
+                header.set(firstInput + i, CellSpec.str(labels.get(i), STYLE_HR_HEADER));
+                columns.set(firstInput + i, ColumnSpec.visible(i == required ? 32 : 21));
+            }
+            rows.set(0, new RowSpec(header, 46.0));
+            freezeCols = 2;
+        }
+
+        private boolean protect;
+        public void protectInputs() { protect = true; }
+
         private boolean autoFilter = true;
 
         Sheet(String name) {
@@ -281,6 +313,7 @@ public final class SimpleXlsxWriter {
             sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
             sb.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
 
+            if (tabColor != null) sb.append("<sheetPr><tabColor rgb=\"").append(tabColor).append("\"/></sheetPr>");
             // 1. sheetViews (frozen header row and optional leading context columns)
             if (freezeRows > 0 || freezeCols > 0) {
                 String topLeft = columnLetter(freezeCols) + (freezeRows + 1);
@@ -345,6 +378,7 @@ public final class SimpleXlsxWriter {
                 sb.append("</row>");
             }
             sb.append("</sheetData>");
+            if (protect) sb.append("<sheetProtection sheet=\"1\" formatRows=\"0\" formatColumns=\"0\" autoFilter=\"0\"/>");
 
             // 4. autoFilter (must precede dataValidations in ECMA-376)
             if (autoFilter && !rows.isEmpty() && maxCols > 0) {
@@ -352,6 +386,12 @@ public final class SimpleXlsxWriter {
                 sb.append("<autoFilter ref=\"A1:").append(lastCol).append(rows.size()).append("\"/>");
             }
 
+            if (requiredCount > 0 && rows.size() > 1) {
+                String range = columnLetter(requiredStart) + "2:" + columnLetter(requiredStart + requiredCount - 1) + rows.size();
+                sb.append("<conditionalFormatting sqref=\"").append(range)
+                        .append("\"><cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><formula>")
+                        .append(columnLetter(requiredStart)).append("2&lt;&gt;\"\"</formula></cfRule></conditionalFormatting>");
+            }
             // 5. dataValidations (dropdown lists for HR columns)
             if (!dropdowns.isEmpty()) {
                 sb.append("<dataValidations count=\"").append(dropdowns.size()).append("\">");
@@ -359,12 +399,19 @@ public final class SimpleXlsxWriter {
                     String col = columnLetter(dd.colIndex());
                     String sqref = col + dd.firstRow() + ":" + col + dd.lastRow();
                     String formula = "\"" + String.join(",", dd.options()) + "\"";
-                    sb.append("<dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" sqref=\"")
+                    sb.append("<dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" errorTitle=\"Lựa chọn chưa hợp lệ\" error=\"Chọn một giá trị trong danh sách.\" sqref=\"")
                             .append(sqref).append("\"><formula1>").append(xmlText(formula)).append("</formula1></dataValidation>");
                 }
                 sb.append("</dataValidations>");
             }
 
+            if (!links.isEmpty()) {
+                sb.append("<hyperlinks>");
+                links.forEach((cell,title) -> sb.append("<hyperlink ref=\"").append(xmlAttr(cell))
+                        .append("\" location=\"'").append(xmlAttr(title.replace("'","''")))
+                        .append("'!A1\" tooltip=\"Mở trang đánh giá\"/>"));
+                sb.append("</hyperlinks>");
+            }
             sb.append("</worksheet>");
             return sb.toString();
         }
@@ -389,7 +436,7 @@ public final class SimpleXlsxWriter {
                 }
                 if (cellLines > maxLines) maxLines = cellLines;
             }
-            double estimated = Math.min(220.0, Math.max(22.0, maxLines * 15.0 + 8.0));
+            double estimated = Math.min(300.0, Math.max(24.0, maxLines * 16.0 + 10.0));
             return Math.round(estimated * 10.0) / 10.0;
         }
     }

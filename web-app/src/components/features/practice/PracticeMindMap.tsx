@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react';
 import {
-  Circle, CircleCheck, Clock, Download, Focus, Grid3X3, GripVertical, Hand, LayoutGrid, Map as MapIcon,
+  CircleDashed, CircleCheck, CircleDot, Clock, Download, Focus, Grid3X3, GripVertical, Hand, LayoutGrid, Map as MapIcon,
   Maximize, Minimize, Minus, MousePointer2, Network, Plus, RotateCcw,
 } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { KnowledgeGaps } from '@/services/studyPlans';
-import { formatStudyPercent, studyTaskStatuses, studyTaskTones, type StudyTask, type StudyTaskStatus, type StudyTrack } from './studyPlan';
+import { formatStudyPercent, boardStages, stageForTask, isSelfStudyTask, studyTaskTones, type StudyTask, type BoardStage, type StudyDropPolicy } from './studyPlan';
+import { StudyBadge } from './StudyBadge';
 import { useStudyTaskDrag } from './useStudyTaskDrag';
 import { useMindMapPosition, type MindMapNodeId, type MindMapPoint, type MindMapPositions } from './useMindMapPosition';
 import { exportMindMapToPng } from './exportMindMapPng';
@@ -79,7 +80,7 @@ function NodeHandle({ id, title, point, position, className }: {
   );
 }
 
-const taskIcons = { TODO: Circle, IN_PROGRESS: Clock, DONE: CircleCheck };
+const taskIcons = { TODO: CircleDashed, IN_PROGRESS: CircleDot, READY: Clock, DONE: CircleCheck };
 const gapTones = {
   weak: {
     label: 'Cần ôn', color: 'var(--brand-orange-soft-text)', lineColor: 'var(--brand-orange-accent)',
@@ -170,7 +171,7 @@ interface PracticeMindMapProps {
   title: string;
   subtitle: string;
   tasks: readonly StudyTask[];
-  track: StudyTrack;
+  dropReason: StudyDropPolicy;
   gaps?: KnowledgeGaps;
   selectedTaskId: number | null;
   positions: MindMapPositions;
@@ -184,7 +185,7 @@ interface PracticeMindMapProps {
   matchingTaskIds: ReadonlySet<number>;
   hasTaskFilters: boolean;
   onSelect: (id: number | null) => void;
-  onMove: (task: StudyTask, status: StudyTaskStatus) => Promise<boolean>;
+  onMove: (task: StudyTask, status: BoardStage) => Promise<boolean>;
   onChangeParent: (task: StudyTask, parentTaskId: number | null) => Promise<boolean>;
 }
 
@@ -192,7 +193,7 @@ export function PracticeMindMap({
   title,
   subtitle,
   tasks,
-  track,
+  dropReason,
   gaps,
   selectedTaskId,
   positions,
@@ -240,7 +241,7 @@ export function PracticeMindMap({
 
   const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [filterStatus, setFilterStatus] = useState<StudyTaskStatus | null>(null);
+  const [filterStatus, setFilterStatus] = useState<BoardStage | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<MindMapNodeId | null>(null);
   const [nestTargetId, setNestTargetId] = useState<number | null>(null);
   const [nestAnimation, setNestAnimation] = useState<{ sourceId: number; targetId: number } | null>(null);
@@ -251,15 +252,15 @@ export function PracticeMindMap({
   const [enteringTaskIds, setEnteringTaskIds] = useState<ReadonlySet<number>>(() => new Set());
   const enteringTimer = useRef<number | null>(null);
 
-  const drag = useStudyTaskDrag({ disabled, onMove });
+  const drag = useStudyTaskDrag({ disabled, onMove, dropReason });
   const { branches, defaultPoints, height: layoutHeight, width: layoutWidth, rootY } = useMemo(
     () => layoutMap(tasks, gaps),
     [tasks, gaps],
   );
 
   const isHandActive = toolMode === 'hand' || spacePressed;
-  const canNest = track === 'self-study' && !disabled && !isHandActive;
-  const availableStatuses = track === 'self-study' ? studyTaskStatuses : studyTaskStatuses.filter(({ value }) => value !== 'DONE');
+  const dragged = tasks.find(task => task.id === drag.draggingId);
+  const canNest = dragged && isSelfStudyTask(dragged) && !disabled && !isHandActive;
 
   let placedWidth = layoutWidth;
   let placedHeight = layoutHeight;
@@ -682,7 +683,7 @@ export function PracticeMindMap({
 
   async function nestTaskOnDrop(event: DragEvent<HTMLButtonElement>, target: StudyTask) {
     const source = tasks.find((task) => task.id === drag.draggingId);
-    if (!canNest || !source || event.dataTransfer.getData('text/plain') !== String(source.id)) return;
+    if (!canNest || !isSelfStudyTask(target) || !source || event.dataTransfer.getData('text/plain') !== String(source.id)) return;
     event.preventDefault();
     event.stopPropagation();
     setNestTargetId(null);
@@ -781,12 +782,13 @@ export function PracticeMindMap({
           aria-label="Lọc theo trạng thái hoặc thả để đổi trạng thái"
           className="shrink-0 border-b border-(--practice-blue-strong) bg-card px-2 py-2.5 sm:px-3"
         >
-          <div className={cn('grid gap-1.5 sm:gap-2', track === 'self-study' ? 'grid-cols-3' : 'grid-cols-2')}>
-            {availableStatuses.map(({ value, label }) => {
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2 md:grid-cols-4">
+            {boardStages.map(({ value, label }) => {
+              const blocked = dragged && dropReason(dragged, value);
               const saving = drag.savingStatus === value;
               const highlighted = saving || (!disabled && drag.dropStatus === value);
               const StatusIcon = taskIcons[value];
-              const count = tasks.filter((task) => task.status === value && (!hasTaskFilters || matchingTaskIds.has(task.id))).length;
+              const count = tasks.filter((task) => stageForTask(task) === value && (!hasTaskFilters || matchingTaskIds.has(task.id))).length;
               const selected = filterStatus === value;
               const color = studyTaskTones[value].screenColor;
               return (
@@ -796,6 +798,7 @@ export function PracticeMindMap({
                   aria-pressed={selected}
                   aria-label={selected ? `Bỏ lọc trạng thái ${label}` : `Lọc task trạng thái ${label}; cũng có thể thả task vào đây để đổi trạng thái`}
                   aria-busy={saving || undefined}
+                  title={blocked || undefined}
                   data-drop-active={highlighted || undefined}
                   data-filter-selected={selected || undefined}
                   onClick={() => setFilterStatus((current) => (current === value ? null : value))}
@@ -805,6 +808,7 @@ export function PracticeMindMap({
                   className={cn(
                     styles.mindMapStatusFilter,
                     'flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-xs font-semibold sm:gap-2 sm:text-sm',
+                    blocked && 'opacity-40',
                     selected ? 'bg-card shadow-sm' : 'border-transparent bg-(--practice-pale) hover:bg-(--practice-blue)',
                   )}
                   style={{ color, borderColor: selected ? color : undefined }}
@@ -818,8 +822,8 @@ export function PracticeMindMap({
           </div>
           <p className="mt-1.5 text-center text-[10px] text-(--practice-muted)">
             {filterStatus
-              ? `Đang lọc: ${studyTaskStatuses.find(({ value }) => value === filterStatus)?.label} · nhấn lại để bỏ lọc`
-              : 'Nhấn trạng thái để làm nổi bật task · kéo vào đây để đổi trạng thái · giữ Space hoặc nhấn H để kéo bảng'}
+              ? `Đang lọc: ${boardStages.find(({ value }) => value === filterStatus)?.label} · nhấn lại để bỏ lọc`
+              : 'Chọn trạng thái để lọc thẻ · kéo thẻ vào đây để đổi trạng thái · giữ Space hoặc nhấn H để kéo bảng'}
           </p>
         </div>
       )}
@@ -909,12 +913,12 @@ export function PracticeMindMap({
                     const taskPath = connection(start.x + (parent ? leaf.width : skill.width), start.y, point.x, point.y);
                     const isNewNesting = nestAnimation?.sourceId === task.id && nestAnimation.targetId === parentId;
                     const isEntering = enteringTaskIds.has(task.id);
-                    const filterMatch = (!filterStatus || task.status === filterStatus) && (!hasTaskFilters || matchingTaskIds.has(task.id));
+                    const filterMatch = (!filterStatus || stageForTask(task) === filterStatus) && (!hasTaskFilters || matchingTaskIds.has(task.id));
                     const filterContext = hasTaskFilters && filterTaskIds.has(task.id) && !matchingTaskIds.has(task.id);
                     const isSelectedPath = selectedTaskPathIds.has(task.id);
                     const isHoveredPath = hoverContext?.taskIdsInPath.has(task.id) ?? false;
                     const shouldFlow = task.status === 'IN_PROGRESS' || isSelectedPath || isHoveredPath;
-                    const statusColor = studyTaskTones[task.status].screenColor;
+                    const statusColor = studyTaskTones[stageForTask(task)].screenColor;
 
                     return (
                       <g key={task.id}>
@@ -1033,12 +1037,12 @@ export function PracticeMindMap({
                 </div>
 
                 {nodes.map(({ task, point: defaultPoint }) => {
-                  const tone = studyTaskTones[task.status];
-                  const Icon = taskIcons[task.status];
-                  const label = studyTaskStatuses.find(({ value }) => value === task.status)?.label;
+                  const tone = studyTaskTones[stageForTask(task)];
+                  const stage = stageForTask(task);
+                  const label = boardStages.find(({ value }) => value === stage)?.label;
                   const id = taskNodeId(task.id);
                   const point = nodePoint(id, defaultPoint);
-                  const filterMatch = (!filterStatus || task.status === filterStatus) && (!hasTaskFilters || matchingTaskIds.has(task.id));
+                  const filterMatch = (!filterStatus || stageForTask(task) === filterStatus) && (!hasTaskFilters || matchingTaskIds.has(task.id));
                   const filterContext = hasTaskFilters && filterTaskIds.has(task.id) && !matchingTaskIds.has(task.id);
                   const filterState = filterMatch ? 'match' : filterContext ? 'context' : 'hidden';
                   const isDraggingPos = position.draft?.id === id;
@@ -1053,7 +1057,7 @@ export function PracticeMindMap({
                       data-task-dimmed={(selectedTaskId !== null && !selectedTaskPathIds.has(task.id)) || undefined}
                       data-selection-context={(selectedTaskPathIds.has(task.id) && selectedTaskId !== task.id) || undefined}
                       data-task-filter-state={filterState}
-                      data-arrival={drag.arrival?.id === task.id && drag.arrival.status === task.status ? drag.arrival.direction : undefined}
+                      data-arrival={drag.arrival?.id === task.id && drag.arrival.status === stage ? drag.arrival.direction : undefined}
                       onMouseEnter={() => !isHandActive && setHoveredNodeId(id)}
                       onMouseLeave={() => setHoveredNodeId((curr) => (curr === id ? null : curr))}
                       onAnimationEnd={(event) => {
@@ -1077,14 +1081,14 @@ export function PracticeMindMap({
                         data-node-entering={enteringTaskIds.has(task.id) || undefined}
                         style={filterMatch ? { color: tone.screenColor } : undefined}
                         data-nest-target={nestTargetId === task.id || undefined}
-                        draggable={!disabled && !isHandActive}
+                        draggable={!disabled && !isHandActive && boardStages.some(({ value }) => !dropReason(task, value))}
                         onDragStart={(event) => drag.startDrag(event, task)}
                         onDragEnd={() => {
                           setNestTargetId(null);
                           drag.finishDrag();
                         }}
                         onDragOver={(event) => {
-                          if (!canNest || drag.draggingId == null || drag.draggingId === task.id) return;
+                          if (!canNest || !isSelfStudyTask(task) || drag.draggingId == null || drag.draggingId === task.id) return;
                           event.preventDefault();
                           event.dataTransfer.dropEffect = 'move';
                           setNestTargetId(task.id);
@@ -1104,7 +1108,7 @@ export function PracticeMindMap({
                         )}
                       >
                         <span className="absolute top-1/2 -left-1 size-2 -translate-y-1/2 rounded-full" style={{ backgroundColor: tone.screenColor }} />
-                        <Icon size={14} className="shrink-0" style={{ color: tone.screenColor }} aria-hidden="true" />
+                        <StudyBadge task={task} compact />
                         <span
                           className={cn(
                             'line-clamp-2 min-w-0 flex-1 text-xs leading-4 font-semibold [overflow-wrap:anywhere]',
@@ -1490,7 +1494,7 @@ export function PracticeMindMap({
                         <path
                           key={`mm-e-${task.id}`}
                           d={connection(start.x + (parent ? leaf.width : skill.width), start.y, taskPt.x, taskPt.y)}
-                          stroke={studyTaskTones[task.status].screenColor}
+                          stroke={studyTaskTones[stageForTask(task)].screenColor}
                           strokeWidth="4"
                           opacity="0.35"
                           fill="none"
@@ -1517,7 +1521,7 @@ export function PracticeMindMap({
                           width={leaf.width}
                           height={24}
                           rx="8"
-                          fill={studyTaskTones[task.status].screenColor}
+                          fill={studyTaskTones[stageForTask(task)].screenColor}
                           opacity=".65"
                         />
                       );

@@ -37,7 +37,7 @@ export function printInterviewReport(detail: InterviewDetail) {
   if (report) {
     add('h2', 'Kết quả đánh giá');
     add('p', terminationLabel(report.terminationReason));
-    if (report.overallScore !== null) add('p', 'Điểm tổng hợp ' + report.overallScore);
+    if (report.overallScore !== null) add('p', 'Mức độ sẵn sàng ' + report.overallScore + '%');
     add('p', report.feedback);
     for (const objective of report.objectives) {
       add('h3', objective.skill + (objective.assessment ? ' · ' + assessmentLabel(objective.assessment) : ''));

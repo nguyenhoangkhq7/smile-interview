@@ -271,20 +271,27 @@ public class InterviewProjectionSyncService {
         if (items.isEmpty()) return null;
         int weightedMet = 0;
         int weightedTotal = 0;
+        int concluded = 0;
+        int riskWeight = 0;
         for (InterviewReadinessEvidence item : items) {
-            if (!Set.of("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET",
-                    "DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED").contains(item.assessment())) continue;
             boolean core = Boolean.TRUE.equals(item.isCore())
                     || (item.importanceWeight() != null && item.importanceWeight() >= 0.7);
             int weight = core ? 2 : 1;
+            if ("INSUFFICIENT_EVIDENCE".equals(item.assessment()) && item.observedRisk()) {
+                riskWeight += weight;
+            }
+            if (!Set.of("DEMONSTRATED_AT_TARGET", "DEMONSTRATED_ABOVE_TARGET",
+                    "DEMONSTRATED_BELOW_TARGET", "NOT_DEMONSTRATED").contains(item.assessment())) continue;
+            concluded++;
             weightedTotal += weight;
             if ("DEMONSTRATED_AT_TARGET".equals(item.assessment())
                     || "DEMONSTRATED_ABOVE_TARGET".equals(item.assessment())) {
                 weightedMet += weight;
             }
         }
-        if (weightedTotal == 0) return null;
-        return (short) Math.round((weightedMet * 100.0) / weightedTotal);
+        // Same denominator and minimum coverage as summarizeReadiness in the candidate UI.
+        if (weightedTotal == 0 || Math.round(100.0 * concluded / items.size()) < 50) return null;
+        return (short) Math.round((weightedMet * 100.0) / (weightedTotal + riskWeight));
     }
 
     private static String normalizeMode(String raw) {

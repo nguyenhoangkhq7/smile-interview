@@ -1,7 +1,7 @@
 """Structured extraction and public report contracts."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 Operator = Literal[">", ">=", "=", "<=", "<"]
 Priority = Literal["required", "preferred", "unspecified"]
@@ -40,18 +40,51 @@ class Experience(Condition):
     domain: str | None = None
     operator: Operator | None = None
     months: Months | None = None
-    requires_prior_practice: bool = False
+    # Every group is required. Alternatives within a group are interchangeable.
+    technology_groups: list[list[str]] = Field(default_factory=list)
+
+
+AcademicStage = Literal["final_year", "recent_graduate", "enrolled", "graduated"]
+LanguageTest = Literal["IELTS", "TOEIC", "JLPT", "CEFR"]
+
+
+class AcademicStatus(Condition):
+    type: Literal["academic_status"]
+    status: AcademicStage
+
+
+class Certification(Condition):
+    type: Literal["certification"]
+    name: str = Field(min_length=1)
+
+
+class Language(Condition):
+    type: Literal["language"]
+    exam: LanguageTest
+    operator: Operator
+    level: str = Field(min_length=1)
 
 
 class Manual(Condition):
     type: Literal["manual"]
 
 
-Requirement = Annotated[Education | GPA | Experience | Manual, Field(discriminator="type")]
+class Group(Condition):
+    type: Literal["group"]
+    logic: Literal["AND", "OR"]
+    children: list["Requirement"] = Field(min_length=2)
+
+
+Requirement = Annotated[
+    Education | GPA | Experience | AcademicStatus | Certification | Language | Manual | Group,
+    Field(discriminator="type"),
+]
+Group.model_rebuild()
 
 
 class Requirements(BaseModel):
     conditions: list[Requirement]
+    _partial: bool = PrivateAttr(default=False)
 
 
 class Observation(Source):
@@ -83,16 +116,39 @@ class Period(Observation):
     end: YearMonth | None = None
 
 
-Evidence = Annotated[Study | Grade | Period, Field(discriminator="type")]
+class AcademicRecord(Observation):
+    type: Literal["academic_status"]
+    status: AcademicStage
+    # Only when this is explicitly the candidate's only relevant program.
+    exclusive: bool = False
+
+
+class Credential(Observation):
+    type: Literal["certification"]
+    name: str = Field(min_length=1)
+    status: Literal["held", "absent", "pending"]
+
+
+class LanguageScore(Observation):
+    type: Literal["language"]
+    exam: LanguageTest
+    level: str = Field(min_length=1)
+
+
+Evidence = Annotated[
+    Study | Grade | Period | AcademicRecord | Credential | LanguageScore, Field(discriminator="type"),
+]
 
 
 class Observations(BaseModel):
     records: list[Evidence]
+    _invalid_ids: set[str] = PrivateAttr(default_factory=set)
 
 
 class ConditionResult(BaseModel):
     condition_id: str
-    type: Literal["education", "gpa", "experience", "manual"]
+    type: Literal["education", "gpa", "experience", "manual", "academic_status",
+                  "certification", "language", "group"]
     priority: Priority
     jd_quote: str
     cv_quotes: list[str]

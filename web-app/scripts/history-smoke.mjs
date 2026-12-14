@@ -31,9 +31,14 @@ try {
       return url.origin === base || url.protocol === 'data:' ? request.continue() : request.abort();
     }
     const headers = { 'access-control-allow-origin': base,
-      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization,content-type,x-smile-session',
       'access-control-allow-methods': 'GET,OPTIONS', 'content-type': 'application/json' };
     if (request.method() === 'OPTIONS') return request.respond({ status: 204, headers });
+    if (url.pathname === '/api/auth/me') {
+      return request.respond({ status: 200, headers,
+        body: JSON.stringify({ id: 'history-user', role: 'USER', username: 'History Test' }) });
+    }
     requests.push({ path: url.pathname, auth: request.headers().authorization });
     return request.respond({ status: fail ? 500 : 200, headers,
       body: JSON.stringify(fail ? { message: 'Unavailable' } : empty ? [] : sessions) });

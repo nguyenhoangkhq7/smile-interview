@@ -1,6 +1,6 @@
 export interface EligibilityResult {
   condition_id: string;
-  type: 'education' | 'gpa' | 'experience' | 'manual';
+  type: 'education' | 'gpa' | 'experience' | 'manual' | 'academic_status' | 'certification' | 'language' | 'group';
   priority: 'required' | 'preferred' | 'unspecified';
   jd_quote: string;
   cv_quotes: string[];

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.CompetencyProjection;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.PublicFeedback;
 import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.study.dto.StudyPlanDtos.*;
 import lombok.RequiredArgsConstructor;
@@ -24,14 +25,17 @@ public class StudySuggestionProjection {
         for (var objective : json.read(profile.getBlueprintJson() == null ? "{}" : profile.getBlueprintJson()).path("objectives"))
             definitions.put(objective.path("objective_id").asText(), objective);
         var activities = new HashMap<String, Activity>();
+        var stepsBySession = new HashMap<String, Map<String, List<String>>>();
         for (var attempt : attempts.stream().sorted(Comparator.comparingInt(Session::getAttemptNumber).reversed()).toList()) {
             if (!attempt.hasStartedInterview()) continue;
             var snapshot = json.read(attempt.getSnapshotJson());
-            if (!snapshot.path("is_finished").asBoolean() || !json.read(attempt.getPublicJson()).path("is_finished").asBoolean()
+            var report = json.read(attempt.getPublicJson());
+            if (!snapshot.path("is_finished").asBoolean() || !report.path("is_finished").asBoolean()
                     || snapshot.path("turns").isEmpty()) continue;
             if ("PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"))) continue;
             var source = new CompetencyProjection.Source(attempt.getId().toString(), attempt.getAttemptNumber(),
                     attempt.getEndedAt() == null ? null : attempt.getEndedAt().toString());
+            stepsBySession.put(source.sessionId(), studySteps(snapshot.path("turns"), report.at("/report/turn_reviews")));
             for (var definition : definitions.values()) {
                 var state = snapshot.path("objectives").path(definition.path("objective_id").asText());
                 if ("EXCLUDED".equals(state.path("lifecycle").asText())
@@ -75,13 +79,45 @@ public class StudySuggestionProjection {
                 };
                 var source = ("REVIEW".equals(kind) || "VERIFY".equals(kind)) && criterion.lastAssessment() != null
                         ? criterion.lastAssessment() : activity == null ? null : activity.source();
+                List<String> steps = List.of();
+                if (source != null && ("REVIEW".equals(kind) || "VERIFY".equals(kind))) {
+                    steps = stepsBySession.getOrDefault(source.sessionId(), Map.of()).getOrDefault(criterion.id(), List.of());
+                }
                 criteria.add(new CriterionSuggestion(criterion.id(), criterion.atTarget(),
-                        criterion.assessment(), kind, criterion.atTarget(), source, criterion.lastAssessment()));
+                        criterion.assessment(), kind, criterion.atTarget(), steps, source, criterion.lastAssessment()));
             }
             suggestions.add(new ObjectiveSuggestion(skill.skillId(), objective.id(), objective.claim(),
                     objective.lastChecked(), criteria, objective.targetDepth(), objective.targetDifficulty()));
         }
         return suggestions;
+    }
+
+    // Join by turn and criterion, never by position. Easier prompts cannot close a target-level gap.
+    private static Map<String, List<String>> studySteps(JsonNode turns, JsonNode reviews) {
+        var byTurn = new HashMap<String, JsonNode>();
+        for (var review : reviews) {
+            if (review.hasNonNull("turn_id")) byTurn.put(review.get("turn_id").asText(), review.path("answer_points"));
+        }
+        var gaps = new HashMap<String, LinkedHashMap<String, String>>();
+        for (var turn : turns) {
+            var points = byTurn.get(turn.path("turn_id").asText());
+            var criteria = turn.at("/question/criterion_ids");
+            if (points == null || criteria.size() != 1
+                    || Set.of("EASIER", "DEEPER").contains(turn.path("action").asText())) continue;
+            var open = gaps.computeIfAbsent(criteria.path(0).asText(), key -> new LinkedHashMap<>());
+            for (var point : points) {
+                String label = point.path("check").asText("").strip().replaceAll("\\s+", " ");
+                if (label.isEmpty() || label.length() > 500 || PublicFeedback.invalid(label)) continue;
+                String key = label.toLowerCase(Locale.ROOT).replaceFirst("[.!?]+$", "");
+                switch (point.path("status").asText()) {
+                    case "PRESENT" -> open.remove(key);
+                    case "MISSING", "INCORRECT" -> open.put(key, label);
+                }
+            }
+        }
+        var result = new HashMap<String, List<String>>();
+        gaps.forEach((id, open) -> result.put(id, open.values().stream().limit(5).toList()));
+        return result;
     }
 
     private static boolean contains(JsonNode array, String value) {

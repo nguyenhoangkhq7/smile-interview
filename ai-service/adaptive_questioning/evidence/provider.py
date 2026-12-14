@@ -53,6 +53,7 @@ from .dspy_modules import (
 )
 from .errors import ProviderUnavailableError
 from .excerpts import evidence_passages, source_excerpt
+from .feedback_text import public_reason
 from .models import (
     BlueprintReview,
     CandidateIntentResult,
@@ -218,7 +219,7 @@ class DSPyAssessmentProvider:
         data = json.loads(context)
         result = self._structured("judge", self.judge_module, context, lm=lm, workload=INTERVIEW)
         judgment = Judgment.model_validate(result.judgment)
-        # Single-pass by default: invoke VerifyAnswerChecks ONLY when Call #1 failed quote/check grounding.
+        # Audit ungrounded answers and explicit experience requirements only.
         if self._needs_grounding_fallback(data, judgment):
             self._verify_answer_checks(data, judgment)
         return judgment
@@ -232,6 +233,8 @@ class DSPyAssessmentProvider:
         answer = turn.get("answer") or ""
         if not answer.strip():
             return False
+        if data.get("requires_actual_experience"):
+            return True
         voice_punct = data.get("interaction_mode") == "VOICE" and not turn.get("submitted_code")
         obs = judgment.observations[0]
         if obs.observation in {"SUPPORTS", "CONTRADICTS"} and source_excerpt(
@@ -262,6 +265,11 @@ class DSPyAssessmentProvider:
             "criterion": data.get("objective", {}).get("criteria", []),
             "answer_passages": dict(enumerate(passages, 1)),
         }
+        production_id = data.get("production_requirement_id")
+        if data.get("requires_actual_experience"):
+            payload["requires_actual_experience"] = True
+            if production_id is not None:
+                payload["production_requirement_id"] = production_id
         if turn.get("mode") == "BEHAVIORAL" and turn.get("action") == "CLARIFY":
             scope = turn["question"].get("evidence_scope")
             original = next(
@@ -270,7 +278,7 @@ class DSPyAssessmentProvider:
             )
             if original:
                 payload["original_question"] = original
-                payload["requires_actual_experience"] = asks_for_past_story(original)
+                payload["requires_actual_experience"] = bool(data.get("requires_actual_experience") or asks_for_past_story(original))
         review = self._structured(
             "judge.verify_checks", self.answer_check_verifier, encode_context(payload),
             lm=self.judge_deep_lm, workload=INTERVIEW,
@@ -283,7 +291,8 @@ class DSPyAssessmentProvider:
         for requirement in requirements:
             key = requirement["requirement_id"]
             item = by_id[key]
-            if payload.get("requires_actual_experience") and item.status == "PRESENT" and item.evidence_form != "ACTUAL":
+            if (payload.get("requires_actual_experience") and production_id in (None, key)
+                    and item.status == "PRESENT" and item.evidence_form != "ACTUAL"):
                 checks.append(RequirementCheck(requirement_id=key, status="MISSING"))
                 unsupported_history = True
                 continue
@@ -299,11 +308,6 @@ class DSPyAssessmentProvider:
             )
         judgment.requirement_checks = checks
         obs = judgment.observations[0]
-        obs.rationale = (
-            "Câu trả lời chưa có bằng chứng về việc ứng viên đã trực tiếp thực hiện phần được hỏi trong tình huống thực tế."
-            if unsupported_history
-            else review.rationale
-        )
         incorrect = next((c for c in checks if c.status == "INCORRECT"), None)
         if incorrect:
             obs.observation, obs.performance = "CONTRADICTS", "BELOW"
@@ -318,6 +322,16 @@ class DSPyAssessmentProvider:
             present = next((item for item in checks if item.status == "PRESENT"), None)
             obs.observation, obs.performance = ("UNCLEAR" if present else "NO_EVIDENCE"), "UNDETERMINED"
             obs.response_excerpt, obs.response_line_range, obs.passage_id = (present.response_excerpt if present else ""), None, None
+
+        obs.rationale = public_reason(review.rationale, obs.performance)
+        if (production_id is not None and not incorrect
+                and any(item.requirement_id == production_id and item.status == "MISSING" for item in checks)
+                and any(item.status == "PRESENT" for item in checks)):
+            obs.rationale = ("Bạn đã thể hiện kiến thức kỹ thuật trong tình huống giả định. "
+                             "Chưa đủ bằng chứng để xác nhận kinh nghiệm trực tiếp trên hệ thống production.")
+        elif unsupported_history and not incorrect:
+            obs.rationale = ("Câu trả lời chưa có bằng chứng về việc ứng viên đã trực tiếp thực hiện "
+                             "phần được hỏi trong tình huống thực tế.")
 
     def _select_judge_lm(self, context: str) -> dspy.LM:
         try:

@@ -9,6 +9,7 @@ const REASONS: Record<string, { label: string; color: string }> = {
   USER_STOP: { label: 'Người dùng dừng sớm', color: 'var(--chart-series-secondary)' },
   QUESTION_BUDGET: { label: 'Hết lượt câu hỏi', color: 'var(--chart-series-info)' },
   TIME_BUDGET: { label: 'Hết thời gian', color: 'var(--text-primary)' },
+  SUFFICIENT_EVIDENCE: { label: 'Đủ bằng chứng', color: 'var(--brand-emerald-soft-text)' },
   OTHER: { label: 'Khác hoặc chưa rõ', color: 'var(--chart-series-muted)' },
 };
 

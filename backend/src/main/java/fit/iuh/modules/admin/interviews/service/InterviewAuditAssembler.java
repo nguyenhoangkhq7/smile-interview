@@ -382,7 +382,7 @@ class InterviewAuditAssembler {
                         first(ev.skillId(), skillId), ev.criterionId(), critDesc, ev.isSecondary(), ev.depthRole(), ev.questionDepth(),
                         ev.questionDifficulty(), ev.variantId(),
                         ev.observation(), ev.performance(), ev.isIndependent(), ev.isExtension(),
-                        ev.explicitInability(), ev.evidenceScope(), ev.responseExcerpt(), ev.rationale());
+                        ev.explicitInability(), ev.evidenceScope(), ev.responseExcerpt(), fit.iuh.modules.evidence.PublicFeedback.safe(ev.rationale()));
                 numberedEvidences.add(updated);
                 evidencesOut.add(updated);
             }
@@ -583,7 +583,7 @@ class InterviewAuditAssembler {
     private JsonNode readJson(String value) {
         if (value == null || value.isBlank()) return MissingNode.getInstance();
         try {
-            return json.readTree(value);
+            return fit.iuh.modules.evidence.PublicFeedback.clean(json.readTree(value));
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Cannot decode interview audit payload", ex);
         }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, FileDown, FileSpreadsheet, FileCode2, Loader2 } from 'lucide-react';
+import { AlertTriangle, FileDown, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -20,7 +20,6 @@ import SessionAuditBatchFields, {
   type BatchFilterState,
 } from './SessionAuditBatchFields';
 
-type Audience = 'HR' | 'TECHNICAL';
 
 function saveDownload({ blob, name }: { blob: Blob; name: string }) {
   const url = URL.createObjectURL(blob);
@@ -40,8 +39,7 @@ function formatBytes(bytes: number) {
 }
 
 function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => void }) {
-  const [audience, setAudience] = useState<Audience>('HR');
-  const [techDataset, setTechDataset] = useState<Exclude<AuditDataset, 'HR_WORKBOOK'>>('TECHNICAL_BUNDLE');
+  const [dataset, setDataset] = useState<Exclude<AuditDataset, 'HR_WORKBOOK'>>('TECHNICAL_BUNDLE');
   const [scope, setScope] = useState<AuditScope>('SESSIONS');
   const [batch, setBatch] = useState<BatchFilterState>(createInitialBatchState);
   const [anonymize, setAnonymize] = useState(true);
@@ -54,7 +52,6 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
   const [previewLoading, setPreviewLoading] = useState(false);
   const [pending, setPending] = useState(false);
 
-  const dataset: AuditDataset = audience === 'HR' ? 'HR_WORKBOOK' : techDataset;
   const effectiveScope: AuditScope = sessionId
     ? 'SESSIONS'
     : dataset === 'ANALYSIS'
@@ -70,7 +67,7 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
       anonymize,
       includeDocuments: dataset === 'TURNS' ? false : includeDocuments,
       includeAuditColumns,
-      excelSafe: audience === 'HR' ? true : dataset === 'TECHNICAL_JSONL' ? false : excelSafe,
+      excelSafe: dataset === 'TECHNICAL_JSONL' ? false : excelSafe,
     };
     const pendingFlag = dataset === 'ANALYSIS' ? undefined : excludePendingTurns;
     if (sessionId) {
@@ -78,7 +75,7 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
     }
     return { ...base, ...toBatchParams(batch, effectiveScope), excludePendingTurns: pendingFlag };
   }, [
-    audience, dataset, effectiveScope, anonymize, includeDocuments,
+    dataset, effectiveScope, anonymize, includeDocuments,
     includeAuditColumns, excelSafe, sessionId, excludePendingTurns, batch,
   ]);
 
@@ -129,55 +126,20 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="grid gap-4">
       <fieldset disabled={pending} className="grid gap-4">
-        {/* Audience switcher */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setAudience('HR')}
-            className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
-              audience === 'HR'
-                ? 'border-brand-orange bg-brand-orange/8 text-text-primary'
-                : 'border-border-subtle bg-surface text-text-secondary hover:bg-control-hover'
-            }`}
+        <a className="text-sm font-medium text-emerald-text hover:underline" href={'/admin?section=kiem-dinh-ai' + (sessionId ? '&session=' + encodeURIComponent(sessionId) : '')}>Tạo đợt và nhận phiếu chấm HR →</a>
+        <label className="grid gap-1">
+          <span className="text-xs font-medium text-text-secondary">Định dạng dữ liệu kỹ thuật</span>
+          <select
+            value={dataset}
+            onChange={(e) => setDataset(e.target.value as Exclude<AuditDataset, 'HR_WORKBOOK'>)}
+            className={auditInputClass}
           >
-            <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-brand-orange" aria-hidden="true" />
-            <span className="grid gap-0.5">
-              <span className="text-sm font-semibold text-text-primary">Bản cho HR / Chuyên gia</span>
-              <span className="text-xs leading-snug">Excel 5 sheet tiếng Việt, có dropdown chấm &amp; chuẩn rubric ngay trên từng dòng.</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setAudience('TECHNICAL')}
-            className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
-              audience === 'TECHNICAL'
-                ? 'border-status-info bg-status-info/8 text-text-primary'
-                : 'border-border-subtle bg-surface text-text-secondary hover:bg-control-hover'
-            }`}
-          >
-            <FileCode2 className="mt-0.5 size-4 shrink-0 text-status-info" aria-hidden="true" />
-            <span className="grid gap-0.5">
-              <span className="text-sm font-semibold text-text-primary">Bản cho Kỹ sư / Script</span>
-              <span className="text-xs leading-snug">ZIP 8 bảng chuẩn hóa, JSONL cho Python / LLM-as-a-Judge hoặc CSV rời.</span>
-            </span>
-          </button>
-        </div>
-
-        {audience === 'TECHNICAL' && (
-          <label className="grid gap-1">
-            <span className="text-xs font-medium text-text-secondary">Định dạng dữ liệu kỹ thuật</span>
-            <select
-              value={techDataset}
-              onChange={(e) => setTechDataset(e.target.value as Exclude<AuditDataset, 'HR_WORKBOOK'>)}
-              className={auditInputClass}
-            >
-              <option value="TECHNICAL_BUNDLE">Gói chuẩn hóa đầy đủ — 8 CSV + manifest + documents (ZIP)</option>
-              <option value="TECHNICAL_JSONL">Dữ liệu lồng đầy đủ cho Python / LLM Judge (JSONL)</option>
-              <option value="TURNS">CSV Lượt hỏi thích ứng &amp; Bằng chứng (Turns CSV)</option>
-              <option value="ANALYSIS">CSV Phân tích CV–JD &amp; Skill Gap (Analysis CSV)</option>
-            </select>
-          </label>
-        )}
+            <option value="TECHNICAL_BUNDLE">Gói chuẩn hóa đầy đủ — 8 CSV + manifest + documents (ZIP)</option>
+            <option value="TECHNICAL_JSONL">Dữ liệu lồng đầy đủ cho Python / LLM Judge (JSONL)</option>
+            <option value="TURNS">CSV Lượt hỏi thích ứng &amp; Bằng chứng (Turns CSV)</option>
+            <option value="ANALYSIS">CSV Phân tích CV–JD &amp; Skill Gap (Analysis CSV)</option>
+          </select>
+        </label>
 
         {!sessionId && dataset !== 'TURNS' && dataset !== 'ANALYSIS' && (
           <div className="grid gap-1.5">
@@ -227,15 +189,13 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
           {dataset !== 'TURNS' && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeDocuments} onChange={(e) => setIncludeDocuments(e.target.checked)} />
-              {audience === 'HR'
-                ? 'Kèm toàn văn CV & JD gốc trong gói ZIP (không cắt cụt)'
-                : 'Kèm toàn văn CV & JD gốc (thư mục documents/ hoặc trường text)'}
+              Kèm toàn văn CV & JD (thư mục documents/ hoặc trường text)
             </label>
           )}
           {dataset !== 'TECHNICAL_JSONL' && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeAuditColumns} onChange={(e) => setIncludeAuditColumns(e.target.checked)} />
-              Thêm các cột trống chấm kiểm định ({audience === 'HR' ? 'tô vàng + dropdown' : 'audit_*'})
+              Thêm các cột trống chấm kiểm định (audit_*)
             </label>
           )}
           {dataset !== 'ANALYSIS' && (
@@ -244,7 +204,7 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
               Bỏ câu hỏi đang mở chưa có câu trả lời
             </label>
           )}
-          {audience === 'TECHNICAL' && dataset !== 'TECHNICAL_JSONL' && (
+          {dataset !== 'TECHNICAL_JSONL' && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={excelSafe} onChange={(e) => setExcelSafe(e.target.checked)} />
               Chế độ Excel-safe (chèn dấu nháy đơn chống công thức — tắt khi đọc bằng Python)
@@ -289,9 +249,7 @@ function ExportForm({ sessionId, onDone }: { sessionId?: string; onDone: () => v
       <DialogFooter>
         <Button type="submit" disabled={pending || dateInvalid}>
           <FileDown aria-hidden="true" />
-          {pending ? 'Đang tạo tệp…' : audience === 'HR'
-            ? (includeDocuments ? 'Tải gói HR (ZIP + Excel)' : 'Tải phiếu chấm HR (.xlsx)')
-            : dataset === 'TECHNICAL_BUNDLE'
+          {pending ? 'Đang tạo tệp…' : dataset === 'TECHNICAL_BUNDLE'
               ? 'Tải gói kỹ thuật (ZIP)'
               : dataset === 'TECHNICAL_JSONL'
                 ? 'Tải JSONL'
@@ -308,11 +266,11 @@ export default function SessionAuditExport({ sessionId }: { sessionId?: string }
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" size="lg" />}>
         <FileDown aria-hidden="true" />
-        {sessionId ? 'Xuất kiểm định phiên này' : 'Xuất dữ liệu kiểm định AI'}
+        {sessionId ? 'Xuất kiểm định phiên này' : 'Xuất dữ liệu kỹ thuật'}
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader className="pr-9">
-          <DialogTitle>{sessionId ? 'Xuất dữ liệu kiểm định cho phiên này' : 'Xuất dữ liệu kiểm định AI (HR & Kỹ thuật)'}</DialogTitle>
+          <DialogTitle>{sessionId ? 'Xuất dữ liệu kiểm định cho phiên này' : 'Xuất dữ liệu kỹ thuật'}</DialogTitle>
         </DialogHeader>
         {open && <ExportForm sessionId={sessionId} onDone={() => setOpen(false)} />}
       </DialogContent>

@@ -554,6 +554,10 @@ public class StudyPlanService {
 
     private void requireArchiveStatus(long planId, long taskId, String status) {
         if (status == null || "DONE".equals(status)) return;
+        if ("TODO".equals(status) && repository.checklist(planId).stream().anyMatch(item ->
+                item.taskId() == taskId && item.recheckState() != null && item.recheckState().canStart())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hãy quay lại Đang ôn trước khi chuyển thẻ về Cần ôn.");
+        }
         if (repository.tasks(planId).stream().anyMatch(task -> task.id() == taskId && "DONE".equals(task.status()))
                 && repository.checklist(planId).stream().anyMatch(item -> item.taskId() == taskId && item.recheckState() == RecheckState.VERIFIED)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Thẻ đã kiểm chứng được lưu trong lịch sử.");
@@ -636,6 +640,9 @@ public class StudyPlanService {
     private void setChecklistReadiness(long planId, StudyTaskChecklistItem item, boolean ready) {
         if (item.sourceCriterionId() == null || (item.recheckState() != RecheckState.STUDYING && item.recheckState() != RecheckState.READY)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Mục này không thể đổi trạng thái ôn luyện.");
+        }
+        if (!ready && repository.isRecheckRunning(item.id())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hãy kết thúc phiên kiểm chứng trước khi quay lại ôn.");
         }
         if (ready && repository.checklist(planId).stream().anyMatch(other ->
                 other.taskId() == item.taskId() && other.sourceCriterionId() == null && !other.isCompleted())) {

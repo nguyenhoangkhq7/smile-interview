@@ -249,3 +249,30 @@ def test_generic_junit_evidence_does_not_replace_a_required_version():
     jd = "Requirements\nMust use JUnit 5."
     pair = _pair(cv, [_tool("JUnit", "JUnit")], jd, [_tool("JUnit 5", "Must use JUnit 5.")])
     assert set(_items(prepare_pipeline_skills(pair, cv, jd).cv)) == {"junit"}
+
+def _prepare_choice(cv_names, jd_names, requirement):
+    cv = "Skills\n" + ", ".join(cv_names)
+    jd = "Requirements\n" + requirement
+    pair = _pair(cv, [_tool(n, cv.splitlines()[1]) for n in cv_names], jd,
+                 [_tool(n, requirement) for n in jd_names])
+    return prepare_pipeline_skills(pair, cv, jd)
+
+
+def test_test_runner_alternatives_are_a_single_requirement():
+    for names in (["JUnit 5"], ["TestNG"], ["JUnit 5", "TestNG"], ["Docker"]):
+        pair = _prepare_choice(names, ["JUnit", "TestNG"], "Automated testing with JUnit or TestNG.")
+        assert set(_items(pair.jd)) == {"jvm-test-framework"}
+        assert ("jvm-test-framework" in _items(pair.cv)) == ("Docker" not in names)
+        assert _items(pair.jd)["jvm-test-framework"].label == "JUnit or TestNG"
+
+
+def test_conjunction_versions_and_other_choices():
+    pair = _prepare_choice(["JUnit 5"], ["JUnit", "TestNG"], "JUnit and TestNG.")
+    assert {"junit", "testng"} == set(_items(pair.jd))
+    pair = _prepare_choice(["PostgreSQL"], ["PostgreSQL", "MySQL"], "PostgreSQL hoặc MySQL.")
+    assert set(_items(pair.jd)) == {"database-choice"}
+    assert "database-choice" in _items(pair.cv)
+    pair = _prepare_choice(["Java 17"], ["Java"], "Professional experience with Java.")
+    assert _items(pair.cv)["java"].label == "Java 17"
+    pair = _prepare_choice(["Java 17"], ["Java 21"], "Professional experience with Java 21.")
+    assert "java-17" in _items(pair.cv) and "java-21" not in _items(pair.cv)

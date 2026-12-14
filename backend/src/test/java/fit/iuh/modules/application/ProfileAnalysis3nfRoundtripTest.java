@@ -145,6 +145,26 @@ class ProfileAnalysis3nfRoundtripTest {
                         "cv_quotes": ["Backend Engineer (2023-2025)"],
                         "status": "met",
                         "reason": "Candidate has 2 years of relevant backend experience."
+                      },
+                      {
+                        "condition_id": "C2", "type": "certification", "priority": "required",
+                        "jd_quote": "CKA required", "cv_quotes": ["CKA"],
+                        "status": "met", "reason": "CKA found."
+                      },
+                      {
+                        "condition_id": "C3", "type": "language", "priority": "preferred",
+                        "jd_quote": "IELTS 7.0", "cv_quotes": ["IELTS 6.5"],
+                        "status": "not_met", "reason": "Below the requested score."
+                      },
+                      {
+                        "condition_id": "C4", "type": "academic_status", "priority": "required",
+                        "jd_quote": "Final year", "cv_quotes": [],
+                        "status": "insufficient_evidence", "reason": "Academic year unknown."
+                      },
+                      {
+                        "condition_id": "C5", "type": "group", "priority": "required",
+                        "jd_quote": "CKA or JLPT N1", "cv_quotes": ["CKA", "JLPT N2"],
+                        "status": "met", "reason": "One alternative satisfied."
                       }
                     ]
                   },
@@ -178,12 +198,12 @@ class ProfileAnalysis3nfRoundtripTest {
                 JOIN profile_cv_skills s ON s.id = e.cv_skill_id
                 WHERE s.application_profile_id = ? AND e.kind = 'CV_SKILL'
                 """, Integer.class, profileId)).isEqualTo(2);
-        assertThat(db.queryForObject("SELECT count(*) FROM profile_eligibility_conditions WHERE application_profile_id = ?", Integer.class, profileId)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM profile_eligibility_conditions WHERE application_profile_id = ?", Integer.class, profileId)).isEqualTo(5);
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM profile_evidence_texts q
                 JOIN profile_eligibility_conditions c ON c.id = q.eligibility_condition_id
                 WHERE c.application_profile_id = ? AND q.kind = 'ELIGIBILITY_CV'
-                """, Integer.class, profileId)).isEqualTo(1);
+                """, Integer.class, profileId)).isEqualTo(5);
         assertThat(db.queryForObject("SELECT count(*) FROM profile_skills WHERE application_profile_id = ? AND matched_cv_skill_id IS NOT NULL", Integer.class, profileId)).isEqualTo(1);
         // SKILL_JD entries store JD fallback spans only (CV spans live under CV_SKILL).
         assertThat(db.queryForObject("""

@@ -87,6 +87,20 @@ public class DefaultEmailService implements EmailService {
         }
     }
 
+    @Override
+    public void sendAuditOtp(String email, String code) {
+        String subject = "Smile Interview · Xác minh chuyên gia kiểm định";
+        String body = "Mã truy cập phiếu kiểm định của bạn là " + code
+                + ". Mã có hiệu lực 5 phút. Vui lòng không chia sẻ mã này.";
+        switch (provider.strip().toLowerCase(Locale.ROOT)) {
+            case "resend" -> sendViaResend(email, subject, body, body);
+            case "brevo" -> sendViaBrevo(email, "Chuyên gia", subject, body, body);
+            case "smtp" -> sendViaSmtp(email, subject, body, body);
+            case "console" -> log.info("[MAIL][CONSOLE] Audit test OTP {}", code);
+            default -> throw new IllegalStateException("Unsupported mail provider");
+        }
+    }
+
     private void sendViaResend(
             String toEmail,
             String subject,

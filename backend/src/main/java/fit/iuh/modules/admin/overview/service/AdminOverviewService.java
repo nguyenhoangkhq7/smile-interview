@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminOverviewService {
     private static final List<String> TERMINATION_CODES = List.of(
-            "PLAN_COMPLETE", "USER_STOP", "QUESTION_BUDGET", "TIME_BUDGET", "OTHER");
+            "PLAN_COMPLETE", "USER_STOP", "QUESTION_BUDGET", "TIME_BUDGET", "SUFFICIENT_EVIDENCE", "OTHER");
     private static final List<String> ASSESSMENT_CODES = List.of(
             "DEMONSTRATED_ABOVE_TARGET", "DEMONSTRATED_AT_TARGET", "DEMONSTRATED_BELOW_TARGET",
             "NOT_DEMONSTRATED", "INSUFFICIENT_EVIDENCE", "NOT_ASSESSED");

@@ -13,6 +13,7 @@ export interface CriterionSuggestion {
   assessment: CompetencyStatus;
   kind: 'REVIEW' | 'VERIFY' | 'REINFORCE' | 'UNASSESSED' | 'MET';
   goal: string;
+  studySteps?: string[];
   source: CompetencySource | null;
   lastAssessment: CompetencySource | null;
 }

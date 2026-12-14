@@ -17,7 +17,8 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
 /** Runs against disposable PostgreSQL via scripts/verify-evidence-backend.ps1. */
-@SpringBootTest
+// Activation fixtures use legacy snapshots without a seniority decision.
+@SpringBootTest(properties = "app.interview.calibration-enabled=false")
 class ApplicationProfilePersistenceTest {
     private static final String DEFAULT_SKILL_JSON =
             "[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]";

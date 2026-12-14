@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
 import fit.iuh.modules.application.ApplicationProfileRepository;
 import fit.iuh.modules.application.ApplicationProfileService;
+import fit.iuh.modules.application.InterviewSeniority;
 import fit.iuh.modules.application.ProfileRubricSyncService;
 import fit.iuh.modules.auth.entity.Role;
 import fit.iuh.modules.auth.entity.User;
@@ -157,7 +158,7 @@ class AuthorizationSecurityTest {
 
         profileIdA = profileService.activate(userA, draftId,
                 new ApplicationProfileService.Activate("Profile A", "Acme Corp",
-                        rubricSync.findReport(draftId).orElseThrow().getVersion())).id();
+                        rubricSync.findReport(draftId).orElseThrow().getVersion(), InterviewSeniority.Level.SENIOR)).id();
     }
 
     @AfterEach

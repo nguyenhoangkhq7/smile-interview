@@ -8,6 +8,7 @@ import AdminBreadcrumbBar from '../layout/AdminBreadcrumbBar';
 import AdminSidebar from '../layout/AdminSidebar';
 import QueueStorageView from '../queue-storage/QueueStorageView';
 import AdminReportsView from '../reports/AdminReportsView';
+import HrDashboard from '../hr/HrDashboard';
 import SessionInspectorView from '../sessions/SessionInspectorView';
 import type { AdminSectionKey, TimeRangeKey } from '../types';
 import UserManagementView from '../users/UserManagementView';
@@ -74,6 +75,7 @@ export default function AdminDashboardView({
             <AdminReportsView range={selectedRange} onSelectRange={setSelectedRange} />
           )}
           {activeSection === 'nguoi-dung' && <UserManagementView />}
+          {activeSection === 'kiem-dinh-ai' && <HrDashboard />}
           {activeSection === 'phien-phong-van' && <SessionInspectorView />}
           {activeSection === 'hang-doi-va-luu-tru' && <QueueStorageView />}
           {activeSection === 'ai-va-chinh-sach' && <AiPolicyView />}

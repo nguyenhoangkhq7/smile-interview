@@ -57,6 +57,7 @@ from .conversation import (
     strip_feedback_prefix,
     turn_introduction,
 )
+from .coverage_policy import original_checks, production_check, requires_production, reserve_core_slot, untouched_core
 from .depth import DEPTH_DEFINITIONS
 from .dspy_modules import MAX_GENERATOR_HISTORY_ANSWER_CHARS
 from .errors import JudgmentUnavailableError, ProviderUnavailableError, QuestionUnavailableError
@@ -910,6 +911,7 @@ class EvidenceWorkflow:
         ids = turn.question.criterion_ids
         if not turn.evidence_requirements:
             turn.evidence_requirements = fallback_requirements(turn, state)
+        production_id = production_check(turn, state)
         prior_requirements = prior_demonstrated_requirements(turn, state)
         is_practice = snapshot.config.session_purpose == "PRACTICE"
         max_fb_len = MAX_PRACTICE_FEEDBACK_LENGTH if is_practice else MAX_FEEDBACK_LENGTH
@@ -921,6 +923,8 @@ class EvidenceWorkflow:
             "turn": turn,
             "answer_lines": [{"line": idx, "text": line} for idx, line in enumerate((turn.answer or "").splitlines(), 1)],
             "assessment_requirements": turn.evidence_requirements,
+            "requires_actual_experience": production_id is not None,
+            "production_requirement_id": production_id,
             "prior_demonstrated_requirements": prior_requirements,
             "depth_definition": DEPTH_DEFINITIONS[turn.question_depth],
             "mode_assessment_guidance": judge_guidance_for(
@@ -1060,6 +1064,16 @@ class EvidenceWorkflow:
         )
         if action in {Action.DEEPER, Action.INCREASE} and self._should_skip_extension(snapshot, state, active_essential):
             action = None
+        if action is not None and reserve_core_slot(snapshot, state, action):
+            candidate = self._next_unseen_core(snapshot)
+            if candidate:
+                state.lifecycle = "PLANNED"
+                snapshot.queue.append(snapshot.queue.pop(0))
+                snapshot.queue.remove(candidate)
+                snapshot.queue.insert(0, candidate)
+                snapshot.next_question_action = Action.INITIAL
+                event("coverage.deferred", answered=len(snapshot.turns))
+                return
         if action is None:
             reason = "LOCAL_BUDGET" if capped else self._criterion_stop_reason(state)
             state.lifecycle, state.stop_reason = "CLOSED", "SUFFICIENT_EVIDENCE" if sufficient else reason
@@ -1242,7 +1256,11 @@ class EvidenceWorkflow:
             if previous is not None and previous.evidence_requirements:
                 turn.evidence_requirements = previous.evidence_requirements.copy()
                 return
-        turn.evidence_requirements = freeze_requirements(question._rubric_checks) or fallback_requirements(turn, state)
+        turn.evidence_requirements = (
+            original_checks(snapshot, turn)
+            or freeze_requirements(question._rubric_checks)
+            or fallback_requirements(turn, state)
+        )
 
     @staticmethod
     def _candidate_background(snapshot: Snapshot, skill: InterviewSkillContext | None) -> str | None:
@@ -1402,7 +1420,11 @@ class EvidenceWorkflow:
             recheck = snapshot.recheck_target
             context["recheck_sources"] = recheck.source_questions
             self._apply_source_scopes(context, recheck.source_scopes, covered_scopes)
-            guidance_parts.append("Use a genuinely different concrete case and a new evidence_scope distinct from source_scopes.")
+            guidance_parts.append(
+                "Use a new concrete case and evidence_scope distinct from source_scopes and covered_scopes. "
+                "Keep the rubric but change the inputs and a decision the candidate must make, "
+                "not just names or numbers. If the rubric fixes a resource, vary the constraint or failure case."
+            )
 
         if turn_mode in (Mode.CODING, Mode.DEBUGGING):
             previous_spec = history_turns[-1].question.coding_spec if action in _DIAGNOSTIC_ACTIONS and history_turns else None
@@ -1440,6 +1462,17 @@ class EvidenceWorkflow:
                     f"Sandbox runner for {coding_language} is unavailable; ask a clear {coding_language} coding task with requires_code=true and coding_spec=null."
                 )
 
+        if requires_production(state) and turn_mode in (Mode.TECHNICAL_EXPLANATION, Mode.BEHAVIORAL):
+            guidance_parts.append(
+                "JD explicitly requires production experience. Ask for one actual action and observable "
+                "outcome in a real deployment. If none, invite a hypothetical explanation and make "
+                "clear that it demonstrates knowledge only."
+            )
+        if action == Action.FOLLOW_UP and history_turns and history_turns[-1].action in {Action.EASIER, Action.SIMPLIFY}:
+            guidance_parts.append(
+                "Return to the original target. Keep all original deliverables in scope, especially "
+                "the parts that were previously missing or incorrect."
+            )
         if guidance_parts:
             context["question_guidance"] = " ".join(guidance_parts)
         return context
@@ -1945,9 +1978,19 @@ class EvidenceWorkflow:
                 eligible.append(state)
         return eligible
 
-    def _reallocate(self, snapshot: Snapshot) -> str | None:
+    def _next_unseen_core(self, snapshot: Snapshot) -> str | None:
+        planned = untouched_core(snapshot)
+        if planned:
+            return planned
+        asked = {snapshot.objectives[t.objective_id].objective.skill_id for t in snapshot.turns}
+        core = {s.jd_skill_id for s in snapshot.skills if s.importance_weight >= snapshot.policy.core_importance}
+        return self._reallocate(snapshot, only_skills=core - asked)
+
+    def _reallocate(self, snapshot: Snapshot, *, only_skills: set[str] | None = None) -> str | None:
         usage = Counter(t.mode for t in snapshot.turns)
         for state in self._reserve_candidates(snapshot):
+            if only_skills is not None and state.objective.skill_id not in only_skills:
+                continue
             state.selected_mode = select_mode(
                 state.objective, snapshot.config, usage, skipped_criteria=state.skipped_criteria,
             )

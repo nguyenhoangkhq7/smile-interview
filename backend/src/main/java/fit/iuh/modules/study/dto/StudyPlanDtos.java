@@ -38,7 +38,7 @@ public final class StudyPlanDtos {
                                       Integer targetDepth, Integer targetDifficulty) {}
 
     public record CriterionSuggestion(String criterionId, String description, String assessment,
-                                      String kind, String goal,
+                                      String kind, String goal, List<String> studySteps,
                                       CompetencyProjection.Source source, CompetencyProjection.Source lastAssessment) {}
 
     public record TaskView(StudyTask task, List<StudyTaskChecklistItem> checklist, List<StudyTaskResource> resources) {}

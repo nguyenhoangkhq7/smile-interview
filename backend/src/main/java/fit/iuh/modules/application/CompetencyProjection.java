@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.evidence.EvidenceJson;
 import fit.iuh.modules.evidence.CalibrationPolicy;
+import fit.iuh.modules.evidence.PublicFeedback;
 import fit.iuh.modules.session.entity.Session;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -376,7 +377,7 @@ public class CompetencyProjection {
         String key = source.sessionId() + ":" + ev.path("turn_id").asText() + ":" + ev.path("criterion_id").asText();
         criterion.evidence.put(key, new Evidence(source, ev.path("turn_id").asText(),
                 turn.at("/question/text").asText(), ev.path("response_excerpt").asText(),
-                ev.path("rationale").asText(), ev.path("performance").asText(), number(ev, "question_depth"),
+                PublicFeedback.safe(ev.path("rationale").asText()), ev.path("performance").asText(), number(ev, "question_depth"),
                 number(ev, "question_difficulty"), ev.path("evidence_role").asText(null),
                 ev.path("variant_id").asText(null), ev.path("independent").asBoolean()));
     }
