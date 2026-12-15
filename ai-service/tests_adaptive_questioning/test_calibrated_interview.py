@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from adaptive_questioning.evidence.assessment import apply_judgment, assess
+from adaptive_questioning.evidence.errors import QuestionUnavailableError
 from adaptive_questioning.evidence.dspy_modules import ComplexityCheck, TaskReviewReading, build_judge_inputs
 from adaptive_questioning.evidence.models import (
     Action, Assessment, InterviewConfig, Judgment, Mode, NextQuestionRequest, Objective, ObjectiveState,
@@ -171,10 +172,16 @@ def test_hard_defect_never_leaks_and_recovers_via_deterministic_fallback(channel
         return base
 
     provider.question, provider.review_question = bad_question, bad_review
+    if defect in {"review_error", "wrong_skill", "review_depth", "rubric"}:
+        with pytest.raises(QuestionUnavailableError):
+            start(provider, channel=channel)
+        assert provider.question_number == 2
+        return
     _, res = start(provider, channel=channel)
     turn = read_snapshot(res.snapshot.model_dump()).pending_turn
-    assert turn.local_reserve is True
-    assert turn.observed_difficulty is None
+    assert not turn.local_reserve
+    assert turn.observed_difficulty == 3
+    assert turn.evidence_requirements
     assert (turn.question_depth, turn.question_difficulty) == (3, 3)
     assert turn.question.text != "Java Collections là gì?"
     assert provider.question_number == 2
@@ -248,6 +255,13 @@ def test_deferred_simplify_and_recovery_preserve_actual_pair(channel):
     result = answer(engine, third, "Hai luồng cùng đọc trước khi ghi, nên một lần ghi bị mất.")
     assert result.public.report.objectives[0].assessment == Assessment.AT
     assert [e.question_difficulty for e in result.public.report.objectives[0].evidence] == [3, 2, 3]
+    from adaptive_questioning.evidence.reporting import report
+
+    diagnostic = result.snapshot.model_copy(deep=True)
+    diagnostic.turns[1].observed_difficulty = 1
+    review = report(diagnostic).turn_reviews[1]
+    assert review.difficulty_unverified and "ước tính D1" in review.reason
+    assert "theo kế hoạch L3-D2" in review.reason
     assert "difficulty_dimensions" not in result.public.model_dump_json()
     read_snapshot(result.snapshot.model_dump(mode="json"))
 

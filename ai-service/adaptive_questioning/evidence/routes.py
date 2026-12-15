@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from app.ai_runtime import ERROR_CODE_HEADER, active
 from app.provider_routing import ProviderUnavailable, interview_backup
 
-from ..optimization.compiler import DEFAULT_COMPILED_DIR
+from .artifacts import DEFAULT_COMPILED_DIR
 from . import lifecycle
 from .code_runner import CodeRunnerError, PreviewJob
 from .errors import (

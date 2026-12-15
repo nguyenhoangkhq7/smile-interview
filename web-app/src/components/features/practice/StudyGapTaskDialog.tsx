@@ -23,7 +23,7 @@ function studyReason(item: CriterionSuggestion) {
     case 'REVIEW': return 'Trong phần trả lời phỏng vấn, bạn chưa làm được đầy đủ nội dung này.';
     case 'VERIFY': return item.assessment === 'NEEDS_VERIFICATION'
       ? 'Kết quả các lần kiểm tra chưa nhất quán. Bạn nên thực hành thêm rồi thử trả lời lại.'
-      : 'Câu trả lời trước chưa đủ rõ để biết bạn đã làm được nội dung này hay chưa.';
+      : 'Lượt trước chưa đủ bằng chứng để xác nhận bạn đã đạt yêu cầu này.';
     case 'REINFORCE': return 'Bạn đã đạt yêu cầu. Luyện thêm sẽ giúp bạn tự thực hiện vững hơn.';
     case 'UNASSESSED': return 'Nội dung này chưa được kiểm tra trong buổi phỏng vấn. Bạn có thể chủ động ôn trước.';
     case 'MET': return 'Bạn đã làm được nội dung này trong phần trả lời phỏng vấn. Có thể ôn lại nếu cần.';

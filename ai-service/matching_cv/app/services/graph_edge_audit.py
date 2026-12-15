@@ -6,7 +6,7 @@ from typing import Any
 
 from torch_geometric.data import HeteroData
 
-from matching_cv.research.paper_aligned_gnn.graph_builder import _extract_jd_importance_map
+from matching_cv.app.services.skill_importance_contract import _extract_jd_importance_map
 from matching_cv.research.paper_aligned_gnn.schemas import PaperAlignedGraphData
 from matching_cv.research.paper_aligned_gnn.shared_skill_matcher import compute_vector_cosine
 

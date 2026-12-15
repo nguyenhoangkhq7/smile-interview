@@ -7,6 +7,7 @@ from app.provider_routing import ProviderUnavailable
 from matching_cv.app.services.section_tagger import find_section_spans
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
+from skill_gap.adapters.task_client import task_client
 from skill_gap.domain.models import (
     ExtractedCVSkill,
     JobBlock,
@@ -107,13 +108,7 @@ class ResumeSegmenter:
         ref_date = self.config.get_reference_date()
 
         try:
-            if getattr(type(self.llm_client), "supports_typed_dspy", False) is True:
-                extracted_jobs = self.llm_client.extract_job_blocks(cv_text)
-            else:
-                extracted_jobs = self.llm_client.complete(
-                    f"Extract all work experience JobBlocks from the CV.\n\nCV Text:\n{cv_text}",
-                    JobBlockExtraction,
-                )
+            extracted_jobs = task_client(self.llm_client).extract_job_blocks(cv_text)
         except ProviderUnavailable:
             raise
         except Exception as e:
@@ -193,14 +188,7 @@ class ResumeSegmenter:
         spans_context = "\n".join(f"- {span}" for span in unresolved_spans)
 
         try:
-            if getattr(type(self.llm_client), "supports_typed_dspy", False) is True:
-                mapped_spans = self.llm_client.map_spans(jobs_context, spans_context)
-            else:
-                mapped_spans = self.llm_client.complete(
-                    f"Job Blocks:\n{jobs_context}\n\nEvidence Spans to map:\n{spans_context}\n\n"
-                    f'Assign "{UNASSIGNED_JOB_ID}" when a span is outside all job blocks.',
-                    SpanMappingExtraction,
-                )
+            mapped_spans = task_client(self.llm_client).map_spans(jobs_context, spans_context)
             llm_map = {m.span: m for m in mapped_spans.span_mappings}
             mappings = [
                 deterministic_map[s] if s in deterministic_map

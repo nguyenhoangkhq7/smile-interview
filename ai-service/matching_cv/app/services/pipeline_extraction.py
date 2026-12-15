@@ -125,12 +125,22 @@ def refine_cached_pair(
     return updated
 
 
+def _log_cache_hit(run_id: str, response: Optional[UnifiedExtractFileResponse], pair_id: Optional[str]) -> None:
+    if response is not None:
+        logger.info(f"[{run_id}] Resolved offline cached extraction for pair: {pair_id or 'corpus_match'}")
+
+
 class PipelineExtractionService:
     """Resolve cached extraction or run live extraction, preserving parsed text."""
 
     def __init__(self, cache: ExtractionCache, extractor: SkillExtractor) -> None:
         self._cache = cache
         self._extractor = extractor
+
+    def _resolve_cached(self, **documents: str) -> Tuple[Optional[UnifiedExtractFileResponse], Optional[str]]:
+        cached, pair_id, _ = self._cache.resolve_cached_extraction(**documents)
+        response = refine_cached_pair(cached, documents["cv_text"], documents["jd_text"]) if cached is not None else None
+        return response, pair_id
 
     async def extract(
         self,
@@ -157,19 +167,13 @@ class PipelineExtractionService:
                 await jd_file.seek(0)
                 resolved_cv_text = self._cache.parse_document(cv_bytes, cv_file.filename or "")
                 resolved_jd_text = self._cache.parse_document(jd_bytes, jd_file.filename or "")
-                cached_response, matched_pair_id, _ = self._cache.resolve_cached_extraction(
+                unified_response, matched_pair_id = self._resolve_cached(
                     cv_text=resolved_cv_text,
                     jd_text=resolved_jd_text,
                     cv_filename=cv_file.filename or "",
                     jd_filename=jd_file.filename or "",
                 )
-                if cached_response is not None:
-                    unified_response = refine_cached_pair(cached_response, resolved_cv_text, resolved_jd_text)
-                if unified_response is not None:
-                    logger.info(
-                        f"[{run_id}] Resolved offline cached extraction for pair: "
-                        f"{matched_pair_id or 'corpus_match'}"
-                    )
+                _log_cache_hit(run_id, unified_response, matched_pair_id)
             except Exception as cache_error:
                 logger.debug(f"[{run_id}] Cache lookup bypassed: {cache_error}")
                 try:
@@ -183,19 +187,13 @@ class PipelineExtractionService:
             resolved_cv_text = document_parser_service.clean_extracted_text(cv_text)
             resolved_jd_text = document_parser_service.clean_extracted_text(jd_text)
             try:
-                cached_response, matched_pair_id, _ = self._cache.resolve_cached_extraction(
+                unified_response, matched_pair_id = self._resolve_cached(
                     cv_text=resolved_cv_text,
                     jd_text=resolved_jd_text,
                     cv_filename=cv_filename,
                     jd_filename=jd_filename,
                 )
-                if cached_response is not None:
-                    unified_response = refine_cached_pair(cached_response, resolved_cv_text, resolved_jd_text)
-                if unified_response is not None:
-                    logger.info(
-                        f"[{run_id}] Resolved offline cached extraction for pair: "
-                        f"{matched_pair_id or 'corpus_match'}"
-                    )
+                _log_cache_hit(run_id, unified_response, matched_pair_id)
             except Exception as cache_error:
                 logger.debug(f"[{run_id}] Cache lookup bypassed: {cache_error}")
 

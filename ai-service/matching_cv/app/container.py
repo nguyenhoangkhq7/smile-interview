@@ -18,6 +18,7 @@ from matching_cv.app.services.pipeline_inference import PipelineInferenceService
 from matching_cv.app.services.pipeline_orchestrator import PipelineOrchestrator
 from matching_cv.app.services.pipeline_reasoning_stage import PipelineReasoningStage
 from matching_cv.app.services.pipeline_response_mapper import PipelineResponseMapper
+from matching_cv.app.services.product_pipeline import run_product_pipeline
 from matching_cv.app.services.pipeline_semantic_stage import PipelineSemanticStage
 from matching_cv.app.services.pipeline_skill_importance import PipelineSkillImportanceStage
 from matching_cv.app.services.pipeline_validation import PipelineInputValidator
@@ -89,15 +90,9 @@ async def match_documents(
 
 
 async def _match_skills(cv_text: str, jd_text: str, include_compatibility_score: bool) -> MatchedDocuments:
-    result = await pipeline_orchestrator.execute_pipeline(
-        cv_file=None,
-        jd_file=None,
-        cv_text=cv_text,
-        jd_text=jd_text,
-        enable_skill_importance=True,
+    result = await run_product_pipeline(
+        pipeline_orchestrator, cv_text, jd_text,
         include_compatibility_score=include_compatibility_score,
-        encode_evidences_and_requirements=False,
-        build_public_context_only=True,
     )
     context = result._public_context
     if context is None:

@@ -37,14 +37,14 @@ from matching_cv.app.services.extraction_adapter import (
     ExtractionDataAdapter,
     build_term_pattern,
 )
-from matching_cv.app.services.unified_skill_service import normalize_skill_name
+from matching_cv.app.core.embedding_contract import (
+    EXPECTED_EMBEDDING_DIM,
+    PINNED_SBERT_MODEL_ID,
+    PINNED_SBERT_REVISION,
+)
+from matching_cv.app.services.skill_names import normalize_skill_name
 
 logger = logging.getLogger(__name__)
-
-PINNED_SBERT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-PINNED_SBERT_REVISION = "4328cf26390c98c5e3c738b4460a05b95f4911f5"
-EXPECTED_EMBEDDING_DIM = 768
-
 
 class HeteroGraphBuilder:
     """
@@ -1036,7 +1036,6 @@ class HeteroGraphBuilder:
         # 2. Edge Integrity: valid endpoints, no self-loops, no duplicate edges
         seen_edges: Set[Tuple[str, str, str]] = set()
         edge_type_counts: Dict[str, int] = {}
-        orphan_evidence = 0
         self_loops = 0
 
         for edge in graph_data.edges:

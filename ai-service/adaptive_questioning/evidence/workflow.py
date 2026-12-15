@@ -923,7 +923,10 @@ class EvidenceWorkflow:
                 generated = generator(encode_context(payload))
                 raw = generated.text if hasattr(generated, "text") else str(generated)
                 cleaned = " ".join(raw.split())[:600]
-                if len(cleaned) >= 10:
+                if len(cleaned) >= 10 and not re.search(
+                    r"\b(?:coding_contract|criterion_focus|hidden_test_names|private_reference_solution|"
+                    r"current_question|candidate_question|prior_clarifications)\b", cleaned, re.I,
+                ):
                     return cleaned
             except Exception as exc:
                 logger.warning("Falling back to deterministic clarification (%s): %s", type(exc).__name__, exc)
@@ -1293,9 +1296,22 @@ class EvidenceWorkflow:
         else:
             context = self._question_context(snapshot, action, coding_language, planned=planned)
             question = self._generate_calibrated_question(context, snapshot)
+            # Do not spend another turn on an unmeasured retry while an untested objective is available.
+            if (
+                question is not None and question._local_reserve and action == Action.FOLLOW_UP
+                and not snapshot.recheck_target and not state.practice_step and coding_language is None
+                and snapshot.turns and snapshot.turns[-1].needs_target_check
+                and snapshot.turns[-1].objective_id == snapshot.queue[0]
+                and snapshot.turns[-1].question.criterion_ids == question.criterion_ids
+                and any(not snapshot.objectives[oid].turns_spent for oid in snapshot.queue[1:])
+            ):
+                raise QuestionUnavailableError("Câu dự phòng chưa xác nhận được độ khó của tiêu chí vừa hỏi.")
         if question is None or self._remaining(snapshot) <= 0:
             self._finish(snapshot, "TIME_BUDGET")
             return
+        if snapshot.recheck_target and (question._local_reserve or question._observed_difficulty is None):
+            # A recheck has only one criterion. Never consume its budget with unmeasured material.
+            raise QuestionUnavailableError("Chưa xác nhận được độ khó câu kiểm chứng. Vui lòng thử lại.")
         snapshot.pending_turn = Turn(
             turn_id=str(uuid4()),
             objective_id=state.objective.objective_id,
@@ -1685,7 +1701,7 @@ class EvidenceWorkflow:
     def _generate_calibrated_question(
         self, context: dict[str, object], snapshot: Snapshot,
     ) -> Question | None:
-        """2-attempt Calibrated V1 generation with Best-Candidate Selection + 0%-failure fallback."""
+        """Review generated questions and check reserve material against the same criterion."""
         if self._remaining(snapshot) <= 0:
             return None
         prior_seen = {self._normalize_question_text(turn.question.text) for turn in snapshot.turns}
@@ -1822,6 +1838,10 @@ class EvidenceWorkflow:
             return chosen
 
         fallback = self._reserve_question(context, snapshot, prior_seen)
+        if not snapshot.pending_evaluations and last_reason not in {"ProviderUnavailable", "ProviderUnavailableError"}:
+            review_start = monotonic()
+            fallback = self._review_reserve(context, snapshot, fallback, prior_seen)
+            review_seconds += monotonic() - review_start
         event(
             "question.deterministic_fallback",
             depth=fallback.depth,
@@ -1832,6 +1852,31 @@ class EvidenceWorkflow:
             review_seconds=round(review_seconds, 3),
         )
         return fallback
+
+    def _review_reserve(self, context, snapshot, fallback: Question, prior_seen: set[str]) -> Question:
+        """Allow one distinct case for the same criterion if the first reserve fails review."""
+        skill = display_skill_name(context["objective"]["skill_id"], snapshot.skills)
+        seen = set(prior_seen)
+        candidate = fallback
+        for attempt in range(2):
+            if self._remaining(snapshot) <= 0:
+                break
+            stem = self._normalize_question_text(candidate.text)
+            if stem not in seen and not validate_question(candidate, context).hard_errors:
+                try:
+                    verdict, _, raw = self._review_calibrated_question(context, candidate)
+                except (ValidationError, ValueError, ProviderUnavailable, ProviderUnavailableError):
+                    logger.info("Reserve question could not be calibrated for session %s", snapshot.session_id)
+                    break
+                if verdict == "ALIGNED" and raw.required_checks and all(c.strip() for c in raw.required_checks):
+                    candidate._observed_difficulty = raw.observed_difficulty
+                    candidate._local_reserve = False
+                    return candidate
+            if attempt or context.get("require_coding_spec") or context.get("action") == Action.CLARIFY:
+                break
+            seen.add(stem)
+            candidate = deterministic_fallback_question(context, prior_seen=seen, skill_name=skill)
+        raise QuestionUnavailableError("Không có câu dự phòng đạt yêu cầu sau khi kiểm định độ khó.")
 
     @staticmethod
     def _fall_back_to_jd(context: dict[str, object]) -> bool:
@@ -2042,6 +2087,10 @@ class EvidenceWorkflow:
         ):
             return f"Provide a {language} starter, sample and hidden tests, and reference solution."
         reason = coding_spec_error(spec, runner=self.code_runner, strict_reference=True)
+        if reason == "sql_tests_miss_join":
+            return "A query without JOIN passes every test. Include unmatched rows or require columns from both tables."
+        if reason == "sql_tests_miss_tie_order":
+            return "Reversing the tie order passes every test. Add equal totals with distinct secondary keys."
         if reason:
             return (
                 f"Provide a valid {language} coding spec with a reference solution that passes all tests. "

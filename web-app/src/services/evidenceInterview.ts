@@ -148,6 +148,7 @@ export interface ObjectiveReport {
   criteria?: { criterion_id: string; at_target?: string; description?: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean; follow_up_status?: 'AWAITING_ANSWER' | 'NO_OPPORTUNITY' | null }[];
 }
 export interface TurnReview {
+  difficulty_unverified?: boolean;
   answer_points?: { check: string; status: 'PRESENT' | 'INCORRECT' | 'MISSING' | 'NOT_ASKED'; excerpt: string }[];
   follow_up_status?: 'ANSWERED' | 'NOT_ASKED' | null;
   turn_id: string;
@@ -225,7 +226,7 @@ export interface AnswerRequest {
   request_id: string; turn_id: string; expected_state_version: number; candidate_response: string; submitted_code?: string;
 }
 export const inputNotices = {
-  OFF_TOPIC: 'Mình vẫn đang ở câu hỏi hiện tại. Bạn có thể tiếp tục trả lời khi sẵn sàng.',
+  OFF_TOPIC: 'Nội dung này chưa được ghi nhận vì chưa liên quan đến câu hỏi. Hãy chỉnh lại và gửi lại câu trả lời.',
   UNCERTAIN: 'Bạn muốn hỏi làm rõ đề bài hay gửi câu trả lời? Bạn có thể nói rõ hơn nhé.',
 } as const;
 export type InputNotice = keyof typeof inputNotices;

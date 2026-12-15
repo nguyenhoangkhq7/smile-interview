@@ -13,6 +13,7 @@ from app.analysis_progress import Phase, Step, report_step
 from app.stage_checkpoint import StageCheckpointStore
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
+from skill_gap.adapters.proficiency import estimate_proficiencies
 from skill_gap.domain.models import (
     ExtractedCVSkill,
     ExtractedJDSkill,
@@ -125,20 +126,9 @@ class SkillGapWorkflow:
         report_step(Phase.SKILL_GAPS, Step.ESTIMATE_PROFICIENCY)
         if not active_cv_skills:
             return []
-        if hasattr(self.estimator, "estimate_batch"):
-            return self.estimator.estimate_batch(
-                skills=active_cv_skills,
-                mappings=segment_output.span_mappings,
-                job_blocks=segment_output.job_blocks,
-            )
-        return [
-            self.estimator.estimate(
-                skill=s,
-                mappings=segment_output.span_mappings,
-                job_blocks=segment_output.job_blocks,
-            )
-            for s in active_cv_skills
-        ]
+        return estimate_proficiencies(
+            self.estimator, active_cv_skills, segment_output.span_mappings, segment_output.job_blocks,
+        )
 
     def _detect_gaps(
         self,
@@ -213,6 +203,17 @@ class SkillGapWorkflow:
         jd_skills: List[ExtractedJDSkill],
         match_results: List[MatchResult],
         analysis_id: Optional[str] = None,
+    ) -> Tuple[List[SkillGapResult], SkillGapReportSummary]:
+        """Compatibility entry point; the API owns the analysis identifier."""
+        return self._run_analysis(cv_text, jd_text, cv_skills, jd_skills, match_results)
+
+    def _run_analysis(
+        self,
+        cv_text: str,
+        jd_text: str,
+        cv_skills: List[ExtractedCVSkill],
+        jd_skills: List[ExtractedJDSkill],
+        match_results: List[MatchResult],
     ) -> Tuple[List[SkillGapResult], SkillGapReportSummary]:
         report_step(Phase.SKILL_GAPS, Step.PREPARE_EVIDENCE)
 

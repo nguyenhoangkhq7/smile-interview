@@ -215,8 +215,8 @@ export function useEvidenceInterview(id: string, readOnly = false) {
         return automatic && isCodeTurn(session.pending_turn) ? session : submitAnswer(response, code);
       }
       const updated = intent === 'CLARIFICATION' ? await requestClarification('CLARIFY_PROMPT', response) : session;
-      if (intent === 'OFF_TOPIC' || intent === 'UNCERTAIN') toast.info(inputNotices[intent]);
-      if (intent !== 'UNCERTAIN') setAnswer(draft => draft.trim() === response.trim() ? '' : draft);
+      if (intent === 'OFF_TOPIC' || intent === 'UNCERTAIN') toast.info(inputNotices[intent], { duration: 8000 });
+      if (intent === 'CLARIFICATION') setAnswer(draft => draft.trim() === response.trim() ? '' : draft);
       return updated;
     });
     return next ? { session: next, intent } : next;

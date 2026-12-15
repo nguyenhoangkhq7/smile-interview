@@ -22,6 +22,11 @@ from typing import Any, Dict, Optional, Tuple, Union
 import torch
 from torch_geometric.data import HeteroData
 
+from matching_cv.app.core.embedding_contract import (
+    EXPECTED_EMBEDDING_DIM,
+    PINNED_SBERT_MODEL_ID,
+    PINNED_SBERT_REVISION,
+)
 from matching_cv.app.schemas.gnn_inference import (
     FitCategory,
     GNNInferenceResponse,
@@ -43,11 +48,6 @@ logger = logging.getLogger(__name__)
 
 TH1_NO_FIT_UPPER = 0.25
 TH2_GOOD_FIT_LOWER = 0.75
-
-# Pinned Stage 3 SBERT Embedding Metadata
-PINNED_SBERT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-PINNED_SBERT_REVISION = "4328cf26390c98c5e3c738b4460a05b95f4911f5"
-EXPECTED_EMBEDDING_DIM = 768
 
 # Default checkpoint path for trained DepSim v5 (SBERT + Multi-Relation Dependency Metric GNN).
 # Captures intra-JD dependencies (prerequisite, co_used_with, alternative_to) + CV-JD bridges

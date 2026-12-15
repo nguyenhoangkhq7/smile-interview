@@ -593,7 +593,7 @@ class SkillClusteringService:
                 # 4. R2 Tool + Generic Suffix containment
                 r2_match = cls.check_r2_containment(s_i, s_j)
                 if r2_match:
-                    canon_s, member_s = r2_match
+                    canon_s, _ = r2_match
                     union(i, j, "R2_tool_generic_suffix")
                     root = find(i)
                     canonical_override[root] = (canon_s.skill_id, canon_s.label)

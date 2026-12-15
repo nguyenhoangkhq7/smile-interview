@@ -77,7 +77,9 @@ def execution_contract(language: SupportedLanguage) -> str:
         return base + ("Use SQLite, empty entry_point, starter_code as SQL comment, setup_sql with CREATE "
                        "TABLE only. Each input_data contains standalone SQL INSERTs. expected_output is "
                        "a JSON array of row arrays, e.g. [[1,2],[2,0]]. Never use objects or column names. "
-                       "Use deterministic ordering and an explicit tie rule.")
+                       "Use deterministic ordering and an explicit tie rule. Include hidden rows with tied "
+                       "primary values that expose a reversed tie order. Make JOIN necessary by using "
+                       "fields from both tables or unmatched rows that change the correct result.")
     if language in COMPILED_LANGUAGES:
         return base + ("Provide a full standalone program, empty entry_point and setup_sql. Use raw stdin "
                        "and stdout strings. State the exact format including line breaks in the problem.")

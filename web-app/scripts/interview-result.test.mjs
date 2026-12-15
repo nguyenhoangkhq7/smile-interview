@@ -55,6 +55,16 @@ test('only an independent target counts for the skill and the mode', () => {
   assert.equal(helped.achievedCount, 0);
 });
 
+test('distinguish incorrect, missing and uncalibrated evidence from assistance', () => {
+  const wrong = calibrated('TARGET', 5, false, { observation: 'CONTRADICTS', performance: 'BELOW' });
+  assert.equal(buildResult(wrong).questions[0].badge.key, 'weak');
+  const missing = calibrated('TARGET', 5, false, { observation: 'NO_EVIDENCE', performance: 'UNKNOWN' });
+  assert.equal(buildResult(missing).questions[0].badge.key, 'partial');
+  const reserve = calibrated('TARGET', 5, false);
+  reserve.report.turn_reviews = [{ turn_id: 't1', difficulty_unverified: true }];
+  assert.equal(buildResult(reserve).questions[0].badge.key, 'unverified');
+});
+
 test('flag inconsistent calibrated turns and never backfill difficulty from the target', () => {
   for (const change of [{ question_difficulty: 4 }, { question_depth: 2 }, { question_difficulty: undefined },
     { variant_id: 'other' }, { evidence_role: 'DIAGNOSTIC' }]) {
@@ -76,6 +86,7 @@ test('unsuccessful extension does not reduce target attainment or inflate target
   const data = buildResult(input);
   assert.equal(data.achievedCount, 1);
   assert.equal(data.questions[1].badge.key, 'extension');
+  assert.equal(data.questions[1].badge.label, 'Cần sửa ở lượt mở rộng');
   assert.equal(data.modeBreakdown[0].total, 1);
 });
 

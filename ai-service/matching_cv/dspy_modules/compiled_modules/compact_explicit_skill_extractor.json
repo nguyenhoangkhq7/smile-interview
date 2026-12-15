@@ -1,0 +1,97 @@
+{
+  "extract": {
+    "traces": [],
+    "train": [],
+    "demos": [
+      {
+        "document_type": "CV",
+        "document_text": "EDUCATION\nB.S. in Computer Science, State University.\nEXPERIENCE\nBuilt data pipelines with Python and Airflow.",
+        "explicit_skills": [
+          {
+            "mention": "Python",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          },
+          {
+            "mention": "Airflow",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          }
+        ]
+      },
+      {
+        "document_type": "JD",
+        "document_text": "The employer operates an e-commerce platform. Build payment APIs using Go and Kafka.",
+        "explicit_skills": [
+          {
+            "mention": "Go",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          },
+          {
+            "mention": "Kafka",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          }
+        ]
+      },
+      {
+        "document_type": "JD",
+        "document_text": "Yêu cầu tốt nghiệp chuyên ngành Khoa học máy tính. Ứng viên cần thành thạo Python và xây dựng REST API.",
+        "explicit_skills": [
+          {
+            "mention": "Python",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          },
+          {
+            "mention": "REST API",
+            "kind": "skill",
+            "category": "Technical Concept"
+          }
+        ]
+      },
+      {
+        "document_type": "JD",
+        "document_text": "Tốt nghiệp ngành IT - Phần mềm. Ưu tiên ứng viên có kinh nghiệm với Docker và PostgreSQL.",
+        "explicit_skills": [
+          {
+            "mention": "Docker",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          },
+          {
+            "mention": "PostgreSQL",
+            "kind": "skill",
+            "category": "Technology/Tool"
+          }
+        ]
+      }
+    ],
+    "signature": {
+      "instructions": "Extract deduplicated explicit, job-relevant competencies from a CV or JD (English or Vietnamese).\n\nOutput ONLY unique verbatim mentions (no source sentences — evidence spans are localized offline).\n\nWhat to extract:\n- Concrete technical skills: programming languages (preserve exact symbols like C++, C#, .NET),\n  frameworks, libraries, databases, cloud/DevOps/infra tools, external APIs/services (including\n  tools inside parentheses).\n- Technical standards/protocols (REST API, GraphQL, JWT, OAuth 2.0, WebSocket, gRPC, WCAG, PWA, SSR)\n  and explicit engineering concepts/practices (OOP, Microservices, CI/CD, system design,\n  database design, query optimization, indexing, unit tests, integration tests, end-to-end tests,\n  or their Vietnamese equivalents such as \"tối ưu truy vấn\", \"kiểm thử đơn vị\", \"thiết kế hệ thống\").\n- Official vendor certifications (kind=\"certification\") and explicit core domains (kind=\"domain\",\n  e.g. fintech, payments, e-commerce, healthcare).\n- Split slash-joined tools into separate mentions (e.g. \"ESLint/Prettier\" -> \"ESLint\", \"Prettier\").\n\nWhat NEVER to extract:\n- Degrees/majors, industry headers, years of experience, job titles, generic duties, adjectives/buzzwords,\n  project feature names, online courses, or skills mentioned ONLY inside benefits/perks sections\n  (\"Quyền lợi\", \"Benefits\") or explicitly negated clauses (\"no experience with X\", \"not required\",\n  \"không yêu cầu X\", \"chưa có kinh nghiệm X\").\n- Omit non-skill items completely; return [] if none qualify.",
+      "fields": [
+        {
+          "prefix": "Document Type:",
+          "description": "CV or JD"
+        },
+        {
+          "prefix": "Document Text:",
+          "description": "Full extracted text of one CV or JD"
+        },
+        {
+          "prefix": "Explicit Skills:",
+          "description": "Deduplicated verbatim skill mentions (mention, kind, category only)"
+        }
+      ]
+    },
+    "lm": null
+  },
+  "metadata": {
+    "dependency_versions": {
+      "python": "3.14",
+      "dspy": "3.4.1",
+      "cloudpickle": "3.1"
+    }
+  }
+}

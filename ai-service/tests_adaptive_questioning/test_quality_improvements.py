@@ -561,6 +561,9 @@ def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup
         skills=[skill("postgresql", job_tasks=[explain_task])],
         config={"session_purpose": "ASSESSMENT", "focused_question_mode": Mode.TECHNICAL_EXPLANATION},
     ))
+    monkeypatch.setattr(provider, "clarify_prompt", lambda ctx: DialogueMessage(
+        text="Hãy kiểm tra coding_contract để biết thêm chi tiết."
+    ))
     tech_clarified = engine.clarify(ClarifyRequest(
         snapshot=tech_started.snapshot,
         turn_id=tech_started.snapshot.pending_turn.turn_id,
@@ -569,6 +572,7 @@ def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup
         candidate_question="Câu hỏi đang xét hệ đơn nút hay cụm phân tán ạ?",
     ))
     assert len(tech_clarified.public.pending_turn.clarifications) == 1
+    assert 'coding_contract' not in tech_clarified.public.pending_turn.clarifications[0].answer
     with pytest.raises(ValueError, match="Luyện tập"):
         engine.clarify(ClarifyRequest(
             snapshot=tech_clarified.snapshot,

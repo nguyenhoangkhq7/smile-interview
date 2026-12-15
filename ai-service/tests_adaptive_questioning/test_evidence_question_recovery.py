@@ -443,9 +443,12 @@ def test_deferred_answer_is_graded_once_and_next_question_falls_back_safely(setu
         assert saved["public"]["turns"][0]["answer"] == "EXPLAIN ANALYZE"
         assert len(judgments) == 1 and not drafts
 
-        # Calibrated V1 delivers 0%-failure local reserve after 2 invalid drafts without re-grading.
+        # The reviewer can calibrate the replacement without grading the answer again.
         generation = {"snapshot": saved["snapshot"], "expected_state_version": saved["public"]["state_version"]}
         delivered = client.post('/api/v2/interview/next-question', json=generation)
         assert delivered.status_code == 200
-        assert delivered.json()["snapshot"]["pending_turn"]["local_reserve"] is True
+        pending = delivered.json()["snapshot"]["pending_turn"]
+        assert not pending.get("local_reserve")
+        assert pending["observed_difficulty"] == pending["question_difficulty"]
+        assert pending["evidence_requirements"]
         assert len(judgments) == 1 and len(drafts) == 2
