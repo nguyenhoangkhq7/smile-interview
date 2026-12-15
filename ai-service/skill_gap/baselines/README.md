@@ -135,7 +135,6 @@ Lưu đầy đủ dấu vết kiểm toán (audit trail):
   "duration_seconds": 0.02,
   "resumed": false,
   "config": {
-    "identity_threshold": 0.85,
     "floor_threshold": 0.40,
     "recency_years_threshold": 3.0,
     "reference_date": "2024-06-01"

@@ -47,8 +47,8 @@ def test_gap_detector_layers():
     
     # 5. End-to-End detection
     reqs = [
-        JDRequirement(jd_skill_id="java", required_level=4.0, reasoning="Senior Java"),
-        JDRequirement(jd_skill_id="rabbitmq", required_level=3.0, reasoning="Mid RMQ")
+        JDRequirement(jd_skill_id="java", required_level=4.0),
+        JDRequirement(jd_skill_id="rabbitmq", required_level=3.0)
     ]
     profs = [
         ProficiencyResult(
@@ -97,7 +97,7 @@ def test_substitution_at_floor_boundary():
 
     # Verify end-to-end qua detect()
     # gap = (3.0 - 0.40 * 3.111) / 4.0 = (3.0 - 1.244) / 4.0 = 0.439
-    reqs = [JDRequirement(jd_skill_id="react", required_level=3.0, reasoning="Mid React")]
+    reqs = [JDRequirement(jd_skill_id="react", required_level=3.0)]
     profs = [ProficiencyResult(skill_id="vue", proficiency=3.111, c_evidence=1.0, effective_months=20.0)]
     matches = [MatchResult(jd_skill_id="react", w_j=0.20, matched_cv_skill_id="vue", soft_match=0.40)]
 
@@ -127,7 +127,7 @@ def test_full_credit_requires_verified_equivalence(cv_id, score, verified, align
         verified_equivalent=verified,
     )
     result, = GapDetector().detect(
-        [JDRequirement(jd_skill_id="django-orm", required_level=3.0, reasoning="ORM experience")],
+        [JDRequirement(jd_skill_id="django-orm", required_level=3.0)],
         [ProficiencyResult(skill_id=cv_id, proficiency=3.0, c_evidence=0.9, effective_months=24.0)],
         [match],
     )

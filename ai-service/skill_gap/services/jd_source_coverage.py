@@ -633,7 +633,6 @@ def _job_task(block: SourceBlock, review: SourceBlockReview, level: float) -> Jo
     task = JobTask(
         evidence_spans=[block.text],
         required_level=level,
-        level_basis="INFERRED",
         requirement_kind=block.kind if block.kind != "UNSPECIFIED" else review.requirement_kind,
         source_outcomes=review.outcomes,
         source_start=block.start,

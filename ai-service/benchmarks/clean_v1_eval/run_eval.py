@@ -190,7 +190,6 @@ def build_matrix_request(case: dict):
             evidence_spans=[task],
             required_level=3,
             requirement_kind="REQUIRED",
-            level_basis="EXPLICIT",
         )],
     )
     req_id = next(iter(requirements_for([skill_input])))
@@ -275,7 +274,6 @@ def build_endtoend_request(engine, case: dict, record: dict):
             evidence_spans=[task],
             required_level=3,
             requirement_kind="REQUIRED",
-            level_basis="EXPLICIT",
         )],
     )
     seniority = resolve_seniority(title, task)

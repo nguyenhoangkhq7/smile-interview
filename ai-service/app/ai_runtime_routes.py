@@ -67,7 +67,6 @@ def _configuration(request: Request) -> dict:
         "codeRunnerConfigured": bool(code_runner_socket or code_runner_url),
         "codeRunnerMode": code_runner_mode,
         "skillGapParameters": [
-            {"key": "identity_threshold", "value": skill_gap.thresholds.identity_threshold},
             {"key": "floor_threshold", "value": skill_gap.thresholds.floor_threshold},
             {"key": "recency_years_threshold", "value": skill_gap.recency_years_threshold},
         ],

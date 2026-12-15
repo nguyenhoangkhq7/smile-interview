@@ -61,7 +61,7 @@ class Requirement(BaseModel):
             jd_skill_id=self.id, jd_skill_name=self.skill, required_proficiency=2,
             priority=0.8, importance_weight=0.8, jd_evidence_spans=self.evidence,
             job_tasks=[{"task_id": "main", "evidence_spans": self.evidence,
-                        "required_level": 2, "requirement_kind": self.kind, "level_basis": "INFERRED"}],
+                        "required_level": 2, "requirement_kind": self.kind}],
         )
 
 

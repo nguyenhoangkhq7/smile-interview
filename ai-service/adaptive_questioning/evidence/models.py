@@ -32,7 +32,6 @@ class GroundedRequirement(TypedDict):
     skill_id: str
     description: str
     required_proficiency: float
-    inferred: bool
     has_task: bool
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
     jd_evidence_spans: list[str]

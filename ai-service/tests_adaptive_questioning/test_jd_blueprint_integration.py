@@ -34,8 +34,6 @@ MONITOR = "Monitor service availability"
 
 
 class SourceAuditClient:
-    supports_jd_coverage = DSPyLLMClient.supports_jd_coverage
-
     def __init__(self, outcomes, *, repair=True, task_quote=DIAGNOSE):
         self.outcomes = outcomes
         self.repair = repair
@@ -147,7 +145,7 @@ def test_blueprint_preserves_short_skill_as_a_verified_jd_outcome(skill_name):
         "required_proficiency": 2,
         "jd_task_coverage": "VERIFIED",
         "job_tasks": [{
-            "task_id": "topic", "required_level": 2, "level_basis": "INFERRED",
+            "task_id": "topic", "required_level": 2,
             "evidence_spans": [skill_name], "source_outcomes": [skill_name], "source_start": 0,
         }],
     }
@@ -174,7 +172,7 @@ def test_blueprint_skips_stored_hiring_intro_and_grounds_unsupported_coding_mode
         "required_proficiency": 2,
         "jd_task_coverage": "VERIFIED",
         "job_tasks": [{
-            "task_id": "assist", "required_level": 2, "level_basis": "INFERRED",
+            "task_id": "assist", "required_level": 2,
             "evidence_spans": [source], "source_outcomes": [intro, duty], "source_start": 0,
         }],
     }

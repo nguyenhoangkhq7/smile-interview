@@ -28,8 +28,7 @@ _LLM_TIMEOUT_SECONDS = 60.0
 
 
 class LLMClient(ABC):
-    # Compatibility attribute for existing baseline clients; not a runtime policy.
-    supports_jd_coverage = False
+    # Compatibility attributes for existing baseline clients; not a runtime policy.
     supports_task_evidence = False
     supports_typed_dspy = False
 
@@ -41,7 +40,6 @@ class LLMClient(ABC):
 class DSPyLLMClient(LLMClient):
     """Unified DSPy client powering all 5 Stage 1 modules with uniform retry, failover, and verified artifacts."""
 
-    supports_jd_coverage = True
     supports_task_evidence = True
     supports_typed_dspy = True
 

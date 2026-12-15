@@ -322,7 +322,6 @@ def requirements_for(
                 "skill_id": skill.jd_skill_id,
                 "description": task.evidence_text if task else f"Đánh giá kiến thức thực hành {skill_display}",
                 "required_proficiency": task.required_level if task else skill.required_proficiency,
-                "inferred": task is None or task.level_basis != "EXPLICIT",
                 "has_task": task is not None,
                 "requirement_kind": task.requirement_kind if task else _source_requirement_kind(
                     skill.jd_evidence_spans, verification_sources, _source_index=source_index,

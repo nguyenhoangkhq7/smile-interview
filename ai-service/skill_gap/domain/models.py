@@ -96,7 +96,6 @@ class JobTask(BaseModel):
     evidence_spans: List[str] = Field(default_factory=list)
     required_level: float = Field(ge=1.0, le=5.0)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
-    level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
     source_outcomes: List[str] = Field(default_factory=list)
     source_start: int | None = Field(default=None, ge=0)
     cv_review: TaskEvidenceReview | None = None

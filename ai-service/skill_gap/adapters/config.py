@@ -8,10 +8,6 @@ from pydantic import BaseModel, Field
 
 
 class ThresholdsConfig(BaseModel):
-    identity_threshold: float = Field(
-        default=0.85,
-        description="Ngưỡng lịch sử được giữ cho metadata cấu hình runtime",
-    )
     floor_threshold: float = Field(
         default=0.40,
         description="Ngưỡng soft_match tối thiểu để xác nhận kỹ năng có thể thay thế (PARTIAL)",

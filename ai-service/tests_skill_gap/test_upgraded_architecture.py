@@ -59,8 +59,6 @@ from skill_gap.services.task_evidence import IndexedFinding, TaskComparison, Tas
 class SimulatedLatencyMockLLM(LLMClient):
     """Mock LLM with simulated 0.08s network latency per call to verify parallel fan-out speedup."""
 
-    supports_jd_coverage = True
-
     def __init__(self, delay_sec: float = 0.08):
         self.delay_sec = delay_sec
 
@@ -499,8 +497,8 @@ def test_six_pipeline_optimizations_end_to_end():
     # 1. Verify MISSING skill isolation & diagnostic flags in GapDetector
     detector = GapDetector(config=config)
     reqs = [
-        JDRequirement(jd_skill_id="aws", required_level=4.0, reasoning="Senior AWS"),
-        JDRequirement(jd_skill_id="linux", required_level=2.0, reasoning="Basic Linux"),
+        JDRequirement(jd_skill_id="aws", required_level=4.0),
+        JDRequirement(jd_skill_id="linux", required_level=2.0),
     ]
     profs = [
         # Candidate has 5.0 in Java, which SBERT falsely paired with AWS at soft_match=0.12

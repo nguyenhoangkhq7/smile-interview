@@ -20,7 +20,6 @@ export interface JobTask {
   source_outcomes?: string[];
   required_level: number;
   requirement_kind: 'REQUIRED' | 'OPTIONAL' | 'UNSPECIFIED';
-  level_basis: 'EXPLICIT' | 'INFERRED' | 'FALLBACK';
   cv_review?: {
     status: 'SUPPORTED' | 'PARTIAL' | 'NEEDS_VERIFICATION' | 'UNAVAILABLE';
     evidence: { kind: 'DEMONSTRATED' | 'LIMITATION'; statement: string; cv_quote: string }[];

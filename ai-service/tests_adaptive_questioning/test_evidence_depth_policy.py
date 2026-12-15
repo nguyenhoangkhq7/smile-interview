@@ -111,7 +111,7 @@ def audit():
 
 def task_skill(description="Use collections for a bounded task", name="java", **overrides):
     return skill(name, job_tasks=[dict(description=description, required_level=4,
-                                     evidence_spans=[description], level_basis="EXPLICIT")], **overrides)
+                                     evidence_spans=[description])], **overrides)
 
 
 def current(result):

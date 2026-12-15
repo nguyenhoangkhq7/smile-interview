@@ -152,7 +152,7 @@ def run_case(case: PilotCase, workflow, *, calibrated: bool = False) -> dict:
         matched_cv_skill_name=case.skill if case.cv else "",
         semantic_alignment="MATCH" if case.cv else "",
         job_tasks=[{"task_id": "main", "evidence_spans": [case.task],
-                    "required_level": case.level, "requirement_kind": "REQUIRED", "level_basis": "EXPLICIT"}],
+                    "required_level": case.level, "requirement_kind": "REQUIRED"}],
     )
     row = {"case": case.model_dump(exclude_unset=True), "questions": [], "seconds": {}}
     calibration = {}

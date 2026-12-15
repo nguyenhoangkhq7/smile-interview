@@ -99,7 +99,7 @@ def build(case, calibrated, *, dimension_profile=False):
     skill_input = dict(jd_skill_id=sid, jd_skill_name=skill, required_proficiency=3, priority=0.9,
                        importance_weight=0.9, jd_evidence_spans=[task], job_tasks=[
                        dict(task_id="main", evidence_spans=[task], required_level=3,
-                            requirement_kind="REQUIRED", level_basis="EXPLICIT")])
+                            requirement_kind="REQUIRED")])
     return StartRequest(session_id=case["id"], skills=[skill_input], blueprint=bp, blueprint_revision=1,
                         verification_sources=dict(jd={task:task}, cv={}),
                         config=dict(max_questions=3, duration_seconds=600, interaction_mode=case["channel"]))
@@ -129,8 +129,7 @@ def endtoend(engine, case, calibrated, row):
     task, skill = case["task"], case["skill"]
     title = f'{case["role"]} {skill} Developer'
     tasks = [] if case["scenario"] in {"skill","limited"} else [
-        dict(task_id="main", evidence_spans=[task], required_level=3, requirement_kind="REQUIRED",
-             level_basis="EXPLICIT")]
+        dict(task_id="main", evidence_spans=[task], required_level=3, requirement_kind="REQUIRED")]
     profile = InterviewSkill(jd_skill_id=skill.lower(), jd_skill_name=skill, required_proficiency=3,
                              importance_weight=0.9, priority=0.9, jd_evidence_spans=[task], job_tasks=tasks)
     params = {}
