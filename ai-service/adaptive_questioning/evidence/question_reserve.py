@@ -63,19 +63,19 @@ def _python(advanced: bool) -> tuple[str, CodingSpec]:
 
 
 def _sql(advanced: bool) -> tuple[str, CodingSpec]:
-    text = "Với orders(id) và payments(order_id, amount), hãy viết truy vấn JOIN trả mã đơn và tổng tiền theo mã tăng dần. "
+    text = "Với orders(id) và payments(order_id, amount), hãy viết truy vấn JOIN trả mã đơn và tổng tiền theo tổng giảm dần, nếu bằng nhau thì mã tăng dần. "
     text += "Giữ cả đơn chưa thanh toán với tổng bằng 0?" if advanced else "Chỉ lấy đơn có thanh toán?"
     join = "LEFT JOIN" if advanced else "JOIN"
     return text, CodingSpec(
         language="sql",
         starter_code="-- SQL",
         setup_sql="CREATE TABLE orders(id INTEGER PRIMARY KEY); CREATE TABLE payments(order_id INTEGER, amount INTEGER NOT NULL);",
-        reference_solution=f"SELECT id, COALESCE(SUM(amount),0) FROM orders {join} payments ON id=order_id GROUP BY id ORDER BY id",
+        reference_solution=f"SELECT id, COALESCE(SUM(amount),0) FROM orders {join} payments ON id=order_id GROUP BY id ORDER BY 2 DESC, id ASC",
         sample_tests=[_case("INSERT INTO orders VALUES(1); INSERT INTO payments VALUES(1,4);", "[[1,4]]")],
         hidden_tests=[
             _case(
-                "INSERT INTO orders VALUES(2),(1); INSERT INTO payments VALUES(2,3),(2,5);",
-                "[[1,0],[2,8]]" if advanced else "[[2,8]]",
+                "INSERT INTO orders VALUES(2),(1),(3),(4); INSERT INTO payments VALUES(2,3),(2,5),(3,8),(4,12),(99,50);",
+                "[[4,12],[2,8],[3,8],[1,0]]" if advanced else "[[4,12],[2,8],[3,8]]",
             ),
         ],
     )
@@ -111,6 +111,66 @@ _CASES = (
 
 def _seen(text: str, prior_seen: set[str] | None) -> bool:
     return " ".join(text.casefold().split()) in (prior_seen or ())
+
+
+def criterion_scenarios(context: dict, skill: str) -> list[str]:
+    contract = context["required_question_contract"]
+    depth, mode = contract["depth"], Mode(contract["mode"])
+    interaction = context.get("interaction_mode", "TEXT")
+    objective = context["objective"]
+    criterion = objective["criteria"][0]
+    claim = objective.get("claim") or ""
+    scope_text = f"{claim} {criterion.get('at_target', '')} {criterion.get('expected_evidence', '')}".casefold()
+    scenarios = []
+    if depth == 2 and mode == Mode.TECHNICAL_EXPLANATION and (
+        ("document" in scope_text or "tài liệu" in scope_text)
+        and ("test" in scope_text or "kiểm thử" in scope_text)
+    ):
+        for operation, rules, inputs in (
+            ("trừ tồn kho", "trả 200 khi đủ hàng, 409 khi thiếu hàng", "kho còn 5, lần lượt trừ 3 rồi trừ 4"),
+            ("tạo sản phẩm", "trả 201 khi mã mới, 409 khi mã đã tồn tại", "kho rỗng, lần lượt tạo hai sản phẩm cùng mã A"),
+            ("tra cứu đơn hàng", "trả 200 khi tìm thấy, 404 khi thiếu", "chỉ có đơn A, lần lượt tra cứu A rồi B"),
+        ):
+            scenarios.append(
+                f"Tài liệu API {operation} dùng {skill} quy định {rules}. "
+                f"Với {inputs}, hai mã HTTP mong đợi theo thứ tự trong bài kiểm thử tự động là gì?"
+            )
+    if depth == 2 and mode in {Mode.DESIGN, Mode.TECHNICAL_EXPLANATION} and not scenarios and (
+        "api" in scope_text and ("rest" in scope_text or "spring" in scope_text)
+    ):
+        scenarios = [
+            f"API REST dùng {skill} nhận yêu cầu tạo đơn. Nếu mã đơn đã có, API trả 409 và giữ dữ liệu cũ. "
+            "Nếu mã mới, API lưu đơn và trả 201. Hai yêu cầu liên tiếp cùng mã mới A sẽ nhận mã HTTP nào theo thứ tự?",
+            f"API REST dùng {skill} chỉ hiển thị các sản phẩm đang bán với giá dưới 100. "
+            "A giá 80 đã ngừng bán, B giá 100 và C giá 90 đang bán. Phản hồi chứa những mã nào?",
+        ]
+    if depth == 2 and mode in {Mode.DESIGN, Mode.TECHNICAL_EXPLANATION}:
+        if objective.get("skill_id") in {"excel", "microsoft-excel"} and "pivot" in scope_text:
+            scenarios = [
+                "Trong Excel, bảng có ba dòng (cửa hàng, doanh thu) gồm (A, 20), (B, 15), (A, 10). "
+                "Để so sánh tổng doanh thu từng cửa hàng, bạn cấu hình vùng Rows và Values của PivotTable thế nào?",
+                "PivotTable trong Excel đang tính tổng doanh thu theo cửa hàng. Tháng 3 cửa hàng A có hai khoản 20 và 15, "
+                "tháng 4 có khoản 10. Khi lọc riêng tháng 3, tổng hiển thị cho A là bao nhiêu?",
+            ]
+        elif objective.get("skill_id") == "power-bi" and "dashboard" in scope_text:
+            scenarios = [
+                "Trong Power BI, biểu đồ doanh thu theo vùng có bộ lọc tuần và vùng. Tuần 1 miền Bắc bán 20, "
+                "miền Nam bán 30. Tuần 2 miền Bắc bán 15. Khi chọn tuần 1 và miền Bắc, biểu đồ còn giá trị nào?",
+                "Dashboard Power BI có hai biểu đồ doanh thu và hoàn tiền cùng dùng một bảng dữ liệu. "
+                "Bạn cấu hình bộ lọc vùng thế nào để người dùng chọn một vùng cho cả hai biểu đồ cùng lúc?",
+            ]
+    if (depth == 3 and (skill.casefold() == "sql" or objective.get("skill_id") == "sql")
+            and mode == Mode.CODING and interaction == "TEXT"
+            and any(term in scope_text for term in ("join", "group by", "tổng hợp", "aggregat"))):
+        scenarios = [
+            "Bảng customers(id) có cả khách chưa mua hàng. Đoạn SQL FROM customers c JOIN orders o ON "
+            "o.customer_id=c.id GROUP BY c.id làm báo cáo mất các khách này. Bạn sửa truy vấn thế nào để trả "
+            "mỗi mã khách và tổng orders.amount, kể cả tổng bằng 0, và vì sao cách sửa đó khắc phục lỗi?",
+            "Báo cáo SQL cần tổng tiền theo khách với tổng trên 100. Truy vấn nối customers(id) với "
+            "orders(customer_id, amount) lại lọc WHERE amount > 100 trước khi nhóm, nên bỏ sót khách có hai đơn 60. "
+            "Bạn viết lại truy vấn thế nào để sửa lỗi này và giải thích kết quả cho khách trên?",
+        ]
+    return scenarios
 
 
 def deterministic_fallback_question(
@@ -162,10 +222,12 @@ def deterministic_fallback_question(
     raw_focus = claim if claim and claim in jd_excerpt else skill
     max_focus_words = 16 if interaction == "VOICE" else 28
     focus = _clean_phrase(raw_focus, max_words=max_focus_words) or skill
-    cue = "trong phạm vi đã nêu"
+    scenarios = criterion_scenarios(context, skill)
     prefix = "Theo yêu cầu trong JD, " if jd_excerpt and action != Action.CLARIFY else ""
 
-    if mode == Mode.BEHAVIORAL:
+    if scenarios and action != Action.CLARIFY:
+        text = next((case for case in scenarios if not _seen(case, prior_seen)), scenarios[-1])
+    elif mode == Mode.BEHAVIORAL:
         text = (
             f"Hãy chia sẻ một tình huống thực tế từ công việc, thực tập hoặc dự án của bạn "
             f"liên quan đến {focus}, nêu rõ hành động bạn đã thực hiện và kết quả đạt được?"
@@ -173,14 +235,14 @@ def deterministic_fallback_question(
     elif action == Action.CLARIFY:
         text = f"Trong tình huống vừa trao đổi về {focus}, bạn hãy làm rõ cụ thể hơn bước xử lý và căn cứ cho lựa chọn của mình?"
     elif depth == 1:
-        text = f"{prefix}hãy giải thích cơ chế hoạt động và điều kiện áp dụng cốt lõi liên quan đến {focus} {cue}?"
+        text = f"{prefix}hãy giải thích cơ chế hoạt động và điều kiện áp dụng cốt lõi liên quan đến {focus}?"
     elif depth == 2:
         verb = (
             "viết đoạn xử lý hoặc nêu kết quả cụ thể"
             if (mode == Mode.CODING and interaction == "TEXT")
             else "nêu rõ cách áp dụng và kết quả cụ thể"
         )
-        text = f"{prefix}hãy {verb} cho tình huống thực tế liên quan đến {focus} {cue}?"
+        text = f"{prefix}hãy chọn một ví dụ về {focus}, {verb} từ đầu vào đến kết quả mong đợi?"
     elif depth == 3:
         examples = bounded_diagnostics(skill)
         index = int.from_bytes(hashlib.sha256(str(criterion.get("criterion_id", "")).encode()).digest()[:2], "big")

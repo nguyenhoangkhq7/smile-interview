@@ -1,11 +1,10 @@
 import json
 import logging
 import os
-import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from time import sleep
-from typing import Callable, Optional, Type, TypeVar, Union
+from typing import Callable, Optional, Type, TypeVar, Union, cast
 
 from pydantic import BaseModel
 
@@ -29,6 +28,7 @@ _LLM_TIMEOUT_SECONDS = 60.0
 
 
 class LLMClient(ABC):
+    # Compatibility attribute for existing baseline clients; not a runtime policy.
     supports_jd_coverage = False
     supports_task_evidence = False
     supports_typed_dspy = False
@@ -104,7 +104,7 @@ class DSPyLLMClient(LLMClient):
                     self.fallback_dspy_lm = dspy.LM(f"openrouter/{normalized_fallback}", **lm_kwargs)
 
     def _load_compiled_artifacts(self, comp_dir: Path) -> bool:
-        from skill_gap.dspy_modules.compiler import ARTIFACT_FILES, load_compiled_modules_into
+        from skill_gap.dspy_modules.artifacts import load_compiled_modules_into
 
         modules = {
             "job_extractor": self.job_extractor_module,
@@ -217,27 +217,11 @@ class DSPyLLMClient(LLMClient):
     def complete(self, prompt: str, schema: Type[T]) -> T:
         """Generic schema entry point routing known Stage 1 schemas to DSPy modules and arbitrary schemas via dspy.Predict."""
         schema_name = schema.__name__
-        if schema_name == "JobBlockExtraction":
-            cv_text = prompt.split("CV Text:", 1)[-1].strip() if "CV Text:" in prompt else prompt
-            return self.extract_job_blocks(cv_text)
-        if schema_name == "SpanMappingExtraction":
-            jobs_ctx, spans_ctx = prompt, prompt
-            if "Job Blocks:" in prompt and "Evidence Spans to map:" in prompt:
-                part1 = prompt.split("Job Blocks:", 1)[1]
-                jobs_ctx, rest = part1.split("Evidence Spans to map:", 1)
-                spans_ctx = rest.split("Assign ", 1)[0]
-            return self.map_spans(jobs_ctx.strip(), spans_ctx.strip())
-        if schema_name == "JDSourceAudit":
-            data = prompt.split("Data:", 1)[-1].strip() if "Data:" in prompt else prompt
-            return self.audit_jd_sources(data)
-        if schema_name == "SpanAnalysisList":
-            match = re.search(r'skill\s+"([^"]+)"', prompt)
-            skill_id = match.group(1) if match else "unknown_skill"
-            spans_txt = prompt.split("Spans:", 1)[-1].strip() if "Spans:" in prompt else prompt
-            return self.analyze_span_richness(skill_id, spans_txt)
-        if schema_name == "TaskComparisons":
-            data = prompt.split("Data:", 1)[-1].strip() if "Data:" in prompt else prompt
-            return self.compare_task_evidence(data)
+        from skill_gap.adapters.task_client import legacy_prompt_operation
+
+        operation = legacy_prompt_operation(self, prompt, schema_name)
+        if operation is not None:
+            return cast(T, operation())
 
         import dspy
 

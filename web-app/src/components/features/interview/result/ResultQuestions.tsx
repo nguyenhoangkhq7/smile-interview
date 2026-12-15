@@ -23,6 +23,7 @@ const verdictLabels: Record<QuestionFilter, string> = {
   extension: 'Mở rộng',
   review: 'Cần đối chiếu',
   assisted: 'Chưa độc lập',
+  unverified: 'Chưa xác nhận độ khó',
   weak: 'Cần cải thiện',
   clarified: 'Hỏi làm rõ tiếp',
   partial: 'Chưa kết luận',
@@ -185,6 +186,7 @@ function QuestionCard({ question }: { question: Question }) {
           <span className="line-clamp-2 text-sm leading-relaxed font-semibold wrap-anywhere">{turn.question}</span>
           {observed && !question.inconsistent && (
             <span className="block text-xs font-medium text-muted-foreground">
+              {question.reviews.some(review => review.difficulty_unverified) && 'Theo kế hoạch '}
               {observed}{target && ` · Mục tiêu ${target}`}
               {turn.action === 'CLARIFY' && ' · Làm rõ'}
               {turn.practice_step === 'TRANSFER' && ' · Vận dụng độc lập'}

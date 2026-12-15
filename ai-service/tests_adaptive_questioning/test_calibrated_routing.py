@@ -4,6 +4,7 @@ from copy import deepcopy
 import pytest
 
 from adaptive_questioning.evidence.assessment import next_action
+from adaptive_questioning.evidence.errors import ProviderUnavailableError, QuestionUnavailableError
 from adaptive_questioning.evidence.models import (
     Action, Assessment, InterviewConfig, Mode, NextQuestionRequest, StartRequest, TransitionRequest,
 )
@@ -160,6 +161,43 @@ def test_practice_after_prior_gap_starts_lower_and_requires_target_transfer():
     follow = answer(engine, snapshot, "Hai luồng ghi đè lên nhau.").snapshot
     assert follow.pending_turn.evidence_role == "TARGET"
     assert follow.objectives[follow.queue[0]].assessment == Assessment.INSUFFICIENT
+
+
+@pytest.mark.parametrize("failure", ["outage", "empty_checks", "invalid_review", "wrong_depth"])
+def test_recheck_never_spends_a_turn_on_an_unmeasured_reserve(failure, monkeypatch):
+    blueprint = builder("Senior").build([java()])
+    obj, = blueprint.objectives
+    provider = Provider()
+    engine = EvidenceWorkflow(provider)
+    request = StartRequest(
+        session_id="recheck-reserve", skills=[java()], blueprint=blueprint, blueprint_revision=2,
+        recheck_target=dict(objective_id=obj.objective_id, criterion_id=obj.criteria[0].criterion_id,
+                            rubric_fingerprint="original", source_session_id="source"),
+        config=InterviewConfig(max_questions=3, duration_seconds=300, recheck={"taskId": 1, "checklistItemId": 2}),
+    )
+    review = provider.review_question
+
+    def invalid_draft(_):
+        raise ValueError("invalid draft")
+
+    def unavailable_or_rejected(context):
+        if failure == "outage":
+            raise ProviderUnavailableError("offline", status=503)
+        if failure == "invalid_review":
+            raise ValueError("review not parseable")
+        changes = {"required_checks": []} if failure == "empty_checks" else {"observed_depth": 1}
+        return review(context).model_copy(update=changes)
+
+    monkeypatch.setattr(provider, "question", invalid_draft)
+    monkeypatch.setattr(provider, "review_question", unavailable_or_rejected)
+    with pytest.raises(QuestionUnavailableError):
+        engine.start(request)
+    monkeypatch.setattr(provider, "review_question", review)
+    restored = engine.start(request).snapshot
+    assert not restored.turns
+    assert restored.pending_turn.observed_difficulty == obj.target_difficulty
+    assert not restored.pending_turn.local_reserve
+    assert restored.pending_turn.evidence_requirements
 
 
 def test_recheck_verifies_recovery_at_original_target():

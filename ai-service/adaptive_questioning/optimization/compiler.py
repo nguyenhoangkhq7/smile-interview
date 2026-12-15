@@ -1,11 +1,24 @@
 """Offline LabeledFewShot seeding and online Bootstrap/RandomSearch/MIPROv2 compiler for all 5 Calibrated V1 modules."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 from typing import Literal
 
 import dspy
+
+from adaptive_questioning.evidence.artifacts import (
+    DEFAULT_COMPILED_DIR,
+    ARTIFACT_VERSION,
+    BLUEPRINT_FILE,
+    BLUEPRINT_REVIEW_FILE,
+    QUESTION_FILE,
+    TASK_REVIEW_FILE,
+    JUDGE_FILE,
+    contract_fingerprint,
+    _artifact_digest,
+    _new_modules,
+    load_all_compiled_modules,
+)
 
 from adaptive_questioning.evidence.dspy_modules import (
     BlueprintReviewEntry,
@@ -51,57 +64,9 @@ from .metrics import (
     question_generation_metric,
 )
 
-DEFAULT_COMPILED_DIR = Path(__file__).resolve().parent.parent / "compiled_modules"
-ARTIFACT_VERSION = "calibrated-v1-dspy-1"
-
-BLUEPRINT_FILE = "calibrated_blueprint.json"
-BLUEPRINT_REVIEW_FILE = "blueprint_reviewer.json"
-QUESTION_FILE = "calibrated_question.json"
-TASK_REVIEW_FILE = "task_reviewer.json"
-JUDGE_FILE = "calibrated_judge.json"
 
 CompileStrategy = Literal["labeled", "bootstrap", "random_search", "mipro"]
 MAX_REASONING_CHARS = 120
-
-
-def contract_fingerprint() -> str:
-    """SHA-256 over all 5 Calibrated V1 module signatures and Pydantic schemas."""
-    contract = {
-        "locked_task_rubric": [LockedTaskRubricSignature.instructions, ObjectiveBlueprintDraft.model_json_schema()],
-        "skill_rubric": SkillRubricSignature.instructions,
-        "blueprint_review": [BlueprintReviewSignature.instructions, BlueprintReviewEntry.model_json_schema()],
-        "calibrated_verbal": [DraftCalibratedVerbal.instructions, VerbalDraft.model_json_schema()],
-        "calibrated_question": [GenerateCalibratedQuestion.instructions, CalibratedQuestionDraft.model_json_schema()],
-        "task_reviewer": [
-            ReviewCalibratedTask.instructions,
-            TaskReviewReading.model_json_schema(),
-            CalibratedReview.model_json_schema(),
-        ],
-        "calibrated_judge": [CalibratedJudgeSignature.instructions, EvidenceAssessment.model_json_schema()],
-    }
-    return hashlib.sha256(json.dumps(contract, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-
-
-def _artifact_digest(path: Path) -> str:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    canonical = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def _new_modules() -> tuple[
-    CalibratedBlueprintModule,
-    BlueprintReviewerModule,
-    CalibratedQuestionModule,
-    CalibratedTaskReviewerModule,
-    CalibratedJudgeModule,
-]:
-    return (
-        CalibratedBlueprintModule(),
-        BlueprintReviewerModule(),
-        CalibratedQuestionModule(),
-        CalibratedTaskReviewerModule(),
-        CalibratedJudgeModule(),
-    )
 
 
 def _stratify_examples(examples: list[dspy.Example], key_fn) -> list[dspy.Example]:
@@ -421,35 +386,6 @@ def save_all_compiled_modules(
     }
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return paths  # type: ignore[return-value]
-
-
-def load_all_compiled_modules(
-    directory: str | Path,
-) -> tuple[
-    CalibratedBlueprintModule,
-    BlueprintReviewerModule,
-    CalibratedQuestionModule,
-    CalibratedTaskReviewerModule,
-    CalibratedJudgeModule,
-]:
-    """Load all 5 Calibrated V1 DSPy modules after verifying contract fingerprint & SHA-256 digests."""
-    directory = Path(directory)
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    if (
-        manifest.get("version") != ARTIFACT_VERSION
-        or manifest.get("contract_fingerprint") != contract_fingerprint()
-        or manifest.get("digest_format") != "canonical-json-sha256"
-    ):
-        raise ValueError("Incompatible compiled artifacts; recompile for current Calibrated V1 contracts")
-    modules = _new_modules()
-    filenames = (BLUEPRINT_FILE, BLUEPRINT_REVIEW_FILE, QUESTION_FILE, TASK_REVIEW_FILE, JUDGE_FILE)
-    files = manifest.get("files", {})
-    for mod, filename in zip(modules, filenames):
-        path = directory / filename
-        if not path.exists() or _artifact_digest(path) != files.get(filename):
-            raise ValueError(f"Compiled artifact checksum mismatch for {filename}")
-        mod.load(str(path))
-    return modules
 
 
 def seed_default_compiled_artifacts(target_dir: str | Path | None = None, *, use_extended: bool = True):

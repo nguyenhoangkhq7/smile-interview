@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.provider_routing import ProviderUnavailable
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
+from skill_gap.adapters.task_client import task_client
 from skill_gap.domain.enums import RichnessLabel, SeniorityLevel
 from skill_gap.domain.models import (
     ExtractedCVSkill,
@@ -29,6 +30,11 @@ class ProficiencyEstimating(Protocol):
         mappings: List[SpanMapping],
         job_blocks: List[JobBlock],
     ) -> ProficiencyResult:
+        ...
+
+    def estimate_batch(
+        self, skills: List[ExtractedCVSkill], mappings: List[SpanMapping], job_blocks: List[JobBlock],
+    ) -> List[ProficiencyResult]:
         ...
 
 
@@ -68,16 +74,7 @@ class ProficiencyEstimator:
     def _classify_spans(self, skill_ids: str, spans: List[str]) -> Dict[str, SpanRichness]:
         by_id = {f"span_{i}": span for i, span in enumerate(spans, 1)}
         spans_json = json.dumps(by_id, ensure_ascii=False)
-        if getattr(type(self.llm_client), "supports_typed_dspy", False) is True:
-            output = self.llm_client.analyze_span_richness(skill_ids, spans_json)
-        else:
-            output = self.llm_client.complete(
-                f'Analyze CV evidence for skill "{skill_ids}". Label concrete project work RICH_CONTEXT, '
-                "bare keywords or generic claims LIST_ONLY, and unclear or peripheral work AMBIGUOUS. "
-                "Return one analysis per input ID and set the span field to that ID.\n\n"
-                f"Spans:\n{spans_json}",
-                SpanAnalysisList,
-            )
+        output = task_client(self.llm_client).analyze_span_richness(skill_ids, spans_json)
         by_quote = {" ".join(span.split()): span for span in spans}
         labels = defaultdict(set)
         for entry in output.analyses:

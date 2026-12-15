@@ -9,7 +9,7 @@ from adaptive_questioning.evidence.difficulty import (
     deterministic_variants,
     feasible_difficulty,
 )
-from adaptive_questioning.evidence.errors import ProviderUnavailableError
+from adaptive_questioning.evidence.errors import ProviderUnavailableError, QuestionUnavailableError
 from adaptive_questioning.evidence.models import (
     Action, Assessment, InterviewConfig, Mode, Snapshot, StartRequest, TransitionRequest,
 )
@@ -113,6 +113,21 @@ def test_all_eleven_feasible_cells_survive_outage_with_zero_failure(depth, diffi
     assert "local_reserve" not in result.public.model_dump_json()
 
 
+def test_repeated_unmeasured_retry_yields_to_an_unasked_objective():
+    engine = EvidenceWorkflow(UnavailableProvider())
+    first = engine.start(StartRequest(
+        session_id="reserve-retry",
+        skills=[skill_with_task("java", "Explain Java inheritance"),
+                skill_with_task("postgresql", "Explain PostgreSQL transactions")],
+        config=InterviewConfig(interaction_mode="TEXT", max_questions=5),
+    )).snapshot
+    assert first.pending_turn.local_reserve and len(first.queue) > 1
+    following = answer(engine, first).snapshot
+    assert following.pending_turn.objective_id != first.pending_turn.objective_id
+    assert following.turns[0].local_reserve and not following.turns[0].calibration_verified
+    read_snapshot(following.model_dump())
+
+
 @pytest.mark.parametrize("language", ["python", "javascript", "sql"])
 @pytest.mark.parametrize("difficulty", [1, 2, 3])
 def test_local_coding_fallback_passes_real_reference_runner(language, difficulty):
@@ -155,9 +170,16 @@ def test_hard_failures_never_leak_rejected_draft_and_fall_back_safely(failure):
         return Provider.review_question(provider, raw).model_copy(update={"verdict": verdict})
 
     provider.question, provider.review_question = question, review
-    turn = EvidenceWorkflow(provider).start(_request_for(1, 2, mode=Mode.TECHNICAL_EXPLANATION, channel="TEXT")).snapshot.pending_turn
-    assert turn.local_reserve is True and "Bản nháp lỗi" not in turn.question.text
-    assert len(calls) == (1 if failure == "review_outage" else 2)
+    engine = EvidenceWorkflow(provider)
+    request = _request_for(1, 2, mode=Mode.TECHNICAL_EXPLANATION, channel="TEXT")
+    if failure == "review_outage":
+        turn = engine.start(request).snapshot.pending_turn
+        assert turn.local_reserve and "Bản nháp lỗi" not in turn.question.text
+        assert len(calls) == 1
+    else:
+        with pytest.raises(QuestionUnavailableError):
+            engine.start(request)
+        assert len(calls) == 2
 
 
 def test_best_of_two_selects_lower_loss_candidate_and_preserves_psychometric_guard():

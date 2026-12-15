@@ -21,7 +21,7 @@ from matching_cv.app.services.competency_granularity import (
     classify_competency_granularity,
 )
 from matching_cv.app.services.section_tagger import find_section_spans
-from matching_cv.app.services.unified_skill_service import normalize_skill_name
+from matching_cv.app.services.skill_names import normalize_skill_name
 
 logger = logging.getLogger(__name__)
 
@@ -936,7 +936,6 @@ class ExtractionDataAdapter:
                             # Determine exact coordinate of cleaned text within line_raw
                             local_clean_idx = line_raw.find(cleaned) if cleaned in line_raw else 0
                             req_text_start = line_start + local_clean_idx
-                            req_text_end = req_text_start + len(cleaned)
 
                             # Multi-skill association checking priority:
                             # 1. Explicit skills

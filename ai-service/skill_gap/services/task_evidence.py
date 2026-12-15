@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.provider_routing import ProviderUnavailable
+from skill_gap.adapters.task_client import task_client
 from matching_cv.app.services.section_tagger import CV_SECTION_ALIASES, find_section_spans, normalize_line
 from skill_gap.domain.enums import SemanticAlignment
 from skill_gap.domain.models import JD_DUTIES_SKILL_ID, JobTask, SkillGapResult, TaskCvFinding, TaskEvidenceReview
@@ -91,14 +92,7 @@ def _compare_batch(client, passages: dict[int, str], tasks: list[JobTask]) -> No
             ensure_ascii=False,
         )
         try:
-            if getattr(type(client), "supports_typed_dspy", False) is True:
-                result = client.compare_task_evidence(payload)
-            else:
-                result = client.complete(
-                    "Compare each JD duty against the numbered CV passages and return TaskComparisons.\nData:\n"
-                    + payload,
-                    TaskComparisons,
-                )
+            result = task_client(client).compare_task_evidence(payload)
         except ProviderUnavailable:
             raise
         except Exception as error:

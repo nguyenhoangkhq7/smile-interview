@@ -107,6 +107,10 @@ def compute_product_matching_score(
 ) -> float:
     """Compute transparent weighted CV-JD readiness score in [0.0, 1.0] from Module 1+2 outputs."""
     breakdown = scoring_breakdown(skills, match_results, "WEIGHTED_COVERAGE")
+    return _readiness_score(breakdown)
+
+
+def _readiness_score(breakdown: MatchingScoreEvidence) -> float:
     return round(breakdown.weighted_coverage / breakdown.weight_total, 4) if breakdown.weight_total else 0.0
 
 
@@ -254,9 +258,7 @@ async def analyze_gaps(request: Request, documents: MatchedDocuments, analysis_i
     )
     uses_gnn = _uses_gnn_product_score()
     report.scoring = scoring_breakdown(skills, match_result.match_results, "GNN" if uses_gnn else "WEIGHTED_COVERAGE")
-    weight = report.scoring.weight_total
-    coverage = report.scoring.weighted_coverage
-    report.matching_score = documents.matching_score if uses_gnn else round(coverage / weight, 4) if weight else 0.0
+    report.matching_score = documents.matching_score if uses_gnn else _readiness_score(report.scoring)
     report.eligibility = match_result.eligibility
     return AnalyzeWithReportResponse(analysis_id=analysis_id, skills=skills, report=report)
 

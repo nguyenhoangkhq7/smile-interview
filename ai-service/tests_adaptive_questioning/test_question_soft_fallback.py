@@ -5,6 +5,7 @@ import dspy
 import pytest
 
 from adaptive_questioning.evidence.dspy_modules import build_calibrated_question_payload
+from adaptive_questioning.evidence.errors import QuestionUnavailableError
 from adaptive_questioning.evidence.models import (
     Action,
     Mode,
@@ -95,7 +96,7 @@ def test_easier_probe_cannot_supply_the_method_or_labeled_answers(text):
 
 
 @pytest.mark.parametrize("verdict", ["GIVES_SOLUTION", "UNANSWERABLE", "WRONG_SKILL", "MULTIPLE_TASKS", "RUBRIC_MISMATCH", "INSUFFICIENT_EVIDENCE"])
-def test_hard_alignment_verdicts_never_leak_and_fall_back_to_deterministic_reserve(setup, monkeypatch, verdict):
+def test_hard_alignment_verdicts_also_reject_unsafe_reserves(setup, monkeypatch, verdict):
     provider, engine, _ = setup
     first = start(engine)
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
@@ -105,9 +106,9 @@ def test_hard_alignment_verdicts_never_leak_and_fall_back_to_deterministic_reser
         "review_question",
         lambda ctx: base_review(ctx).model_copy(update={"verdict": verdict, "reason": "Lỗi nghiêm trọng"}),
     )
-    res = answer(engine, first.snapshot)
-    assert res.snapshot.pending_turn is not None
-    assert res.snapshot.pending_turn.local_reserve is True
+    with pytest.raises(QuestionUnavailableError):
+        answer(engine, first.snapshot)
+    assert not first.snapshot.turns
 
 
 def test_soft_validation_fallback_still_runs_safety_review(setup, monkeypatch):
@@ -143,9 +144,8 @@ def test_soft_validation_fallback_still_runs_safety_review(setup, monkeypatch):
         "review_question",
         lambda ctx: base_review(ctx).model_copy(update={"verdict": "GIVES_SOLUTION", "reason": "Lộ đáp án"}),
     )
-    safe = start(engine, interaction_mode="VOICE")
-    assert safe.snapshot.pending_turn is not None
-    assert safe.snapshot.pending_turn.local_reserve is True
+    with pytest.raises(QuestionUnavailableError):
+        start(engine, interaction_mode="VOICE")
 
 
 def test_judge_reasoning_effort_env_configuration(monkeypatch):

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.provider_routing import ProviderUnavailable
+from skill_gap.adapters.task_client import task_client
 from matching_cv.app.services.section_tagger import JD_SECTION_ALIASES, normalize_line
 from skill_gap.domain.models import (
     ExtractedJDSkill,
@@ -40,7 +41,7 @@ _QUALIFIER = re.compile(
     r"chỉ|trước khi|sau khi|trong vòng|bằng cách|với|không quá|ít nhất)\b", re.I,
 )
 _ACTION = re.compile(
-    r"^(?:(?:you (?:will|must)|must|responsible for|bạn sẽ|phải)\s+)?"
+    r"^(?:(?:(?:you|the (?:developer|engineer|candidate)) (?:will|must)|must|responsible for|bạn sẽ|phải)\s+)?"
     r"(?:\w+ly\s+)?"
     r"(?:analyze|apply|automate|build|champion|coach|collaborate|confirm|configure|coordinate|create|"
     r"debug|deliver|deploy|design|develop|diagnose|document|drive|ensure|establish|evaluate|execute|"
@@ -60,6 +61,8 @@ _RESPONSIBILITY_SECTIONS = {
 _EXTRA_SECTION_KINDS = {
     "phạm vi và tiêu chí thành công": "REQUIRED",
     "scope and success criteria": "REQUIRED",
+    "required qualifications": "REQUIRED",
+    "preferred qualifications": "OPTIONAL",
     "mục tiêu vị trí": "UNSPECIFIED",
     "role overview": "UNSPECIFIED",
     "about the role": "UNSPECIFIED",
@@ -77,7 +80,8 @@ RequirementKind = Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"]
 _OPTIONAL_PREFIX = re.compile(r"^(?:ưu tiên\b|điểm cộng\b|preferably\b|preferred\b|nice[- ]to[- ]have\b)", re.I)
 _REQUIREMENT_BOUNDARY = re.compile(
     r"[;,]\s*(?=(?:ưu tiên|điểm cộng|preferably|preferred|nice[- ]to[- ]have)\b)"
-    r"|(?<=[.!?])\s+(?=(?:working knowledge|knowledge of|familiarity with)\b)", re.I,
+    r"|(?<=[.!?])\s+(?=(?:working knowledge|knowledge of|familiarity with|"
+    r"the (?:developer|engineer|candidate) (?:must|will))\b)", re.I,
 )
 _CAPABILITY = re.compile(
     r"kiến thức|hiểu biết|biết sử dụng|có khả năng|đã tìm hiểu|"
@@ -86,7 +90,7 @@ _CAPABILITY = re.compile(
 _KNOWLEDGE_LEVEL = r"(?:working|basic|solid|strong|good|fundamental|foundational|intermediate|practical|hands-on)"
 _KNOWLEDGE_PREFIX = re.compile(
     rf"^(?:{_KNOWLEDGE_LEVEL}(?:\s*(?:to|-|/)\s*{_KNOWLEDGE_LEVEL})?\s+)?"
-    r"(?:knowledge of|familiarity with|understanding of)\s+",
+    r"(?:knowledge of|familiarity with|understanding of|proficiency in)\s+",
     re.I,
 )
 _OTHER_TEAM = re.compile(
@@ -333,11 +337,18 @@ def _map_task_skill(skill_id: str | None, catalog: dict[str, str], candidates: t
     return candidates[0] if len(candidates) == 1 else JD_DUTIES_SKILL_ID
 
 
+def _skill_aliases(key: str, name: str) -> set[str]:
+    aliases = {key.replace("-", " "), name}
+    if name.casefold().startswith("microsoft "):
+        aliases.add(name.split(" ", 1)[1])
+    return aliases - {""}
+
+
 def _named_skills(text: str, catalog: dict[str, str]) -> list[str]:
     """Prefer an explicit, specific name over a short name nested inside it."""
     hits = []
     for key, name in catalog.items():
-        for alias in {key.replace("-", " "), name}:
+        for alias in _skill_aliases(key, name):
             match = re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I)
             if match:
                 hits.append((-len(alias), match.start(), key))
@@ -378,11 +389,11 @@ def _task_assignments(block: SourceBlock, review: SourceBlockReview, catalog: di
         yield block, review.model_copy(update={"skill_id": label_owner})
         return
     if len(named) > 1 and (prefix := _KNOWLEDGE_PREFIX.match(block.text)):
-        aliases = {catalog[key] for key in named} | {key.replace("-", " ") for key in named}
+        aliases = {alias for key in named for alias in _skill_aliases(key, catalog[key])}
         aliases |= {re.sub(r"\s*\([^)]+\)\s*", " ", alias).strip() for alias in aliases}
         aliases.discard("")
         name = "(?:" + "|".join(re.escape(s) for s in sorted(aliases, key=len, reverse=True)) + r")(?:\s*\([^)]+\))?"
-        if re.fullmatch(rf"{name}(?:(?:,\s*(?:and\s+)?|\s+and\s+){name})+[.!]?", block.text[prefix.end():], re.I):
+        if re.fullmatch(rf"{name}(?:(?:,\s*(?:and\s+)?|\s+and\s+){name})+(?:\s+(?:is|are) required)?[.!]?", block.text[prefix.end():], re.I):
             return
     if review.kind != "TASK":
         tool_alternative = (
@@ -403,7 +414,7 @@ def _task_assignments(block: SourceBlock, review: SourceBlockReview, catalog: di
             ),
         })
     primary = review.skill_id
-    if primary not in catalog:
+    if primary not in catalog or (len(named) == 1 and primary == JD_DUTIES_SKILL_ID):
         primary = named[0] if named else _map_task_skill(primary, catalog, ())
     outcomes = []
     for quote in review.outcomes:
@@ -490,10 +501,7 @@ def _audit_batch(
             break
         try:
             payload = _audit_payload(list(pending.values()), catalog, corrections, jd_excerpt=jd_excerpt)
-            if getattr(type(client), "supports_typed_dspy", False) is True:
-                result = client.audit_jd_sources(payload)
-            else:
-                result = client.complete(_audit_prompt(payload), JDSourceAudit)
+            result = task_client(client).audit_jd_sources(payload)
             for est in getattr(result, "skill_levels", ()) or ():
                 if est.jd_skill_id in catalog:
                     levels[est.jd_skill_id] = max(1.0, min(5.0, float(est.required_level)))

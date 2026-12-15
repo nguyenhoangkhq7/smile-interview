@@ -334,7 +334,7 @@ class SkillReasoningService:
             req_ext = True
 
         # Contradiction Detection
-        contradiction_detected, anomalies = self._detect_contradictions(
+        contradiction_detected, _ = self._detect_contradictions(
             identity=raw_identity,
             relationship=raw_rel,
             direction=raw_dir,

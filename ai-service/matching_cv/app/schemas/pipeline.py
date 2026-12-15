@@ -2,6 +2,8 @@
 from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
+from matching_cv.app.schemas.score_aliases import sync_score_aliases
+
 from matching_cv.app.schemas.gnn_inference import FitCategory, TaskMatch
 from matching_cv.app.schemas.hetero_graph import (
     GraphConstructionMode,
@@ -301,16 +303,7 @@ class PipelineMatchingResult(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def sync_scores(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if "matching_score" in data and "bounded_display_score" not in data:
-                data["bounded_display_score"] = data["matching_score"]
-            elif "bounded_display_score" in data and "matching_score" not in data:
-                data["matching_score"] = data["bounded_display_score"]
-            if data.get("raw_score") is not None and data.get("raw_model_score") is None:
-                data["raw_model_score"] = data["raw_score"]
-            elif data.get("raw_model_score") is not None and data.get("raw_score") is None:
-                data["raw_score"] = data["raw_model_score"]
-        return data
+        return sync_score_aliases(data)
 
 
 class PipelineAnalyzeResponse(BaseModel):

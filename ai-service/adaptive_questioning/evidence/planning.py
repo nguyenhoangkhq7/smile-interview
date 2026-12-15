@@ -10,9 +10,9 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import ValidationError
 
 from app.provider_routing import BACKGROUND, ProviderUnavailable, workload_limit
-from skill_gap.services.jd_source_coverage import is_other_team_context, source_blocks, validate_source_outcomes
+from skill_gap.services.jd_source_coverage import SourceBlock, is_other_team_context, source_blocks, validate_source_outcomes
 from .coding_intent import CODING_PATTERN, coding_task, operational_criteria, requires_authored_response
-from .depth import DEPTH_DEFINITIONS, foundation_target, scope_skill_requirement
+from .depth import DEPTH_DEFINITIONS, _scope_skill_requirement, foundation_target, scope_skill_requirement
 from .difficulty import (
     COMPLEXITY,
     deterministic_profile,
@@ -152,20 +152,35 @@ def explicit_outcome_mode(action: str, *, can_code: bool) -> Mode | None:
     return None
 
 
-def verified_task_outcomes(task, sources: VerificationSources | None) -> list[str]:
+class _SourceBlockIndex:
+    """Reuse exact source parsing within one requirements preparation only."""
+
+    def __init__(self) -> None:
+        self._blocks: dict[str, tuple[SourceBlock, ...]] = {}
+
+    def blocks(self, document: str) -> tuple[SourceBlock, ...]:
+        if document not in self._blocks:
+            self._blocks[document] = tuple(source_blocks(document))
+        return self._blocks[document]
+
+
+def verified_task_outcomes(
+    task, sources: VerificationSources | None, *, _source_index: _SourceBlockIndex | None = None,
+) -> list[str]:
     if not task.source_outcomes or task.source_start is None or sources is None:
         raise ValueError("Verified JD tasks require source offsets and outcomes")
     if not sources.jd and not sources.jd_document:
         raise ValueError("Verified JD task outcomes require original JD excerpts")
+    source_index = _source_index or _SourceBlockIndex()
     source = task.evidence_spans[0]
     grounded = len(task.evidence_spans) == 1 and (
         sources.jd.get(source) == source
         or (
             bool(sources.jd_document)
-            and any(block.start == task.source_start and block.text == source for block in source_blocks(sources.jd_document))
+            and any(block.start == task.source_start and block.text == source for block in source_index.blocks(sources.jd_document))
         )
         or any(
-            any(block.text == source for block in source_blocks(document))
+            any(block.text == source for block in source_index.blocks(document))
             for document in sources.jd.values()
         )
     )
@@ -259,11 +274,14 @@ def _compound_aliases(skills: list[InterviewSkill], existing: dict[str, str]) ->
     return aliases
 
 
-def _source_requirement_kind(spans: list[str], sources: VerificationSources | None) -> str:
+def _source_requirement_kind(
+    spans: list[str], sources: VerificationSources | None, *, _source_index: _SourceBlockIndex | None = None,
+) -> str:
     if sources is None or not sources.jd_document:
         return "UNSPECIFIED"
+    source_index = _source_index or _SourceBlockIndex()
     keys = [_source_key(span) for span in spans if span.strip()]
-    kinds = {block.kind for block in source_blocks(sources.jd_document)
+    kinds = {block.kind for block in source_index.blocks(sources.jd_document)
              if any(key in _source_key(block.text) for key in keys)}
     return "REQUIRED" if "REQUIRED" in kinds else "OPTIONAL" if kinds == {"OPTIONAL"} else "UNSPECIFIED"
 
@@ -279,13 +297,14 @@ def _prefer_supported_choice(requirement: GroundedRequirement, skill: InterviewS
 
 def requirements_for(
     skills: list[InterviewSkill], verification_sources: VerificationSources | None = None,
-    *, deduplicate: bool = True,
+    *, deduplicate: bool = True, _source_index: _SourceBlockIndex | None = None,
 ) -> dict[str, GroundedRequirement]:
     requirements: dict[str, GroundedRequirement] = {}
     if len({skill.jd_skill_id for skill in skills}) != len(skills):
         raise ValueError("Duplicate skill identifiers")
     if any(skill.jd_task_coverage == "INCOMPLETE" for skill in skills):
         raise ValueError("Chưa xác minh đủ nhiệm vụ trong JD. Hãy phân tích lại hồ sơ trước khi tạo bộ tiêu chí.")
+    source_index = _source_index or _SourceBlockIndex()
     aliases = covered_skill_aliases(skills) if deduplicate else {}
     for skill in skills:
         if skill.jd_skill_id in aliases:
@@ -305,14 +324,16 @@ def requirements_for(
                 "required_proficiency": task.required_level if task else skill.required_proficiency,
                 "inferred": task is None or task.level_basis != "EXPLICIT",
                 "has_task": task is not None,
-                "requirement_kind": task.requirement_kind if task else _source_requirement_kind(skill.jd_evidence_spans, verification_sources),
+                "requirement_kind": task.requirement_kind if task else _source_requirement_kind(
+                    skill.jd_evidence_spans, verification_sources, _source_index=source_index,
+                ),
                 "jd_evidence_spans": task.evidence_spans if task else skill.jd_evidence_spans,
             }
             if task and (task.source_outcomes or skill.jd_task_coverage == "VERIFIED"):
-                outcomes = verified_task_outcomes(task, verification_sources)
+                outcomes = verified_task_outcomes(task, verification_sources, _source_index=source_index)
                 req["source_outcomes"] = outcomes
             if not task:
-                scope_skill_requirement(req, skill_display)
+                _scope_skill_requirement(req, skill_display, source_index.blocks)
                 _prefer_supported_choice(req, skill)
             requirements[key] = req
     return requirements
@@ -366,6 +387,26 @@ def _normalize_modes(
     if missing:
         cleaned.append(SuitableMode(mode=Mode.TECHNICAL_EXPLANATION, criterion_indices=missing))
     return cleaned
+
+
+def _objective_fields(req: GroundedRequirement, target: dict, extension_depth: int | None) -> dict:
+    """Package already resolved calibration fields without changing branch decisions."""
+    return {
+        "skill_id": req["skill_id"],
+        "claim": req["description"],
+        "requirement_kind": req["requirement_kind"],
+        "target_depth": target["target_depth"],
+        "depth_basis": target["depth_basis"],
+        "depth_rationale": target["depth_rationale"],
+        "depth_evidence_spans": list(target["depth_evidence_spans"]),
+        "extension_depth": extension_depth,
+        "target_difficulty": target["target_difficulty"],
+        "difficulty_basis": target["difficulty_basis"],
+        "difficulty_rationale": target["difficulty_rationale"],
+        "difficulty_evidence_spans": list(target["difficulty_evidence_spans"]),
+        "difficulty_profile": deterministic_profile(req["description"], target["target_difficulty"]),
+        "jd_evidence_spans": list(req["jd_evidence_spans"]),
+    }
 
 
 class BlueprintBuilder:
@@ -444,10 +485,11 @@ class BlueprintBuilder:
         if blueprint.seniority != self.seniority:
             raise ValueError("Published blueprint seniority differs from request seniority")
         if skills:
-            expected = requirements_for(skills, verification_sources)
+            source_index = _SourceBlockIndex()
+            expected = requirements_for(skills, verification_sources, _source_index=source_index)
             by_id = {obj.requirement_id: obj for obj in blueprint.objectives}
             if set(expected) != set(by_id):
-                legacy = requirements_for(skills, verification_sources, deduplicate=False)
+                legacy = requirements_for(skills, verification_sources, deduplicate=False, _source_index=source_index)
                 if not set(expected) <= set(by_id) <= set(legacy):
                     raise ValueError("Published blueprint must cover every requirement in skills")
                 expected = {key: legacy[key] for key in by_id}
@@ -501,19 +543,7 @@ class BlueprintBuilder:
         return Objective(
             objective_id=obj_id,
             requirement_id=key,
-            skill_id=req["skill_id"],
-            claim=req["description"],
-            requirement_kind=req["requirement_kind"],
-            target_depth=target["target_depth"],
-            depth_basis=target["depth_basis"],
-            depth_rationale=target["depth_rationale"],
-            depth_evidence_spans=list(target["depth_evidence_spans"]),
-            extension_depth=ext_depth if has_ext else None,
-            target_difficulty=target["target_difficulty"],
-            difficulty_basis=target["difficulty_basis"],
-            difficulty_rationale=target["difficulty_rationale"],
-            difficulty_evidence_spans=list(target["difficulty_evidence_spans"]),
-            difficulty_profile=deterministic_profile(req["description"], target["target_difficulty"]),
+            **_objective_fields(req, target, ext_depth if has_ext else None),
             criteria=[Criterion(
                 criterion_id=f"{obj_id}:c1",
                 expected_evidence=at_text,
@@ -524,7 +554,6 @@ class BlueprintBuilder:
                 variants=variants,
             )],
             suitable_modes=[SuitableMode(mode=Mode.TECHNICAL_EXPLANATION)],
-            jd_evidence_spans=list(req["jd_evidence_spans"]),
             estimated_seconds=default_estimated_seconds(Mode.TECHNICAL_EXPLANATION),
         )
 
@@ -657,22 +686,9 @@ class BlueprintBuilder:
         return Objective(
             objective_id=obj_id,
             requirement_id=key,
-            skill_id=req["skill_id"],
-            claim=req["description"],
-            requirement_kind=req["requirement_kind"],
-            target_depth=target["target_depth"],
-            depth_basis=target["depth_basis"],
-            depth_rationale=target["depth_rationale"],
-            depth_evidence_spans=list(target["depth_evidence_spans"]),
-            extension_depth=ext_depth if has_ext else None,
-            target_difficulty=target["target_difficulty"],
-            difficulty_basis=target["difficulty_basis"],
-            difficulty_rationale=target["difficulty_rationale"],
-            difficulty_evidence_spans=list(target["difficulty_evidence_spans"]),
-            difficulty_profile=deterministic_profile(req["description"], target["target_difficulty"]),
+            **_objective_fields(req, target, ext_depth if has_ext else None),
             criteria=criteria,
             suitable_modes=modes,
-            jd_evidence_spans=list(req["jd_evidence_spans"]),
             estimated_seconds=estimated_seconds,
         )
 
@@ -730,22 +746,9 @@ class BlueprintBuilder:
         return Objective(
             objective_id=obj_id,
             requirement_id=key,
-            skill_id=req["skill_id"],
-            claim=req["description"],
-            requirement_kind=req["requirement_kind"],
-            target_depth=target["target_depth"],
-            depth_basis=target["depth_basis"],
-            depth_rationale=target["depth_rationale"],
-            depth_evidence_spans=list(target["depth_evidence_spans"]),
-            extension_depth=ext_depth if has_ext else None,
-            target_difficulty=target["target_difficulty"],
-            difficulty_basis=target["difficulty_basis"],
-            difficulty_rationale=target["difficulty_rationale"],
-            difficulty_evidence_spans=list(target["difficulty_evidence_spans"]),
-            difficulty_profile=deterministic_profile(req["description"], target["target_difficulty"]),
+            **_objective_fields(req, target, ext_depth if has_ext else None),
             criteria=criteria,
             suitable_modes=modes,
-            jd_evidence_spans=list(req["jd_evidence_spans"]),
             estimated_seconds=default_estimated_seconds(modes[0].mode),
         )
 

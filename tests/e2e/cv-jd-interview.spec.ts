@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto';
+import { createLocalAccount } from './local-account.mjs';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type APIRequestContext, type Page, type Request, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type Request, type TestInfo } from '@playwright/test';
 
 const backendUrl = process.env.SMILE_E2E_BACKEND_URL ?? 'http://127.0.0.1:8081';
 const fixturePath = process.env.SMILE_E2E_FIXTURE_COLLECTION
@@ -28,18 +28,6 @@ function fixtureValue(key: string) {
   const text = fixtureCollection.variable.find(variable => variable.key === key)?.value;
   if (!text?.trim()) throw new Error(`Thiếu dữ liệu CV–JD dùng chung trong biến ${key}.`);
   return text;
-}
-
-async function createTestAccount(request: APIRequestContext): Promise<Account> {
-  const account = {
-    email: `smile-e2e-${randomBytes(6).toString('hex')}@example.com`,
-    password: randomBytes(24).toString('base64url'),
-  };
-  const response = await request.post(`${backendUrl}/api/auth/register`, {
-    data: { username: 'Smile E2E Test', ...account },
-  });
-  expect(response.status(), 'Tạo tài khoản kiểm thử local').toBe(201);
-  return account;
 }
 
 async function makeCvPdf(page: Page) {
@@ -160,8 +148,8 @@ async function confirmSavedAnswer(page: Page, sessionId: string, turnId: string)
   return { reopened, persistedStatus: queued?.status ?? 'RECORDED' };
 }
 
-test('E2E01 - Đối sánh CV–JD, nhận câu hỏi và gửi câu trả lời', async ({ page, request }, info) => {
-  const account = await test.step('Chuẩn bị tài khoản kiểm thử', () => createTestAccount(request));
+test('E2E01 - Đối sánh CV–JD, nhận câu hỏi và gửi câu trả lời', async ({ page }, info) => {
+  const account = await test.step('Chuẩn bị tài khoản kiểm thử', () => createLocalAccount(backendUrl));
   const cv = await makeCvPdf(page);
   await test.step('Đăng nhập trên giao diện', () => signIn(page, account));
   await test.step('Tải CV mẫu và dán JD mẫu', () => submitDocuments(page, cv));

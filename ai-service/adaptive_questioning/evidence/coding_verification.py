@@ -182,6 +182,39 @@ def _validate_static_coding_spec(spec: CodingSpec, all_cases: list[CodingTestCas
     return ""
 
 
+def _sql_coverage_probes(query: str):
+    """Mutate simple ordered reports only. Complex joins and expressions are left alone."""
+    order = re.search(
+        r"\bORDER\s+BY\s+(?:[\w.]+|(?:SUM|COUNT|AVG|MIN|MAX)\([^()]*\))"
+        r"(?:\s+(?:ASC|DESC))?\s*,\s*[\w.]+(?:\s+(ASC|DESC))?(?=\s*(?:;?$|LIMIT\b|,))",
+        query, re.I,
+    )
+    if order:
+        reverse = " ASC" if (order[1] or "").upper() == "DESC" else " DESC"
+        end = order.start(1) if order[1] else order.end()
+        yield "sql_tests_miss_tie_order", query[:end] + reverse + query[order.end():]
+
+    if len(re.findall(r"\bJOIN\b", query, re.I)) != 1:
+        return
+    join = re.search(
+        r"\bFROM\s+(\w+)(?:\s+(?:AS\s+)?(?!LEFT\b|RIGHT\b|FULL\b|CROSS\b|INNER\b)(\w+))?"
+        r"\s+(?:INNER\s+)?JOIN\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?"
+        r"\s+ON\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)"
+        r"(?=\s*(?:WHERE\b|GROUP\b|ORDER\b|;?$))", query, re.I,
+    )
+    if not join:
+        return
+    a, b = join[2] or join[1], join[4] or join[3]
+    keys = {join[5]: join[6], join[7]: join[8]}
+    if a not in keys or b not in keys:
+        return
+    for table, keep, drop in ((join[1], a, b), (join[3], b, a)):
+        single = query[:join.start()] + f"FROM {table} AS {keep}" + query[join.end():]
+        single = re.sub(rf"\b{drop}\.{keys[drop]}\b", f"{keep}.{keys[keep]}", single, flags=re.I)
+        if not re.search(rf"\b{drop}\.", single, re.I):
+            yield "sql_tests_miss_join", single
+
+
 def _verify_reference_solution(
     spec: CodingSpec,
     all_cases: list[CodingTestCase],
@@ -244,6 +277,16 @@ def _verify_reference_solution(
             else:
                 detail = ""
             return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}{detail}"
+        if spec.language == "sql":
+            for reason, probe in _sql_coverage_probes(cleaned):
+                result = active_runner.execute(
+                    **{**execution, "code": probe},
+                    **({"purpose": "reference"} if isinstance(active_runner, HttpCodeRunner) else {}),
+                )
+                if is_sandbox_environment_error(result):
+                    raise CodeRunnerError()
+                if result.passed == len(all_cases) and not result.compile_error:
+                    return reason
         return ""
     except Exception as exc:
         logger.warning(

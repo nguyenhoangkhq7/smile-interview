@@ -983,6 +983,7 @@ class AnswerPoint(BaseModel):
 
 
 class TurnReview(BaseModel):
+    difficulty_unverified: bool = Field(default=False, exclude_if=lambda value: not value)
     turn_id: str
     excerpt: str
     reason: str

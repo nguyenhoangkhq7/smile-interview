@@ -162,7 +162,7 @@ class DSPyAssessmentProvider:
         self.coaching_module = dspy.Predict(SessionCoachingSignature)
 
         if compiled_dir is not None:
-            from adaptive_questioning.optimization.compiler import load_all_compiled_modules
+            from .artifacts import load_all_compiled_modules
             (
                 self.blueprint_module,
                 self.blueprint_reviewer,
@@ -242,7 +242,7 @@ class DSPyAssessmentProvider:
         ) is None:
             return True
         checks = judgment.requirement_checks
-        if checks is None or len(checks) != len(requirements):
+        if checks is None or sorted(c.requirement_id for c in checks) != sorted(r["requirement_id"] for r in requirements):
             return True
         for chk in checks:
             if chk.status in {"PRESENT", "INCORRECT"} and source_excerpt(
@@ -279,11 +279,21 @@ class DSPyAssessmentProvider:
             if original:
                 payload["original_question"] = original
                 payload["requires_actual_experience"] = bool(data.get("requires_actual_experience") or asks_for_past_story(original))
-        review = self._structured(
-            "judge.verify_checks", self.answer_check_verifier, encode_context(payload),
-            lm=self.judge_deep_lm, workload=INTERVIEW,
-        )
-        if sorted(c.requirement_id for c in review.checks) != sorted(r["requirement_id"] for r in requirements):
+        expected = sorted(r["requirement_id"] for r in requirements)
+        payload["required_ids"] = expected
+        for _ in range(2):
+            review = self._structured(
+                "judge.verify_checks", self.answer_check_verifier, encode_context(payload),
+                lm=self.judge_deep_lm, workload=INTERVIEW,
+            )
+            received = sorted(c.requirement_id for c in review.checks)
+            if received == expected:
+                break
+            payload["correction"] = (
+                f"Previous IDs were {received}. Return exactly one check for each ID in {expected}, "
+                "including MISSING or NOT_ASKED where appropriate."
+            )
+        else:
             raise ValueError("Answer review must account for each requested check once.")
         by_id = {item.requirement_id: item for item in review.checks}
         checks: list[RequirementCheck] = []

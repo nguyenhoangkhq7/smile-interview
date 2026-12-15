@@ -1,10 +1,11 @@
 """Unified L1–L4 depth policy for planning, generation, routing, and judging."""
 import re
+from collections.abc import Callable, Iterable
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from skill_gap.services.jd_source_coverage import source_blocks
+from skill_gap.services.jd_source_coverage import SourceBlock, source_blocks
 from .models import Depth, GroundedRequirement
 from .policy_config import InterviewPolicy
 from .seniority import RoleSeniority
@@ -62,10 +63,16 @@ class DepthDecision(BaseModel):
 
 def scope_skill_requirement(req: GroundedRequirement, name: str) -> None:
     """Resolve a skill-only row to its own JD qualification while keeping alternatives intact."""
+    _scope_skill_requirement(req, name, source_blocks)
+
+
+def _scope_skill_requirement(
+    req: GroundedRequirement, name: str, parse_blocks: Callable[[str], Iterable[SourceBlock]],
+) -> None:
     names = {name, req["skill_id"], req["skill_id"].replace("-", " ").replace("_", " ")} - {""}
     topic = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(value) for value in names) + r")(?!\w)", re.I)
     blocks = [
-        block for span in req["jd_evidence_spans"] for block in source_blocks(span)
+        block for span in req["jd_evidence_spans"] for block in parse_blocks(span)
         if topic.search(block.text)
     ]
     if not blocks:

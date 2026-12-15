@@ -279,7 +279,10 @@ def test_invalid_question_contract_falls_back_safely_after_two_attempts(audit, f
     provider.bad_question, provider.bad_attempts = field, 10
     initial = start(engine, [task_skill()])
     assert provider.question_number == 2
-    assert initial.snapshot.pending_turn.local_reserve is True
+    turn = initial.snapshot.pending_turn
+    assert not turn.local_reserve
+    assert turn.observed_difficulty == turn.question_difficulty
+    assert turn.evidence_requirements
 
 
 def test_budget_prevents_further_generation_even_if_router_would_verify(audit):

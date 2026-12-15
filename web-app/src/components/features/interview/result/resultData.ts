@@ -254,9 +254,11 @@ export function buildResult({ report, turns }: EvidenceSession) {
     const inconsistent = measured && (!target || !evidence.length || evidence.some(e => !compatible(e, turn, target)));
     const independent = !inconsistent && evidence.some(e => e.independent === true)
       && turn.practice_step !== 'RETRY' && !turn.clarifications?.some(c => c.kind === 'HINT');
-    const status = measured && !independent ? 'partial' : evidence.some(item =>
+    const reviews = (report.turn_reviews ?? []).filter(review => review.turn_id === turn.turn_id);
+    const status = inconsistent ? 'partial' : evidence.some(item =>
       item.performance === 'BELOW' || item.observation === 'CONTRADICTS',
     ) ? 'weak'
+      : measured && !independent ? 'partial'
       : evidence.some(item => item.performance === 'AT_TARGET' || item.performance === 'ABOVE') ? 'strong' : 'partial';
     const depthRole: EvidenceDepthRole = turn.evidence_role ?? (evidence.some(item => item.depth_role === 'EXTENSION') ? 'EXTENSION'
       : evidence.length > 0 && evidence.every(item => item.depth_role === 'DIAGNOSTIC') ? 'DIAGNOSTIC'
@@ -269,13 +271,20 @@ export function buildResult({ report, turns }: EvidenceSession) {
     const badge = inconsistent ? { key: 'review' as const, label: 'Cần đối chiếu dữ liệu', tone: skillStatuses.partial.tone }
       : turn.practice_step === 'RETRY'
       ? { key: 'retry' as const, label: 'Làm lại sau góp ý', tone: skillStatuses.partial.tone }
+      : measured && !independent && status === 'weak'
+      ? { key: 'weak' as const, label: 'Cần sửa', tone: skillStatuses.weak.tone }
+      : measured && evidence.some(item => item.observation === 'NO_EVIDENCE')
+      ? { key: 'partial' as const, label: 'Chưa có bằng chứng', tone: skillStatuses.partial.tone }
+      : measured && reviews.some(review => review.difficulty_unverified)
+      ? { key: 'unverified' as const, label: 'Chưa xác nhận độ khó', tone: skillStatuses.partial.tone }
       : measured && !independent
       ? { key: 'assisted' as const, label: usedHint ? 'Có gợi ý' : 'Chưa độc lập', tone: skillStatuses.partial.tone }
       : measured && depthRole === 'DIAGNOSTIC' && status === 'strong'
       ? { key: 'diagnostic' as const, label: 'Đúng ở lượt chẩn đoán', tone: skillStatuses.partial.tone }
       : measured && depthRole === 'EXTENSION'
-      ? { key: 'extension' as const, label: status === 'strong' ? 'Đạt ở lượt mở rộng' : 'Chưa xác nhận mức mở rộng',
-          tone: status === 'strong' ? skillStatuses.strong.tone : skillStatuses.partial.tone }
+      ? { key: 'extension' as const, label: status === 'strong' ? 'Đạt ở lượt mở rộng'
+          : status === 'weak' ? 'Cần sửa ở lượt mở rộng' : 'Chưa xác nhận mức mở rộng',
+          tone: skillStatuses[status].tone }
       : questionBadge({ status, depthRole, evidence, clarifiedLater, usedHint });
     return {
       turn,
@@ -283,7 +292,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
       measured,
       independent,
       inconsistent,
-      reviews: (report.turn_reviews ?? []).filter(review => review.turn_id === turn.turn_id),
+      reviews,
       skillId: skillByObjective.get(turn.objective_id) ?? '',
       index,
       evidence,
