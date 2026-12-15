@@ -391,8 +391,8 @@ def test_raw_duration_baseline_wrapper() -> None:
     assert res.candidate_proficiency == pytest.approx(2.0, abs=1e-9)
     # gap = (3.0 - 2.0) / 4.0 = 0.25
     assert res.gap_magnitude == pytest.approx(0.25, abs=1e-9)
-    # priority = w_j * (P_JD / 5.0) * gap = 0.3 * (3.0 / 5.0) * 0.25 = 0.3 * 0.6 * 0.25 = 0.045
-    assert res.priority == pytest.approx(0.045, abs=1e-9)
+    # priority = w_j * gap = 0.3 * 0.25 = 0.075
+    assert res.priority == pytest.approx(0.075, abs=1e-9)
     assert res.metadata["baseline_name"] == "B-RawDuration"
 
 

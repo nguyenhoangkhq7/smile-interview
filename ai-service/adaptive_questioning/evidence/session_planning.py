@@ -139,7 +139,6 @@ def plan(
                 jd_skill_id=BEHAVIORAL_FALLBACK_SKILL_ID,
                 jd_skill_name="Kinh nghiệm & Ứng xử (STAR)",
                 required_proficiency=2.0,
-                priority=0.0 if needs_mixed_behavioral else 0.8,
                 importance_weight=max(policy.core_importance, 0.7) if needs_mixed_behavioral else 0.8,
             ),
         )
@@ -433,10 +432,9 @@ def select_mode(
     return ranked[0][1].mode
 
 
-def _skill_rank(skill: InterviewSkill, *, deprioritize_behavioral: bool = False) -> tuple[int, float, float, str]:
+def _skill_rank(skill: InterviewSkill, *, deprioritize_behavioral: bool = False) -> tuple[int, float, str]:
     return (
         int(deprioritize_behavioral and skill.jd_skill_id == BEHAVIORAL_FALLBACK_SKILL_ID),
-        -skill.priority,
         -skill.importance_weight,
         skill.jd_skill_id,
     )

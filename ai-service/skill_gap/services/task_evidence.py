@@ -15,6 +15,7 @@ from skill_gap.adapters.task_client import task_client
 from matching_cv.app.services.section_tagger import CV_SECTION_ALIASES, find_section_spans, normalize_line
 from skill_gap.domain.enums import SemanticAlignment
 from skill_gap.domain.models import JD_DUTIES_SKILL_ID, JobTask, SkillGapResult, TaskCvFinding, TaskEvidenceReview
+from skill_gap.services.gap_detector import GapDetector
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 8
@@ -170,8 +171,7 @@ def reconcile_task_evidence_alignment(results: list[SkillGapResult]) -> None:
             result.is_substituted = True
             shortfall = max(0.0, result.required_proficiency - _PARTIAL_EVIDENCE_TRANSFER * result.candidate_proficiency)
             result.gap_magnitude = min(1.0, max(0.0, shortfall / 4.0))
-            depth_factor = min(1.0, max(0.0, result.required_proficiency / 5.0))
-            result.priority = result.importance_weight * depth_factor * result.gap_magnitude
+            result.priority = GapDetector.compute_priority(result.importance_weight, result.gap_magnitude)
 
 
 def compare_task_evidence(client, cv: str, results: list[SkillGapResult]) -> bool:

@@ -351,7 +351,7 @@ def test_core_skills_reserve_a_followup_before_optional_objectives(audit):
     skills[3].job_tasks[0].requirement_kind = "REQUIRED"
     result = start(engine, skills, max_questions=3)
     planned = [result.snapshot.objectives[key].objective.skill_id for key in result.snapshot.queue]
-    assert planned == ["java", "spring"]
+    assert planned == ["spring", "java"]
     aws = next(s for s in result.snapshot.objectives.values() if s.objective.skill_id == "aws")
     assert aws.assessment == Assessment.NOT_ASSESSED
     assert aws.excluded_reason == "PLAN_BUDGET"
@@ -378,16 +378,18 @@ def test_configured_core_threshold_protects_matched_skill_with_only_one_question
 
 
 @pytest.mark.parametrize("importance_weight", [0.9, 0.6])
-def test_gap_priority_orders_equal_importance_skills_within_each_group(audit, importance_weight):
+def test_importance_weight_orders_skills_independently_of_gap_priority(audit, importance_weight):
     _, engine, _ = audit
-    skills = [skill("spring", importance_weight=importance_weight, priority=0.0),
-              skill("sql", importance_weight=importance_weight, priority=0.4)]
-    original = start(engine, skills, max_questions=1)
-    assert original.snapshot.pending_turn.skill_id == "sql"
+    higher_weight = skill("spring", importance_weight=importance_weight + 0.05, priority=0.0)
+    lower_weight = skill("sql", importance_weight=importance_weight, priority=0.9)
+    assert start(engine, [lower_weight, higher_weight], max_questions=1).snapshot.pending_turn.skill_id == "spring"
 
-    skills[0].priority, skills[1].priority = skills[1].priority, skills[0].priority
-    replanned = start(engine, skills, max_questions=1)
-    assert replanned.snapshot.pending_turn.skill_id == "spring"
+    equal_skills = [skill("spring", importance_weight=importance_weight, priority=0.0),
+                    skill("sql", importance_weight=importance_weight, priority=0.4)]
+    original = start(engine, equal_skills, max_questions=1)
+    equal_skills[0].priority, equal_skills[1].priority = equal_skills[1].priority, equal_skills[0].priority
+    replanned = start(engine, equal_skills, max_questions=1)
+    assert replanned.snapshot.pending_turn.skill_id == original.snapshot.pending_turn.skill_id
 
 
 def test_focused_plan_groups_compatible_tasks_by_skill_then_moves_to_next_skill(audit, monkeypatch):
@@ -439,7 +441,7 @@ def test_skill_first_groups_equal_priority_skills_and_keeps_optional_and_behavio
     assert optional_idx > skill_sequence.index("z_zeta")
 
 
-def test_reallocates_supplementary_skills_in_gap_order_after_core_coverage(audit):
+def test_reallocates_supplementary_skills_by_importance_weight_after_core_coverage(audit):
     _, engine, _ = audit
     skills = [skill("core", importance_weight=0.9, priority=0),
               skill("smaller-gap", importance_weight=0.6, priority=0.1),
@@ -449,9 +451,9 @@ def test_reallocates_supplementary_skills_in_gap_order_after_core_coverage(audit
 
     restored = Snapshot.model_validate_json(result.snapshot.model_dump_json())
     result = answer(engine, restored)
-    assert result.snapshot.pending_turn.skill_id == "larger-gap"
-    result = answer(engine, result.snapshot)
     assert result.snapshot.pending_turn.skill_id == "smaller-gap"
+    result = answer(engine, result.snapshot)
+    assert result.snapshot.pending_turn.skill_id == "larger-gap"
 
 
 def test_retake_skips_mastered_skill_even_if_it_has_the_highest_weight(audit):

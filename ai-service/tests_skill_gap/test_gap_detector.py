@@ -37,13 +37,13 @@ def test_gap_detector_layers():
     )
     assert gap == 0.25
     
-    # 4. Deterministic Priority test (Priority = w_j * (P_JD/5.0) * gap)
+    # 4. Deterministic Priority test (Priority = w_j * gap)
     priority = detector.compute_priority(
         w_j=0.5,
         gap_magnitude=0.25,
-        required_level=4.0
     )
-    assert priority == pytest.approx(0.5 * (4.0 / 5.0) * 0.25, 1e-6)
+    assert priority == pytest.approx(0.5 * 0.25, 1e-6)
+    assert detector.compute_priority(w_j=0.5, gap_magnitude=0.25, required_level=2.0) == pytest.approx(priority, 1e-6)
     
     # 5. End-to-End detection
     reqs = [
@@ -73,8 +73,8 @@ def test_gap_detector_layers():
     r_java = next(r for r in results if r.jd_skill_id == "java")
     assert r_java.semantic_alignment == SemanticAlignment.MATCH
     assert r_java.gap_magnitude == 0.25
-    # Priority = w_j * (P_JD/5.0) * gap = 0.6 * (4.0/5.0) * 0.25 = 0.12
-    assert r_java.priority == pytest.approx(0.6 * (4.0 / 5.0) * 0.25, 1e-6)
+    # Priority = w_j * gap = 0.6 * 0.25 = 0.15
+    assert r_java.priority == pytest.approx(0.6 * 0.25, 1e-6)
     
     r_rmq = next(r for r in results if r.jd_skill_id == "rabbitmq")
     assert r_rmq.semantic_alignment == SemanticAlignment.PARTIAL

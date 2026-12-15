@@ -162,7 +162,7 @@ class SkillGapSummary(BaseModel):
     matched_cv_skill_name: Optional[str] = None
     semantic_alignment: SemanticAlignment
     matched_cv_skill_id: Optional[str]
-    priority: float = Field(ge=0.0, le=1.0, description="Mức độ ưu tiên (w_j * required_proficiency / 5 * gap_magnitude)")
+    priority: float = Field(ge=0.0, le=1.0, description="Mức độ ưu tiên (w_j * gap_magnitude)")
     required_proficiency: float = Field(description="P_JD từ Bước B")
     cv_evidence_spans: List[str] = Field(default_factory=list, description="Các đoạn trích dẫn bằng chứng từ CV")
     context_job: Optional[str] = Field(default=None, description="Tóm tắt công việc, chức danh và mốc thời gian")

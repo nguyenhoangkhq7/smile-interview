@@ -82,8 +82,8 @@ def test_grounded_context_penalty_and_deterministic_priority():
 
     # gap = (4.0 - 2.0) / 4.0 = 0.50
     assert res1.gap_magnitude == pytest.approx(0.50, 1e-6)
-    # Severity = w_j * (P_JD/5.0) * gap = 0.5 * (4.0/5.0) * 0.50 = 0.20
-    assert res1.priority == pytest.approx(0.5 * (4.0 / 5.0) * 0.50, 1e-6)
+    # Priority = w_j * gap = 0.5 * 0.50 = 0.25
+    assert res1.priority == pytest.approx(0.5 * 0.50, 1e-6)
 
     # Case 2: Full fulfillment (gap == 0) yields Priority 0 and NONE strategy
     req2 = [JDRequirement(jd_skill_id="k8s", required_level=4.0, reasoning="Senior")]

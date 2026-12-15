@@ -178,5 +178,5 @@ def test_reconcile_task_evidence_updates_gap_and_priority_when_upgrading_missing
     assert row.semantic_alignment == SemanticAlignment.PARTIAL
     assert row.is_substituted is True
     assert row.gap_magnitude == pytest.approx((3.0 - 0.5 * 2.0) / 4.0)
-    assert row.priority == pytest.approx(0.5 * (3.0 / 5.0) * row.gap_magnitude)
+    assert row.priority == pytest.approx(0.5 * row.gap_magnitude)
     assert "Cached session in Redis" in row.cv_evidence_spans
