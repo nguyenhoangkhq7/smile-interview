@@ -1,8 +1,7 @@
 FROM python:3.12-slim-trixie AS base
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade \
-        libssl3t64 libzstd1 openssl openssl-provider-legacy \
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system sandbox \
@@ -20,7 +19,7 @@ CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8090", "--workers"
 FROM base AS compiled
 
 USER root
-RUN apt-get update \
+RUN apt-get update --error-on=any \
     && apt-get install -y --no-install-recommends default-jdk-headless g++ golang-go \
         libjackson2-databind-java nlohmann-json3-dev golang-github-google-uuid-dev \
     && rm -rf /var/lib/apt/lists/*

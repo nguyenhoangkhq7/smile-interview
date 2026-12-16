@@ -72,14 +72,16 @@ jobs:
       - name: Install release CLI
         run: npm install --global vercel@66.6.0
       - name: Build candidate images
+        id: build_images
         if: ${{ !inputs.rollback_sha }}
         run: |
-          docker build -t smile/backend:candidate backend
-          docker build -t smile/ai-service:candidate ai-service
-          docker build --target compiled -t smile/code-runner:candidate code-runner
-          docker build --target controller -t smile/code-runner-controller:candidate code-runner
+          docker build --pull -t smile/backend:candidate backend
+          docker build --pull -t smile/ai-service:candidate ai-service
+          docker build --pull --target compiled -t smile/code-runner:candidate code-runner
+          docker build --pull --target controller -t smile/code-runner-controller:candidate code-runner
+      # Report every image in one run. Any failed scan still blocks publication.
       - name: Scan backend image
-        if: ${{ !inputs.rollback_sha }}
+        if: ${{ !cancelled() && steps.build_images.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: smile/backend:candidate
@@ -87,7 +89,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Scan AI image
-        if: ${{ !inputs.rollback_sha }}
+        if: ${{ !cancelled() && steps.build_images.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: smile/ai-service:candidate
@@ -95,7 +97,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Scan code-runner image
-        if: ${{ !inputs.rollback_sha }}
+        if: ${{ !cancelled() && steps.build_images.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: smile/code-runner:candidate
@@ -103,7 +105,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Scan code-runner controller image
-        if: ${{ !inputs.rollback_sha }}
+        if: ${{ !cancelled() && steps.build_images.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: smile/code-runner-controller:candidate
@@ -111,7 +113,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Publish verified images by digest
-        if: ${{ !inputs.rollback_sha }}
+        if: ${{ success() && !inputs.rollback_sha }}
         run: |
           account=$(aws sts get-caller-identity --query Account --output text)
           registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
