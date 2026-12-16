@@ -97,7 +97,14 @@ export interface PendingTurn {
   coding_spec?: PublicCodingSpec | null;
   clarifications?: TurnClarification[];
 }
-export interface EvidenceTurn {
+interface ObservedTask {
+  question_depth?: number;
+  question_difficulty?: number;
+  evidence_role?: EvidenceDepthRole;
+  variant_id?: string;
+}
+export interface EvidenceTurn extends ObservedTask {
+  action?: 'INITIAL' | 'FOLLOW_UP' | 'CLARIFY' | 'ASK_EASIER' | 'SIMPLIFY' | 'PROBE_DEEPER' | 'INCREASE_COMPLEXITY' | 'VERIFY_CONTRADICTION';
   practice_step?: 'RETRY' | 'TRANSFER' | null;
   turn_id: string; objective_id: string; mode: QuestionMode;
   question: string; answer: string | null; feedback: string | null;
@@ -110,7 +117,8 @@ export interface EvidenceTurn {
 }
 export type EvidenceDepthRole = 'TARGET' | 'DIAGNOSTIC' | 'EXTENSION';
 export type EvidenceObservation = 'SUPPORTS' | 'CONTRADICTS' | 'UNCLEAR' | 'NO_EVIDENCE';
-export interface PublicEvidence {
+export interface PublicEvidence extends ObservedTask {
+  independent?: boolean;
   turn_id: string;
   criterion_id: string; response_excerpt: string; rationale: string;
   performance: 'BELOW' | 'AT_TARGET' | 'ABOVE' | 'UNDETERMINED';
@@ -130,6 +138,7 @@ export interface ObjectiveReport {
   objective_id: string; skill_id: string; claim: string; assessment: Assessment;
   jd_evidence_spans: string[];
   target_depth?: number;
+  target_difficulty?: number;
   importance_weight?: number;
   is_core?: boolean;
   hinted?: boolean;
@@ -139,6 +148,7 @@ export interface ObjectiveReport {
   criteria?: { criterion_id: string; at_target?: string; description?: string; assessment: Assessment; essential?: boolean; hinted?: boolean; transfer_verified?: boolean; follow_up_status?: 'AWAITING_ANSWER' | 'NO_OPPORTUNITY' | null }[];
 }
 export interface TurnReview {
+  difficulty_unverified?: boolean;
   answer_points?: { check: string; status: 'PRESENT' | 'INCORRECT' | 'MISSING' | 'NOT_ASKED'; excerpt: string }[];
   follow_up_status?: 'ANSWERED' | 'NOT_ASKED' | null;
   turn_id: string;
@@ -151,6 +161,8 @@ export interface TurnReview {
   delivery_notes?: string[];
 }
 export interface EvidenceReport {
+  calibration_version?: 'v1';
+  target_seniority?: 'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'UNKNOWN';
   turn_reviews?: TurnReview[];
   recheck_criterion?: { at_target?: string; description?: string; assessment: Assessment } | null;
   termination_reason: string | null;
@@ -166,6 +178,7 @@ export interface SubmissionTurn {
   clarifications?: TurnClarification[];
 }
 export interface EvidenceSession {
+  pending_evaluations?: number;
   submission?: {
     status: 'QUEUED' | 'FAILED' | 'UNASSESSED';
     turn_id: string;
@@ -213,7 +226,7 @@ export interface AnswerRequest {
   request_id: string; turn_id: string; expected_state_version: number; candidate_response: string; submitted_code?: string;
 }
 export const inputNotices = {
-  OFF_TOPIC: 'Mình vẫn đang ở câu hỏi hiện tại. Bạn có thể tiếp tục trả lời khi sẵn sàng.',
+  OFF_TOPIC: 'Nội dung này chưa được ghi nhận vì chưa liên quan đến câu hỏi. Hãy chỉnh lại và gửi lại câu trả lời.',
   UNCERTAIN: 'Bạn muốn hỏi làm rõ đề bài hay gửi câu trả lời? Bạn có thể nói rõ hơn nhé.',
 } as const;
 export type InputNotice = keyof typeof inputNotices;

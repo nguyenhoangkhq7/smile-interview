@@ -159,7 +159,7 @@ class BaseLLMZeroShotBaseline(BaselineMethod):
                     expected_skill_ids=expected_ids,
                     cv_text=input_data.cv_text,
                     baseline_name=self._name,
-                    fuzzy_threshold=self._config.phase3.evidence_fuzzy_threshold,
+                    fuzzy_threshold=0.85,
                 )
                 # Attach run_id to metadata
                 for r in results:

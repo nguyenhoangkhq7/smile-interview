@@ -138,7 +138,11 @@ public class SessionServiceImpl implements SessionService {
                 .map(session -> {
                     var turns = interviewTurnRepository.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(session.getId());
                     var response = toReadResponse(session, turns);
-                    response.setReadinessObjectives(readinessById.get(session.getId()));
+                    var outcome = readinessById.get(session.getId());
+                    if (outcome != null) {
+                        response.setReadinessObjectives(outcome.objectives());
+                        response.setRecheckAssessment(outcome.recheckAssessment());
+                    }
                     return response;
                 })
                 .toList();
@@ -162,17 +166,20 @@ public class SessionServiceImpl implements SessionService {
         return response;
     }
 
-    private Map<UUID, List<InterviewReadinessEvidence>> interviewReadiness(List<Session> sessions) {
+    private record HistoryOutcome(List<InterviewReadinessEvidence> objectives, String recheckAssessment) {}
+
+    private Map<UUID, HistoryOutcome> interviewReadiness(List<Session> sessions) {
         var ids = sessions.stream()
                 .filter(s -> s.getStatus() == SessionStatus.COMPLETED || s.getStatus() == SessionStatus.STOPPED_EARLY)
                 .map(Session::getId)
                 .toList();
         if (ids.isEmpty()) return Map.of();
-        Map<UUID, List<InterviewReadinessEvidence>> reports = new HashMap<>();
+        Map<UUID, HistoryOutcome> reports = new HashMap<>();
         for (var report : sessionRepository.findPublicReports(ids)) {
             try {
                 var json = evidenceJson.read(report.getPublicJson());
-                if (json != null) reports.put(report.getSessionId(), InterviewReadinessEvidence.from(json));
+                if (json != null) reports.put(report.getSessionId(), new HistoryOutcome(
+                        InterviewReadinessEvidence.from(json), json.at("/report/recheck_criterion/assessment").asText(null)));
             } catch (IllegalStateException cause) {
                 log.warn("Could not read readiness for session {}", report.getSessionId(), cause);
             }

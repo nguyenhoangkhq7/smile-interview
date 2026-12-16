@@ -34,6 +34,7 @@ public class SessionResponse {
     private Boolean hasInterviewRun;
     private String interactionMode;
     private String sessionPurpose;
+    private String recheckAssessment;
     private String focusedQuestionMode;
     private String terminationReason;
     private Short weightedReadinessPercent;

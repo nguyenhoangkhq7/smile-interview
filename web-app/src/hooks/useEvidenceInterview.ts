@@ -32,6 +32,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   const [clarifying, setClarifying] = useState(false);
   const [classifying, setClassifying] = useState(false);
   const [error, setError] = useState('');
+  const [unavailableRound, setUnavailableRound] = useState<InterviewStartConfig>();
   const [answer, setAnswer] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
   const retry = useRef<AnswerRequest | null>(null);
@@ -66,12 +67,13 @@ export function useEvidenceInterview(id: string, readOnly = false) {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const gradingVersion = session?.submission?.status === 'QUEUED' ? session.state_version : null;
+  const recovering = Boolean(session?.is_finished && session.pending_evaluations);
+  const gradingVersion = session?.submission?.status === 'QUEUED' || recovering ? session?.state_version ?? null : null;
   useEffect(() => {
     if (gradingVersion === null) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const delays = [300, 400, 500, 500, 750, 1000, 1500];
+    const delays = recovering ? [5000, 10000, 15000, 30000, 60000] : [300, 400, 500, 500, 750, 1000, 1500];
     let attempt = 0;
     async function poll() {
       try {
@@ -80,10 +82,10 @@ export function useEvidenceInterview(id: string, readOnly = false) {
         if (current && current.state_version >= gradingVersion!) {
           setError('');
           setSession(previous => previous && previous.state_version > current.state_version ? previous : current);
-          if (current.submission?.status !== 'QUEUED') return;
+          if (current.submission?.status !== 'QUEUED' && !(current.is_finished && current.pending_evaluations)) return;
         }
       } catch (cause) {
-        if (!cancelled) setError(interviewError(cause));
+        if (!cancelled && !recovering) setError(interviewError(cause));
       }
       if (!cancelled) {
         attempt++;
@@ -92,18 +94,30 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     }
     timer = setTimeout(poll, delays[0]);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [id, gradingVersion]);
+  }, [id, gradingVersion, recovering]);
 
-  const run = useCallback(async (operation: () => Promise<EvidenceSession>) => {
+  const run = useCallback(async (operation: () => Promise<EvidenceSession>, starting?: InterviewStartConfig) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError('');
     try { const next = await operation(); setSession(next); return next; }
-    catch (cause) { const message = interviewError(cause); setError(message); toast.error(message); return null; }
+    catch (cause) {
+      const message = interviewError(cause);
+      // A new profile may only finish building its blueprint during the first start.
+      if (starting?.focused_question_mode && starting.focused_question_mode !== 'BEHAVIORAL'
+        && axios.isAxiosError(cause) && cause.response?.status === 422
+        && message.startsWith('Không có mục tiêu phù hợp dạng phỏng vấn đã chọn')) {
+        setUnavailableRound(starting);
+        return null;
+      }
+      setError(message);
+      toast.error(message);
+      return null;
+    }
     finally { inFlight.current = false; setBusy(false); }
   }, []);
 
-  const start = (config: InterviewStartConfig) => run(() => evidenceInterview.start(id, config));
+  const start = (config: InterviewStartConfig) => run(() => evidenceInterview.start(id, config), config);
   const converse = useCallback((action: ConversationAction, introduction = '') => run(async () => {
     if (!session?.conversation) throw new Error('Chưa có lượt hội thoại.');
     const previous = conversationRetry.current;
@@ -214,8 +228,8 @@ export function useEvidenceInterview(id: string, readOnly = false) {
         return automatic && isCodeTurn(session.pending_turn) ? session : submitAnswer(response, code);
       }
       const updated = intent === 'CLARIFICATION' ? await requestClarification('CLARIFY_PROMPT', response) : session;
-      if (intent === 'OFF_TOPIC' || intent === 'UNCERTAIN') toast.info(inputNotices[intent]);
-      if (intent !== 'UNCERTAIN') setAnswer(draft => draft.trim() === response.trim() ? '' : draft);
+      if (intent === 'OFF_TOPIC' || intent === 'UNCERTAIN') toast.info(inputNotices[intent], { duration: 8000 });
+      if (intent === 'CLARIFICATION') setAnswer(draft => draft.trim() === response.trim() ? '' : draft);
       return updated;
     });
     return next ? { session: next, intent } : next;
@@ -306,5 +320,5 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   }, [session, stop, converse, readOnly]);
 
   const submitInability = () => run(() => submitAnswer('Em chưa làm được.'));
-  return { session, metadata, loading, legacy, busy, clarifying, classifying, error, answer, setAnswer, secondsLeft, reload, start, submit, submitInability, stop, converse, clarify, loadNextQuestion, prefetchCandidateIntent };
+  return { session, metadata, loading, legacy, busy, clarifying, classifying, error, unavailableRound, answer, setAnswer, secondsLeft, reload, start, submit, submitInability, stop, converse, clarify, loadNextQuestion, prefetchCandidateIntent };
 }

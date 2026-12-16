@@ -1,14 +1,21 @@
 """Compile and evaluate explicit skill extraction modules."""
 
 import argparse
+import json
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional, Set
 
 import dspy
 
 from matching_cv.dspy_modules.dataset import get_train_val_split
 from matching_cv.dspy_modules.metrics import explicit_skill_metric
-from matching_cv.dspy_modules.modules import DSPyExplicitSkillExtractorModule
+from matching_cv.dspy_modules.modules import DSPyCompactExplicitSkillExtractorModule, DSPyExplicitSkillExtractorModule
+from matching_cv.dspy_modules.schemas import CompactExplicitSkillMention, NON_SKILL_KINDS
+from matching_cv.dspy_modules.signatures import CompactExplicitSkillExtractionSignature
+from matching_cv.dspy_modules.artifacts import (
+    COMPACT_ARTIFACT_VERSION, COMPACT_COMPILED_PATH,
+    compact_artifact_digest, compact_contract_fingerprint,
+)
 
 
 DEFAULT_COMPILED_PATH = Path(__file__).resolve().parent / "compiled_modules" / "explicit_skill_extractor.json"
@@ -27,6 +34,59 @@ def compile_labeled_few_shot(k: int = 6) -> DSPyExplicitSkillExtractorModule:
     trainset, _ = get_train_val_split()
     module = DSPyExplicitSkillExtractorModule()
     return dspy.LabeledFewShot(k=min(k, len(trainset))).compile(module, trainset=trainset)
+
+
+def compile_compact_labeled_few_shot() -> DSPyCompactExplicitSkillExtractorModule:
+    module = DSPyCompactExplicitSkillExtractorModule()
+    trainset, _ = get_train_val_split()
+    compact_examples: List[dspy.Example] = []
+    for ex in trainset[:6]:
+        seen: Set[str] = set()
+        compact_skills: List[CompactExplicitSkillMention] = []
+        for raw in getattr(ex, "explicit_skills", []) or []:
+            item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
+            mention = str(item.get("mention", "")).strip()
+            kind = str(item.get("kind", "skill"))
+            if not mention or kind in NON_SKILL_KINDS or mention.casefold() in seen:
+                continue
+            seen.add(mention.casefold())
+            compact_skills.append(
+                CompactExplicitSkillMention(
+                    mention=mention,
+                    kind=kind,  # type: ignore[arg-type]
+                    category=item.get("category"),
+                )
+            )
+        compact_examples.append(
+            dspy.Example(
+                document_type=ex.document_type,
+                document_text=ex.document_text,
+                explicit_skills=compact_skills,
+            ).with_inputs("document_type", "document_text")
+        )
+    if compact_examples:
+        module = dspy.LabeledFewShot(k=min(4, len(compact_examples))).compile(
+            module, trainset=compact_examples
+        )
+    if CompactExplicitSkillExtractionSignature.__doc__:
+        module.extract.signature = module.extract.signature.with_instructions(
+            CompactExplicitSkillExtractionSignature.__doc__.strip()
+        )
+    return module
+
+
+def save_compact_compiled(module: DSPyCompactExplicitSkillExtractorModule, path: Optional[Path] = None) -> Path:
+    target = path or COMPACT_COMPILED_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    module.save(str(target))
+    manifest = {
+        "version": COMPACT_ARTIFACT_VERSION,
+        "contract_fingerprint": compact_contract_fingerprint(),
+        "digest_format": "canonical-json-sha256",
+        "sha256": compact_artifact_digest(target),
+    }
+    target.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return target
 
 
 def compile_bootstrap(

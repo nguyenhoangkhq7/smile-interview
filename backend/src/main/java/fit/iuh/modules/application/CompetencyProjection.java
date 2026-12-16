@@ -3,6 +3,8 @@ package fit.iuh.modules.application;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fit.iuh.modules.evidence.EvidenceJson;
+import fit.iuh.modules.evidence.CalibrationPolicy;
+import fit.iuh.modules.evidence.PublicFeedback;
 import fit.iuh.modules.session.entity.Session;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,11 +23,13 @@ public class CompetencyProjection {
 
     public record Source(String sessionId, int attemptNumber, String assessedAt) {}
     public record Evidence(Source source, String turnId, String question, String responseExcerpt,
-                           String rationale, String performance) {}
+                           String rationale, String performance, Integer questionDepth, Integer questionDifficulty,
+                           String evidenceRole, String variantId, boolean independent) {}
     public record Criterion(String id, boolean essential, String atTarget, String assessment,
-                            Source lastAssessment, List<Evidence> evidence, String trend) {}
+                            Source lastAssessment, List<Evidence> evidence, String trend, List<String> questionModes) {}
     public record Objective(String id, String claim, String assessment, Source lastChecked,
-                            Source lastAssessment, String explanation, List<Criterion> criteria) {}
+                            Source lastAssessment, String explanation, List<Criterion> criteria,
+                            Integer targetDepth, Integer targetDifficulty) {}
     public record ProgressPoint(String sessionId, int attemptNumber, String assessedAt, String kind,
                                 int essentialCriteriaMet, int essentialCriteriaTotal, int weightedReadinessPercent) {}
     public record Skill(String skillId, String baselineAlignment, String assessment, List<Objective> objectives) {}
@@ -42,17 +46,28 @@ public class CompetencyProjection {
 
     private static class CriterionState {
         final JsonNode definition;
+        final List<String> questionModes;
         final List<Signal> signals = new ArrayList<>();
         final Map<String, Evidence> evidence = new LinkedHashMap<>();
         Source lastChecked;
-        CriterionState(JsonNode definition) { this.definition = definition; }
+        CriterionState(JsonNode definition, JsonNode modes, int index) {
+            this.definition = definition;
+            this.questionModes = modes.isArray() && !modes.isEmpty()
+                    ? modes.valueStream().filter(mode -> covers(mode.path("criterion_indices"), index))
+                        .map(mode -> mode.path("mode").asText()).distinct().toList()
+                    : null;
+        }
+        private static boolean covers(JsonNode indices, int index) {
+            // The session planner treats an omitted or empty list as covering all criteria.
+            return indices.isEmpty() || indices.valueStream().anyMatch(item -> item.asInt(-1) == index);
+        }
         Criterion view(boolean showTarget) {
             Resolution current = resolve(signals);
             String assessment = NONE.equals(current.assessment()) && !evidence.isEmpty()
                     ? INSUFFICIENT : current.assessment();
             return new Criterion(definition.path("criterion_id").asText(),
                     definition.path("essential").asBoolean(true), showTarget ? criterionTargetForDisplay(definition) : "",
-                    assessment, current.source(), List.copyOf(evidence.values()), trend(current));
+                    assessment, current.source(), List.copyOf(evidence.values()), trend(current), questionModes);
         }
         private String trend(Resolution current) {
             if (!VERIFY.equals(current.assessment()) || signals.isEmpty()) return null;
@@ -76,8 +91,10 @@ public class CompetencyProjection {
         Source lastChecked;
         ObjectiveState(JsonNode definition) {
             this.definition = definition;
+            int index = 0;
             for (JsonNode criterion : definition.path("criteria"))
-                criteria.put(criterion.path("criterion_id").asText(), new CriterionState(criterion));
+                criteria.put(criterion.path("criterion_id").asText(),
+                        new CriterionState(criterion, definition.path("suitable_modes"), index++));
         }
         Objective view(boolean includeUnassessedTargets) {
             boolean showTargets = includeUnassessedTargets || lastChecked != null;
@@ -119,7 +136,8 @@ public class CompetencyProjection {
                         ? "Giữ kết luận đã có: lượt kiểm tra mới chưa bổ sung đủ bằng chứng để thay đổi."
                         : "Kết luận dựa trên bằng chứng phỏng vấn theo bộ tiêu chí của hồ sơ.";
             return new Objective(definition.path("objective_id").asText(), definition.path("claim").asText(),
-                    status, lastChecked, basis, explanation, items);
+                    status, lastChecked, basis, explanation, items, number(definition, "target_depth"),
+                    number(definition, "target_difficulty"));
         }
     }
 
@@ -138,8 +156,10 @@ public class CompetencyProjection {
             }
         }
         Map<String, ObjectiveState> objectives = new LinkedHashMap<>();
+        JsonNode blueprint = null;
         if (profile.getBlueprintJson() != null) {
-            for (JsonNode definition : json.read(profile.getBlueprintJson()).path("objectives")) {
+            blueprint = json.read(profile.getBlueprintJson());
+            for (JsonNode definition : blueprint.path("objectives")) {
                 if (baseline.containsKey(definition.path("skill_id").asText()))
                     objectives.put(definition.path("objective_id").asText(), new ObjectiveState(definition));
             }
@@ -147,9 +167,20 @@ public class CompetencyProjection {
         int completed = 0, incompatible = 0, practice = 0;
         List<ProgressPoint> timeline = new ArrayList<>();
         for (Session attempt : attempts.stream().sorted(Comparator.comparingInt(s -> s.getAttemptNumber() == null ? 0 : s.getAttemptNumber())).toList()) {
+            if (profile.getTargetSeniority() != null && !Objects.equals(profile.getBlueprintRevision(), attempt.getBlueprintRevision())) {
+                if (attempt.getSnapshotJson() != null) incompatible++;
+                continue;
+            }
             if (attempt.getSnapshotJson() == null || attempt.getPublicJson() == null) continue;
             JsonNode snapshot = json.read(attempt.getSnapshotJson()), visible = json.read(attempt.getPublicJson());
-            if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()) continue;
+            if (!snapshot.path("is_finished").asBoolean() || !visible.path("is_finished").asBoolean()
+                    || visible.path("pending_evaluations").asInt() > 0) continue;
+            if (!CalibrationPolicy.valid(snapshot) || (blueprint != null && blueprint.hasNonNull("calibration_version")
+                    && (!blueprint.path("calibration_version").equals(snapshot.path("calibration_version"))
+                    || !blueprint.path("seniority").equals(snapshot.path("seniority"))))) {
+                incompatible++;
+                continue;
+            }
             Map<String, JsonNode> turns = new HashMap<>();
             for (JsonNode turn : snapshot.path("turns")) turns.put(turn.path("turn_id").asText(), turn);
             if (turns.values().stream().noneMatch(turn -> !turn.path("answer").asText("").isBlank())) continue;
@@ -178,19 +209,21 @@ public class CompetencyProjection {
                     String criterionId = criterionEntry.getKey();
                     if (target.isObject() && !criterionId.equals(target.path("criterion_id").asText())) continue;
                     CriterionState criterion = criterionEntry.getValue();
+                    boolean calibrated = objective.definition.hasNonNull("target_difficulty");
+                    if (calibrated && !"v1".equals(snapshot.path("calibration_version").asText())) continue;
                     List<JsonNode> accepted = new ArrayList<>();
                     for (JsonNode evidence : state.path("evidence_history")) {
                         JsonNode turn = turns.get(evidence.path("turn_id").asText());
                         if (turn != null && criterionId.equals(evidence.path("criterion_id").asText())
                                 && entry.getKey().equals(turn.path("objective_id").asText())) criterion.lastChecked = source;
+                        if (calibrated && criterionId.equals(evidence.path("criterion_id").asText())
+                                && CalibrationPolicy.matches(evidence, turn, objective.definition))
+                            addEvidence(criterion, source, turn, evidence);
                         if (!validEvidence(evidence, turn, objective.definition, criterionId)) continue;
                         accepted.add(evidence);
                         String context = normalize(evidence.path("evidence_scope").asText());
                         if (!context.isBlank()) contexts.add(context);
-                        String key = sessionIdStr + ":" + evidence.path("turn_id").asText() + ":" + criterionId;
-                        criterion.evidence.put(key, new Evidence(source, evidence.path("turn_id").asText(),
-                                turn.path("question").path("text").asText(), evidence.path("response_excerpt").asText(),
-                                evidence.path("rationale").asText(), evidence.path("performance").asText()));
+                        if (!calibrated) addEvidence(criterion, source, turn, evidence);
                     }
                     if (accepted.isEmpty()) continue;
                     boolean contradictory = contains(state.path("contradictions"), criterionId);
@@ -208,6 +241,16 @@ public class CompetencyProjection {
                             : explicitInability ? NOT_DEMONSTRATED : AT;
                     // Legacy reports may omit per-criterion conclusions; a terminal negative objective still corroborates them.
                     String conclusion = reported.isEmpty() ? state.path("assessment").asText() : reported;
+                    if (calibrated && !contradictory) {
+                        if (positive(status) && (!last.equals(finalEvidence) || last.path("explicit_inability").asBoolean()))
+                            continue;
+                        if (negative(status)) {
+                            int minimum = Math.max(2, snapshot.at("/policy/min_failure_contexts").asInt(2));
+                            status = failureStatus(state, turns, criterionId, minimum);
+                            if (!negative(status)) continue;
+                        }
+                        if (AT.equals(status) && hasExtension(state, turns, criterionId)) status = ABOVE;
+                    }
                     if (negative(status) && !negative(conclusion)) continue;
                     hasEvidence = true;
                     Set<String> criterionContexts = new LinkedHashSet<>();
@@ -221,7 +264,7 @@ public class CompetencyProjection {
                     boolean allRequiredSupported = objective.criteria.values().stream()
                             .filter(c -> c.definition.path("essential").asBoolean(true))
                             .allMatch(c -> !c.signals.isEmpty() && c.signals.getLast().source().equals(source)
-                                    && AT.equals(c.signals.getLast().assessment()));
+                                    && positive(c.signals.getLast().assessment()));
                     boolean hasRequiredFailure = objective.criteria.values().stream()
                             .filter(c -> c.definition.path("essential").asBoolean(true))
                             .anyMatch(c -> !c.signals.isEmpty() && c.signals.getLast().source().equals(source)
@@ -279,6 +322,11 @@ public class CompetencyProjection {
     private static boolean negative(String value) { return BELOW.equals(value) || NOT_DEMONSTRATED.equals(value); }
 
     public static boolean compatible(JsonNode expected, JsonNode actual) {
+        if (expected.hasNonNull("target_difficulty") || actual.hasNonNull("target_difficulty")) {
+            for (String key : List.of("target_difficulty", "difficulty_profile", "difficulty_basis", "suitable_modes"))
+                if (!expected.path(key).equals(actual.path(key))) return false;
+            if (expected.path("extension_depth").asInt(0) != actual.path("extension_depth").asInt(0)) return false;
+        }
         if (!expected.path("objective_id").equals(actual.path("objective_id"))
                 || !expected.path("skill_id").equals(actual.path("skill_id"))
                 || !sameCriteria(expected.path("criteria"), actual.path("criteria"))
@@ -335,7 +383,41 @@ public class CompetencyProjection {
         return target;
     }
 
+    private static Integer number(JsonNode node, String field) {
+        return node.path(field).isInt() ? node.path(field).intValue() : null;
+    }
+
+    private static void addEvidence(CriterionState criterion, Source source, JsonNode turn, JsonNode ev) {
+        String key = source.sessionId() + ":" + ev.path("turn_id").asText() + ":" + ev.path("criterion_id").asText();
+        criterion.evidence.put(key, new Evidence(source, ev.path("turn_id").asText(),
+                turn.at("/question/text").asText(), ev.path("response_excerpt").asText(),
+                PublicFeedback.safe(ev.path("rationale").asText()), ev.path("performance").asText(), number(ev, "question_depth"),
+                number(ev, "question_difficulty"), ev.path("evidence_role").asText(null),
+                ev.path("variant_id").asText(null), ev.path("independent").asBoolean()));
+    }
+
+    private static String failureStatus(JsonNode state, Map<String, JsonNode> turns, String key, int minimum) {
+        Set<String> scopes = new HashSet<>();
+        boolean substantive = false, supported = false, failed = false;
+        for (JsonNode ev : state.path("evidence_history")) {
+            if ("EXTENSION".equals(ev.path("evidence_role").asText())) continue;
+            JsonNode turn = turns.get(ev.path("turn_id").asText());
+            if (!validEvidenceAtDepth(ev, turn, state.path("objective"), key, ev.path("question_depth").asInt())) continue;
+            String scope = normalize(ev.path("evidence_scope").asText());
+            if (!scope.isBlank()) scopes.add(scope);
+            substantive |= Set.of("SUPPORTS", "CONTRADICTS").contains(ev.path("observation").asText());
+            boolean pass = "SUPPORTS".equals(ev.path("observation").asText())
+                    && Set.of("AT_TARGET", "ABOVE").contains(ev.path("performance").asText());
+            supported |= pass;
+            failed |= !pass && "TARGET".equals(ev.path("evidence_role").asText());
+        }
+        if (!substantive || !failed || scopes.size() < minimum) return INSUFFICIENT;
+        return supported ? BELOW : NOT_DEMONSTRATED;
+    }
+
     private static boolean validEvidence(JsonNode evidence, JsonNode turn, JsonNode objective, String criterionId) {
+        if (objective.hasNonNull("target_difficulty") && !"TARGET".equals(evidence.path("evidence_role").asText()))
+            return false;
         if (evidence.path("is_extension").asBoolean(false)
                 || (turn != null && "PROBE_DEEPER".equals(turn.path("action").asText()))) {
             return false;
@@ -344,6 +426,8 @@ public class CompetencyProjection {
     }
 
     private static boolean validEvidenceAtDepth(JsonNode evidence, JsonNode turn, JsonNode objective, String criterionId, int depth) {
+        if (objective.hasNonNull("target_difficulty") && !CalibrationPolicy.matches(evidence, turn, objective))
+            return false;
         if (turn == null || !criterionId.equals(evidence.path("criterion_id").asText())
                 || !objective.path("objective_id").asText().equals(turn.path("objective_id").asText())
                 || !evidence.path("independent").asBoolean(false)
@@ -362,7 +446,26 @@ public class CompetencyProjection {
         return !excerpt.isBlank() && turn.path("answer").asText("").contains(excerpt);
     }
 
+    private static boolean hasExtension(JsonNode state, Map<String, JsonNode> turns, String key) {
+        boolean supported = false;
+        for (JsonNode ev : state.path("evidence_history")) {
+            if (!"EXTENSION".equals(ev.path("evidence_role").asText())) continue;
+            JsonNode turn = turns.get(ev.path("turn_id").asText());
+            if (!validEvidenceAtDepth(ev, turn, state.path("objective"), key, ev.path("question_depth").asInt())) continue;
+            if (!"SUPPORTS".equals(ev.path("observation").asText()) || !"ABOVE".equals(ev.path("performance").asText()))
+                return false;
+            supported = true;
+        }
+        return supported;
+    }
+
     private static boolean hasExtensionEvidence(JsonNode state, Map<String, JsonNode> turns, JsonNode objective) {
+        if (objective.hasNonNull("target_difficulty")) {
+            for (JsonNode c : objective.path("criteria"))
+                if (c.path("essential").asBoolean(true) && !hasExtension(state, turns, c.path("criterion_id").asText()))
+                    return false;
+            return true;
+        }
         int depth = objective.path("extension_depth").asInt(-1);
         int target = objective.path("target_depth").asInt(-1);
         boolean allowL4Stretch = target == 4 && depth == 4;

@@ -5,7 +5,7 @@ from skill_gap.domain.models import (
     ExtractedCVSkill, JobBlock, SpanMapping, UNASSIGNED_JOB_ID, MAX_PARTIAL_TRANSFER,
 )
 from skill_gap.adapters.config import AppConfig
-from skill_gap.adapters.llm_client import LLMClient
+
 
 class GapDetector:
     """
@@ -13,10 +13,9 @@ class GapDetector:
     Implements a clean, robust, deterministic, and explainable linear framework:
     1. Substitution Factor: partial matches use the semantic similarity score.
     2. Linear Scale Normalization: gap = max(0, P_JD - s * P_CV) / 4.0, invariant to scale level.
-    3. Deterministic Priority: w_j * (P_JD / 5.0) * gap_magnitude.
+    3. Deterministic Priority: w_j * gap_magnitude.
     """
-    def __init__(self, llm_client: Optional[LLMClient] = None, config: Optional[AppConfig] = None):
-        self.llm_client = llm_client
+    def __init__(self, config: Optional[AppConfig] = None):
         self.config = config or AppConfig()
 
     def compute_semantic_alignment(self, soft_match: float, *, verified_equivalent: bool = False) -> SemanticAlignment:
@@ -31,6 +30,10 @@ class GapDetector:
     def compute_substitution_factor(self, soft_match: float, *, verified_equivalent: bool = False) -> float:
         """Reserve full transfer for verified pairs and retain the score for partial matches."""
         alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified_equivalent)
+        return self._transfer(soft_match, alignment)
+
+    @staticmethod
+    def _transfer(soft_match: float, alignment: SemanticAlignment) -> float:
         if alignment == SemanticAlignment.MATCH:
             return 1.0
         if alignment == SemanticAlignment.MISSING:
@@ -55,15 +58,15 @@ class GapDetector:
         shortfall = max(0.0, required_level - effective_candidate_level)
         return min(1.0, max(0.0, shortfall / 4.0))
 
+    @staticmethod
     def compute_priority(
-        self,
         w_j: float,
         gap_magnitude: float,
-        required_level: float = 5.0
+        required_level: Optional[float] = None,
     ) -> float:
-        """Scale the weighted gap by depth on the 1–5 requirement scale."""
-        depth_factor = min(1.0, max(0.0, required_level / 5.0))
-        return w_j * depth_factor * gap_magnitude
+        """Compute deterministic priority in [0.0, 1.0] as w_j * gap_magnitude."""
+        del required_level
+        return min(1.0, max(0.0, float(w_j * gap_magnitude)))
 
     def detect(
         self,
@@ -93,7 +96,7 @@ class GapDetector:
             soft_match = match.soft_match if match.matched_cv_skill_id not in ("", "none") else 0.0
             verified = match.has_verified_equivalence
             alignment = self.compute_semantic_alignment(soft_match, verified_equivalent=verified)
-            substitution_factor = self.compute_substitution_factor(soft_match, verified_equivalent=verified)
+            substitution_factor = self._transfer(soft_match, alignment)
             is_substituted = (alignment == SemanticAlignment.PARTIAL)
 
             # Cleanly isolate MISSING skills so rejected SBERT top-1 noise never leaks into P_CV or spans
@@ -130,11 +133,10 @@ class GapDetector:
                 alignment=alignment
             )
 
-            # 3. Deterministic priorities with depth scaling (P_JD / 5.0)
+            # 3. Deterministic priority (w_j * gap_magnitude)
             priority = self.compute_priority(
                 w_j=match.w_j,
                 gap_magnitude=gap_magnitude,
-                required_level=req.required_level
             )
 
             # 4. Collect the supporting CV evidence and job context.

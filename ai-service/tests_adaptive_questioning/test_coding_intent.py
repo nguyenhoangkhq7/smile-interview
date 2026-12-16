@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from adaptive_questioning.evidence.coding_intent import requests_code
-from adaptive_questioning.evidence.models import BlueprintRequest, Mode, StartRequest, SuitableMode
-from adaptive_questioning.evidence.planning import plan_recheck
+from adaptive_questioning.evidence.models import BlueprintRequest, Mode, StartRequest
+from adaptive_questioning.evidence.session_planning import plan_recheck
 from test_evidence_workflow import setup, skill, skill_with_task
 
 
@@ -39,10 +39,10 @@ def force_coding_proposal(provider, monkeypatch):
     build = provider.blueprint
 
     def propose(context):
-        draft = build(context)
-        for objective in draft.objectives:
-            objective.suitable_modes = [SuitableMode(mode=Mode.CODING)]
-        return draft
+        drafts = build(context)
+        for objective in drafts:
+            objective["suitable_modes"] = [{"mode": "CODING", "criterion_indices": []}]
+        return drafts
 
     monkeypatch.setattr(provider, "blueprint", propose)
 
@@ -115,12 +115,12 @@ def test_coding_only_covers_the_script_in_a_combined_cloud_objective(setup, monk
     generate = provider.blueprint
 
     def mixed_draft(context):
-        draft = generate(context)
-        objective = draft.objectives[0]
-        objective.criteria[0].at_target = "Cấu hình quyền truy cập EC2"
-        objective.criteria[1].at_target = "Viết script Python để thống kê các bucket S3"
-        objective.suitable_modes = [SuitableMode(mode=Mode.CODING, criterion_indices=declared_coverage)]
-        return draft
+        drafts = generate(context)
+        objective = drafts[0]
+        objective["criteria"][0]["at_target"] = "Cấu hình quyền truy cập EC2"
+        objective["criteria"][1]["at_target"] = "Viết script Python để thống kê các bucket S3"
+        objective["suitable_modes"] = [{"mode": "CODING", "criterion_indices": declared_coverage}]
+        return drafts
 
     monkeypatch.setattr(provider, "blueprint", mixed_draft)
     blueprint = engine.build_blueprint(BlueprintRequest(skills=skills))
@@ -133,46 +133,15 @@ def test_coding_only_covers_the_script_in_a_combined_cloud_objective(setup, monk
         assert states[obj.objective_id].selected_mode == expected
 
 
-def test_saved_s3_blueprint_repaired_on_start_and_recheck_without_model_redraft(setup, monkeypatch):
+def test_published_calibrated_blueprint_reused_without_redraft_for_start_and_recheck(setup, monkeypatch):
     provider, engine, _ = setup
-    dataset = Path(__file__).resolve().parents[1] / "adaptive_questioning/optimization/results/module3_100_cases.json"
-    case = next(c for c in json.loads(dataset.read_text(encoding="utf-8"))["cases"] if c["case_id"] == "m3_case_058")
-    request = StartRequest(session_id="legacy-s3", skills=[case["interview_skill"]], blueprint=case["blueprint"])
-    before = request.blueprint.objectives[0]
-    assert before.suitable_modes[0].mode == Mode.CODING
-    monkeypatch.setattr(provider, "blueprint", lambda *_: pytest.fail("Saved blueprint should be repaired locally"))
-    for _ in range(2):
-        result = engine.start(request)
-        assert result.public.pending_turn.mode == Mode.TECHNICAL_EXPLANATION
-        repaired = result.snapshot.objectives[before.objective_id].objective
-        assert "bucket" in repaired.criteria[0].at_target and "upload file" in repaired.criteria[0].at_target
-        assert "CLI" not in repaired.criteria[0].expected_evidence
-        assert repaired.criteria[0].criterion_id == before.criteria[0].criterion_id
-        request.blueprint.objectives = [repaired]
-        states, _ = plan_recheck(request.blueprint, repaired.objective_id, repaired.criteria[0].criterion_id)
-        assert states[repaired.objective_id].selected_mode == Mode.TECHNICAL_EXPLANATION
-
-
-def test_legacy_endpoint_task_keeps_its_behavior_after_mode_conversion(setup):
-    _, engine, _ = setup
-    dataset = Path(__file__).resolve().parents[1] / "adaptive_questioning/optimization/results/module3_100_cases.json"
-    case = next(c for c in json.loads(dataset.read_text(encoding="utf-8"))["cases"] if c["case_id"] == "m3_case_022")
-    result = engine.start(StartRequest(session_id="endpoint", skills=[case["interview_skill"]], blueprint=case["blueprint"]))
-    turn = result.snapshot.pending_turn
-    criterion = result.snapshot.objectives[turn.objective_id].objective.criteria[0]
-    assert "lưu trữ backend" in criterion.at_target and "HTTP request" in criterion.expected_evidence
-    assert turn.mode == Mode.TECHNICAL_EXPLANATION
-
-
-def test_legacy_cloud_exposure_blueprint_reuses_criterion_in_explanation_mode(setup, monkeypatch):
-    provider, engine, _ = setup
-    dataset = Path(__file__).resolve().parents[1] / "adaptive_questioning/optimization/results/module3_100_cases.json"
-    case = next(c for c in json.loads(dataset.read_text(encoding="utf-8"))["cases"] if c["case_id"] == "m3_case_023")
-    request = StartRequest(session_id="legacy-cloud", skills=[case["interview_skill"]], blueprint=case["blueprint"])
-    original = request.blueprint.objectives[0]
-    assert original.suitable_modes[0].mode == Mode.DESIGN
-    monkeypatch.setattr(provider, "blueprint", lambda *_: pytest.fail("A mode repair must reuse the saved rubric"))
-    snapshot = engine.start(request).snapshot
-    turn = snapshot.pending_turn
-    assert turn.mode == Mode.TECHNICAL_EXPLANATION
-    assert snapshot.objectives[turn.objective_id].objective.criteria == original.criteria
+    force_coding_proposal(provider, monkeypatch)
+    skills = [skill_with_task("s3", "Tạo bucket và tải tệp lên S3 bằng AWS CLI")]
+    blueprint = engine.build_blueprint(BlueprintRequest(skills=skills))
+    obj = blueprint.objectives[0]
+    assert obj.suitable_modes[0].mode == Mode.TECHNICAL_EXPLANATION
+    monkeypatch.setattr(provider, "blueprint", lambda *_: pytest.fail("Saved blueprint must be reused locally"))
+    result = engine.start(StartRequest(session_id="reuse-s3", skills=skills, blueprint=blueprint))
+    assert result.public.pending_turn.mode == Mode.TECHNICAL_EXPLANATION
+    states, _ = plan_recheck(blueprint, obj.objective_id, obj.criteria[0].criterion_id)
+    assert states[obj.objective_id].selected_mode == Mode.TECHNICAL_EXPLANATION

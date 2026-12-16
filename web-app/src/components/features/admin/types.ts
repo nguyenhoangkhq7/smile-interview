@@ -5,6 +5,7 @@ export type AdminSectionKey =
   | 'bao-cao-thong-ke'
   | 'nguoi-dung'
   | 'phien-phong-van'
+  | 'kiem-dinh-ai'
   | 'hang-doi-va-luu-tru'
   | 'ai-va-chinh-sach'
   | 'nhat-ky-quan-tri';

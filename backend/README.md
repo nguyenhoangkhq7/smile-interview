@@ -18,6 +18,19 @@ in `raw_text`.
 
 ## Verification
 
+Registration requires email verification. Call `POST /api/auth/register-otp` with
+`{"email":"user@example.com"}`, then `POST /api/auth/register` with `username`,
+`email`, `password`, and the six-digit `otp`. The account is created only after
+verification. OTPs expire after five minutes, allow five failed attempts, and can
+be resent once per minute with a maximum of five requests per email per hour.
+Sending again replaces the previous code. These defaults are configurable with
+the `APP_REGISTRATION_*` variables in `.env.example`.
+
+Registration uses the same `APP_MAIL_PROVIDER` and credentials as password reset.
+`console` prints the code in backend logs for local development; use the existing
+`resend`, `brevo`, or `smtp` configuration to deliver real email. Flyway applies
+`V16__registration_otps.sql` automatically on backend startup.
+
 With Java 21+ and an empty test PostgreSQL database, set
 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
 `SPRING_DATASOURCE_PASSWORD`, then run `./mvnw clean test` (`mvnw.cmd clean test` on Windows).

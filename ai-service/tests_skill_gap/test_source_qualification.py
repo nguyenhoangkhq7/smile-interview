@@ -6,23 +6,33 @@ from matching_cv.app.schemas.standardized_output import ProficiencySkill
 from matching_cv.app.eligibility.models import Education, Study
 from matching_cv.app.eligibility.rules import education
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
-from skill_gap.domain.models import MatchResult
-from skill_gap.domain.models import ExtractedJDSkill
+from skill_gap.domain.models import JD_DUTIES_SKILL_ID, ExtractedJDSkill, JDParserOutput, JDRequirement, MatchResult
 from skill_gap.services.jd_source_coverage import (
     SourceBlockReview, SourceCoverage, apply_jd_coverage, optional_skill_ids, source_blocks,
 )
-from skill_gap.domain.models import JDParserOutput, JDRequirement
 
 
 class SourceQualificationTest(unittest.TestCase):
-    def test_scope_owned_by_another_team_and_independent_log_grant(self):
-        jd = ("Yêu cầu bắt buộc\nAWS CloudWatch và AWS IAM: thiết lập cảnh báo. "
-              "Kiểm tra ngưỡng và cấp cho dịch vụ quyền ghi log tối thiểu.\n"
+    def test_task_without_skill_owner_keeps_source_as_a_jd_duty(self):
+        jd = "Responsibilities:\n- Monitor service availability."
+        block, = source_blocks(jd)
+        review = SourceBlockReview(start=block.start, kind="TASK", outcomes=[block.text])
+        coverage = SourceCoverage([block], {block.start: review}, {"sql": "SQL"})
+        skill = ExtractedJDSkill(skill_id="sql", type="explicit", evidence_spans=[])
+        result = apply_jd_coverage([skill], coverage)
+        sql, duties = result.requirements
+        self.assertFalse(sql.tasks)
+        self.assertEqual(duties.jd_skill_id, JD_DUTIES_SKILL_ID)
+        self.assertEqual(duties.tasks[0].source_outcomes, [block.text])
+        self.assertEqual(duties.tasks[0].source_start, jd.index(block.text))
+
+    def test_scope_owned_by_another_team_is_excluded(self):
+        jd = ("Yêu cầu bắt buộc\nAWS CloudWatch: thiết lập cảnh báo.\n"
               "Điểm cộng\nProduction Kubernetes do nhóm nền tảng phụ trách.")
         blocks = source_blocks(jd)
-        names = {"aws-cloudwatch": "AWS CloudWatch", "aws-iam": "AWS IAM", "kubernetes": "Kubernetes"}
+        names = {"aws-cloudwatch": "AWS CloudWatch", "kubernetes": "Kubernetes"}
         parsed = JDParserOutput(requirements=[
-            JDRequirement(jd_skill_id=id, required_level=3, reasoning="verified")
+            JDRequirement(jd_skill_id=id, required_level=3)
             for id in names
         ])
         coverage = SourceCoverage(blocks, {
@@ -31,9 +41,8 @@ class SourceQualificationTest(unittest.TestCase):
         }, names)
         results = {item.jd_skill_id: item.tasks for item in apply_jd_coverage(parsed, coverage).requirements}
         assert not results["kubernetes"]
-        assert results["aws-iam"][0].evidence_text == "cấp cho dịch vụ quyền ghi log tối thiểu"
-        assert "Kiểm tra ngưỡng" in results["aws-cloudwatch"][0].evidence_text
-        for task in results["aws-cloudwatch"] + results["aws-iam"]:
+        assert results["aws-cloudwatch"]
+        for task in results["aws-cloudwatch"]:
             assert jd.startswith(task.evidence_text, task.source_start)
 
     def test_wrapped_labeled_duty_keeps_its_subject_and_conditions(self):

@@ -2,7 +2,8 @@
 import pytest
 from matching_cv.app.schemas.skill_extraction import Evidence, ExtractedSkill, ExtractionResult, ExtractionStats
 from matching_cv.app.schemas.unified_skill_extraction import DocumentUnifiedResult
-from matching_cv.app.services.dataset_preprocessor import VersionedCacheKeyManager
+from matching_cv.app.core.config import settings
+from matching_cv.app.services.unified_skill_service import unified_skill_service
 from matching_cv.app.services.extraction_adapter import ExtractionDataAdapter
 
 
@@ -98,21 +99,27 @@ def test_mixed_domain_skill_filtering():
     assert set(active_ids) == set(expected_kept)
 
 
-def test_cache_key_invalidation_on_policy_and_version_changes():
-    """Verify cache keys change when extractor version, policy, or builder version changes."""
-    text_hash = "abc123hash"
+@pytest.mark.parametrize("setting", [
+    "MATCHING_CV_DSPY_EXPLICIT_ENABLED", "MATCHING_CV_DSPY_COMPACT_MODE", "ROUTE_DOMAIN_TO_SKILLS",
+])
+def test_document_cache_separates_extractor_and_policy_changes(monkeypatch, setting):
+    key = unified_skill_service._build_doc_cache_key
+    args = dict(text_sha256="abc123hash", document_type="CV", implicit_enabled=True)
+    first = key(**args)
+    assert first == key(**args)
+    for field, value in [("text_sha256", "different"), ("document_type", "JD"), ("implicit_enabled", False)]:
+        assert key(**{**args, field: value}) != first
+    monkeypatch.setattr(settings, setting, not getattr(settings, setting))
+    assert key(**args) != first
 
-    # 1. Extraction key invalidation
-    k1 = VersionedCacheKeyManager.get_document_extraction_key(text_hash, extractor_version="v1.0")
-    k2 = VersionedCacheKeyManager.get_document_extraction_key(text_hash, extractor_version="v2.0")
-    k3 = VersionedCacheKeyManager.get_document_extraction_key(text_hash, eligibility_policy="grounded_v1")
-    k4 = VersionedCacheKeyManager.get_document_extraction_key(text_hash, eligibility_policy="grounded_v2")
-    assert k1 != k2, "Extractor version bump did not invalidate extraction cache key!"
-    assert k3 != k4, "Policy change did not invalidate extraction cache key!"
 
-    # 2. Graph key invalidation
-    g1 = VersionedCacheKeyManager.get_graph_key("cv_h", "jd_h", "art_v1", graph_builder_version="gb_1.0")
-    g2 = VersionedCacheKeyManager.get_graph_key("cv_h", "jd_h", "art_v1", graph_builder_version="gb_2.0")
-    g3 = VersionedCacheKeyManager.get_graph_key("cv_h", "jd_h", "art_v2", graph_builder_version="gb_1.0")
-    assert g1 != g2, "Graph builder version bump did not invalidate graph cache key!"
-    assert g1 != g3, "Upstream artifact version change did not invalidate graph cache key!"
+def test_graph_model_cache_invalidates_when_checkpoint_is_replaced(tmp_path):
+    from matching_cv.app.services.gnn_inference_service import GNNInferenceService
+
+    model = GNNInferenceService()
+    artifact = tmp_path / "checkpoint.pt"
+    artifact.write_bytes(b"v1")
+    first = model._get_cached_file_sha256(str(artifact))
+    assert model._get_cached_file_sha256(str(artifact)) == first
+    artifact.write_bytes(b"new model")
+    assert model._get_cached_file_sha256(str(artifact)) != first

@@ -9,6 +9,7 @@ interface Props {
   config: InterviewStartConfig;
   limits?: InterviewLimits;
   busy: boolean;
+  unavailableReason: (mode: RoundConfig['focused_question_mode']) => string;
   apply: (config: RoundConfig) => void;
   applyDefault: (preset: InterviewPreset) => void;
 }
@@ -24,7 +25,7 @@ function matches(current: InterviewStartConfig, target: RoundConfig, published: 
       && Boolean(current.include_mastered_skills) === Boolean(target.include_mastered_skills)));
 }
 
-export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault }: Props) {
+export function PublishedRoundPicker({ config, limits, busy, unavailableReason, apply, applyDefault }: Props) {
   const [rows, setRows] = useState<PublishedRound[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -39,6 +40,19 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
 
   const builtinIds = new Set(INTERVIEW_PRESETS.map(p => p.id));
   const customRows = (rows ?? []).filter(row => row.custom || !builtinIds.has(row.preset));
+  const rounds = [
+    ...INTERVIEW_PRESETS.map(preset => {
+      const row = rows?.find(item => item.preset === preset.id);
+      return {
+        id: preset.id, label: preset.label, target: row?.config ?? defaultRound(preset, limits),
+        published: !!row, custom: false, onSelect: () => row ? apply(row.config) : applyDefault(preset),
+      };
+    }),
+    ...customRows.map(row => ({
+      id: row.preset, label: row.label || row.preset, target: row.config,
+      published: true, custom: true, onSelect: () => apply(row.config),
+    })),
+  ];
 
   return <div className="space-y-2">
     <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -46,42 +60,25 @@ export function PublishedRoundPicker({ config, limits, busy, apply, applyDefault
     </p>
     {failed && <p className="text-xs text-muted-foreground">Chưa tải được mẫu dùng chung — đang dùng mẫu mặc định. <button type="button" className="underline"
       onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Thử lại</button></p>}
-    <div className="flex flex-wrap gap-2">
-      {INTERVIEW_PRESETS.map(preset => {
-        const published = rows?.find(row => row.preset === preset.id);
-        const target = published?.config ?? defaultRound(preset, limits);
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      {rounds.map(({ id, label, target, published, custom, onSelect }) => {
         const issue = published && limits ? roundError(target, limits) : '';
-        const active = matches(config, target, !!published);
-        const waitingForRemote = !rows && !failed;
-        return <button key={preset.id} type="button" aria-pressed={active}
-          disabled={busy || waitingForRemote || !!issue || (!!published && !limits)}
-          onClick={() => published ? apply(target) : applyDefault(preset)}
-          className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50',
-            active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
-          <span className="block font-semibold">{preset.label}</span>
-          <span className="block text-xs text-muted-foreground">
-            {target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · {target.duration_seconds / 60} phút · {target.max_questions} câu
-          </span>
-          {issue && <span className="block text-destructive">{issue}</span>}
-        </button>;
-      })}
-      {customRows.map(published => {
-        const target = published.config;
-        const issue = limits ? roundError(target, limits) : '';
-        const active = matches(config, target, true);
-        return <button key={published.preset} type="button" aria-pressed={active}
-          disabled={busy || !!issue || !limits}
-          onClick={() => apply(target)}
-          className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50',
-            active ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted/40')}>
+        const unavailable = unavailableReason(target.focused_question_mode);
+        const active = !unavailable && matches(config, target, published);
+        return <button key={id} type="button" aria-pressed={active}
+          disabled={busy || (!rows && !failed) || !!issue || !!unavailable || (published && !limits)}
+          onClick={onSelect}
+          className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:cursor-not-allowed',
+            active ? 'border-primary bg-primary/10' : 'bg-background enabled:hover:bg-muted/40',
+            unavailable ? 'border-dashed bg-muted/30 text-muted-foreground' : 'disabled:opacity-50')}>
           <span className="flex items-center gap-1.5 font-semibold">
-            <span>{published.label || published.preset}</span>
-            <span className="rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">Tùy chỉnh</span>
+            <span>{label}</span>
+            {custom && <span className="rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">Tùy chỉnh</span>}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · {target.duration_seconds / 60} phút · {target.max_questions} câu
+            {unavailable || `${target.focused_question_mode ? modeLabels[target.focused_question_mode] : 'Tổng hợp'} · ${target.duration_seconds / 60} phút · ${target.max_questions} câu`}
           </span>
-          {issue && <span className="block text-destructive">{issue}</span>}
+          {!unavailable && issue && <span className="block text-destructive">{issue}</span>}
         </button>;
       })}
     </div>

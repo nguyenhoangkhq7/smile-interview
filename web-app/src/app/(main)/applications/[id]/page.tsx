@@ -9,7 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { ApplicationProfile, applicationProfiles } from '@/services/applicationProfiles';
+import { ApplicationProfile, applicationProfiles, roleLevelLabels } from '@/services/applicationProfiles';
 import { evidenceInterview, interviewError } from '@/services/evidenceInterview';
 import { ApplicationDocumentsPanel } from '@/components/features/applications/ApplicationDocumentsPanel';
 import { CurrentCompetencyPanel } from '@/components/features/applications/CurrentCompetencyPanel';
@@ -114,7 +114,18 @@ function ProfileDetail({ id }: { id: string }) {
     {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={loading} onClick={() => void load()}>Tải lại hồ sơ</Button></div>}
     {profile && <>
       <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-6">
-        <div className="flex min-w-0 flex-1 basis-full items-start gap-4 sm:basis-56"><span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span><div className="min-w-0 space-y-2"><h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1><p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">{profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}<span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span><span>{profile.skills.length} kỹ năng theo JD</span></p></div></div>
+        <div className="flex min-w-0 flex-1 basis-full items-start gap-4 sm:basis-56">
+          <span className="hidden size-14 shrink-0 items-center justify-center rounded-2xl border bg-card text-muted-foreground sm:flex"><BriefcaseBusiness size={25} /></span>
+          <div className="min-w-0 space-y-2">
+            <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{profile.title}</h1>
+            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              {profile.company && <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={14} />{profile.company}</span>}
+              {profile.seniority && <span>Cấp độ · {roleLevelLabels[profile.seniority.targetSeniority]}</span>}
+              <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />Tạo {formatProfileDate(profile.createdAt)}</span>
+              <span>{profile.skills.length} kỹ năng theo JD</span>
+            </p>
+          </div>
+        </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
           {tab !== 'competency' && interviewAction}
           <Link

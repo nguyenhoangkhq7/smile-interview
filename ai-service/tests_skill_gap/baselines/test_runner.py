@@ -320,7 +320,8 @@ def test_runner_executes_and_validates_jsonl_and_manifest(mock_dataset_pairs: Li
         assert manifest_data["seed"] == 42
         assert manifest_data["enable_llm"] is True
         assert manifest_data["resumed"] is False
-        assert "identity_threshold" in manifest_data["config"]
+        assert "floor_threshold" in manifest_data["config"]
+        assert "identity_threshold" not in manifest_data["config"]
 
 
 # ==============================================================================

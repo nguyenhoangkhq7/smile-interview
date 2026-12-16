@@ -549,7 +549,6 @@ def build_cases(
             evidence_spans=jd_spans,
             required_level=sinfo["required_proficiency"],
             requirement_kind=req_kind,
-            level_basis="EXPLICIT",
         )
         isk = InterviewSkill(
             jd_skill_id=sid,

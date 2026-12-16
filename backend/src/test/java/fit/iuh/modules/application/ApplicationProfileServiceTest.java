@@ -10,10 +10,13 @@ import fit.iuh.modules.session.repository.*;
 import fit.iuh.modules.skillgap.client.SkillGapClient;
 import fit.iuh.modules.skillgap.dto.SkillGapDtos.SkillGapResultDto;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ApplicationProfileServiceTest {
     private final ApplicationProfileRepository profiles = mock(ApplicationProfileRepository.class);
@@ -35,6 +38,88 @@ class ApplicationProfileServiceTest {
         when(rubricSync.hasAnalysis(profile.getId())).thenReturn(true);
         when(rubricSync.reconstructReportNode(profile.getId())).thenReturn(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode());
         return profile;
+    }
+
+    private final EvidenceAiClient ai = mock(EvidenceAiClient.class);
+
+    private ApplicationProfileService calibratedService() {
+        var enabled = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
+        org.springframework.test.util.ReflectionTestUtils.setField(enabled, "calibrationEnabled", true);
+        return enabled;
+    }
+
+    @Test void calibrationEnabledDefaultsToTrueInConfigurationBinding() throws Exception {
+        var field = ApplicationProfileService.class.getDeclaredField("calibrationEnabled");
+        var annotation = field.getAnnotation(org.springframework.beans.factory.annotation.Value.class);
+        assertThat(annotation).isNotNull();
+        assertThat(annotation.value()).isEqualTo("${app.interview.calibration-enabled:true}");
+    }
+
+    @Test void resolvesFullJdBeforePrewarmAndKeepsTheInitialLevel() {
+        var enabled = calibratedService();
+        var profile = profile();
+        profile.setStatus(ApplicationProfile.STATUS_DRAFT);
+        String jd = "Java ".repeat(2000) + "3 năm kinh nghiệm";
+        profile.getJobDescription().setRawText(jd);
+        when(ai.resolveSeniority("Backend", jd)).thenReturn(json.read("""
+                {"target_seniority":"MIDDLE","source":"JD","evidence":["3 năm kinh nghiệm"]}
+                """));
+        enabled.setInitialLevel(profile, null);
+        enabled.setInitialLevel(profile, InterviewSeniority.Level.SENIOR);
+        var payload = enabled.buildBlueprintPayload(profile, json.read(defaultSkillsJson));
+        assertThat(payload).containsEntry("calibration_version", "v1")
+                .containsEntry("seniority", Map.of("target_seniority", "MIDDLE", "source", "JD",
+                        "evidence", List.of("3 năm kinh nghiệm")));
+        verify(ai, only()).resolveSeniority("Backend", jd);
+    }
+
+    @Test void onlyTheOwnerOfADraftCanRequestASuggestion() {
+        var enabled = calibratedService();
+        var profile = profile();
+        var other = User.builder().id(UUID.randomUUID()).build();
+        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
+        assertThat(enabled.suggest(profile.getId(), owner).enabled()).isFalse();
+        profile.setStatus(ApplicationProfile.STATUS_DRAFT);
+        assertThatThrownBy(() -> enabled.suggest(profile.getId(), other))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        assertThat(service.suggest(profile.getId(), owner).enabled()).isFalse();
+        verifyNoInteractions(ai);
+    }
+
+    @Test void savingADraftLocksTheSelectedLevelEvenWhenActivationIsRetried() {
+        var enabled = calibratedService();
+        var draft = profile();
+        draft.setStatus(ApplicationProfile.STATUS_DRAFT);
+        when(profiles.findById(draft.getId())).thenReturn(Optional.of(draft));
+        when(profiles.lockById(draft.getId())).thenReturn(Optional.of(draft));
+        when(profiles.saveAndFlush(draft)).thenReturn(draft);
+        when(rubricSync.reconstructSkillsNode(draft.getId())).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        when(ai.resolveSeniority("Backend", draft.getJdText())).thenReturn(json.read("""
+                {"target_seniority":"MIDDLE","source":"JD","evidence":["3 năm kinh nghiệm"]}
+                """));
+        var version = draft.getAnalysisReport().getVersion();
+        assertThat(enabled.suggest(draft.getId(), owner).seniority().targetSeniority()).isEqualTo(InterviewSeniority.Level.MIDDLE);
+        var first = enabled.activate(owner, draft.getId(), new ApplicationProfileService.Activate(
+                "Backend", null, version, InterviewSeniority.Level.JUNIOR));
+        var retry = enabled.activate(owner, draft.getId(), new ApplicationProfileService.Activate(
+                "Backend", null, version, InterviewSeniority.Level.SENIOR));
+        assertThat(first.seniority()).isEqualTo(InterviewSeniority.selected(InterviewSeniority.Level.JUNIOR));
+        assertThat(retry.seniority()).isEqualTo(first.seniority());
+        assertThat(enabled.suggest(draft.getId(), owner).enabled()).isFalse();
+        verify(ai).resolveSeniority(anyString(), anyString());
+        verify(profiles).saveAndFlush(draft);
+        verify(sessions).save(any());
+        verify(rubricSync, never()).publishRevision(any(), any());
+    }
+
+    @Test void seniorityEndpointDoesNotAcceptUpdates() throws Exception {
+        var controller = new ApplicationProfileController(service, json, mock(ApplicationCompetencyService.class),
+                mock(InterviewExpiry.class));
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mvc.perform(put("/api/v1/application-profiles/{id}/seniority", UUID.randomUUID())
+                .contentType("application/json").content("{\"targetSeniority\":\"SENIOR\"}"))
+                .andExpect(status().isMethodNotAllowed());
+        verifyNoInteractions(profiles, ai);
     }
 
     @Test void activatesDraftProfileAndIsIdempotent() {
@@ -170,6 +255,36 @@ class ApplicationProfileServiceTest {
         assertThat(payload.path("verification_sources").path("jd").path(original).asText()).isEqualTo(original);
     }
 
+    @Test void retryRequiresOwnerAndSkipsPublishedBlueprint() {
+        var profile = profile();
+        var enabled = calibratedService();
+        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
+        assertThatThrownBy(() -> enabled.retryBlueprint(profile.getId(), User.builder().id(UUID.randomUUID()).build()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
+        profile.setBlueprintJson("{\"objectives\":[{}]}");
+        enabled.retryBlueprint(profile.getId(), owner);
+        verify(rubricSync, never()).reconstructSkillsNode(profile.getId());
+        verifyNoInteractions(ai);
+    }
+
+    @Test void retrySharesRunningPreparationAndCanRecoverAfterFailure() {
+        var profile = profile();
+        var enabled = calibratedService();
+        var id = profile.getId();
+        when(profiles.findById(id)).thenReturn(Optional.of(profile));
+        when(rubricSync.reconstructSkillsNode(id)).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        var blueprint = json.read("{\"objectives\":[{\"skill_id\":\"sql\"}]}");
+        when(ai.blueprint(any())).thenAnswer(invocation -> {
+            enabled.retryBlueprint(id, owner);
+            throw new IllegalStateException("temporary outage");
+        }).thenReturn(blueprint);
+        enabled.prewarmBlueprint(id, Map.of());
+        verify(rubricSync, never()).reconstructSkillsNode(id);
+        enabled.retryBlueprint(id, owner);
+        verify(rubricSync, timeout(3000)).savePrewarmedBlueprintIfAbsent(id, blueprint);
+        verify(ai, times(2)).blueprint(any());
+    }
+
     @Test void preservesRichModule2ContextAndPrewarmsBlueprintConditionally() {
         SkillGapClient gaps = mock(SkillGapClient.class);
         var profile = profile();
@@ -186,7 +301,8 @@ class ApplicationProfileServiceTest {
         when(rubricSync.reconstructSkillsNode(profile.getId())).thenReturn(richSkills);
         var session = Session.builder().id(UUID.randomUUID()).applicationProfile(profile).build();
         var evidenceInputs = new EvidenceInputs(gaps, rubricSync, json);
-        var skills = evidenceInputs.enrichPersonalization(evidenceInputs.skills(session), session);
+        var skills = evidenceInputs.skills(session);
+        verify(rubricSync).reconstructSkillsNode(profile.getId());
         var first = skills.get(0);
         assertThat(first.path("jd_skill_name").asText()).isEqualTo("Spring Boot");
         assertThat(first.path("matched_cv_skill_name").asText()).isEqualTo("Java Spring");
@@ -199,12 +315,14 @@ class ApplicationProfileServiceTest {
 
         var prewarmService = new ApplicationProfileService(profiles, sessions, rubricSync, json, ai);
         var payload = prewarmService.buildBlueprintPayload(profile, richSkills);
+        assertThat(payload.get("skills")).isEqualTo(skills);
         assertThat(json.tree(payload).path("verification_sources")).isEqualTo(json.read("""
                 {"cv_document":"Xây dựng REST API\\nbằng Java Spring.",
                  "jd_document":"Thiết kế hệ thống phân tán Java Spring Boot",
                  "cv":{"Xây dựng REST API bằng Java Spring.":"Xây dựng REST API\\nbằng Java Spring."},
                  "jd":{"Spring Boot":"Spring Boot"}}
                 """));
+        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
         prewarmService.prewarmBlueprint(profile.getId(), payload);
 
         verify(ai).blueprint(payload);

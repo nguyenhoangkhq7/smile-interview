@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đối chiếu câu phỏng vấn · PR 8–9</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f7;color:#1b323e;font:15px/1.52 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1200px;margin:auto;padding:32px 22px 80px}h1{font-size:clamp(25px,4vw,40px);line-height:1.1;letter-spacing:-1px;margin:10px 0}
+h2{margin:22px 0 8px;font-size:20px}h3,p{margin:6px 0}.kicker{letter-spacing:1.5px;font-weight:700;color:#007463;font-size:12px}
+section,article{background:white;border-radius:12px;border:1px solid #d5dfe3;padding:16px;min-width:0;overflow-wrap:anywhere}
+nav,.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
+label{display:grid;font-size:13px;gap:4px}button,select{font:inherit;font-size:14px;padding:8px 11px;cursor:pointer;color:inherit;background:white;border:1px solid #b8c7ce;border-radius:7px}
+button[aria-pressed=true]{background:#173946;color:white}button:disabled{opacity:.48;cursor:default}
+.scroller{overflow:auto}table{border-collapse:collapse;text-align:right;white-space:nowrap;width:100%}
+th,td{padding:9px 12px;border-bottom:1px solid #e1e7e9}th{font-size:13px;color:#47616f}th:first-child,td:first-child{text-align:left}
+tr:last-child td{border:0}tr:last-child{font-weight:650}small,.muted{color:#526977;font-size:13px}
+#pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+pre{font:inherit;white-space:pre-wrap;border-top:1px solid #e1e7e9;padding-top:14px}summary{cursor:pointer;font-weight:600}
+.pr89,summary,.ok{color:#006957}.bad{color:#a14222}.v1{color:#314f87}.legacy{color:#526977}
+@media(max-width:860px){#pair{grid-template-columns:1fr}main{padding:21px 12px}section{padding:12px}}
+</style>
+<main>
+<div class="kicker">SMILE INTERVIEW · 14.12.2026</div>
+<h1>Độ sâu và độ khó sau PR 8–9</h1>
+<p>So sánh cùng tình huống qua ba phiên bản. <b>deepseek/deepseek-v4.1-flash-1017</b> sinh câu và chấm lại ẩn nhãn.</p>
+<nav><button id="matrix">Blueprint cố định · 600 ca</button><button id="endtoend">Từ JD đến câu đầu · 40 ca</button></nav>
+<section>
+<div class="filters">
+<label>Cấp ứng viên<select id="role"></select></label><label>Kỹ năng<select id="skill"></select></label>
+<label>Depth đích<select id="L"></select></label><label>Difficulty đích<select id="D"></select></label>
+<label>Kênh<select id="channel"></select></label><button id="reset">Xóa lọc</button></div>
+<div class="scroller" id="overview"></div>
+<p class="muted">L là hành vi cần thể hiện. D là độ phức tạp của nhiệm vụ. Đúng L, đúng D và đúng cả hai tính trên câu đã phát. Cột cuối tính cả ca lỗi. Dấu — cho biết thiếu dữ liệu.</p>
+</section>
+<h2>Kết quả theo cấp</h2><section><div class="scroller" id="levels"></div>
+<p class="muted">Mỗi ô theo thứ tự bản cũ, PR 0–7 và PR 8–9. Docker cơ bản trong bộ từ JD có đích L1-D1 ở mọi cấp.</p></section>
+<h2>Đọc cùng một ca qua ba phiên bản</h2>
+<section><div class="filters"><label>Lọc riêng danh sách câu<select id="result">
+<option value="">Tất cả</option><option value="fixed">PR 8–9 đã đạt cả hai</option><option value="lost">PR 0–7 đạt, PR 8–9 trượt</option>
+<option value="easy">Quá dễ</option><option value="hard">Quá khó</option><option value="wrong">Sai độ sâu</option>
+<option value="failed">Không phát được</option><option value="recovered">Phát lại được</option></select></label>
+<button id="prev">← Trước</button><button id="next">Sau →</button><span id="pos"></span></div>
+<div id="task"></div></section><div id="pair"></div>
+<h2>Phạm vi phép đo</h2>
+<section>Ma trận dùng 10 kỹ năng × 4 mức L × 5 mức D × 3 lượt, gồm hai lượt văn bản và một lượt theo quy tắc thoại. PR 8–9 dùng lượt đầu cho D1–D3 và lượt sau cho toàn bộ D4–D5 cùng 40 ca từ JD. Cả hai bộ chỉ đo câu đầu. Điểm do model tự chấm chưa thay thế đánh giá chuyên môn hoặc kiểm chứng mã nguồn.</section>
+</main>
+<script type="application/json" id="data">__RECORDS__</script>
+<script>
+const $=id=>document.getElementById(id), data=JSON.parse($('data').textContent);
+const versions=['legacy','v1','pr89'],labels=['Cũ','PR 0–7','PR 8–9'],roles=['Intern','Fresher','Junior','Middle','Senior'];
+let suite='matrix',list=[],index=0;
+const esc=t=>String(t??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const keys=['role','skill','L','D','channel'];
+const number=(arr,k)=>arr.filter(r=>r[k]).length;
+const pct=(n,d)=>d?(100*n/d).toFixed(1).replace('.',',')+'%':'—';
+function stats(rows){
+const n=number(rows,'emitted');
+return [n+'/'+rows.length,...['okL','okD','both'].map(k=>pct(number(rows,k),n)),number(rows,'both')+'/'+rows.length]}
+function table(cols,body){
+return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function choose(s){
+suite=s;
+for(const id of ['matrix','endtoend'])$(id).setAttribute('aria-pressed',String(id===suite));
+for(const k of keys){
+let items=k==='role'?roles:[...new Set(data.filter(r=>r.suite===s).map(r=>r[k]))].sort();
+$(k).innerHTML='<option value="">Tất cả</option>'+items.map(i=>'<option>'+esc(i)+'</option>').join('')}
+$('result').value='';update()}
+function update(){
+const rows=data.filter(r=>r.suite===suite&&keys.every(k=>!$(k).value||String(r[k])===$(k).value));
+const cols=['Phát được','Đúng L','Đúng D','Cả hai','Cả hai / tổng'];
+const split=rs=>versions.map(v=>stats(rs.filter(r=>r.version===v)));
+$('overview').innerHTML=table(['Phiên bản',...cols],split(rows).map((a,i)=>[labels[i],...a]));
+$('levels').innerHTML=table(['Cấp',...cols],roles.flatMap(role=>{
+const group=rows.filter(r=>r.role===role);if(!group.length)return [];
+const results=split(group);
+return [[role,...cols.map((_,j)=>results.map((a,i)=>'<span class="'+versions[i]+'">'+a[j]+'</span>').join(' → '))]]}));
+const pairs=new Map();
+for(const r of rows){if(!pairs.has(r.id))pairs.set(r.id,{});pairs.get(r.id)[r.version]=r}
+list=[...pairs.values()].filter(({v1:b,pr89:r})=>({'':true,fixed:r.both,lost:b.both&&!r.both,
+ easy:r.actualD<r.D,hard:r.actualD>r.D,wrong:r.okL===0,failed:!r.emitted,recovered:r.emitted&&!b.emitted})[$('result').value]);
+index=0;show()}
+function card(r,i){
+const head='<h3 class="'+r.version+'">'+labels[i]+'</h3><small>Blueprint '+(r.bpL?'L'+r.bpL:'—')+' · '+(r.bpD?'D'+r.bpD:'D chưa có')+' · '+r.elapsed+' s</small>';
+if(!r.emitted)return head+'<p class="bad">'+(r.stage==='blueprint'?'Lỗi tạo blueprint':'Lỗi sinh hoặc duyệt câu')+'</p>'+esc(r.last_rejection);
+return head+'<p class="'+(r.both?'ok':'bad')+'"><b>Quan sát L'+r.actualL+' · D'+r.actualD+'</b></p><pre>'+esc(r.question)+'</pre>'+
+(r.code?'<details><summary>Dữ kiện code</summary><pre>'+esc(r.code)+'</pre></details>':'')+
+(r.runtime_warning?'<p class="bad">Ví dụ Java có tiền đề sai, đã kiểm tra trên Java 25.</p>':'')+
+'<details><summary>Nhận xét của DeepSeek</summary><p>'+esc(r.deepseekwhy)+'</p><b>Tiêu chí</b><p>'+esc(r.anchor)+'</p><b>Khớp JD và tiêu chí</b><p>'+esc(r.fit_reason)+'</p></details>'}
+function show(){
+const p=list[index],r=p?.pr89;$('pos').textContent=(p?index+1:0)+' / '+list.length;
+$('task').innerHTML=p?'<b>'+esc(r.jd)+'</b><p>'+esc([r.role,'Đích L'+r.L+' · D'+r.D,r.channel,r.id].join(' · '))+'</p>':'Không có câu khớp bộ lọc.';
+$('pair').innerHTML=p?versions.map((v,i)=>'<article>'+card(p[v],i)+'</article>').join(''):'';
+$('prev').disabled=!index;$('next').disabled=index+1>=list.length}
+$('prev').onclick=()=>{index--;show()};$('next').onclick=()=>{index++;show()};
+for(const k of [...keys,'result'])$(k).onchange=update;
+for(const s of ['matrix','endtoend'])$(s).onclick=()=>choose(s);
+$('reset').onclick=()=>choose(suite);choose('matrix');
+</script></html>

@@ -1,7 +1,7 @@
 from typing import Any, Optional
 from skill_gap.adapters.config import AppConfig
 from skill_gap.adapters.llm_client import LLMClient
-from skill_gap.pipeline.orchestrator import SkillGapOrchestrator
+from skill_gap.graph.workflow import SkillGapWorkflow
 from skill_gap.baselines.registry import BaselineRegistry, baseline_registry
 from skill_gap.baselines.module_adapter import ProposedModuleBaseline
 from skill_gap.baselines.proficiency.raw_duration import RawDurationBaseline
@@ -28,7 +28,7 @@ def register_standard_factories(registry: BaselineRegistry) -> None:
         **kwargs: Any,
     ) -> ProposedModuleBaseline:
         cfg = config or AppConfig()
-        orchestrator = SkillGapOrchestrator(llm_client=llm_client, config=cfg)
+        orchestrator = SkillGapWorkflow(llm_client=llm_client, config=cfg)
         return ProposedModuleBaseline(orchestrator=orchestrator, name=name)
 
     if "proposed_module" not in registry.list_available():

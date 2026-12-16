@@ -46,10 +46,8 @@ public class InterviewGradingWorker {
 
     private void grade(EvidenceStore.GradingJob job) {
         try {
-            var result = ai.compute("respond", job.payload());
-            if (!result.path("snapshot").path("turns").isArray()
-                    || !java.util.stream.StreamSupport.stream(result.path("snapshot").path("turns").spliterator(), false)
-                        .anyMatch(t -> job.payload().path("turn_id").equals(t.path("turn_id")) && t.hasNonNull("judgment")))
+            var result = ai.compute(job.recovery() ? "resume-evaluation" : "respond", job.payload());
+            if (!job.recovery() && !containsSubmission(job, result))
                 throw new IllegalStateException("Grading result omitted the accepted turn");
             store.completeGrading(job, result);
         } catch (RuntimeException ex) {
@@ -58,6 +56,19 @@ public class InterviewGradingWorker {
         } finally {
             slots.release();
         }
+    }
+
+    private static boolean containsSubmission(EvidenceStore.GradingJob job, com.fasterxml.jackson.databind.JsonNode result) {
+        var request = job.payload();
+        for (var turn : result.at("/snapshot/turns")) {
+            if (!request.path("turn_id").equals(turn.path("turn_id"))) continue;
+            if (turn.hasNonNull("judgment")) return true;
+            if (!turn.path("evaluation_pending").asBoolean()) return false;
+            String field = request.hasNonNull("submitted_code") ? "transcript" : "answer";
+            return request.path("candidate_response").equals(turn.path(field))
+                    && java.util.Objects.equals(request.path("submitted_code").asText(null), turn.path("submitted_code").asText(null));
+        }
+        return false;
     }
 
     @PreDestroy

@@ -50,20 +50,32 @@ services:
     build:
       context: ./code-runner
       dockerfile: Dockerfile
+      target: compiled
     container_name: smile_code_runner
     restart: always
-    mem_limit: 384m
-    cpus: "0.5"
+    mem_limit: 1g
+    cpus: "1.0"
     pids_limit: 64
     read_only: true
+    environment:
+      CODE_RUNNER_COMPILED: "true"
+      CODE_RUNNER_WORK_DIR: /work
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=48m
+      - /work:rw,exec,nosuid,nodev,size=320m
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     expose:
       - "8090"
+    networks: [code-execution]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,shutil,urllib.request; h=json.load(urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=2)); assert len(h['languages']) == 6 and all(shutil.which(c) for c in ('javac','g++','go'))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 10s
 
   ai-service:
     build:
@@ -79,9 +91,14 @@ services:
       AI_RUNTIME_BACKEND_URL: http://backend:8081
       AI_RUNTIME_KEY_FILE: /run/smile-ai/ai-runtime.key
       CODE_RUNNER_URL: http://code-runner:8090
+      CODE_RUNNER_COMPILED: "true"
       OPENROUTER_JUDGE_REASONING_EFFORT: ${OPENROUTER_JUDGE_REASONING_EFFORT:-none}
     expose:
       - "8000"
+    networks: [default, code-execution]
+    depends_on:
+      code-runner:
+        condition: service_healthy
     volumes:
       - ai_runtime_key:/run/smile-ai:ro
       - sbert_cache:/app/.cache/huggingface
@@ -113,3 +130,7 @@ volumes:
   backend_uploads:
   sbert_cache:
   ai_runtime_key:
+
+networks:
+  code-execution:
+    internal: true

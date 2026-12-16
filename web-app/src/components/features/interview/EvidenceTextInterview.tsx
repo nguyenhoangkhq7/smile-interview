@@ -39,7 +39,7 @@ export function EvidenceTextInterview({ interview, onHistory, onStop }: {
     && !conversation.closing
     && !awaiting
     && pendingTurn
-    && (pendingTurn.mode === 'CODING' || pendingTurn.requires_code || pendingTurn.coding_spec),
+    && (pendingTurn.requires_code || pendingTurn.coding_spec),
   );
   const activeCode = pendingTurn && codeState.turnId === pendingTurn.turn_id
     ? codeState.code
@@ -75,7 +75,7 @@ export function EvidenceTextInterview({ interview, onHistory, onStop }: {
     : interview.answer;
 
   const answerPlaceholder = conversation.closing
-    ? 'Không có câu trả lời nào được gửi trong phiên này.'
+    ? (hasPreviousAnswers ? 'Câu trả lời đã được lưu.' : 'Không có câu trả lời nào được gửi trong phiên này.')
     : awaiting
       ? 'Không có nội dung được gửi.'
       : conversation.introducing

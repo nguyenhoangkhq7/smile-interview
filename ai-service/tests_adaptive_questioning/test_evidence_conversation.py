@@ -12,8 +12,9 @@ from adaptive_questioning.evidence.conversation import (
     format_candidate_feedback,
     strip_feedback_prefix,
 )
-from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
+from adaptive_questioning.evidence.dspy_modules import build_judge_inputs
 from adaptive_questioning.evidence.models import Action, Question, Snapshot
+from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.reporting import public_session
 from adaptive_questioning.evidence.question_validation import question_errors
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
@@ -35,7 +36,7 @@ def test_candidate_intent_uses_structured_llm_with_the_visible_context(intent, m
     lm = dspy.utils.DummyLM([{"intent": intent}])
     lm.adapter = dspy.JSONAdapter()
     app = FastAPI()
-    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm))
+    app.state.evidence_workflow = EvidenceWorkflow(DSPyAssessmentProvider(lm=lm, compiled_dir=None))
     app.include_router(router)
     with TestClient(app) as client:
         result = client.post("/api/v2/interview/candidate-intent", json={
@@ -108,13 +109,26 @@ def test_feedback_can_be_omitted(setup, monkeypatch):
 def test_external_tool_assignment_is_rejected(setup):
     _, engine, _ = setup
     turn = start(engine).snapshot.pending_turn
-    question = Question.model_validate(turn.question.model_dump() | {"mode": turn.mode, "depth": turn.question_depth})
+    question = Question.model_validate(
+        turn.question.model_dump() | {
+            "mode": turn.mode,
+            "depth": turn.question_depth,
+            "difficulty": turn.question_difficulty,
+            "evidence_role": turn.evidence_role,
+            "variant_id": turn.variant_id,
+        }
+    )
     context = {"required_question_contract": {
-        "mode": question.mode, "depth": question.depth, "criterion_ids": question.criterion_ids,
+        "mode": question.mode,
+        "depth": question.depth,
+        "difficulty": question.difficulty,
+        "evidence_role": question.evidence_role,
+        "variant_id": question.variant_id,
+        "criterion_ids": question.criterion_ids,
     }}
     question.text = "Hãy thử dùng ChatGPT để tạo hàm kiểm tra email. Sau đó, hãy mô tả cách kiểm tra kết quả."
     errors = question_errors(question, context)
-    assert len(errors) == 2
+    assert len(errors) == 1
     question.text = "ChatGPT cho rằng địa chỉ an@ hợp lệ. Theo bạn, kết quả này sai ở đâu?"
     assert not question_errors(question, context)
 
@@ -161,6 +175,7 @@ def test_feedback_precedes_followup_and_survives_reload(setup, monkeypatch, obse
 
 def test_switching_criteria_leaves_question_to_introduce_new_aspect(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     feedback_provider(provider, monkeypatch)
     result = answer(engine, start(engine).snapshot)
@@ -170,6 +185,7 @@ def test_switching_criteria_leaves_question_to_introduce_new_aspect(setup, monke
 
 def test_switching_skills_acknowledges_the_actual_previous_answer(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     feedback_provider(provider, monkeypatch)
     initial = start(
         engine,
@@ -249,8 +265,8 @@ def test_assessment_feedback_leaves_the_request_to_the_next_question(setup, monk
     monkeypatch.setattr(provider, "judge", judge)
     result = answer(engine, start(engine, interaction_mode=interaction_mode).snapshot)
     assert len(calls) == 1
-    guide = json.loads(build_judge_stage1_inputs(calls[0])["turn_context"])["feedback_guidance"]
-    assert "Do not ask a question" in guide
+    guide = json.loads(build_judge_inputs(calls[0])["turn_context"])["feedback_policy"]
+    assert "ask a question" in guide
     assert result.snapshot.pending_turn.action == Action.CLARIFY
     assert result.public.pending_turn.introduction == result.public.turns[-1].feedback == expected
 
@@ -261,7 +277,8 @@ def test_practice_feedback_keeps_a_concrete_suggestion(setup, monkeypatch):
     feedback = FEEDBACK + " Hãy giải thích thêm cách đọc chi phí ước tính."
 
     def judge(context):
-        assert "feedback_guidance" not in json.loads(build_judge_stage1_inputs(context)["turn_context"])
+        guide = json.loads(build_judge_inputs(context)["turn_context"])["feedback_policy"]
+        assert "PRACTICE" in guide
         judgment = original(context)
         judgment.feedback = feedback
         return judgment

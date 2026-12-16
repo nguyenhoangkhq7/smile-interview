@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from matching_cv.app.services.requirement_grouping import split_alternatives
 from adaptive_questioning.evidence.question_validation import VOICE_MAX_WORDS, question_form_errors
 
 Status = Literal["REVIEW", "INSUFFICIENT"]
@@ -23,6 +24,7 @@ QUESTION_DETAILS = {
     "MULTIPLE_TASKS": "Câu hỏi có dấu hiệu yêu cầu nhiều việc độc lập.",
     "MISSING_CODE": "Câu hỏi nhắc đến đoạn mã nhưng không cung cấp đoạn mã đó.",
     "EXTERNAL_TOOL": "Câu hỏi yêu cầu ứng viên dùng ChatGPT bên ngoài phiên.",
+    "HARNESS_LEAK": "Câu hỏi làm lộ phần cấu trúc kiểm thử nội bộ.",
     "LONG_VOICE_QUESTION": f"Câu hỏi giọng nói dài hơn {VOICE_MAX_WORDS} từ.",
 }
 
@@ -30,6 +32,8 @@ QUESTION_DETAILS = {
 class ReviewQuestion(BaseModel):
     text: str | None = None
     skill: str | None = None
+    technicalFeedback: bool = False
+    conflictingResult: bool = False
 
 
 class ReviewInput(BaseModel):
@@ -135,6 +139,14 @@ def _matching(review: ReviewInput, documents: dict[Source, str]) -> Section:
                                     detail="Thiếu danh sách đối sánh theo kỹ năng có thể đọc được."))
         return Section(total=0, findings=findings)
     findings.extend(finding for entry in skills for finding in _matching_findings(entry, documents))
+    matched = {str(row.get("jd_skill_id")).casefold() for row in skills
+               if isinstance(row, dict) and row.get("semantic_alignment") == "MATCH"}
+    missing = {str(row.get("jd_skill_id")).casefold() for row in skills
+               if isinstance(row, dict) and row.get("semantic_alignment") == "MISSING"}
+    if review.jd and matched and missing:
+        for skill, quote in dict.fromkeys(split_alternatives(review.jd, matched, missing)):
+            findings.append(Finding(status="REVIEW", code="SPLIT_ALTERNATIVE", skill=skill, excerpt=_excerpt(quote),
+                                    detail="Một lựa chọn đã khớp nhưng lựa chọn thay thế vẫn bị tính là thiếu."))
     return Section(total=len(skills), findings=findings)
 
 
@@ -152,12 +164,26 @@ def _questions(review: ReviewInput, documents: dict[Source, str]) -> Section:
     first_seen: dict[str, int] = {}
     findings = []
     total = 0
+    skills = {q.skill for q in review.questions if q.skill and q.text}
+    streak = 0
+    previous = None
     for turn, question in enumerate(review.questions, start=1):
         text = question.text
         if not text or not text.strip():
             continue
         total += 1
         checks = list(_question_findings(text, documents, review.mode))
+        if question.technicalFeedback:
+            checks.append(Finding(status="REVIEW", code="TECHNICAL_FEEDBACK",
+                                  detail="Nhận xét chứa dữ liệu kỹ thuật hoặc dài bất thường."))
+        if question.conflictingResult:
+            checks.append(Finding(status="REVIEW", code="CONFLICTING_RESULT",
+                                  detail="Lượt được chấm đạt dù có ý được ghi nhận thiếu hoặc sai."))
+        streak = streak + 1 if previous == question.skill else 1
+        previous = question.skill
+        if (streak == 3 and question.skill and len(skills) >= 3 and 5 <= len(review.questions) <= 6):
+            checks.append(Finding(status="REVIEW", code="NARROW_COVERAGE",
+                                  detail="Ba câu liên tiếp cùng kỹ năng trong phiên ngắn. Kiểm tra độ phủ."))
         initial_turn = first_seen.setdefault(_normalize(text).casefold(), turn)
         if initial_turn != turn:
             checks.append(Finding(status="REVIEW", code="REPEATED_QUESTION",

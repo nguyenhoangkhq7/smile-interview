@@ -34,6 +34,7 @@ class EvidencePersistenceTest {
     @Autowired private SessionRepository sessions;
     @Autowired private InterviewCommandRepository commands;
     @Autowired private InterviewTurnRepository turns;
+    @Autowired private InterviewEvidenceRepository evidence;
     @Autowired private InterviewObjectiveAssessmentRepository assessments;
     @Autowired private fit.iuh.config.AppProperties properties;
     @Autowired private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter mvc;
@@ -66,6 +67,45 @@ class EvidencePersistenceTest {
                 "report", Map.of("objectives", java.util.List.of(Map.of("objective_id", "obj-1", "skill_id", "sql")))));
         return new EvidenceStore.Commit(sessionId, version, requestId, requestHash, json.read("{}"),
                 json.tree(Map.of("snapshot", visible, "public", visible)));
+    }
+
+    @Test void persistsObservedDifficultyAndRoleIndependentlyOfBlueprintTarget() throws Exception {
+        var bp = json.read(java.nio.file.Files.readString(java.nio.file.Path.of(
+                "..", "tests", "fixtures", "interview", "calibrated_v1.json")));
+        var id = UUID.randomUUID();
+        sessions.save(Session.builder().id(id).userId(owner.getId())
+                .status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
+        try {
+            var snapshot = json.read("""
+                    {"schema_version":2,"state_version":1,"calibration_version":"v1","is_finished":false,
+                     "objectives":{"java-task":{"assessment":"INSUFFICIENT_EVIDENCE","evidence_history":[{
+                       "turn_id":"diagnosis","criterion_id":"java-c1","question_depth":3,"question_difficulty":4,
+                       "variant_id":"given","evidence_role":"DIAGNOSTIC","observation":"SUPPORTS","performance":"AT_TARGET",
+                       "independent":true,"evidence_scope":"counter","response_excerpt":"Two writes"}]}},
+                     "turns":[{"turn_id":"diagnosis","objective_id":"java-task","skill_id":"java","action":"SIMPLIFY",
+                       "mode":"DEBUGGING","question_depth":3,"question_difficulty":4,"variant_id":"given",
+                       "evidence_role":"DIAGNOSTIC","answer":"Two writes","question":{"text":"Which write replaced the update?",
+                         "criterion_ids":["java-c1"],"evidence_scope":"counter"}}]}
+                    """);
+            var root = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot;
+            root.put("session_id", id.toString());
+            root.set("seniority", bp.get("seniority"));
+            root.set("blueprint_seniority", bp.get("seniority"));
+            root.withObject("/objectives/java-task").set("objective", bp.at("/objectives/0"));
+            var visible = json.tree(Map.of("session_id", id.toString(), "state_version", 1, "schema_version", 2));
+            store.commit(new EvidenceStore.Commit(id, 0, null, null, json.read("{}"),
+                    json.tree(Map.of("snapshot", root, "public", visible))));
+            var turn = turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id).getFirst();
+            var row = evidence.findByTurnIdIn(java.util.List.of(turn.getId())).getFirst();
+            assertThat(turn.getQuestionDifficulty()).isEqualTo((short) 4);
+            assertThat(row.getQuestionDifficulty()).isEqualTo(turn.getQuestionDifficulty());
+            assertThat(row.getQuestionDepth()).isEqualTo(turn.getQuestionDepth());
+            assertThat(row.getVariantId()).isEqualTo("given");
+            assertThat(row.getEvidenceRole()).isEqualTo("DIAGNOSTIC");
+            assertThat(json.read(sessions.findById(id).orElseThrow().getSnapshotJson())).isEqualTo(root);
+        } finally {
+            sessions.deleteById(id);
+        }
     }
 
     @Test void snapshotAndReceiptSurviveSeparateTransactions() {
@@ -156,6 +196,72 @@ class EvidencePersistenceTest {
         var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.read(session.getSnapshotJson());
         snapshot.put("deadline_at", at.toString());
         sessions.storePayloads(sessionId, snapshot.toString(), null);
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "OUTAGE_TEST_PYTHON", matches = ".+")
+    @org.junit.jupiter.api.Timeout(90)
+    void providerOutageAcrossFastApiWorkerAndPostgres() throws Exception {
+        var builder = new ProcessBuilder(System.getenv("OUTAGE_TEST_PYTHON"), "-B", "-u", "-X", "utf8",
+                "tests_adaptive_questioning/test_provider_outage.py");
+        builder.directory(new java.io.File("../ai-service"));
+        builder.environment().put("PYTHONPATH", ".");
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        var process = builder.start();
+        var id = UUID.randomUUID();
+        sessions.save(Session.builder().id(id).userId(owner.getId())
+                .status(SessionStatus.NOT_STARTED).createdAt(Instant.now()).build());
+        var ai = org.mockito.Mockito.mock(EvidenceAiClient.class);
+        var worker = new InterviewGradingWorker(store, ai, properties);
+        try (var writer = process.outputWriter(java.nio.charset.StandardCharsets.UTF_8);
+             var reader = process.inputReader(java.nio.charset.StandardCharsets.UTF_8)) {
+            org.mockito.Mockito.when(ai.compute(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(call -> {
+                        writer.write(json.tree(call.getArguments()).toString());
+                        writer.newLine();
+                        writer.flush();
+                        return json.read(reader.readLine());
+                    });
+            var config = json.tree(Map.of("max_questions", 2));
+            var start = ai.compute("start", Map.of("session_id", id.toString(), "config", config));
+            var view = store.commit(new EvidenceStore.Commit(id, 0, null, null, config, start));
+            for (int i = 0; i < 2; i++) {
+                long version = view.path("state_version").asLong();
+                var command = new EvidenceDtos.Answer(UUID.randomUUID(), view.at("/pending_turn/turn_id").asText(),
+                        version, "Câu trả lời " + i);
+                store.acceptAnswer(id, command, Instant.now());
+                worker.poll();
+                org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                        assertThat(sessions.findById(id).orElseThrow().getStateVersion()).isEqualTo(version + 2));
+                view = store.acceptAnswer(id, command, Instant.now());
+                assertThat(view.path("pending_evaluations").asInt()).isEqualTo(i + 1);
+                if (i == 0) {
+                    var saved = sessions.findById(id).orElseThrow();
+                    var next = ai.compute("next-question", Map.of("snapshot", json.read(saved.getSnapshotJson()),
+                            "expected_state_version", saved.getStateVersion()));
+                    view = store.commit(new EvidenceStore.Commit(id, saved.getStateVersion(), null, null, config, next));
+                }
+            }
+            var finished = sessions.findById(id).orElseThrow();
+            assertThat(finished.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+            assertThat(finished.getWeightedReadinessPercent()).isNull();
+            assertThat(turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id))
+                    .extracting(InterviewTurn::getAnswerText).containsExactly("Câu trả lời 0", "Câu trả lời 1");
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+                worker.poll();
+                var saved = sessions.findById(id).orElseThrow();
+                assertThat(saved.getGradingDueAt()).isNull();
+                assertThat(saved.getEndedAt()).isEqualTo(finished.getEndedAt());
+                assertThat(saved.getStateVersion()).isEqualTo(finished.getStateVersion() + 2);
+                assertThat(json.read(saved.getPublicJson()).path("pending_evaluations").asInt()).isZero();
+            });
+            var ids = turns.findBySessionIdOrderByTurnIndexAscCreatedAtAsc(id).stream().map(InterviewTurn::getId).toList();
+            assertThat(evidence.findByTurnIdIn(ids)).hasSize(2);
+        } finally {
+            worker.shutdown();
+            process.destroy();
+            sessions.deleteById(id);
+        }
     }
 
     @Test void workerGradesTheSavedAnswerWithoutAnotherBrowserRequest() {

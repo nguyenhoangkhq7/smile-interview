@@ -16,7 +16,9 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, TypedDict
+from enum import Enum
+from inspect import getattr_static
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, TypeVar
 
 from matching_cv.app.core.config import settings
 from matching_cv.app.schemas.standardized_output import (
@@ -29,6 +31,7 @@ from matching_cv.app.schemas.standardized_output import (
 from matching_cv.app.services.competency_extraction_quality import is_domain_skill
 from matching_cv.app.services.extraction_adapter import ExtractionDataAdapter
 from matching_cv.app.services.resume_evidence_matching import apply_resume_evidence
+from matching_cv.app.services.skill_importance_contract import _extract_excluded_jd_cids
 from matching_cv.research.data.canonical_skill_normalizer import normalize_canonical_skill
 from matching_cv.research.paper_aligned_gnn.skill_dependency_resolver import (
     resolve_directed_skill_relation,
@@ -111,6 +114,27 @@ def _collapse_ws(text: str) -> str:
 # ---------------------------------------------------------------------------------------------
 # Importance lookup helper
 # ---------------------------------------------------------------------------------------------
+_LookupValue = TypeVar("_LookupValue", float, str)
+
+
+def _lookup_importance(values: dict[str, _LookupValue], skill_id: Optional[str]) -> Optional[_LookupValue]:
+    if not skill_id or not values:
+        return None
+    clean = skill_id.strip()
+    norm = normalize_canonical_skill(clean)
+    for cand in (
+        clean,
+        norm,
+        clean.lower(),
+        norm.lower() if norm else None,
+        clean.replace("_", "-").lower(),
+        norm.replace("_", "-").lower() if norm else None,
+    ):
+        if cand and cand in values:
+            return values[cand]
+    return None
+
+
 class ImportanceLookup:
     """Canonical ID-based lookup helper for JD skill importance weights and metadata."""
 
@@ -176,38 +200,56 @@ class ImportanceLookup:
                 self.display_names[variant.replace("-", "_")] = name
 
     def get_weight(self, skill_id: Optional[str]) -> Optional[float]:
-        if not skill_id or not self.weights:
-            return None
-        clean = skill_id.strip()
-        norm = normalize_canonical_skill(clean)
-        for cand in (
-            clean,
-            norm,
-            clean.lower(),
-            norm.lower() if norm else None,
-            clean.replace("_", "-").lower(),
-            norm.replace("_", "-").lower() if norm else None,
-        ):
-            if cand and cand in self.weights:
-                return self.weights[cand]
-        return None
+        return _lookup_importance(self.weights, skill_id)
 
     def get_display_name(self, skill_id: Optional[str]) -> Optional[str]:
-        if not skill_id or not self.display_names:
-            return None
-        clean = skill_id.strip()
-        norm = normalize_canonical_skill(clean)
-        for cand in (
-            clean,
-            norm,
-            clean.lower(),
-            norm.lower() if norm else None,
-            clean.replace("_", "-").lower(),
-            norm.replace("_", "-").lower() if norm else None,
-        ):
-            if cand and cand in self.display_names:
-                return self.display_names[cand]
+        return _lookup_importance(self.display_names, skill_id)
+
+
+class _OutputImportance:
+    """Lazily share one lookup within a single native output build."""
+
+    def __init__(self, payload: dict[str, object]) -> None:
+        self.payload = payload
+        self._lookup: Optional[ImportanceLookup] = None
+
+    def lookup(self) -> ImportanceLookup:
+        if self._lookup is None:
+            self._lookup = ImportanceLookup(self.payload)
+        return self._lookup
+
+
+def _plain_importance_records(records: object) -> bool:
+    fields = ("skill_id", "canonical_skill_id", "weight", "importance_weight", "skill_name", "skill_display_name")
+    scalar_types = (str, int, float, bool, type(None))
+    return type(records) is list and all(
+        type(row) is dict and all(type(key) is str for key in row)
+        and all(type(row.get(field)) in scalar_types for field in fields)
+        for row in records
+    )
+
+
+def _output_importance(payload: object) -> Optional[_OutputImportance]:
+    """Keep custom objects and one-shot records on their original lookup path."""
+    if type(payload) is not dict or not payload or any(type(key) is not str for key in payload):
         return None
+    status = payload.get("status")
+    if isinstance(status, Enum):
+        if (
+            type(status).__getattribute__ is not object.__getattribute__
+            or getattr_static(type(status), "value") is not getattr_static(Enum, "value")
+        ):
+            return None
+        status = status.value
+    if type(status) not in (str, type(None)) or type(payload.get("estimator_version")) not in (str, type(None)):
+        return None
+    if not all(_plain_importance_records(payload.get(key, [])) for key in ("records", "excluded_records")):
+        return None
+    return _OutputImportance(payload)
+
+
+def _importance_lookup(value: object) -> ImportanceLookup:
+    return value.lookup() if type(value) is _OutputImportance else ImportanceLookup(value)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -260,6 +302,8 @@ def build_proficiency_side(
     retained_occurrences: Optional[set],
     retained_canonicals: set,
     skill_importance_output: Optional[Any] = None,
+    *,
+    include_diagnostics: bool = True,
 ) -> Tuple[List[ProficiencySkill], Dict[str, Any]]:
     """Build the retained-skill list for ONE document side from that side's own extraction only."""
     if doc_result is None:
@@ -286,13 +330,11 @@ def build_proficiency_side(
             groups[key] = {
                 "spans": [],
                 "confs": [],
-                "conf_sources": set(),
-                "occurrences": 0,
+                "conf_sources": set() if include_diagnostics else None,
                 "display_name": getattr(s, "display_name", canon),
             }
             order.append(key)
         g = groups[key]
-        g["occurrences"] += 1
 
         cands = _candidate_spans(s.raw_skill, etype)
         if etype == "implicit":
@@ -304,7 +346,7 @@ def build_proficiency_side(
                 for span in anchored_spans:
                     if span not in g["spans"]:
                         g["spans"].append(span)
-            else:
+            elif include_diagnostics:
                 for span in cands:
                     dropped.append({"skill_id": canon, "span": span})
         else:
@@ -312,18 +354,19 @@ def build_proficiency_side(
                 if _collapse_ws(span) in norm_text:
                     if span not in g["spans"]:
                         g["spans"].append(span)
-                else:
+                elif include_diagnostics:
                     dropped.append({"skill_id": canon, "span": span})
 
         confs, src = _confidence_candidates(s.raw_skill, s.confidence, etype)
         g["confs"].extend(confs)
-        g["conf_sources"].add(src)
+        if include_diagnostics:
+            g["conf_sources"].add(src)
 
-    lookup = ImportanceLookup(skill_importance_output) if (side == "JD" and skill_importance_output) else None
+    lookup = _importance_lookup(skill_importance_output) if (side == "JD" and skill_importance_output) else None
     excluded_jd_cids: set[str] = set()
     if side == "JD" and skill_importance_output:
-        from matching_cv.research.paper_aligned_gnn.graph_builder import _extract_excluded_jd_cids
-        excluded_jd_cids = _extract_excluded_jd_cids(skill_importance_output)
+        payload = skill_importance_output.payload if type(skill_importance_output) is _OutputImportance else skill_importance_output
+        excluded_jd_cids = _extract_excluded_jd_cids(payload)
 
     skills: List[ProficiencySkill] = []
     conf_prov: Dict[str, str] = {}
@@ -335,7 +378,8 @@ def build_proficiency_side(
         g = groups[key]
         if etype == "implicit" and len(g["spans"]) == 0:
             # Policy B2: Implicit skills without verifiable anchored evidence must NOT enter public output
-            dropped_unsupported_implicit.append(canon)
+            if include_diagnostics:
+                dropped_unsupported_implicit.append(canon)
             continue
         conf = max(g["confs"]) if g["confs"] else None  # deterministic: max of REAL source values, else null
 
@@ -363,8 +407,11 @@ def build_proficiency_side(
                 importance_estimator_version=imp_ver,
             )
         )
-        conf_prov[f"{canon}|{etype}"] = ",".join(sorted(g["conf_sources"] - {"none"})) or "none"
+        if include_diagnostics:
+            conf_prov[f"{canon}|{etype}"] = ",".join(sorted(g["conf_sources"] - {"none"})) or "none"
 
+    if not include_diagnostics:
+        return skills, {}
     return skills, {
         "side": side,
         "skills": len(skills),
@@ -531,13 +578,37 @@ def build_skill_gap(
     cv_domain_ids: Optional[set[str]] = None,
     per_skill_similarities: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[List[SkillGapRow], List[Dict[str, Any]]]:
+    return _build_skill_gap(
+        graph_data, stage3_response, jd_order, min_soft_match, skill_importance_output,
+        suppress_cross_category_soft_match, eligible_cv_ids, enable_directed_hierarchy_soft_match,
+        reasoning_results, jd_domain_ids=jd_domain_ids, cv_domain_ids=cv_domain_ids,
+        per_skill_similarities=per_skill_similarities,
+    )
+
+
+def _build_skill_gap(
+    graph_data: Any,
+    stage3_response: Any,
+    jd_order: List[str],
+    min_soft_match: float,
+    skill_importance_output: Optional[Any] = None,
+    suppress_cross_category_soft_match: bool = False,
+    eligible_cv_ids: Optional[set[str]] = None,
+    enable_directed_hierarchy_soft_match: bool = True,
+    reasoning_results: Optional[Any] = None,
+    *,
+    jd_domain_ids: Optional[set[str]] = None,
+    cv_domain_ids: Optional[set[str]] = None,
+    per_skill_similarities: Optional[List[Dict[str, Any]]] = None,
+    include_diagnostics: bool = True,
+) -> Tuple[List[SkillGapRow], List[Dict[str, Any]]]:
     nodes = list(graph_data.skill_nodes.values())
     jd_nodes = [n for n in nodes if n.jd_canonical_id]
     cv_by_occ, cv_by_canon = _node_index(nodes, "CV")
     jd_by_occ, jd_by_canon = _node_index(nodes, "JD")
 
     # Importance weights lookup map if available
-    lookup = ImportanceLookup(skill_importance_output)
+    lookup = _importance_lookup(skill_importance_output)
 
     # --- full JD x CV similarity structure (reverse retrieval; independent of CV->JD Top-K) ---
     pair_cos: Dict[Tuple[str, str], float] = {}  # (jd_node_id, cv_node_id) -> max raw cosine
@@ -595,7 +666,10 @@ def build_skill_gap(
             gnn_sim_by_jd[norm_jd_cid] = rec
 
     for jn in jd_nodes:
-        detail: Dict[str, Any] = {"jd_skill_id": jn.jd_canonical_id, "jd_node_id": jn.node_id}
+        detail: Dict[str, Any] = {"jd_skill_id": jn.jd_canonical_id}
+        if include_diagnostics:
+            detail["jd_node_id"] = jn.node_id
+        detail["match_type"] = "no_match"
         matched: Optional[str] = None
         soft: Optional[float] = None
         comparable = {jn.jd_canonical_id} & cv_domains if jn.jd_canonical_id in jd_domains else cv_other
@@ -613,17 +687,18 @@ def build_skill_gap(
                 soft = measured
             else:
                 soft = None
-            detail.update(
-                match_type="verified_identity" if reason in IDENTITY_MERGE_REASONS else "graph_merge_other",
-                merge_reason=reason,
-                directed_relation="exact_shared",
-                directed_hops=0,
-                raw_cosine=soft,
-                similarity_source=(
-                    "stage3_matrix" if (jn.node_id, jn.node_id) in pair_cos else
-                    ("graph_node.cosine_similarity_if_shared" if soft is not None else "unavailable")
-                ),
-            )
+            detail["match_type"] = "verified_identity" if reason in IDENTITY_MERGE_REASONS else "graph_merge_other"
+            if include_diagnostics:
+                detail.update(
+                    merge_reason=reason,
+                    directed_relation="exact_shared",
+                    directed_hops=0,
+                    raw_cosine=soft,
+                    similarity_source=(
+                        "stage3_matrix" if (jn.node_id, jn.node_id) in pair_cos else
+                        ("graph_node.cosine_similarity_if_shared" if soft is not None else "unavailable")
+                    ),
+                )
         else:  # Priority B: DepSim v5 GNN per-skill similarity if available, else Stage 3 reverse retrieval
             gnn_rec = gnn_sim_by_jd.get(normalize_canonical_skill(jn.jd_canonical_id) or jn.jd_canonical_id)
             used_gnn_record = False
@@ -666,28 +741,30 @@ def build_skill_gap(
                     )
                     if gnn_score >= gnn_thresh:
                         matched, soft = cand_cv_cid, gnn_score
-                        detail.update(
-                            match_type="semantic_related",
-                            similarity_source="gnn_dep_metric_v5",
-                            raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
-                            gnn_cosine=gnn_rec.get("gnn_cosine"),
-                            directed_relation=rel_type,
-                            directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
-                        )
+                        detail["match_type"] = "semantic_related"
+                        if include_diagnostics:
+                            detail.update(
+                                similarity_source="gnn_dep_metric_v5",
+                                raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
+                                gnn_cosine=gnn_rec.get("gnn_cosine"),
+                                directed_relation=rel_type,
+                                directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
+                            )
                     else:
-                        detail.update(
-                            match_type="no_match",
-                            similarity_source="gnn_dep_metric_v5",
-                            raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
-                            directed_relation=rel_type,
-                            directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
-                            best_below_threshold={
-                                "cv_skill_id": cand_cv_cid,
-                                "cosine": raw_cos_val,
-                                "gnn_similarity": gnn_score,
-                                "directed_relation": rel_type,
-                            },
-                        )
+                        detail["match_type"] = "no_match"
+                        if include_diagnostics:
+                            detail.update(
+                                similarity_source="gnn_dep_metric_v5",
+                                raw_cosine=round(float(raw_cos_val), 6) if isinstance(raw_cos_val, (int, float)) else None,
+                                directed_relation=rel_type,
+                                directed_hops=1 if rel_type in ("cv_supersedes_jd", "cv_is_prerequisite_only") else 0,
+                                best_below_threshold={
+                                    "cv_skill_id": cand_cv_cid,
+                                    "cosine": raw_cos_val,
+                                    "gnn_similarity": gnn_score,
+                                    "directed_relation": rel_type,
+                                },
+                            )
 
             if not used_gnn_record:
                 best: Optional[Tuple[float, Any, float, str, int]] = None
@@ -723,51 +800,52 @@ def build_skill_gap(
                         if (dir_rel == "cv_is_prerequisite_only" and dir_hops == 1)
                         else float(min_soft_match)
                     )
-                    candidate = (eff_val, cn, raw_val, dir_rel, dir_hops)
                     if eff_val >= cand_thresh:
                         if best is None or eff_val > best[0]:  # Sorted iteration breaks ties by skill ID.
-                            best = candidate
-                    elif rejected is None or eff_val > rejected[0]:
-                        rejected = candidate
+                            best = (eff_val, cn, raw_val, dir_rel, dir_hops)
+                    elif include_diagnostics and (rejected is None or eff_val > rejected[0]):
+                        rejected = (eff_val, cn, raw_val, dir_rel, dir_hops)
 
                 if best is not None:
                     eff_val, best_cn, raw_val, dir_rel, dir_hops = best
                     matched, soft = best_cn.cv_canonical_id, eff_val
                     sim_src = "stage3_matrix_directed_dag" if dir_rel != "none" else "stage3_matrix"
-                    detail.update(
-                        match_type="semantic_related",
-                        similarity_source=sim_src,
-                        raw_cosine=round(raw_val, 6),
-                        directed_relation=dir_rel,
-                        directed_hops=dir_hops,
-                    )
+                    detail["match_type"] = "semantic_related"
+                    if include_diagnostics:
+                        detail.update(
+                            similarity_source=sim_src,
+                            raw_cosine=round(raw_val, 6),
+                            directed_relation=dir_rel,
+                            directed_hops=dir_hops,
+                        )
                 else:  # Priority C: unmatched
-                    detail.update(
-                        match_type="no_match",
-                        similarity_source="stage3_matrix" if matrix_available else "unavailable",
-                        raw_cosine=round(rejected[2], 6) if rejected is not None else None,
-                        directed_relation=rejected[3] if rejected is not None else "none",
-                        directed_hops=rejected[4] if rejected is not None else 0,
-                        best_below_threshold=(
-                            {
-                                "cv_skill_id": rejected[1].cv_canonical_id,
-                                "cosine": rejected[2],
-                                "directed_soft_match": rejected[0],
-                                "directed_relation": rejected[3],
-                            }
-                            if rejected is not None
-                            else None
-                        ),
-                    )
+                    detail["match_type"] = "no_match"
+                    if include_diagnostics:
+                        detail.update(
+                            similarity_source="stage3_matrix" if matrix_available else "unavailable",
+                            raw_cosine=round(rejected[2], 6) if rejected is not None else None,
+                            directed_relation=rejected[3] if rejected is not None else "none",
+                            directed_hops=rejected[4] if rejected is not None else 0,
+                            best_below_threshold=(
+                                {
+                                    "cv_skill_id": rejected[1].cv_canonical_id,
+                                    "cosine": rejected[2],
+                                    "directed_soft_match": rejected[0],
+                                    "directed_relation": rejected[3],
+                                }
+                                if rejected is not None
+                                else None
+                            ),
+                        )
 
-        sem_cat = _classify_semantic_relation_category(jn.jd_canonical_id, matched, is_shared)
-        detail.update(
-            threshold=min_soft_match,
-            matched_cv_skill_id=matched,
-            soft_match=soft,
-            semantic_relation_category=sem_cat,
-            influences_gnn_graph=is_shared,
-        )
+        if include_diagnostics:
+            detail.update(
+                threshold=min_soft_match,
+                matched_cv_skill_id=matched,
+                soft_match=soft,
+                semantic_relation_category=_classify_semantic_relation_category(jn.jd_canonical_id, matched, is_shared),
+                influences_gnn_graph=is_shared,
+            )
         details.append(detail)
         w_val = lookup.get_weight(jn.jd_canonical_id)
         rows.append(
@@ -786,6 +864,7 @@ def build_skill_gap(
 # ---------------------------------------------------------------------------------------------
 def _extract_output_skills(
     ctx: PublicOutputContext,
+    *, include_diagnostics: bool = True, _importance: Optional[_OutputImportance] = None,
 ) -> tuple[list[ProficiencySkill], list[ProficiencySkill], dict[str, Any], dict[str, Any]]:
     unified = ctx.unified_response
     graph = ctx.graph_data
@@ -803,7 +882,8 @@ def _extract_output_skills(
         occ_jd = {r["occurrence_id"] for r in lineage if r["source_side"] == "JD" and r["retention_decision"] == "RETAINED"}
 
     cv_skills, cv_dbg = build_proficiency_side(
-        _get(unified, "cv"), ctx.cv_text, "CV", run_id, occ_cv, retained_cv
+        _get(unified, "cv"), ctx.cv_text, "CV", run_id, occ_cv, retained_cv,
+        include_diagnostics=include_diagnostics,
     ) if unified is not None else ([], {})
     jd_skills, jd_dbg = (
         build_proficiency_side(
@@ -813,7 +893,8 @@ def _extract_output_skills(
             run_id,
             occ_jd,
             retained_jd,
-            skill_importance_output=ctx.skill_importance_output,
+            skill_importance_output=_importance if _importance is not None else ctx.skill_importance_output,
+            include_diagnostics=include_diagnostics,
         )
         if unified is not None
         else ([], {})
@@ -943,20 +1024,22 @@ def build_module1_output(ctx: PublicOutputContext) -> Module1Output:
     documents = (ctx.unified_response.cv, ctx.unified_response.jd)
     if any(document is None or document.explicit is None for document in documents):
         raise Module1OutputError("Skill extraction did not complete for both documents")
-    cv_skills, jd_skills, _, _ = _extract_output_skills(ctx)
+    importance = _output_importance(ctx.skill_importance_output)
+    cv_skills, jd_skills, _, _ = _extract_output_skills(ctx, include_diagnostics=False, _importance=importance)
     cv_by_id = _unique_skills(cv_skills)
     jd_by_id = _unique_skills(jd_skills)
     if not jd_by_id:
         raise Module1OutputError("No JD skills were retained")
-    rows, details = build_skill_gap(
+    rows, details = _build_skill_gap(
         ctx.graph_data, ctx.stage3_response, list(jd_by_id),
-        settings.SKILL_GAP_MIN_SOFT_MATCH, ctx.skill_importance_output,
+        settings.SKILL_GAP_MIN_SOFT_MATCH, importance if importance is not None else ctx.skill_importance_output,
         suppress_cross_category_soft_match=True,
         eligible_cv_ids=set(cv_by_id),
         reasoning_results=ctx.reasoning_results,
         jd_domain_ids=_explicit_domain_ids(ctx.unified_response.jd),
         cv_domain_ids=_explicit_domain_ids(ctx.unified_response.cv),
         per_skill_similarities=ctx.per_skill_similarities,
+        include_diagnostics=False,
     )
     by_jd_id = {row.jd_skill_id: row for row in rows}
     canonical_matches = {

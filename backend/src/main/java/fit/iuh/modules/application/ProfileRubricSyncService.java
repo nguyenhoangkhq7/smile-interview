@@ -353,6 +353,9 @@ public class ProfileRubricSyncService {
                 if (task.getCvReviewStatus() != null) {
                     ObjectNode reviewNode = JsonNodeFactory.instance.objectNode();
                     reviewNode.put("status", task.getCvReviewStatus().name());
+                    if (task.getCvSuggestion() != null) {
+                        reviewNode.put("cv_suggestion", task.getCvSuggestion());
+                    }
                     ArrayNode findingsArray = JsonNodeFactory.instance.arrayNode();
                     for (ProfileSkillTaskCvFinding finding :
                             taskFindingsByTask.getOrDefault(task.getId(), List.of())) {
@@ -385,6 +388,16 @@ public class ProfileRubricSyncService {
     @Transactional
     public int bindInterviewBlueprint(UUID profileId, JsonNode snapshot) {
         return profiles.bindInterviewBlueprint(profileId, snapshot.toString());
+    }
+
+    public String readRevision(UUID profileId, int revision) {
+        return profiles.readRevision(profileId, revision);
+    }
+
+    @Transactional
+    public int publishRevision(ApplicationProfile profile, JsonNode blueprint) {
+        return profiles.publishRevision(profile.getId(), profile.getBlueprintRevision(),
+                profile.getAnalysisReport().getVersion(), blueprint.toString());
     }
 
     public static BigDecimal extractMatchingScore(JsonNode gapReport) {
@@ -624,6 +637,7 @@ public class ProfileRubricSyncService {
                         .levelBasis(levelBasis)
                         .sourceStart(sourceStart)
                         .cvReviewStatus(reviewStatus)
+                        .cvSuggestion(blankToNull(reviewNode.path("cv_suggestion").asText(null)))
                         .sortOrder(taskIdx++)
                         .build());
 

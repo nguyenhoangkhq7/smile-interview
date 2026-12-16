@@ -1,0 +1,201 @@
+skill	depth	seniority	pattern	levels	cue
+java	1	INTERN	meaning	11111	ArrayList dùng để làm gì
+java	1	FRESHER	edge	21212	đầy mảng nền
+java	1	JUNIOR	rules	32313	hai khóa có cùng mã băm
+java	1	MIDDLE	coupled	44434	khả năng quan sát toàn bộ map
+java	1	SENIOR	boundary	54544	tác dụng phụ bên ngoài map
+java	2	INTERN	given	11111	chỉ số bắt đầu từ 0
+java	2	FRESHER	exception	22212	remove(Integer.valueOf(1))
+java	2	JUNIOR	combine	23313	hòa thì giữ thứ tự ban đầu
+java	2	MIDDLE	sequence	43423	loại khóa ít được dùng
+java	2	SENIOR	partial	33433	thiếu kho
+java	3	INTERN	guided	11112	thêm B ở chỉ số 0
+java	3	FRESHER	contrast	21212	khi không có đơn
+java	3	JUNIOR	interaction	33323	lọc theo ngày sau
+java	3	MIDDLE	timing	34423	thời hạn 10 ms
+java	3	SENIOR	uncertain	54555	không ghi nhận kết quả
+java	4	INTERN	offered	11112	thêm cuối giữ thứ tự
+java	4	FRESHER	choice	22213	đơn thứ 11
+java	4	JUNIOR	policy	32324	giữ thứ tự tiếp nhận đầu tiên
+java	4	MIDDLE	budget	44434	một phiên bản nhất quán
+java	4	SENIOR	conflict	44545	luồng không giới hạn
+sql	1	INTERN	meaning	11111	INNER JOIN theo mã khách hàng
+sql	1	FRESHER	edge	21212	dòng phía trái không khớp
+sql	1	JUNIOR	rules	32323	trong ON khác điều kiện
+sql	1	MIDDLE	coupled	43424	hai quan hệ một-nhiều
+sql	1	SENIOR	boundary	53544	phép ghép coi hai NULL
+sql	2	INTERN	given	11111	mã 7
+sql	2	FRESHER	exception	22212	Chỉ có khách 1
+sql	2	JUNIOR	combine	33313	tổng thành công từng đơn
+sql	2	MIDDLE	sequence	44423	JOIN đồng thời
+sql	2	SENIOR	partial	33433	chỉ có mã 7
+sql	3	INTERN	guided	11112	dùng INNER JOIN
+sql	3	FRESHER	contrast	32222	WHERE payment.status
+sql	3	JUNIOR	interaction	33323	tổng thanh toán thành 160
+sql	3	MIDDLE	timing	34433	bản sao trễ 2 phút
+sql	3	SENIOR	uncertain	44555	Không lưu khóa nguồn
+sql	4	INTERN	offered	11112	LEFT JOIN giữ
+sql	4	FRESHER	choice	21213	mã bị thiếu
+sql	4	JUNIOR	policy	33324	đúng cả hai tổng
+sql	4	MIDDLE	budget	44434	dữ liệu được trễ 5 phút
+sql	4	SENIOR	conflict	44545	không được tra cứu thêm
+redis	1	INTERN	meaning	11111	cặp khóa và giá trị
+redis	1	FRESHER	edge	22212	bản ghi vật lý chưa được dọn
+redis	1	JUNIOR	rules	32212	KEEPTTL
+redis	1	MIDDLE	coupled	43424	chính sách allkeys-lru
+redis	1	SENIOR	boundary	54544	chưa biết bản sao nào
+redis	2	INTERN	given	11111	INCR tăng một
+redis	2	FRESHER	exception	12211	TTL 5 giây
+redis	2	JUNIOR	combine	23313	xếp theo giá tăng
+redis	2	MIDDLE	sequence	34423	cache bị xóa ở giây 2
+redis	2	SENIOR	collision	33413	hòa phiên bản
+redis	3	INTERN	guided	11112	Tên khóa phải khớp tuyệt đối
+redis	3	FRESHER	contrast	22212	SET NX
+redis	3	JUNIOR	interaction	33323	đổi thứ tự thì ngược lại
+redis	3	MIDDLE	timing	44434	bản sao trễ 4 giây
+redis	3	SENIOR	uncertain	54555	nhật ký trục xuất
+redis	4	INTERN	offered	11112	ưu tiên giảm tải
+redis	4	FRESHER	choice	22213	nếu sản phẩm vừa được tạo
+redis	4	JUNIOR	policy	23324	vùng và hạng khách
+redis	4	MIDDLE	budget	44435	5.000 yêu cầu
+redis	4	SENIOR	conflict	54545	mọi cập nhật tại nguồn
+python	1	INTERN	meaning	11111	liên kết khóa với giá trị
+python	1	FRESHER	edge	21212	dict.get(k, 0)
+python	1	JUNIOR	rules	32313	hai khóa có cùng mã băm
+python	1	MIDDLE	coupled	43424	xóa rồi thêm lại khóa
+python	1	SENIOR	boundary	53534	hash phụ thuộc vào thuộc tính
+python	2	INTERN	given	11111	counts['A']
+python	2	FRESHER	exception	22212	counts.get(k, 0)
+python	2	JUNIOR	combine	33313	người khác nhau
+python	2	MIDDLE	sequence	33423	lượt được nhận gần nhất
+python	2	SENIOR	partial	34433	đều thiếu giờ
+python	3	INTERN	guided	11112	mỗi vòng lại gán
+python	3	FRESHER	contrast	21212	KeyError
+python	3	JUNIOR	interaction	23323	ngày thứ hai
+python	3	MIDDLE	timing	34423	bảo vệ riêng từng lần đọc và ghi
+python	3	SENIOR	uncertain	44555	không có thông tin
+python	4	INTERN	offered	11112	Ưu tiên không thêm import
+python	4	FRESHER	choice	21213	URL rỗng
+python	4	JUNIOR	policy	32323	lấy toàn bộ URL trong ngày
+python	4	MIDDLE	budget	44434	không được giữ khóa
+python	4	SENIOR	conflict	44545	không được ghi ra ngoài
+react	1	INTERN	meaning	11111	State có vai trò gì
+react	1	FRESHER	edge	22212	một instance mới
+react	1	JUNIOR	rules	32323	giá trị thay thế
+react	1	MIDDLE	coupled	44434	cleanup của useEffect
+react	1	SENIOR	boundary	54444	bỏ một lần render
+react	2	INTERN	given	11111	setCount(3)
+react	2	FRESHER	exception	12211	chuỗi rỗng
+react	2	JUNIOR	combine	23313	chỉ mục đang mở
+react	2	MIDDLE	sequence	34413	phản hồi đúng mã mới nhất
+react	2	SENIOR	collision	34413	hai thay đổi khác nhau
+react	3	INTERN	guided	21112	chỉ đổi biến cục bộ
+react	3	FRESHER	contrast	32323	làm key cho ô
+react	3	JUNIOR	interaction	33323	index làm key
+react	3	MIDDLE	timing	34423	không kiểm tra phiên
+react	3	SENIOR	uncertain	54555	Không có log commit
+react	4	INTERN	offered	11112	phải truyền props
+react	4	FRESHER	choice	22213	khi đổi người dùng
+react	4	JUNIOR	policy	33324	tránh danh sách hiển thị lệch
+react	4	MIDDLE	budget	44435	có thể trả sai thứ tự
+react	4	SENIOR	conflict	44545	không có thứ tự ghi đáng tin cậy
+javascript	1	INTERN	meaning	11111	Promise trong JavaScript
+javascript	1	FRESHER	edge	22212	trước lúc đăng ký then
+javascript	1	JUNIOR	rules	32323	một Promise còn chờ
+javascript	1	MIDDLE	coupled	43424	tác vụ mạng còn chạy
+javascript	1	SENIOR	boundary	54534	gọi reject ngay sau đó
+javascript	2	INTERN	given	11111	hàm cộng một
+javascript	2	FRESHER	exception	21212	danh sách rỗng
+javascript	2	JUNIOR	combine	33313	thành công theo thứ tự đầu vào
+javascript	2	MIDDLE	sequence	33413	hạn 50 ms
+javascript	2	SENIOR	collision	33413	trả cả hai ứng viên
+javascript	3	INTERN	guided	21112	không await hay then
+javascript	3	FRESHER	contrast	32222	API trả null
+javascript	3	JUNIOR	interaction	33323	không return
+javascript	3	MIDDLE	timing	44434	Lần thử lại
+javascript	3	SENIOR	uncertain	44555	thiếu log nhận
+javascript	4	INTERN	offered	11112	tuần tự giảm tải
+javascript	4	FRESHER	choice	22213	ảnh đại diện lỗi
+javascript	4	JUNIOR	policy	33324	báo lỗi riêng từng mục
+javascript	4	MIDDLE	budget	44435	bao gồm cả lúc chờ
+javascript	4	SENIOR	conflict	55545	không hỗ trợ mã chống trùng
+postgresql	1	INTERN	meaning	11111	COMMIT trong một giao dịch
+postgresql	1	FRESHER	edge	22212	không có savepoint
+postgresql	1	JUNIOR	rules	33323	hai SELECT thường
+postgresql	1	MIDDLE	coupled	44434	phải chờ khóa hàng
+postgresql	1	SENIOR	boundary	54544	tác dụng phụ ngoài DB
+postgresql	2	INTERN	given	11111	trừ 3 rồi commit
+postgresql	2	FRESHER	exception	23212	rollback tới savepoint
+postgresql	2	JUNIOR	combine	23312	B sau chuyển không quá 6
+postgresql	2	MIDDLE	sequence	44424	đợi tối đa 3 giây
+postgresql	2	SENIOR	precondition	44434	chỉ báo thiếu sau đọc nguồn chính
+postgresql	3	INTERN	guided	11112	ROLLBACK thay cho COMMIT
+postgresql	3	FRESHER	contrast	22222	transaction is aborted
+postgresql	3	JUNIOR	interaction	33323	UPDATE đặt trực tiếp 9
+postgresql	3	MIDDLE	timing	44434	thời gian chờ khóa
+postgresql	3	SENIOR	uncertain	54555	Không rõ mốc WAL
+postgresql	4	INTERN	offered	11112	có thể chỉ hoàn tất một vế
+postgresql	4	FRESHER	choice	22213	savepoint bỏ dòng trùng
+postgresql	4	JUNIOR	policy	33324	phân biệt đơn trùng mã
+postgresql	4	MIDDLE	budget	44435	thời hạn phản hồi 200 ms
+postgresql	4	SENIOR	conflict	55545	đơn vị tồn cuối cùng
+git	1	INTERN	meaning	11111	Nhánh trong Git
+git	1	FRESHER	edge	21212	checkout trực tiếp
+git	1	JUNIOR	rules	33313	merge ba phía
+git	1	MIDDLE	coupled	43424	quan hệ tổ tiên
+git	1	SENIOR	boundary	54544	fetch giữa lần kiểm tra
+git	2	INTERN	given	21111	tạo commit B
+git	2	FRESHER	exception	22212	chỉ cho phép fast-forward
+git	2	JUNIOR	combine	23313	bản sửa và test
+git	2	MIDDLE	sequence	44423	lease yêu cầu chính xác B
+git	2	SENIOR	partial	34433	thiếu diff
+git	3	INTERN	guided	11112	không thấy commit
+git	3	FRESHER	contrast	22222	--ff-only
+git	3	JUNIOR	interaction	33323	kiểm tra theo tổ tiên
+git	3	MIDDLE	timing	44434	tác vụ nền fetch
+git	3	SENIOR	uncertain	43555	bản clone nông
+git	4	INTERN	offered	11112	giữ nguyên mã commit
+git	4	FRESHER	choice	22213	nhánh cá nhân chưa công bố
+git	4	JUNIOR	policy	33324	truy được các commit gốc
+git	4	MIDDLE	budget	44435	cập nhật mỗi 2 phút
+git	4	SENIOR	conflict	54545	tag phiên bản bất biến
+http	1	INTERN	meaning	11111	bản sao phản hồi GET
+http	1	FRESHER	edge	21212	tuổi 60 giây
+http	1	JUNIOR	rules	32323	sau mã 304
+http	1	MIDDLE	coupled	43424	Age=50
+http	1	SENIOR	boundary	54544	ghép các đoạn byte
+http	2	INTERN	given	11111	tuổi 5 giây
+http	2	FRESHER	exception	22212	tránh tải lại ảnh
+http	2	JUNIOR	combine	33323	Vary: Accept-Language
+http	2	MIDDLE	sequence	34413	s-maxage=90
+http	2	SENIOR	precondition	54534	ETag mạnh khác
+http	3	INTERN	guided	11112	15 giây tuổi
+http	3	FRESHER	contrast	32323	chỉ nhận 304
+http	3	JUNIOR	interaction	33323	thiếu Vary
+http	3	MIDDLE	timing	44434	s-maxage=600
+http	3	SENIOR	uncertain	54555	log thiếu Content-Encoding
+http	4	INTERN	offered	11112	ưu tiên giảm tải
+http	4	FRESHER	choice	22213	kiểm tra mỗi lần mở
+http	4	JUNIOR	policy	33324	hai ngôn ngữ
+http	4	MIDDLE	budget	44435	một lần tải mỗi phút
+http	4	SENIOR	conflict	54545	dù giá đổi
+docker	1	INTERN	meaning	11111	lớp ghi của container
+docker	1	FRESHER	edge	22212	cùng named volume
+docker	1	JUNIOR	rules	32323	tệp trong image
+docker	1	MIDDLE	coupled	43424	một rỗng và một đã có dữ liệu
+docker	1	SENIOR	boundary	54544	bản sao chụp giữa nhiều lần ghi
+docker	2	INTERN	given	11111	ghi vào /data
+docker	2	FRESHER	exception	22212	không ghi vào đó
+docker	2	JUNIOR	combine	33313	chỉ đọc từ đường dẫn khác
+docker	2	MIDDLE	sequence	43424	không chạy bằng root
+docker	2	SENIOR	precondition	34433	chỉ có tên và dung lượng trùng nhau
+docker	3	INTERN	guided	11112	ghi /tmp/a
+docker	3	FRESHER	contrast	22222	cờ ro
+docker	3	JUNIOR	interaction	33323	store_data
+docker	3	MIDDLE	timing	34423	tái dùng volume cũ
+docker	3	SENIOR	uncertain	54555	thiếu định danh nguồn
+docker	4	INTERN	offered	11112	named volume giữ tệp
+docker	4	FRESHER	choice	22213	tệp tạm
+docker	4	JUNIOR	policy	33324	phiên bản hoàn chỉnh
+docker	4	MIDDLE	budget	44435	12 giây
+docker	4	SENIOR	conflict	54545	không có cơ chế cô lập

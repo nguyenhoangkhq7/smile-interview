@@ -3,6 +3,23 @@ import re
 from typing import Optional, Tuple
 
 
+# A shared head is only recoverable for known coordinated practices. Never
+# infer a quote by joining arbitrary words from different parts of a sentence.
+COORDINATE_TEST_PHRASE_RE = re.compile(
+    r"\b(unit)\s+(?:and|or|&)\s+(?:end-to-end|e2e|integration|functional|regression)\s+(tests?|testing)\b",
+    re.IGNORECASE,
+)
+
+
+def coordinated_test_quote(sentence: str, label: str) -> Optional[re.Match[str]]:
+    """Return the unique literal phrase supporting the first, abbreviated skill."""
+    matches = [
+        m for m in COORDINATE_TEST_PHRASE_RE.finditer(sentence)
+        if norm_casefold(label) == f"{m[1]} {m[2]}".casefold()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def locate_sentence(text: str, sentence: str) -> Optional[Tuple[int, int]]:
     """
     Locate the span (start, end) of a sentence within text in a whitespace-tolerant manner.

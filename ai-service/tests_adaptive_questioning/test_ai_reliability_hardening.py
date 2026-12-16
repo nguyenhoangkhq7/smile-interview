@@ -20,7 +20,7 @@ from adaptive_questioning.evidence.errors import (
 )
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider, _build_openrouter_lm
 from adaptive_questioning.evidence.routes import execute
-from app import ai_runtime, ai_runtime_probes, provider_routing as routing
+from app import ai_runtime, provider_routing as routing
 from app.openrouter_transport import openrouter_http_client
 from app.stage_checkpoint import StageCheckpointStore
 from skill_gap.adapters.llm_client import DSPyLLMClient
@@ -122,6 +122,9 @@ def test_background_key_prefers_admin_runtime_openrouter_key(monkeypatch):
 
 
 def test_code_runner_probe_disabled_and_http_up(monkeypatch):
+    pytest.importorskip("torch")
+    from app import ai_runtime_probes
+
     monkeypatch.delenv("CODE_RUNNER_SOCKET", raising=False)
     monkeypatch.delenv("CODE_RUNNER_URL", raising=False)
     monkeypatch.delenv("CODE_RUNNER_API_KEY", raising=False)
@@ -215,7 +218,7 @@ def test_module3_fails_over_to_openrouter_secondary_model_on_503(monkeypatch):
 def test_module2_switches_to_fallback_model_and_applies_jitter(monkeypatch):
     monkeypatch.setenv("SKILL_GAP_FALLBACK_MODEL", "google/gemini-3.1-flash-lite")
     monkeypatch.setenv("AI_RETRY_JITTER_RATIO", "0.25")
-    llm = DSPyLLMClient(api_key="test-key", model="qwen/qwen3.7-flash", fallback_client=Mock())
+    llm = DSPyLLMClient(api_key="test-key", model="qwen/qwen3.7-flash")
     pauses = []
     monkeypatch.setattr("skill_gap.adapters.llm_client.sleep", pauses.append)
     seen_models = []
@@ -237,15 +240,15 @@ def test_module2_switches_to_fallback_model_and_applies_jitter(monkeypatch):
     assert 1.0 <= pauses[0] <= 1.25
 
 
-def test_skill_gap_stage_checkpoint_reuses_completed_branch_on_retry():
+def test_skill_gap_stage_checkpoint_reuses_completed_branch_on_retry(monkeypatch):
     checkpoints = StageCheckpointStore(ttl_seconds=60)
     segmenter = Mock()
     segmenter.segment.return_value = SegmenterOutput(job_blocks=[], span_mappings=[], degraded=False)
-    jd_parser = Mock()
-    jd_parser.parse.side_effect = [
+    jd_parse = Mock(side_effect=[
         routing.ProviderUnavailable(503),
         JDParserOutput(requirements=[], degraded=False),
-    ]
+    ])
+    monkeypatch.setattr("skill_gap.graph.workflow.parse_jd_requirements", jd_parse)
     estimator = Mock()
     gap_detector = Mock()
     gap_detector.detect.return_value = []
@@ -253,7 +256,6 @@ def test_skill_gap_stage_checkpoint_reuses_completed_branch_on_retry():
     workflow = SkillGapWorkflow(
         llm_client=Mock(),
         segmenter=segmenter,
-        jd_parser=jd_parser,
         estimator=estimator,
         gap_detector=gap_detector,
         checkpoint_store=checkpoints,
@@ -272,14 +274,14 @@ def test_skill_gap_stage_checkpoint_reuses_completed_branch_on_retry():
     ]
 
     with pytest.raises(routing.ProviderUnavailable):
-        workflow.invoke("cv text", "jd text", cv_skills, jd_skills, [])
+        workflow.run_pipeline_with_report("cv text", "jd text", cv_skills, jd_skills, [])
 
-    results, report, _ = workflow.invoke("cv text", "jd text", cv_skills, jd_skills, [])
+    results, report = workflow.run_pipeline_with_report("cv text", "jd text", cv_skills, jd_skills, [])
     assert results == []
     assert report.degraded is False
     # segment_cv succeeded on first run and was reused from checkpoint on retry!
     assert segmenter.segment.call_count == 1
-    assert jd_parser.parse.call_count == 2
+    assert jd_parse.call_count == 2
 
 
 @pytest.mark.parametrize(

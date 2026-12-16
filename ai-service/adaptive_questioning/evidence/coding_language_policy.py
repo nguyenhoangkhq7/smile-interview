@@ -25,6 +25,11 @@ _LANGUAGE_NAMES: dict[SupportedLanguage, tuple[str, ...]] = {
     "go": ("go", "golang", "go lang"),
 }
 _LANGUAGE_BY_NAME = {name: language for language, names in _LANGUAGE_NAMES.items() for name in names}
+_FRAMEWORK_LANGUAGES: dict[str, SupportedLanguage] = {
+    "spring boot": "java", "springboot": "java", "junit": "java",
+    "react": "javascript", "reactjs": "javascript", "node js": "javascript",
+    "expressjs": "javascript", "nestjs": "javascript", "jest": "javascript",
+}
 _LANGUAGE_PATTERN = "|".join(map(re.escape, sorted(_LANGUAGE_BY_NAME, key=len, reverse=True)))
 _NAMED_LANGUAGE = re.compile(
     rf"\b(?:in|using|use|bang|su dung|voi)\s+({_LANGUAGE_PATTERN})(?=\s|$)"
@@ -50,6 +55,8 @@ def required_language(skill_id: str, skill_name: str, requirement: str) -> Suppo
         name = _normalize(label).removesuffix(" programming").removeprefix("lap trinh ")
         if name in _LANGUAGE_BY_NAME:
             return _LANGUAGE_BY_NAME[name]
+        if name in _FRAMEWORK_LANGUAGES:
+            return _FRAMEWORK_LANGUAGES[name]
     grounded_requirement = _normalize(requirement)
     match = _NAMED_LANGUAGE.search(grounded_requirement) or _LANGUAGE_ARTIFACT.search(grounded_requirement)
     return _LANGUAGE_BY_NAME[match[1]] if match else None
@@ -60,6 +67,30 @@ def available_coding_languages() -> list[SupportedLanguage]:
     if os.getenv("CODE_RUNNER_COMPILED") == "true":
         languages.extend(language for language in _LANGUAGE_NAMES if language in COMPILED_LANGUAGES)
     return languages
+
+
+def execution_contract(language: SupportedLanguage) -> str:
+    """Mirror the runner's actual argument binding and comparison format."""
+    base = ("Use a complete coding_spec and set requires_code=true. Provide a starter, a complete "
+            "reference_solution, a small sample and a distinct hidden case. Check each by hand. ")
+    if language == "sql":
+        return base + ("Use SQLite, empty entry_point, starter_code as SQL comment, setup_sql with CREATE "
+                       "TABLE only. Each input_data contains standalone SQL INSERTs. expected_output is "
+                       "a JSON array of row arrays, e.g. [[1,2],[2,0]]. Never use objects or column names. "
+                       "Use deterministic ordering and an explicit tie rule. Include hidden rows with tied "
+                       "primary values that expose a reversed tie order. Make JOIN necessary by using "
+                       "fields from both tables or unmatched rows that change the correct result.")
+    if language in COMPILED_LANGUAGES:
+        return base + ("Provide a full standalone program, empty entry_point and setup_sql. Use raw stdin "
+                       "and stdout strings. State the exact format including line breaks in the problem.")
+    return base + (f"Write a pure {language} function with one parameter, entry_point equal to the bare "
+                   "function name, no setup_sql. input_data is the JSON value of that one argument. "
+                   "For a list use [1,2] directly, never [[1,2]], never an args wrapper. Return a value "
+                   "instead of printing. expected_output is its JSON serialization, no wrapper. Use only "
+                   "deterministic data. For time or state, pass a short ordered event list with integer "
+                   "timestamps and initialize state inside each call. Each test starts fresh. Use string "
+                   "keys for JSON objects and arrays for ordered pairs. Do not serialize the returned "
+                   "object inside the function. No external dependencies, I/O, exports or real timers.")
 
 
 def turn_coding_language(snapshot: Snapshot, turn: Turn) -> SupportedLanguage | None:

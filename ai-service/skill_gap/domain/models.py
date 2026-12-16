@@ -1,13 +1,17 @@
-from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
-from typing import List, Optional, Literal
+from typing import List, Literal, Optional
 from uuid import NAMESPACE_URL, uuid5
+
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
+
 from matching_cv.app.eligibility.models import EligibilityReport
-from .enums import SkillType, SemanticAlignment, SeniorityLevel, RichnessLabel
+from .enums import RichnessLabel, SemanticAlignment, SeniorityLevel, SkillType
 
 UNASSIGNED_JOB_ID = "UNASSIGNED"
 MAX_PARTIAL_TRANSFER = 0.99
 
+
 # --- Module 1 Inputs (SBERT + GNN Contracts) ---
+
 
 class ExtractedCVSkill(BaseModel):
     skill_id: str
@@ -16,12 +20,14 @@ class ExtractedCVSkill(BaseModel):
     confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
 
+
 class ExtractedJDSkill(BaseModel):
     skill_id: str
     skill_name: Optional[str] = None
     type: SkillType
     confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, exclude=True)
     evidence_spans: List[str]
+
 
 class MatchResult(BaseModel):
     jd_skill_id: str
@@ -38,10 +44,11 @@ class MatchResult(BaseModel):
             return False
         if self.verified_equivalent is not None:
             return self.verified_equivalent
-        # Older payloads supplied canonical IDs but no verification field.
         return self.matched_cv_skill_id == self.jd_skill_id and self.soft_match > 0.0
 
+
 # --- Step A Models (Resume Segmenter) ---
+
 
 class JobBlock(BaseModel):
     job_id: str
@@ -50,23 +57,12 @@ class JobBlock(BaseModel):
     start_date: Optional[str] = Field(default=None, description="ISO YYYY-MM")
     end_date: Optional[str] = Field(default=None, description="ISO YYYY-MM hoặc None nếu là công việc hiện tại")
     raw_text: str
-    raw_start_date: Optional[str] = Field(default=None, description="Legacy optional field")
-    raw_end_date: Optional[str] = Field(default=None, description="Legacy optional field")
-    raw_quote: Optional[str] = Field(default=None, description="Legacy optional field")
 
-    @classmethod
-    def model_json_schema(cls, *args, **kwargs):
-        schema = super().model_json_schema(*args, **kwargs)
-        props = schema.get("properties", {})
-        for legacy_key in ("raw_start_date", "raw_end_date", "raw_quote"):
-            props.pop(legacy_key, None)
-            if "required" in schema and legacy_key in schema["required"]:
-                schema["required"].remove(legacy_key)
-        return schema
 
 class SpanMapping(BaseModel):
     span: str
     job_id: str = Field(description="ID của JobBlock tương ứng hoặc 'UNASSIGNED'")
+
 
 class SegmenterOutput(BaseModel):
     job_blocks: List[JobBlock]
@@ -74,7 +70,8 @@ class SegmenterOutput(BaseModel):
     degraded: bool = Field(default=False, description="True nếu quá trình trích xuất bị lỗi/fallback")
     flags: List[str] = Field(default_factory=list, description="Cờ cảnh báo kiểm toán")
 
-# --- Step B Models (JD Requirement Parser) ---
+
+# --- Step B Models (JD Source Coverage & Required Proficiency) ---
 
 JDTaskCoverage = Literal["VERIFIED", "INCOMPLETE"]
 JD_DUTIES_SKILL_ID = "jd-source-duties"
@@ -91,6 +88,7 @@ class TaskEvidenceReview(BaseModel):
     status: Literal["SUPPORTED", "PARTIAL", "NEEDS_VERIFICATION", "UNAVAILABLE"]
     evidence: list[TaskCvFinding] = Field(default_factory=list)
     needs_verification: list[str] = Field(default_factory=list)
+    cv_suggestion: str | None = None
 
 
 class JobTask(BaseModel):
@@ -98,7 +96,6 @@ class JobTask(BaseModel):
     evidence_spans: List[str] = Field(default_factory=list)
     required_level: float = Field(ge=1.0, le=5.0)
     requirement_kind: Literal["REQUIRED", "OPTIONAL", "UNSPECIFIED"] = "UNSPECIFIED"
-    level_basis: Literal["EXPLICIT", "INFERRED", "FALLBACK"] = "INFERRED"
     source_outcomes: List[str] = Field(default_factory=list)
     source_start: int | None = Field(default=None, ge=0)
     cv_review: TaskEvidenceReview | None = None
@@ -112,6 +109,8 @@ class JobTask(BaseModel):
             data.pop("source_start", None)
         if self.cv_review is None:
             data.pop("cv_review", None)
+        elif self.cv_review.cv_suggestion is None and "cv_review" in data:
+            data["cv_review"].pop("cv_suggestion", None)
         return data
 
     @property
@@ -124,34 +123,24 @@ class JobTask(BaseModel):
 
 class JDRequirement(BaseModel):
     jd_skill_id: str
-    required_level: float = Field(ge=1.0, le=5.0, description="Độ sâu năng lực yêu cầu P_JD trên thang chuẩn hóa 1.0 - 5.0")
-    reasoning: str
+    required_level: float = Field(ge=1.0, le=5.0, description="Độ sâu năng lực yêu cầu P_JD trên thang 1.0 - 5.0")
     tasks: List[JobTask] = Field(default_factory=list)
     jd_task_coverage: JDTaskCoverage | None = None
+
 
 class JDParserOutput(BaseModel):
     requirements: List[JDRequirement]
     degraded: bool = Field(default=False, description="True nếu parser phải chạy ở chế độ fallback")
     flags: List[str] = Field(default_factory=list, description="Cờ cảnh báo kiểm toán")
 
+
 # --- Step C Models (Proficiency Estimator) ---
+
 
 class SpanRichness(BaseModel):
     span: str
     richness_label: RichnessLabel
-    modifier_score: Optional[float] = Field(
-        default=None,
-        description="Trường tùy chọn tương thích ngược (không yêu cầu LLM sinh ra để tránh tính trùng trọng số)",
-    )
 
-    @classmethod
-    def model_json_schema(cls, *args, **kwargs):
-        schema = super().model_json_schema(*args, **kwargs)
-        props = schema.get("properties", {})
-        props.pop("modifier_score", None)
-        if "required" in schema and "modifier_score" in schema["required"]:
-            schema["required"].remove("modifier_score")
-        return schema
 
 class ProficiencyResult(BaseModel):
     skill_id: str
@@ -162,7 +151,9 @@ class ProficiencyResult(BaseModel):
     degraded: bool = Field(default=False, description="Cờ cảnh báo tính toán bị suy giảm")
     flags: List[str] = Field(default_factory=list, description="Danh sách cờ chẩn đoán")
 
+
 # --- Step D Models (Skill Gap Detector) ---
+
 
 class SkillGapSummary(BaseModel):
     jd_skill_id: str
@@ -170,7 +161,7 @@ class SkillGapSummary(BaseModel):
     matched_cv_skill_name: Optional[str] = None
     semantic_alignment: SemanticAlignment
     matched_cv_skill_id: Optional[str]
-    priority: float = Field(ge=0.0, le=1.0, description="Mức độ ưu tiên (w_j * required_proficiency / 5 * gap_magnitude)")
+    priority: float = Field(ge=0.0, le=1.0, description="Mức độ ưu tiên (w_j * gap_magnitude)")
     required_proficiency: float = Field(description="P_JD từ Bước B")
     cv_evidence_spans: List[str] = Field(default_factory=list, description="Các đoạn trích dẫn bằng chứng từ CV")
     context_job: Optional[str] = Field(default=None, description="Tóm tắt công việc, chức danh và mốc thời gian")

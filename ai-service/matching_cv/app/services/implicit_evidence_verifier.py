@@ -617,7 +617,7 @@ class ImplicitEvidenceVerifier:
                 return False
 
         # 3. Semantic anchor grounding through evaluate_semantic_anchor
-        anchor_ratio, overlap, missing = cls.evaluate_semantic_anchor(sub_clean, evidence_text)
+        anchor_ratio, _, missing = cls.evaluate_semantic_anchor(sub_clean, evidence_text)
         if anchor_ratio == 0.0 or (anchor_ratio < 0.30 and len(missing) >= 2):
             return False
         if anchor_ratio < 0.40:

@@ -36,16 +36,16 @@ def test_measurement_scale_invariance():
     """
     config = AppConfig()
     mock_llm = MockLLM()
-    detector = GapDetector(llm_client=mock_llm, config=config)
+    detector = GapDetector(config=config)
 
     # Case A: Low required level
-    req_a = [JDRequirement(jd_skill_id="skill_a", required_level=2.0, reasoning="Junior")]
+    req_a = [JDRequirement(jd_skill_id="skill_a", required_level=2.0)]
     prof_a = [ProficiencyResult(skill_id="skill_a", proficiency=1.0)]
     match_a = [MatchResult(jd_skill_id="skill_a", w_j=1.0, matched_cv_skill_id="skill_a", soft_match=1.0)]
     res_a = detector.detect(req_a, prof_a, match_a)[0]
 
     # Case B: High required level
-    req_b = [JDRequirement(jd_skill_id="skill_b", required_level=5.0, reasoning="Lead")]
+    req_b = [JDRequirement(jd_skill_id="skill_b", required_level=5.0)]
     prof_b = [ProficiencyResult(skill_id="skill_b", proficiency=4.0)]
     match_b = [MatchResult(jd_skill_id="skill_b", w_j=1.0, matched_cv_skill_id="skill_b", soft_match=1.0)]
     res_b = detector.detect(req_b, prof_b, match_b)[0]
@@ -71,10 +71,10 @@ def test_grounded_context_penalty_and_deterministic_priority():
     """
     config = AppConfig()
     mock_llm = MockLLM()
-    detector = GapDetector(llm_client=mock_llm, config=config)
+    detector = GapDetector(config=config)
 
     # Case 1: Shortfall triggers PROBE_DEPTH and deterministic priority
-    req1 = [JDRequirement(jd_skill_id="k8s", required_level=4.0, reasoning="Senior")]
+    req1 = [JDRequirement(jd_skill_id="k8s", required_level=4.0)]
     prof1 = [ProficiencyResult(skill_id="k8s", proficiency=2.0)]
     match1 = [MatchResult(jd_skill_id="k8s", w_j=0.5, matched_cv_skill_id="k8s", soft_match=1.0)]
 
@@ -82,11 +82,11 @@ def test_grounded_context_penalty_and_deterministic_priority():
 
     # gap = (4.0 - 2.0) / 4.0 = 0.50
     assert res1.gap_magnitude == pytest.approx(0.50, 1e-6)
-    # Severity = w_j * (P_JD/5.0) * gap = 0.5 * (4.0/5.0) * 0.50 = 0.20
-    assert res1.priority == pytest.approx(0.5 * (4.0 / 5.0) * 0.50, 1e-6)
+    # Priority = w_j * gap = 0.5 * 0.50 = 0.25
+    assert res1.priority == pytest.approx(0.5 * 0.50, 1e-6)
 
     # Case 2: Full fulfillment (gap == 0) yields Priority 0 and NONE strategy
-    req2 = [JDRequirement(jd_skill_id="k8s", required_level=4.0, reasoning="Senior")]
+    req2 = [JDRequirement(jd_skill_id="k8s", required_level=4.0)]
     prof2 = [ProficiencyResult(skill_id="k8s", proficiency=4.5)]
     match2 = [MatchResult(jd_skill_id="k8s", w_j=0.5, matched_cv_skill_id="k8s", soft_match=1.0)]
 

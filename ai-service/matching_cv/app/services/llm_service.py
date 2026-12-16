@@ -11,12 +11,11 @@ import httpx
 from app.ai_runtime import model_value, openrouter_id
 from app.openrouter_transport import openrouter_async_http_client
 from app.provider_routing import ProviderUnavailable, background_chat, background_key, openrouter_extra_body
-import re
 from typing import Any, Dict, List, Optional, Tuple
 from openai import AsyncOpenAI
 
 from matching_cv.app.core.config import settings
-from matching_cv.app.services.model_routing import run_explicit_extraction, run_matching_model
+from matching_cv.app.services.model_routing import run_explicit_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +123,6 @@ class LLMService:
     """Service managing LLM connections and asynchronous inference via OpenRouter."""
 
     def __init__(self) -> None:
-        self.api_key: str = settings.OPENROUTER_API_KEY
-        self.base_url: str = settings.OPENROUTER_BASE_URL
         self.model: str = settings.OPENROUTER_MODEL
 
         # OpenRouter standard tracking headers
@@ -133,102 +130,6 @@ class LLMService:
             "HTTP-Referer": settings.OPENROUTER_REFERER,
             "X-Title": "Smile Interview AI Service",
         }
-
-        # Initialize AsyncOpenAI client (fallback placeholder if key not yet provided in .env)
-        self.client = AsyncOpenAI(
-            api_key=self.api_key or "not_configured",
-            base_url=self.base_url,
-            default_headers=self.default_headers,
-            max_retries=0,
-            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
-        )
-
-    async def test_connection(self) -> Dict[str, Any]:
-        """
-        Verify connection to OpenRouter API and validate LLM model inference.
-        Sends a simple ping prompt with deterministic parameters (temperature=0.0).
-        Safely handles reasoning models (e.g. Qwen, DeepSeek) where thinking tokens
-        may precede content.
-        """
-        # 1. Validate API Key configuration
-        current_key = background_key(settings.OPENROUTER_API_KEY)
-        if not current_key or current_key.strip() in [
-            "",
-            "your_openrouter_api_key_here",
-            "not_configured",
-        ]:
-            raise ValueError(
-                "OPENROUTER_API_KEY chưa được cấu hình hợp lệ trong file .env. "
-                "Vui lòng thiết lập key từ https://openrouter.ai/keys để thực hiện kết nối."
-            )
-
-        # Reuse shared client pool keyed by runtime credentials
-        client = get_shared_async_openai_client(
-            api_key=current_key,
-            base_url=settings.OPENROUTER_BASE_URL,
-            default_headers=self.default_headers,
-            timeout=settings.PIPELINE_LLM_TIMEOUT_SECONDS,
-        )
-
-        model_to_use = settings.OPENROUTER_MODEL or self.model
-        prompt = "Ping test! Trả về đúng 1 từ duy nhất: 'PONG'."
-
-        logger.info(f"Testing LLM connection with OpenRouter model '{model_to_use}'...")
-
-        try:
-            # First attempt: Try disabling reasoning for fast, cheap ping test
-            try:
-                chat_completion = await background_chat(client,
-                    model=model_to_use,
-                    messages=[
-                        {"role": "user", "content": prompt},
-                    ],
-                    temperature=0.0,
-                    max_tokens=150,
-                    extra_body={"reasoning": {"effort": "none"}},
-                )
-            except Exception as exc:
-                if not is_reasoning_param_unsupported(exc):
-                    raise
-                # Fallback: standard call if model doesn't support reasoning parameter
-                chat_completion = await background_chat(client,
-                    model=model_to_use,
-                    messages=[
-                        {"role": "user", "content": prompt},
-                    ],
-                    temperature=0.0,
-                    max_tokens=150,
-                )
-
-            # Safely extract text (handles reasoning models where content might initially be None)
-            raw_response = ""
-            if chat_completion.choices and len(chat_completion.choices) > 0:
-                first_choice = chat_completion.choices[0]
-                msg = first_choice.message
-                if getattr(msg, "content", None):
-                    raw_response = str(msg.content).strip()
-                elif getattr(msg, "reasoning", None):
-                    raw_response = str(msg.reasoning).strip()
-                elif getattr(msg, "reasoning_content", None):
-                    raw_response = str(msg.reasoning_content).strip()
-                elif getattr(msg, "refusal", None):
-                    raw_response = f"[Refusal]: {msg.refusal}"
-
-            model_used = chat_completion.model or model_to_use
-
-            logger.info(
-                f"LLM connection successful. Model: '{model_used}', Response: '{raw_response}'"
-            )
-
-            return {
-                "status": "connected",
-                "model_used": model_used,
-                "response": raw_response or "PONG",
-            }
-
-        except Exception as exc:
-            logger.error(f"Failed to communicate with OpenRouter LLM: {str(exc)}", exc_info=True)
-            raise exc
 
     async def extract_explicit_skills(
         self,

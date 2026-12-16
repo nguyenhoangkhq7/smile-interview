@@ -17,7 +17,8 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
 /** Runs against disposable PostgreSQL via scripts/verify-evidence-backend.ps1. */
-@SpringBootTest
+// Activation fixtures use legacy snapshots without a seniority decision.
+@SpringBootTest(properties = "app.interview.calibration-enabled=false")
 class ApplicationProfilePersistenceTest {
     private static final String DEFAULT_SKILL_JSON =
             "[{\"jd_skill_id\":\"sql\",\"job_tasks\":[],\"jd_evidence_spans\":[],\"importance_weight\":1}]";
@@ -145,6 +146,134 @@ class ApplicationProfilePersistenceTest {
 
     private ApplicationProfileService.Activate activation(String title, String company) {
         return new ApplicationProfileService.Activate(title, company, rubricSync.findReport(draftId).orElseThrow().getVersion());
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode calibrated() throws Exception {
+        var fixture = java.nio.file.Path.of("..", "tests", "fixtures", "interview", "calibrated_v1.json");
+        return (com.fasterxml.jackson.databind.node.ObjectNode) json.read(java.nio.file.Files.readString(fixture));
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode snapshot(com.fasterxml.jackson.databind.JsonNode bp) {
+        var snapshot = json.tree(Map.of("blueprint_seniority", bp.get("seniority"), "objectives",
+                Map.of("java-task", Map.of("objective", bp.at("/objectives/0")))));
+        return (com.fasterxml.jackson.databind.node.ObjectNode) snapshot;
+    }
+
+    private ApplicationProfile activeCalibratedProfile() {
+        var profile = profiles.findById(draftId).orElseThrow();
+        profile.setStatus(ApplicationProfile.STATUS_ACTIVE);
+        InterviewSeniority.selected(InterviewSeniority.Level.SENIOR).saveOn(profile);
+        return profiles.saveAndFlush(profile);
+    }
+
+    @Test void technicalDimensionsRoundTripPerVariantAndAreBoundToRevision() throws Exception {
+        activeCalibratedProfile();
+        var bp = calibrated();
+        var variants = bp.at("/objectives/0/criteria/0/variants");
+        for (var variant : variants) {
+            int difficulty = variant.path("difficulty").asInt();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) variant).putObject("difficulty_dimensions")
+                    .put("scale", "technical-v1").put("knowledge_complexity", difficulty)
+                    .put("problem_scope", 4).put("constraint_complexity", difficulty)
+                    .put("ambiguity", difficulty == 5 ? 5 : 3).put("autonomy", difficulty);
+        }
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(draftId, bp)).isTrue();
+        assertThat(json.read(profiles.readRevision(draftId, 1))).isEqualTo(bp);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(bp))).isEqualTo(1);
+        var dimensions = (com.fasterxml.jackson.databind.node.ObjectNode) variants.at("/1/difficulty_dimensions");
+        dimensions.put("autonomy", 5);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(bp))).isNegative();
+        dimensions.put("autonomy", 4);
+        assertThat(db.queryForObject("SELECT count(*) FROM technical_difficulty_dimensions WHERE scale = 'technical-v1'",
+                Integer.class)).isEqualTo(20);
+        for (var invalid : java.util.List.of(dimensions.deepCopy().put("autonomy", 5), dimensions.deepCopy().put("ambiguity", 6),
+                dimensions.deepCopy().put("autonomy", "3"), dimensions.deepCopy().put("depth", 3),
+                dimensions.deepCopy().put("scale", "unknown"), dimensions.deepCopy().without("problem_scope"))) {
+            var variant = json.tree(Map.of("depth", 3, "difficulty", 4, "difficulty_dimensions", invalid));
+            assertThatThrownBy(() -> db.queryForObject("SELECT checked_dimension_scale(?::jsonb)",
+                    String.class, variant.toString())).isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
+    @Test void calibratedRevisionRoundTripsAndRejectsStalePrewarmAndMixedPairs() throws Exception {
+        activeCalibratedProfile();
+        var bp = calibrated();
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(draftId, bp)).isTrue();
+        assertThat(json.read(profiles.readRevision(draftId, 1))).isEqualTo(bp);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(bp))).isEqualTo(1);
+        var bad = snapshot(bp);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) bad.at("/objectives/java-task/objective"))
+                .put("target_difficulty", 4);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, bad)).isNegative();
+
+        var profile = profiles.findById(draftId).orElseThrow();
+        var revised = bp.deepCopy();
+        revised.withObject("/seniority").put("target_seniority", "JUNIOR");
+        var objective = (com.fasterxml.jackson.databind.node.ObjectNode) revised.at("/objectives/0");
+        objective.put("target_difficulty", 3);
+        var probes = (com.fasterxml.jackson.databind.node.ArrayNode) objective.at("/criteria/0/variants");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) probes.get(0)).put("difficulty", 3);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) probes.get(1)).put("difficulty", 2);
+        assertThat(rubricSync.publishRevision(profile, revised)).isEqualTo(2);
+        assertThat(rubricSync.publishRevision(profile, revised)).isNegative();
+        assertThat(rubricSync.savePrewarmedBlueprintIfAbsent(draftId, bp)).isFalse();
+        assertThat(json.read(profiles.readRevision(draftId, 1))).isEqualTo(bp);
+        var current = profiles.findById(draftId).orElseThrow();
+        assertThat(current.getTargetSeniority()).isEqualTo("JUNIOR");
+        assertThat(json.read(current.getBlueprintJson())).isEqualTo(revised);
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(bp))).isNegative();
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(revised))).isEqualTo(2);
+
+        UUID original = UUID.randomUUID();
+        db.update("INSERT INTO interview_sessions(id,application_profile_id,attempt_number,blueprint_revision) VALUES(?,?,1,1)",
+                original, draftId);
+        var recheck = snapshot(bp);
+        recheck.putObject("recheck_target").put("source_session_id", original.toString());
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, recheck)).isEqualTo(1);
+    }
+
+    @Test void simultaneousPrewarmAndLevelChangePublishExactlyOneFirstRevision() throws Exception {
+        var profile = activeCalibratedProfile();
+        var prewarm = calibrated();
+        var changed = calibrated();
+        changed.withObject("/seniority").put("target_seniority", "JUNIOR");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) changed.at("/objectives/0")).put("target_difficulty", 3);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) changed.at("/objectives/0/criteria/0/variants/0")).put("difficulty", 3);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) changed.at("/objectives/0/criteria/0/variants/1")).put("difficulty", 2);
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var warmed = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return rubricSync.savePrewarmedBlueprintIfAbsent(draftId, prewarm);
+            });
+            var published = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return rubricSync.publishRevision(profile, changed);
+            });
+            boolean first = warmed.get(10, TimeUnit.SECONDS);
+            assertThat(published.get(10, TimeUnit.SECONDS)).isEqualTo(first ? -1 : 1);
+            var current = profiles.findById(draftId).orElseThrow();
+            assertThat(current.getBlueprintRevision()).isEqualTo(1);
+            assertThat(current.getTargetSeniority()).isEqualTo(first ? "SENIOR" : "JUNIOR");
+            assertThat(json.read(current.getBlueprintJson())).isEqualTo(first ? prewarm : changed);
+        }
+    }
+
+    @Test void invalidCalibratedPublicationRollsBackAndStartCanCreateFirstRevision() throws Exception {
+        activeCalibratedProfile();
+        var bp = calibrated();
+        assertThat(rubricSync.bindInterviewBlueprint(draftId, snapshot(bp))).isEqualTo(1);
+        var profile = profiles.findById(draftId).orElseThrow();
+        assertThat(json.read(profile.getBlueprintJson())).isEqualTo(bp);
+        var invalid = bp.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) invalid.at("/objectives/0/criteria/0/variants/0"))
+                .put("difficulty", 2);
+        assertThatThrownBy(() -> rubricSync.publishRevision(profile, invalid))
+                .hasMessageContaining("inconsistent calibrated rubric");
+        assertThat(profiles.findById(draftId).orElseThrow().getBlueprintRevision()).isEqualTo(1);
+        assertThat(profiles.readRevision(draftId, 2)).isNull();
+        assertThat(db.queryForObject("SELECT count(*) FROM blueprint_calibrations WHERE profile_id=?",
+                Integer.class, draftId)).isOne();
     }
 
     @Test void prewarmRollsBackBlueprintWhenCriterionInsertFailsAndCanRetry() {

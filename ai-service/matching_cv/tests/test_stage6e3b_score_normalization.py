@@ -8,17 +8,14 @@ Verifies:
 5. Rejection of NaN and +/- Infinity with GNNInputValidationError
 6. raw_score is preserved strictly unmodified
 7. matching_score == bounded_display_score numerical equality
-8. POST /api/v1/pipeline/analyze includes matching_score in matching_result
-9. Partial failure when GNN is unavailable does not fabricate score (matching_result is None)
+8. POST /api/v1/pipeline/analyze exposes the bounded score as match_score
+9. Partial failure when GNN is unavailable leaves match_score null
 10. Public Pydantic schema cross-syncing validator
 11. Empirical backend CV/JD analysis
 
 Strictly offline execution ($0.00 spend).
 """
-import asyncio
-import json
-import math
-import os
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
@@ -35,28 +32,31 @@ from matching_cv.app.services.gnn_inference_service import (
     compute_bounded_matching_score,
     gnn_inference_service,
 )
-from matching_cv.app.services.llm_service import llm_service
-
-SAMPLE_PAIR_ID = "pair_ebe2388be982de53"
-SAMPLE_EXTRACTION_PATH = f"data/cache/stage6b3_live/{SAMPLE_PAIR_ID}_extraction.json"
+from matching_cv.app.services.unified_skill_service import unified_skill_service
 
 
-@pytest.fixture(scope="module")
-def client() -> TestClient:
-    return TestClient(app)
+@pytest.fixture
+def analyze_backend(backend_context):
+    """Use checked-in PDFs and extracted skills. Everything after extraction runs locally."""
+    fixtures = Path(__file__).parent / "fixtures"
 
+    def analyze():
+        files = {}
+        for side in ("cv", "jd"):
+            path = fixtures / f"01_Backend_{side.upper()}.pdf"
+            files[side + "_file"] = (path.name, path.read_bytes(), "application/pdf")
+        extract = AsyncMock(return_value=backend_context.unified_response.model_copy(deep=True))
+        with patch.object(unified_skill_service, "extract_unified_from_files", extract):
+            response = TestClient(app).post(
+                "/api/v1/pipeline/analyze", files=files,
+                data={"graph_mode": "similarity_enriched", "enable_skill_importance": "false"},
+            )
+        assert response.status_code == 200, response.text
+        extract.assert_awaited_once()
+        assert response.headers["x-output-schema-version"] == "standardized-output-v1"
+        return response.json()
 
-@pytest.fixture(scope="module")
-def sample_pair_data():
-    assert os.path.exists(SAMPLE_EXTRACTION_PATH), f"Missing {SAMPLE_EXTRACTION_PATH}"
-    with open(SAMPLE_EXTRACTION_PATH, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return {
-        "cv_text": data["cv"]["raw_text"],
-        "jd_text": data["jd"]["raw_text"],
-        "cv_filename": "cv_f1128f7451e88924.txt",
-        "jd_filename": "jd_9a7bfabb2a7d0e5a.txt",
-    }
+    return analyze
 
 
 # =====================================================================
@@ -193,60 +193,35 @@ def test_07_matching_score_equals_bounded_display_score():
 # API Contract and Pipeline Integration Tests
 # =====================================================================
 
-def test_08_pipeline_analyze_includes_matching_score(client: TestClient, sample_pair_data):
-    """Test 8: POST /api/v1/pipeline/analyze returns canonical matching_score with correct metadata."""
-    cv_bytes = sample_pair_data["cv_text"].encode("utf-8")
-    jd_bytes = sample_pair_data["jd_text"].encode("utf-8")
+def test_08_pipeline_analyze_includes_matching_score(analyze_backend):
+    """Verify the public v1 score and its origin in the actual inference result."""
+    predictions = []
+    predict = gnn_inference_service.predict_graph
 
-    response = client.post(
-        "/api/v1/pipeline/analyze",
-        files={
-            "cv_file": (sample_pair_data["cv_filename"], cv_bytes, "text/plain"),
-            "jd_file": (sample_pair_data["jd_filename"], jd_bytes, "text/plain"),
-        },
-        data={"graph_mode": "similarity_enriched"},
-    )
-    assert response.status_code == 200, response.text
-    data = response.json()
-    matching = data["matching_result"]
-    assert matching is not None
+    def capture(**kwargs):
+        result = predict(**kwargs)
+        predictions.append(result)
+        return result
 
-    assert "matching_score" in matching
-    assert "raw_score" in matching
-    assert "bounded_display_score" in matching
-    assert "score_range" in matching
-    assert "score_type" in matching
-
-    assert matching["score_range"] == {"min": 0.0, "max": 1.0}
-    assert matching["score_type"] == "bounded_uncalibrated_regression"
-    assert 0.0 <= matching["matching_score"] <= 1.0
-    assert matching["matching_score"] == matching["bounded_display_score"]
+    with patch.object(gnn_inference_service, "predict_graph", side_effect=capture):
+        data = analyze_backend()
+    prediction, = predictions
+    assert data["status"] == "MODEL_READY"
+    assert data["match_score"] == prediction.matching_score == prediction.bounded_display_score
+    assert 0.0 <= prediction.matching_score <= 1.0
+    assert prediction.score_range == {"min": 0.0, "max": 1.0}
+    assert prediction.score_type == "dependency_aware_semantic_similarity"
+    assert "matching_result" not in data and "raw_score" not in data
 
 
-def test_11_partial_failure_does_not_fabricate_score(client: TestClient, sample_pair_data):
-    """Test 11: Partial failure when GNN is unavailable preserves upstream data and returns matching_result=None."""
-    cv_bytes = sample_pair_data["cv_text"].encode("utf-8")
-    jd_bytes = sample_pair_data["jd_text"].encode("utf-8")
-
-    with patch.object(
-        gnn_inference_service,
-        "predict_graph",
-        side_effect=RuntimeError("GNN execution hardware fault"),
-    ):
-        response = client.post(
-            "/api/v1/pipeline/analyze",
-            files={
-                "cv_file": (sample_pair_data["cv_filename"], cv_bytes, "text/plain"),
-                "jd_file": (sample_pair_data["jd_filename"], jd_bytes, "text/plain"),
-            },
-            data={"graph_mode": "similarity_enriched"},
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "partial"
-        assert data["matching_result"] is None
-        assert data["matching_status"] == "failed"
-        assert data["failure"]["stage"] == "gnn_inference"
+def test_11_partial_failure_does_not_fabricate_score(analyze_backend):
+    with patch.object(gnn_inference_service, "predict_graph", side_effect=RuntimeError("hardware fault")):
+        data = analyze_backend()
+    assert data["status"] == "INFERENCE_FAILED"
+    assert data["match_score"] is None
+    assert data["skill_gap_input"]
+    assert data["proficiency_input"]["jd_skills"]
+    assert "hardware fault" not in str(data)
 
 
 def test_12_backward_compatibility_schema_cross_sync():
@@ -289,50 +264,11 @@ def test_12_backward_compatibility_schema_cross_sync():
 
 
 
-def test_13_empirical_backend_cv_jd_verification(client: TestClient):
-    """Test 13: Real Backend CV/JD pair produces raw_score > 1.0 (approx 1.1378) bounded to matching_score = 1.0."""
-    with open("tests/fixtures/01_Backend_CV.pdf", "rb") as f:
-        cv_bytes = f.read()
-    with open("tests/fixtures/01_Backend_JD.pdf", "rb") as f:
-        jd_bytes = f.read()
-    with open("tests/fixtures/01_Backend_llm_raw.json", "r", encoding="utf-8") as f:
-        raw_data = json.load(f)
-
-    cv_explicit = raw_data["cv"]["explicit_skills"]
-    jd_explicit = raw_data["jd"]["explicit_skills"]
-
-    async def mock_explicit(text, document_type, **kwargs):
-        if document_type.upper() == "CV":
-            return {"explicit_skills": cv_explicit}
-        else:
-            return {"explicit_skills": jd_explicit}
-
-    with patch.object(llm_service, "extract_explicit_skills", side_effect=mock_explicit), \
-         patch.object(llm_service, "extract_implicit_skills", new_callable=AsyncMock) as m_imp:
-        m_imp.return_value = {"implicit_skills": []}
-
-        resp = client.post(
-            "/api/v1/pipeline/analyze",
-            files={
-                "cv_file": ("01_Backend_CV.pdf", cv_bytes, "application/pdf"),
-                "jd_file": ("01_Backend_JD.pdf", jd_bytes, "application/pdf"),
-            },
-            data={"graph_mode": "similarity_enriched", "include_details": "true"},
-        )
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert data["status"] == "completed"
-
-        matching = data["matching_result"]
-        assert matching is not None
-
-        # Verify raw regression score strictly exceeds 1.0
-        assert matching["raw_score"] > 1.0, f"Expected raw_score > 1.0, got {matching['raw_score']}"
-        assert round(matching["raw_score"], 4) == 1.1378
-
-        # Verify canonical matching score is bounded to 1.0
-        assert matching["matching_score"] == 1.0
-        assert matching["bounded_display_score"] == 1.0
-        assert matching["fit_category"] == "Good Fit"
-        assert matching["score_range"] == {"min": 0.0, "max": 1.0}
-        assert matching["score_type"] == "bounded_uncalibrated_regression"
+def test_13_empirical_backend_cv_jd_verification(analyze_backend):
+    """The archived out-of-range raw value is a regression input, not a target for newer models."""
+    assert compute_bounded_matching_score(1.1378) == (1.0, 1.0, FitCategory.GOOD_FIT)
+    first, second = analyze_backend(), analyze_backend()
+    assert first["status"] == "MODEL_READY"
+    assert 0.0 <= first["match_score"] <= 1.0
+    assert first["match_score"] == second["match_score"]
+    assert first["skill_gap_input"] == second["skill_gap_input"]

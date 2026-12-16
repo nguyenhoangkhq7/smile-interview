@@ -44,4 +44,14 @@ public interface ApplicationProfileRepository extends JpaRepository<ApplicationP
 
     @Query(value = "SELECT bind_interview_blueprint(:id, CAST(:snapshot AS jsonb))", nativeQuery = true)
     int bindInterviewBlueprint(@Param("id") UUID id, @Param("snapshot") String snapshot);
+
+    @Query(value = """
+            SELECT CAST(read_profile_blueprint_revision(:id,:revision) AS text)
+            WHERE EXISTS (SELECT 1 FROM profile_objectives WHERE application_profile_id=:id AND blueprint_revision=:revision)
+            """, nativeQuery = true)
+    String readRevision(@Param("id") UUID id, @Param("revision") int revision);
+
+    @Query(value = "SELECT publish_calibrated_blueprint(:id,:expected,:analysis,CAST(:payload AS jsonb))", nativeQuery = true)
+    int publishRevision(@Param("id") UUID id, @Param("expected") int expected,
+                        @Param("analysis") UUID analysis, @Param("payload") String payload);
 }

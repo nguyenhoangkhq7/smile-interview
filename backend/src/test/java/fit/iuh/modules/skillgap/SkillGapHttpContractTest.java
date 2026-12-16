@@ -117,7 +117,11 @@ class SkillGapHttpContractTest {
             var interviewSkill = mapper.readTree(interviewRequest.get()).path("skills").get(0);
             assertThat(interviewSkill.path("job_tasks")).isEqualTo(expectedTasks);
             assertThat(interviewSkill.propertyStream().map(java.util.Map.Entry::getKey)).containsExactlyInAnyOrder(
-                    "jd_skill_id", "required_proficiency", "importance_weight", "priority", "job_tasks", "cv_evidence_spans");
+                    "jd_skill_id", "required_proficiency", "importance_weight", "priority", "job_tasks", "cv_evidence_spans",
+                    "jd_skill_name", "matched_cv_skill_name", "semantic_alignment");
+            assertThat(interviewSkill.path("jd_skill_name").asText()).isEqualTo("Tối ưu PostgreSQL");
+            assertThat(interviewSkill.path("matched_cv_skill_name").asText()).isEqualTo("Quản trị PostgreSQL");
+            assertThat(interviewSkill.path("semantic_alignment").asText()).isEqualTo("PARTIAL");
             // Spring Boot 4's MVC and RestClient use Jackson 3 by default.
             var webMapper = tools.jackson.databind.json.JsonMapper.builder().build();
             assertThat(mapper.readTree(webMapper.writeValueAsString(result)).path("report").path("eligibility"))

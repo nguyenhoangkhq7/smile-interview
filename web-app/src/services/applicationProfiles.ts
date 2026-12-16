@@ -1,19 +1,23 @@
 import axiosClient from '@/lib/axiosClient';
 import type { SkillGapResult, SkillGapReport } from './cvJdMatching';
-import type { Assessment, InterviewStartConfig } from './evidenceInterview';
+import type { Assessment, InterviewStartConfig, QuestionMode } from './evidenceInterview';
 
 export type CompetencyStatus = Assessment | 'NEEDS_VERIFICATION' | 'PARTIALLY_ASSESSED';
 export interface CompetencySource { sessionId: string; attemptNumber: number; assessedAt: string | null }
 export interface CompetencyEvidence {
+  questionDepth?: number | null; questionDifficulty?: number | null;
+  evidenceRole?: import('./evidenceInterview').EvidenceDepthRole | null; independent?: boolean;
   source: CompetencySource; turnId: string; question: string; responseExcerpt: string;
   rationale: string; performance: string;
 }
 export interface CompetencyCriterion {
+  questionModes?: QuestionMode[] | null;
   trend?: 'IMPROVING' | 'DECLINING' | null;
   id: string; essential: boolean; atTarget?: string; assessment: CompetencyStatus;
   lastAssessment: CompetencySource | null; evidence: CompetencyEvidence[];
 }
 export interface CompetencyObjective {
+  targetDepth?: number | null; targetDifficulty?: number | null;
   id: string; claim: string; assessment: CompetencyStatus; lastChecked: CompetencySource | null;
   lastAssessment: CompetencySource | null; explanation: string; criteria: CompetencyCriterion[];
 }
@@ -78,7 +82,20 @@ export interface InterviewAttempt {
   endedAt: string | null; answeredCount: number; terminationReason: string | null;
   recheck?: InterviewStartConfig['recheck'] | null;
 }
+export type RoleLevel = 'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'UNKNOWN';
+export const roleLevelLabels: Record<RoleLevel, string> = {
+  INTERN: 'Intern', FRESHER: 'Fresher', JUNIOR: 'Junior', MIDDLE: 'Middle', SENIOR: 'Senior', UNKNOWN: 'Chưa xác định',
+};
+export interface Seniority {
+  targetSeniority: RoleLevel;
+  source: 'ROLE_TITLE' | 'JD' | 'USER_CONFIRMED' | 'CONFLICT' | 'UNKNOWN' | 'UNSUPPORTED';
+  evidence: string[];
+}
 export interface ApplicationProfile {
+  seniority?: Seniority | null;
+  calibrationEnabled?: boolean;
+  blueprintRevision?: number;
+  analysisVersion?: string;
   id: string; title: string; company: string | null; roleTitle: string;
   cvFilename: string; jdTitle: string; jdFilename?: string; createdAt: string;
   skills: SkillGapResult[]; analysis: SkillGapReport; attempts: InterviewAttempt[];
@@ -88,6 +105,7 @@ export interface ApplicationDocuments {
   jdTitle: string; jdFilename: string; jdFileUrl: string | null; jdText: string;
 }
 export interface ApplicationDraft {
+  seniority?: Seniority | null;
   id: string;
   title: string;
   roleTitle: string;
@@ -105,6 +123,9 @@ export const attemptLabels: Record<AttemptStatus, string> = {
 };
 const base = '/api/v1/application-profiles';
 export const applicationProfiles = {
+  async retryBlueprint(id: string, signal: AbortSignal): Promise<void> {
+    await axiosClient.post(`${base}/${encodeURIComponent(id)}/blueprint/retry`, null, { signal });
+  },
   async competency(id: string, signal?: AbortSignal): Promise<CurrentCompetency> {
     return (await axiosClient.get(`${base}/${id}/competency`, { signal })).data;
   },
@@ -130,7 +151,10 @@ export const applicationProfiles = {
   async restore(id: string): Promise<void> {
     await axiosClient.post(`${base}/${encodeURIComponent(id)}/restore`);
   },
-  async activate(id: string, input: { title: string; company: string; analysisVersion: string }): Promise<ApplicationProfile> {
+  async seniority(id: string, signal: AbortSignal): Promise<{ enabled: boolean; seniority: Seniority | null }> {
+    return (await axiosClient.get(`${base}/${encodeURIComponent(id)}/seniority`, { signal })).data;
+  },
+  async activate(id: string, input: { title: string; company: string; analysisVersion: string; targetSeniority?: RoleLevel }): Promise<ApplicationProfile> {
     return (await axiosClient.post(`${base}/${encodeURIComponent(id)}/activate`, input)).data;
   },
   async newAttempt(id: string): Promise<InterviewAttempt> {

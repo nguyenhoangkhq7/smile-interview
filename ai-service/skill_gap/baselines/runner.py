@@ -369,7 +369,6 @@ class BaselineRunner:
             duration_seconds=round(total_duration, 3),
             resumed=is_resumed,
             config={
-                "identity_threshold": self.config.thresholds.identity_threshold,
                 "floor_threshold": self.config.thresholds.floor_threshold,
                 "recency_years_threshold": self.config.recency_years_threshold,
                 "reference_date": self.config.reference_date,

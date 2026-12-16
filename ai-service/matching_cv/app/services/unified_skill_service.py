@@ -33,13 +33,9 @@ from matching_cv.app.services.implicit_evidence_verifier import ImplicitEvidence
 from matching_cv.app.services.implicit_skill_postprocessor import implicit_skill_postprocessor
 from matching_cv.app.services.llm_service import llm_service
 from matching_cv.app.services.skill_postprocessor import skill_postprocessor
+from matching_cv.app.services.skill_names import normalize_skill_name
 
 logger = logging.getLogger(__name__)
-
-
-def normalize_skill_name(text: str) -> str:
-    """Normalize skill name for robust string comparison (alphanumeric, casefolded)."""
-    return re.sub(r"[^\w]+|_+", " ", text.casefold()).strip()
 
 
 def deduplicate_explicit_implicit(
@@ -405,6 +401,7 @@ class UnifiedSkillService:
                 text=raw_text,
                 filename=filename,
                 document_type=document_type,
+                ground_coordinated_mentions=True,
             )
         except Exception as exc:
             logger.error(

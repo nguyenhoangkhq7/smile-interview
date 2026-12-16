@@ -47,10 +47,10 @@ class WeightTimesGapPolicy(PriorityPolicy):
 
 class DepthScaledPriorityPolicy(PriorityPolicy):
     """
-    Proposed system priority policy incorporating requirement depth P_JD:
+    Depth-scaled priority policy incorporating requirement depth P_JD:
         Priority = w_j * (P_JD / 5.0) * gap_magnitude
 
-    Mathematical formulation (from skill_gap/services/gap_detector.py:85-87):
+    Mathematical formulation:
         depth_factor = min(1.0, max(0.0, P_JD / 5.0))
         Priority = w_j * depth_factor * gap_magnitude
 

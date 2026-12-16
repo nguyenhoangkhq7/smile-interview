@@ -1,11 +1,15 @@
 export const studyTaskStatuses = [
   { value: 'TODO', label: 'Cần ôn' },
   { value: 'IN_PROGRESS', label: 'Đang ôn' },
-  { value: 'DONE', label: 'Đã xong' },
+  { value: 'DONE', label: 'Đã hoàn thành' },
 ] as const;
 
 export type StudyTaskStatus = (typeof studyTaskStatuses)[number]['value'];
-export type StudyTrack = 'self-study' | 'interview';
+export const boardStages = [
+  studyTaskStatuses[0], studyTaskStatuses[1],
+  { value: 'READY', label: 'Chờ kiểm chứng' }, studyTaskStatuses[2],
+] as const;
+export type BoardStage = (typeof boardStages)[number]['value'];
 
 export interface StudyTaskFields {
   title: string;
@@ -61,6 +65,7 @@ export interface NewStudyTask extends StudyTaskFields {
 export type StudyTaskUpdate = Partial<StudyTaskFields>;
 
 export const studyTaskTones = {
+  READY: { color: 'var(--brand-orange-soft-text)', screenColor: 'var(--brand-orange-soft-text)', badge: 'bg-orange-soft text-orange-soft-text' },
   TODO: { color: 'var(--text-secondary)', screenColor: 'var(--practice-task-todo)', badge: 'border border-border-subtle bg-recessed text-text-secondary' },
   IN_PROGRESS: { color: 'var(--status-info-text)', screenColor: 'var(--practice-task-in-progress)', badge: 'border border-border-subtle bg-surface text-status-info' },
   DONE: { color: 'var(--brand-emerald-text)', screenColor: 'var(--practice-green)', badge: 'border border-emerald-soft-border bg-emerald-soft text-emerald-soft-text' },
@@ -110,14 +115,46 @@ export function isSelfStudyTask(task: StudyTask) {
     && !task.checklist.some(isStudyCriterion);
 }
 
-export function studyTrackForTask(task: StudyTask | undefined): StudyTrack | null {
-  if (!task) return null;
-  return isSelfStudyTask(task) ? 'self-study' : 'interview';
-}
-
 export function hasVerifiedStudyCriteria(task: StudyTask) {
   const criteria = task.checklist.filter(isStudyCriterion);
   return criteria.length > 0 && criteria.every(item => item.recheckState === 'VERIFIED');
+}
+
+export function stageForTask(task: StudyTask): BoardStage {
+  if (task.status !== 'DONE' && task.checklist.some(item => item.recheckState === 'READY' || item.recheckState === 'FOLLOW_UP')) return 'READY';
+  return task.status;
+}
+
+export type StudyDropPolicy = (task: StudyTask, stage: BoardStage) => string | null;
+
+export function studyDropPolicy(tasks: readonly StudyTask[], activeId?: number): StudyDropPolicy {
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const unfinishedParents = new Set<number>();
+  for (const task of tasks) {
+    if (task.status === 'DONE') continue;
+    let id = task.parentTaskId;
+    while (id != null && !unfinishedParents.has(id)) {
+      unfinishedParents.add(id);
+      id = byId.get(id)?.parentTaskId;
+    }
+  }
+  return (task, stage) => {
+    if (isSelfStudyTask(task)) {
+      if (stage === 'READY') return 'Thẻ tự ôn không cần kiểm chứng.';
+      if (stage === 'DONE' && unfinishedParents.has(task.id)) return 'Hãy hoàn thành thẻ con trước.';
+      return null;
+    }
+    if (activeId === task.id) return 'Hãy hoàn tất phiên kiểm chứng đang mở.';
+    if (task.status === 'DONE') return 'Thẻ đã được lưu vào lịch sử.';
+    if (stage === 'DONE') return 'Thẻ này cần kết quả kiểm chứng đạt.';
+    const criterion = task.checklist.find(isStudyCriterion);
+    if (criterion?.recheckState === 'FOLLOW_UP') return 'Hãy kiểm chứng thêm để xác nhận kết quả.';
+    if (criterion?.recheckState === 'READY') return stage === 'IN_PROGRESS' ? null : 'Chọn Đang ôn để quay lại ôn.';
+    if (stage !== 'READY') return null;
+    if (criterion?.recheckState !== 'STUDYING') return 'Thẻ chưa có tiêu chí cần kiểm chứng.';
+    if (task.checklist.some(item => !isStudyCriterion(item) && !item.isCompleted)) return 'Hãy hoàn thành checklist trước.';
+    return null;
+  };
 }
 
 export function studyProgressByType(tasks: readonly StudyTask[]) {

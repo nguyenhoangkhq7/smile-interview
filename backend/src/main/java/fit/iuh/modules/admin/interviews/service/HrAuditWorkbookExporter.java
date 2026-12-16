@@ -32,24 +32,32 @@ final class HrAuditWorkbookExporter {
     private static final DateTimeFormatter VN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
             .withZone(InterviewAuditRequest.TIME_ZONE);
 
-    private static final List<String> OPT_OVERALL = List.of("Rất sát thực tế", "Khá sát", "Lệch nhẹ", "Đánh giá sai lệch rõ", "Chưa đủ dữ liệu");
-    private static final List<String> OPT_EXTRACTION = List.of("Đúng", "Thiếu ý", "Bịa trích dẫn");
-    private static final List<String> OPT_ALIGNMENT = List.of("Hợp lý", "Chấm quá cao", "Chấm quá thấp", "Ghép sai kỹ năng");
-    private static final List<String> OPT_ELIGIBILITY = List.of("Đồng ý", "Không đồng ý", "Cần xem lại");
-    private static final List<String> OPT_QUESTION_SCORE = List.of("5 - Rất tốt", "4 - Tốt", "3 - Trung bình", "2 - Kém", "1 - Rất kém");
-    private static final List<String> OPT_ADAPTIVE_STEP = List.of("Hợp lý", "Nên hỏi dễ hơn", "Nên hỏi sâu hơn", "Nên chuyển kỹ năng", "Không áp dụng");
-    private static final List<String> OPT_JUDGE_FAIRNESS = List.of("Đồng ý", "Chấm quá gắt", "Chấm quá dễ", "Bịa căn cứ");
-    private static final List<String> OPT_ISSUE_TAG = List.of("Không có lỗi", "Hỏi lệch JD/CV", "Lặp câu hỏi", "Lộ đáp án", "Chấm sai kỹ thuật", "Câu hỏi mơ hồ");
+    static final List<String> OPT_OVERALL = List.of("Rất sát thực tế", "Khá sát", "Lệch nhẹ", "Đánh giá sai lệch rõ", "Chưa đủ dữ liệu");
+    static final List<String> OPT_EXTRACTION = List.of("Đúng", "Thiếu ý", "Bịa trích dẫn");
+    static final List<String> OPT_ALIGNMENT = List.of("Hợp lý", "Chấm quá cao", "Chấm quá thấp", "Ghép sai kỹ năng");
+    static final List<String> OPT_ELIGIBILITY = List.of("Đồng ý", "Không đồng ý", "Cần xem lại");
+    static final List<String> OPT_QUESTION_SCORE = List.of("5 - Rất tốt", "4 - Tốt", "3 - Trung bình", "2 - Kém", "1 - Rất kém");
+    static final List<String> OPT_ADAPTIVE_STEP = List.of("Hợp lý", "Nên hỏi dễ hơn", "Nên hỏi sâu hơn", "Nên chuyển kỹ năng", "Không áp dụng");
+    static final List<String> OPT_JUDGE_FAIRNESS = List.of("Đồng ý", "Chấm quá gắt", "Chấm quá dễ", "Bịa căn cứ");
+    static final List<String> OPT_ISSUE_TAG = List.of("Không có lỗi", "Hỏi lệch JD/CV", "Lặp câu hỏi", "Lộ đáp án", "Chấm sai kỹ thuật", "Câu hỏi mơ hồ");
 
     private HrAuditWorkbookExporter() {}
 
     static void write(InterviewAuditBundle bundle, OutputStream out) throws IOException {
-        var xlsx = buildWorkbook(bundle);
+        var xlsx = buildWorkbook(bundle, null);
         if (bundle.request().includeDocuments()) {
             writeZipPackage(bundle, xlsx, out);
         } else {
             xlsx.writeTo(out);
         }
+    }
+
+    static byte[] documents(InterviewAuditBundle bundle) throws IOException {
+        var buffer = new java.io.ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(buffer, StandardCharsets.UTF_8)) {
+            writeDocuments(bundle, zip);
+        }
+        return buffer.toByteArray();
     }
 
     private static void writeZipPackage(InterviewAuditBundle bundle, SimpleXlsxWriter xlsx, OutputStream out) throws IOException {
@@ -60,15 +68,18 @@ final class HrAuditWorkbookExporter {
             zip.write(xlsx.toBytes());
             zip.closeEntry();
 
-            for (var profile : bundle.profiles()) {
-                if (profile.cvText() != null && !profile.cvText().isBlank()) {
-                    writeTextEntry(zip, profile.cvDocRef(), profile.cvText());
-                }
-                if (profile.jdText() != null && !profile.jdText().isBlank()) {
-                    writeTextEntry(zip, profile.jdDocRef(), profile.jdText());
-                }
+            writeDocuments(bundle, zip);
+        }
+    }
+
+    private static void writeDocuments(InterviewAuditBundle bundle, ZipOutputStream zip) throws IOException {
+        for (var profile : bundle.profiles()) {
+            if (profile.cvText() != null && !profile.cvText().isBlank()) {
+                writeTextEntry(zip, profile.cvDocRef(), profile.cvText());
             }
-            zip.finish();
+            if (profile.jdText() != null && !profile.jdText().isBlank()) {
+                writeTextEntry(zip, profile.jdDocRef(), profile.jdText());
+            }
         }
     }
 
@@ -78,14 +89,26 @@ final class HrAuditWorkbookExporter {
         zip.closeEntry();
     }
 
-    private static SimpleXlsxWriter buildWorkbook(InterviewAuditBundle bundle) {
+    static SimpleXlsxWriter buildWorkbook(InterviewAuditBundle bundle, UUID batchId) {
         var wb = new SimpleXlsxWriter();
         int overviewDataRows = countOverviewRows(bundle);
-        writeGuideSheet(wb, bundle, overviewDataRows);
+        if (batchId == null) writeGuideSheet(wb, bundle, overviewDataRows);
+        else reviewGuide(wb, bundle, batchId, overviewDataRows);
         writeOverviewSheet(wb, bundle);
         writeCvJdSheet(wb, bundle);
         writeEligibilitySheet(wb, bundle);
         writeInterviewTurnsSheet(wb, bundle);
+        if (batchId != null) {
+            wb.sheet(1).layout("FF0D9488", List.of(0,1,3,13,16,17,11,12,6,9,5,7,8,10,4,2,14,15,18,19),
+                    4, 1, List.of("Đánh giá chung *","Nhận xét (tùy chọn)"));
+            wb.sheet(2).layout("FF2563EB", List.of(0,3,6,13,14,15,5,8,7,9,10,11,12,4,1,2,16,17),
+                    3, 2, List.of("Trích xuất CV–JD *","Đối sánh kỹ năng *","Ghi chú (tùy chọn)"));
+            wb.sheet(3).layout("FF2563EB", List.of(0,2,6,8,9,4,5,7,3,1,10,11),
+                    3, 1, List.of("Đồng ý với AI? *","Ghi chú (tùy chọn)"));
+            wb.sheet(4).layout("FF7C3AED", List.of(0,2,8,11,12,13,14,15,6,7,9,3,5,4,10,1,16,17,18),
+                    3, 4, List.of("Chất lượng câu hỏi *","Bước tiếp theo *","AI chấm công bằng? *",
+                    "Lỗi chính *","Ghi chú (tùy chọn)"));
+        }
         return wb;
     }
 
@@ -99,6 +122,44 @@ final class HrAuditWorkbookExporter {
             if (!covered.contains(p.profileId())) extraProfiles++;
         }
         return bundle.sessions().size() + extraProfiles;
+    }
+
+    private static void reviewGuide(SimpleXlsxWriter wb, InterviewAuditBundle data, UUID batch, int overview) {
+        var sheet = wb.addSheet(SHEET_GUIDE).autoFilter(false);
+        sheet.columns(List.of(ColumnSpec.visible(30), ColumnSpec.visible(40), ColumnSpec.visible(18), ColumnSpec.visible(60)));
+        sheet.addRow(List.of(CellSpec.str("SMILE INTERVIEW", STYLE_HEADER), CellSpec.str("Phiếu kiểm định AI", STYLE_HEADER),
+                CellSpec.str("Biểu mẫu", STYLE_HEADER), CellSpec.str("Hướng dẫn dành cho chuyên gia", STYLE_HEADER)), 34.0);
+        addGuideRow(sheet, "Mã đợt", batch.toString(), "HR-v1", "Giữ nguyên mã đợt, tên trang và thứ tự các dòng.");
+        addGuideSection(sheet, "01   Cách chấm");
+        addGuideRow(sheet, "Bước 1", "Đọc dữ liệu và căn cứ của AI", "Xanh đậm", "Đọc các cột bên phải. Kéo rộng cột hoặc xem nội dung dài trên thanh công thức.");
+        addGuideRow(sheet, "Bước 2", "Chọn các ô có dấu *", "Vàng nhạt", "Ô đã chọn chuyển xanh lá. Dùng Tab để chuyển ô, lọc ô trống để tìm dòng thiếu. Ghi chú tùy chọn.");
+        addGuideRow(sheet, "Bước 3", "Lưu và nộp tệp .xlsx", "Không nộp ZIP", "Nộp qua liên kết đã nhận. Bạn có thể lưu và tải lại bản nháp trên trang nộp.");
+        addGuideSection(sheet, "02   Theo dõi tiến độ");
+        sheet.addRow(List.of(CellSpec.str("Nhấn tên để mở trang", STYLE_HEADER), CellSpec.str("Dòng đã chấm đủ", STYLE_HEADER),
+                CellSpec.str("Tổng số dòng", STYLE_HEADER), CellSpec.str("Cách đánh giá", STYLE_HEADER)), 26.0);
+        progress(sheet, SHEET_CV_JD, data.skills().size(), "DE", "Đọc trích dẫn JD, CV và mức kỹ năng. Đánh giá việc trích xuất và đối sánh.");
+        progress(sheet, SHEET_ELIGIBILITY, data.eligibilities().size(), "D", "Đối chiếu yêu cầu với bằng chứng trong CV trước khi chọn kết luận.");
+        progress(sheet, SHEET_TURNS, data.turns().size(), "DEFG", "Đọc câu hỏi, câu trả lời và lý do chấm. Chọn đủ 4 mục, kể cả khi không có lỗi.");
+        progress(sheet, SHEET_OVERVIEW, overview, "E", "Chốt đánh giá chung sau khi xem xong các phần chi tiết.");
+        sheet.addRow(List.of(CellSpec.str("Tổng tiến độ", STYLE_GUIDE_SECTION),
+                CellSpec.formula("SUM(B9:B12)", STYLE_NUMBER),
+                CellSpec.num(overview + data.skills().size() + data.eligibilities().size() + data.turns().size(), STYLE_NUMBER),
+                CellSpec.formula("IF(B13=C13,\"Đã chấm đủ. Hãy lưu và nộp lại tệp.\",\"Còn \"&(C13-B13)&\" dòng cần hoàn tất.\")", STYLE_GUIDE_SECTION)), 30.0);
+        addGuideSection(sheet, "03   Quy ước đánh giá");
+        addGuideRow(sheet, "Chất lượng câu hỏi", "1–2 · Kém     3 · Trung bình", "4–5 · Tốt", "Cân nhắc mức độ rõ ràng, đúng chuyên môn và phù hợp vị trí.");
+        addGuideRow(sheet, "AI chấm công bằng?", "Chấm quá gắt / Chấm quá dễ", "Bịa căn cứ", "Chọn Bịa căn cứ khi AI viện dẫn nội dung ứng viên không hề trả lời.");
+        addGuideRow(sheet, "Mức kỹ năng", "1 · Làm quen    2 · Cơ bản", "3 · Độc lập", "4 · Thành thạo và tối ưu     5 · Chuyên sâu và dẫn dắt");
+        sheet.protectInputs();
+    }
+
+    private static void progress(SimpleXlsxWriter.Sheet sheet, String name, int total, String cols, String tip) {
+        var args = new StringJoiner(",");
+        for (char col : cols.toCharArray()) args.add("'" + name + "'!" + col + "2:" + col + (total+1) + ",\"<>\"");
+        var count = total == 0 ? CellSpec.str("Bỏ qua", STYLE_NORMAL)
+                : CellSpec.formula("COUNTIFS(" + args + ")", STYLE_NUMBER);
+        if (total > 0) sheet.jumpToSheet("A" + (sheet.rowCount()+1), name);
+        sheet.addRow(List.of(CellSpec.str(name, STYLE_GUIDE_SECTION), count, CellSpec.num(total, STYLE_NUMBER),
+                CellSpec.str(tip, STYLE_NORMAL)), 36.0);
     }
 
     private static void writeGuideSheet(SimpleXlsxWriter wb, InterviewAuditBundle bundle, int overviewDataRows) {
@@ -208,6 +269,7 @@ final class HrAuditWorkbookExporter {
         headers.addAll(List.of(
                 CellSpec.str("profile_id", STYLE_HEADER),
                 CellSpec.str("session_id", STYLE_HEADER)));
+        if (audit) sheet.protectInputs();
         sheet.addRow(headers, 28.0);
 
         var profilesById = new HashMap<UUID, ProfileItem>();
@@ -326,6 +388,7 @@ final class HrAuditWorkbookExporter {
         headers.addAll(List.of(
                 CellSpec.str("profile_id", STYLE_HEADER),
                 CellSpec.str("jd_skill_id", STYLE_HEADER)));
+        if (audit) sheet.protectInputs();
         sheet.addRow(headers, 28.0);
 
         String lastProfile = null;
@@ -412,6 +475,7 @@ final class HrAuditWorkbookExporter {
         headers.addAll(List.of(
                 CellSpec.str("profile_id", STYLE_HEADER),
                 CellSpec.str("condition_code", STYLE_HEADER)));
+        if (audit) sheet.protectInputs();
         sheet.addRow(headers, 28.0);
 
         String lastProfile = null;
@@ -486,6 +550,7 @@ final class HrAuditWorkbookExporter {
                 CellSpec.str("session_id", STYLE_HEADER),
                 CellSpec.str("turn_id", STYLE_HEADER),
                 CellSpec.str("objective_id", STYLE_HEADER)));
+        if (audit) sheet.protectInputs();
         sheet.addRow(headers, 28.0);
 
         String lastSession = null;
@@ -579,7 +644,9 @@ final class HrAuditWorkbookExporter {
         int end = turnRows + 1;
         return CellSpec.formula(
                 "COUNTIF('" + SHEET_TURNS + "'!N2:N" + end + ",\"Bịa căn cứ\")"
-                        + "+COUNTIF('" + SHEET_TURNS + "'!O2:O" + end + ",\"Chấm sai kỹ thuật\")",
+                        + "+COUNTIF('" + SHEET_TURNS + "'!O2:O" + end + ",\"Chấm sai kỹ thuật\")"
+                        + "-COUNTIFS('" + SHEET_TURNS + "'!N2:N" + end + ",\"Bịa căn cứ\",'"
+                        + SHEET_TURNS + "'!O2:O" + end + ",\"Chấm sai kỹ thuật\")",
                 STYLE_NUMBER);
     }
 
@@ -612,13 +679,19 @@ final class HrAuditWorkbookExporter {
     private static String formatSkillAndObjective(TurnItem turn) {
         String skill = turn.skillDisplayName() != null ? turn.skillDisplayName() : Objects.toString(turn.skillId(), "—");
         String claim = turn.objectiveClaim() != null ? "\nMục tiêu: " + turn.objectiveClaim() : "";
-        String target = turn.objectiveTargetDepth() != null ? " (Đích L" + turn.objectiveTargetDepth() + ")" : "";
+        String target = turn.objectiveTargetDepth() != null ? " (Đích L" + turn.objectiveTargetDepth()
+                + difficulty(turn.objectiveTargetDifficulty()) + ")" : "";
         return skill + target + claim;
+    }
+
+    private static String difficulty(Integer value) {
+        return value == null ? "" : " · D" + value;
     }
 
     private static String formatAdaptiveStep(TurnItem turn) {
         String actionVi = translateAction(turn.action());
-        String depth = turn.questionDepth() != null ? "Mức L" + turn.questionDepth() : "";
+        if ("ASK_EASIER".equals(turn.action()) && turn.questionDifficulty() != null) actionVi = "Giảm độ sâu";
+        String depth = turn.questionDepth() != null ? "Mức L" + turn.questionDepth() + difficulty(turn.questionDifficulty()) : "";
         String mode = translateQuestionMode(turn.questionMode());
         var sb = new StringBuilder(actionVi);
         if (!depth.isEmpty()) sb.append(" (").append(depth).append(")");
@@ -627,6 +700,7 @@ final class HrAuditWorkbookExporter {
             sb.append("\nLuyện tập: ").append(translatePracticeStep(turn.practiceStep()));
         }
         if (turn.isPending()) sb.append("\n[Chưa có câu trả lời]");
+        if (turn.requiresReview()) sb.append("\n[Cần đối chiếu dữ liệu]");
         return sb.toString();
     }
 
@@ -682,8 +756,8 @@ final class HrAuditWorkbookExporter {
             var tags = new ArrayList<String>();
             if (ev.isSecondary()) tags.add("tiêu chí liên quan phát hiện thêm");
             if (!ev.isIndependent()) tags.add("có hỗ trợ/gợi ý");
-            if ("DIAGNOSTIC".equals(ev.depthRole())) tags.add("câu hạ độ khó chẩn đoán");
-            if ("EXTENSION".equals(ev.depthRole())) tags.add("câu đào sâu mở rộng");
+            if ("DIAGNOSTIC".equals(ev.depthRole())) tags.add("câu chẩn đoán");
+            if ("EXTENSION".equals(ev.depthRole())) tags.add("câu mở rộng");
             String suffix = tags.isEmpty() ? "" : " [" + String.join(", ", tags) + "]";
             lines.add(perf + " (" + obs + ")" + suffix);
         }
@@ -801,6 +875,8 @@ final class HrAuditWorkbookExporter {
             case "CLARIFY" -> "Hỏi làm rõ";
             case "FOLLOW_UP" -> "Hỏi tiếp nối";
             case "ASK_EASIER" -> "Hạ độ khó chẩn đoán";
+            case "SIMPLIFY" -> "Giảm độ khó, giữ độ sâu";
+            case "INCREASE_COMPLEXITY" -> "Tăng độ khó, giữ độ sâu";
             case "PROBE_DEEPER" -> "Hỏi đào sâu mở rộng";
             case "VERIFY_CONTRADICTION" -> "Xác minh mâu thuẫn";
             default -> action;

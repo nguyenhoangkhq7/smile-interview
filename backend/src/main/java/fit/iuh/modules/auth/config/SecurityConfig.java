@@ -100,8 +100,10 @@ public class SecurityConfig {
                             response.setStatus(HttpServletResponse.SC_FORBIDDEN)))
             .authorizeHttpRequests(auth -> auth
                     .requestMatchers(
+                            "/api/v1/hr-review/**",
                             "/api/auth/login",
                             "/api/auth/register",
+                            "/api/auth/register-otp",
                             "/api/auth/refresh",
                             "/api/auth/logout",
                             "/api/auth/password-setup",

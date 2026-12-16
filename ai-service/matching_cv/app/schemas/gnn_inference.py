@@ -3,6 +3,8 @@ from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
+from matching_cv.app.schemas.score_aliases import sync_score_aliases
+
 
 class FitCategory(str, Enum):
     NO_FIT = "No Fit"
@@ -126,13 +128,4 @@ class GNNInferenceResponse(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def sync_scores(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if "matching_score" in data and "bounded_display_score" not in data:
-                data["bounded_display_score"] = data["matching_score"]
-            elif "bounded_display_score" in data and "matching_score" not in data:
-                data["matching_score"] = data["bounded_display_score"]
-            if data.get("raw_score") is not None and data.get("raw_model_score") is None:
-                data["raw_model_score"] = data["raw_score"]
-            elif data.get("raw_model_score") is not None and data.get("raw_score") is None:
-                data["raw_score"] = data["raw_model_score"]
-        return data
+        return sync_score_aliases(data)

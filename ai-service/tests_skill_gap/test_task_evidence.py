@@ -23,7 +23,8 @@ def test_task_comparison_keeps_only_source_grounded_evidence_and_marks_incomplet
                 TaskComparison(task_id="kafka", evidence=[
                     IndexedFinding(kind="DEMONSTRATED", statement="Theo dõi consumer lag", passage_id=1),
                     IndexedFinding(kind="LIMITATION", statement="Nhóm khác phụ trách replay", passage_id=2),
-                ], needs_verification=["Kiểm tra quy trình replay"]),
+                ], needs_verification=["Kiểm tra quy trình replay"],
+                   cv_suggestion="  Nêu rõ phần bạn theo dõi và phần do nhóm phụ trách replay thực hiện.  "),
                 TaskComparison(task_id="redis", evidence=[
                     IndexedFinding(kind="DEMONSTRATED", statement="Từng vận hành Redis", passage_id=99),
                 ]),
@@ -33,8 +34,25 @@ def test_task_comparison_keeps_only_source_grounded_evidence_and_marks_incomplet
     assert kafka.cv_review.status == "PARTIAL"
     assert kafka.cv_review.evidence[0].cv_quote == "Viết consumer Java, theo dõi\nconsumer lag."
     assert kafka.cv_review.needs_verification == ["Kiểm tra quy trình replay"]
+    assert kafka.model_dump()["cv_review"]["cv_suggestion"] == "Nêu rõ phần bạn theo dõi và phần do nhóm phụ trách replay thực hiện."
     assert redis.cv_review.status == "UNAVAILABLE"
+    assert "cv_suggestion" not in redis.model_dump()["cv_review"]
     assert not redis.cv_review.evidence
+
+
+def test_cv_suggestions_are_optional_and_only_for_actionable_gaps():
+    from skill_gap.services.task_evidence import _verified_review
+
+    finding = IndexedFinding(kind="DEMONSTRATED", statement="Đã viết API đặt hàng", passage_id=1)
+    passages = {1: "Đã viết API đặt hàng."}
+    complete = TaskComparison(task_id="api", evidence=[finding], cv_suggestion="Thêm kinh nghiệm khác.")
+    assert _verified_review(complete, passages).cv_suggestion is None
+    gap = "CV chưa nêu cách xử lý yêu cầu trùng."
+    for invalid in (None, " ", gap, "x" * 401, "Liên hệ example@example.org"):
+        partial = TaskComparison(task_id="api", evidence=[finding], needs_verification=[gap], cv_suggestion=invalid)
+        review = _verified_review(partial, passages)
+        assert review.status == "PARTIAL" and review.cv_suggestion is None
+        assert review.needs_verification == [gap]
 
 
 def test_split_cv_passages_excludes_contact_header_and_section_headings():

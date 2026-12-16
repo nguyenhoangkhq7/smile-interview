@@ -35,14 +35,20 @@ This correction is recorded on the source case in `examples.json`.
 From `ai-service`:
 
 ```powershell
-python -m adaptive_questioning.optimization.compiler
+python -m adaptive_questioning.optimization.compiler --all --extended
 ```
 
 This uses `LabeledFewShot` on the **train** split and makes no LLM calls. It writes
-`question_generator.json`, `reflective_judge.json` and `manifest.json` under
+`question_generator.json`, `reflective_judge.json`, `blueprint_drafter.json`,
+`alignment_reviewer.json` and `manifest.json` under
 `adaptive_questioning/compiled_modules/`. The manifest records the current
 signature/schema fingerprint and artifact hashes. Changed contracts or modified
-artifacts require recompilation; legacy artifacts are not loaded.
+artifacts require recompilation.
+
+For calibration v1, generation and review use separate typed DSPy signatures
+without legacy few-shot examples, even when compiled modules are enabled.
+Their contracts are included in the fingerprint. The reflective judge receives
+the rubric for the selected variant.
 
 ## Use the compiled modules
 
@@ -102,7 +108,7 @@ and shares skills across train/dev), `extended_dataset.py` exposes domain-disjoi
 
 - `questions.json` (37 cases: 19 train / 9 dev / 9 test)
 - `judgments.json` (37 cases: 19 train / 9 dev / 9 test)
-- `alignments.json` (35 cases across all 7 `AlignmentVerdict` labels: 18 train / 9 dev / 8 test)
+- `alignments.json` (38 cases across 10 `AlignmentVerdict` labels, 18 train / 9 dev / 11 test)
 - `blueprints.json` (18 cases validated via `BlueprintBuilder.validate`: 9 train / 5 dev / 4 test)
 - `dialogues.json` (12 paired `Judgment -> next Question` sequences: 6 train / 3 dev / 3 test)
 
@@ -111,3 +117,18 @@ Verify the extended corpora and metrics offline:
 ```powershell
 python -m pytest tests_adaptive_questioning/test_dspy_optimization.py tests_adaptive_questioning/test_extended_dspy_dataset.py -q
 ```
+
+## Independent depth and difficulty evaluation
+
+Run the same held-out cases twice with identical model settings and budgets. Generation uses the configured model provider. The manual review switch disables external grading. Only use synthetic or approved material. Run from `ai-service` and use fresh output paths.
+
+```powershell
+python -m adaptive_questioning.optimization.benchmark_interview_quality --cases cases.json --manual-review --output baseline.jsonl
+python -m adaptive_questioning.optimization.benchmark_interview_quality --cases cases.json --calibrated --manual-review --output v1.jsonl
+python -m adaptive_questioning.optimization.benchmark_calibration --runs baseline.jsonl v1.jsonl --tasks tasks.json --key private.json
+python -m adaptive_questioning.optimization.benchmark_calibration --key private.json --ratings ratings.json
+```
+
+Use the format of `interview_quality_cases.json`. Set `depth` and `difficulty` independently for the opening. The JD proficiency field `level` is separate. Use the same `comparison_group` for the five adjacent D cases of one scenario, L and repetition. Give each case a unique ID. For the controlled matrix, provide 10 scenarios × 4 depths × 5 difficulties × 3 repetitions. Check the actual blueprint pair against the expected pair before treating an end-to-end run as controlled.
+
+Share only `tasks.json` during blind L/D review. Rate each task before checking grounding and alignment against the source JD and anchor. Each reviewer supplies an array of objects like `{"id":1,"depth":3,"difficulty":4,"grounded":true,"aligned":true}`. Keep the key private. Score independently and reconcile disagreements. An adjacent tie counts as a miss. A null rate means no comparable observations. Missing legacy D on follow-ups is excluded. Failed stages are reported separately. Check retries, cost and latency from the original runs before rollout.

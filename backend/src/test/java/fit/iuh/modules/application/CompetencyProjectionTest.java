@@ -8,6 +8,7 @@ import fit.iuh.modules.session.entity.Session;
 import fit.iuh.modules.session.entity.SessionStatus;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -68,6 +69,32 @@ class CompetencyProjectionTest {
         return new Attempt(session, snapshot);
     }
 
+    @Test void exposesQuestionModesForEachCriterionBeforeFirstAttempt() {
+        var objective = definition("sql");
+        objective.withArray("criteria").addObject().put("criterion_id", "sql-c2").put("essential", false);
+        var modes = objective.putArray("suitable_modes");
+        modes.addObject().put("mode", "DESIGN");
+        modes.addObject().put("mode", "DEBUGGING").putArray("criterion_indices");
+        modes.addObject().put("mode", "CODING").putArray("criterion_indices").add(1);
+        profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(objective))).toString());
+
+        var criteria = sql(view()).objectives().getFirst().criteria();
+        assertThat(criteria.getFirst().questionModes()).containsExactly("DESIGN", "DEBUGGING");
+        assertThat(criteria.getLast().questionModes()).containsExactly("DESIGN", "DEBUGGING", "CODING");
+    }
+
+    @Test void missingModeMetadataIsUnknown() {
+        assertThat(sql(view()).objectives().getFirst().criteria().getFirst().questionModes()).isNull();
+    }
+
+    @Test void pendingEvaluationsCannotPublishPartialReadiness() {
+        var pending = attempt(1, Map.of("sql", AT), "first");
+        pending.snapshot().put("pending_evaluations", 1);
+        assertThat(view(pending).timeline()).isEmpty();
+        pending.snapshot().remove("pending_evaluations");
+        assertThat(view(pending).timeline()).hasSize(1);
+    }
+
     private View view(Attempt... attempts) {
         for (Attempt attempt : attempts) {
             attempt.session().setSnapshotJson(attempt.snapshot().toString());
@@ -77,6 +104,114 @@ class CompetencyProjectionTest {
     }
     private Skill sql(View view) { return view.skills().getFirst(); }
     private ObjectNode state(Attempt attempt) { return (ObjectNode) attempt.snapshot().path("objectives").path("sql-task"); }
+
+    private ObjectNode fixture(String name) throws Exception {
+        return (ObjectNode) new ObjectMapper().readTree(Path.of("..", "tests", "fixtures", "interview", name).toFile());
+    }
+
+    private Attempt calibratedAttempt(JsonNode sample) throws Exception {
+        var bp = fixture("calibrated_v1.json");
+        ObjectNode objective = (ObjectNode) bp.at("/objectives/0");
+        objective.put("extension_depth", 4);
+        var variants = (ArrayNode) objective.at("/criteria/0/variants");
+        variants.add(fixture("calibrated_evidence.json").get("extension"));
+        profile.setBlueprintJson(bp.toString());
+        var data = nodes().objectNode().put("is_finished", true).put("calibration_version", "v1");
+        data.set("blueprint_seniority", bp.get("seniority"));
+        data.set("seniority", bp.get("seniority"));
+        var state = data.putObject("objectives").putObject("java-task");
+        state.set("objective", objective);
+        state.put("assessment", sample.path("expected").asText()).put("lifecycle", "CLOSED");
+        state.putObject("criterion_results");
+        state.putArray("evidence_history");
+        data.putArray("turns");
+        Set<String> scopes = new HashSet<>();
+        for (JsonNode step : sample.path("steps")) {
+            for (JsonNode variant : variants) {
+                if (variant.get("variant_id").equals(step.get(0)))
+                    addStep(data, step, variant, scopes.add(step.get(1).asText()));
+            }
+        }
+        return new Attempt(attempt(1, Map.of(), "case").session(), data);
+    }
+
+    private void addStep(ObjectNode data, JsonNode step, JsonNode variant, boolean fresh) {
+        String role = variant.get("evidence_role").asText(), outcome = step.get(2).asText();
+        boolean failed = outcome.equals("fail"), unable = outcome.equals("unknown");
+        boolean independent = fresh && !Set.of("hint", "retry").contains(outcome);
+        String scope = step.get(1).asText();
+        String action = switch (role) {
+            case "EXTENSION" -> "PROBE_DEEPER";
+            case "DIAGNOSTIC" -> "SIMPLIFY";
+            default -> outcome.equals("retry") ? "CLARIFY" : data.get("turns").isEmpty() ? "INITIAL" : "FOLLOW_UP";
+        };
+        ObjectNode fields = nodes().objectNode().put("turn_id", "t" + data.get("turns").size())
+                .put("evidence_role", role).put("variant_id", step.get(0).asText())
+                .put("question_depth", variant.get("depth").asInt()).put("question_difficulty", variant.get("difficulty").asInt());
+        var turn = fields.deepCopy().put("objective_id", "java-task").put("skill_id", "java").put("action", action)
+                .put("answer", "Answer " + scope).put("mode", "DEBUGGING");
+        turn.putObject("question").put("evidence_scope", scope).put("text", "Case " + scope)
+                .putArray("criterion_ids").add("java-c1");
+        if (outcome.equals("hint")) turn.putArray("clarifications").addObject().put("kind", "HINT");
+        if (outcome.equals("retry")) turn.put("practice_step", "RETRY");
+        ((ArrayNode) data.get("turns")).add(turn);
+        var ev = fields.put("criterion_id", "java-c1").put("response_excerpt", "Answer " + scope)
+                .put("evidence_scope", scope).put("independent", independent).put("explicit_inability", unable)
+                .put("is_extension", role.equals("EXTENSION"))
+                .put("performance", unable ? "UNDETERMINED" : failed ? "BELOW" : role.equals("EXTENSION") ? "ABOVE" : "AT_TARGET")
+                .put("observation", unable ? "NO_EVIDENCE" : failed ? "CONTRADICTS" : "SUPPORTS");
+        var state = data.at("/objectives/java-task");
+        ((ArrayNode) state.get("evidence_history")).add(ev);
+        if (independent && role.equals("TARGET") && !unable)
+            ((ObjectNode) state.get("criterion_results")).set("java-c1", ev.deepCopy());
+    }
+
+    private Objective javaResult(View result) {
+        return result.skills().stream().filter(s -> s.skillId().equals("java")).findFirst().orElseThrow().objectives().getFirst();
+    }
+
+    @Test void calibratedScoresAndReadinessMatchPythonFixtures() throws Exception {
+        for (var sample : fixture("calibrated_evidence.json").path("cases")) {
+            var run = calibratedAttempt(sample);
+            var result = view(run);
+            var objective = javaResult(result);
+            String expected = sample.get("expected").asText();
+            assertThat(objective.assessment()).as(sample.toString()).isEqualTo(expected);
+            assertThat(objective.targetDifficulty()).isEqualTo(5);
+            assertThat(objective.criteria().getFirst().evidence()).hasSize(sample.get("steps").size());
+            assertThat(result.timeline().getLast().essentialCriteriaMet()).isEqualTo(Set.of(AT, ABOVE).contains(expected) ? 1 : 0);
+        }
+    }
+
+    @Test void tamperedTurnOrEvidenceCannotGrantMastery() throws Exception {
+        for (String path : List.of("/turns/0", "/objectives/java-task/evidence_history/0")) {
+            for (String field : List.of("variant_id", "question_difficulty", "question_depth", "evidence_role")) {
+                var run = calibratedAttempt(json.read("{\"expected\":\"DEMONSTRATED_AT_TARGET\",\"steps\":[[\"target\",\"A\",\"pass\"]]}"));
+                ((ObjectNode) run.snapshot().at(path)).remove(field);
+                assertThat(CalibrationPolicy.valid(run.snapshot())).as(path + field).isFalse();
+                assertThat(javaResult(view(run)).assessment()).isEqualTo(NONE);
+            }
+        }
+    }
+
+    @Test void legacyProjectionOnlyKnowsDepth() throws Exception {
+        Path file = Path.of("..", "tests", "fixtures", "interview", "depth_difficulty.json");
+        JsonNode fixture = new ObjectMapper().readTree(file.toFile());
+        JsonNode snapshot = fixture.path("legacy_snapshot");
+        JsonNode definition = snapshot.at("/objectives/java-task/objective");
+        profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(definition))).toString());
+        for (JsonNode sample : fixture.path("cases")) {
+            var session = attempt(1, Map.of("java", AT), "counter").session();
+            ObjectNode copy = snapshot.deepCopy();
+            int depth = sample.get("depth").intValue();
+            ((ObjectNode) copy.at("/turns/0")).put("question_depth", depth);
+            ((ObjectNode) copy.at("/objectives/java-task/evidence_history/0")).put("question_depth", depth);
+            ((ObjectNode) copy.at("/objectives/java-task/criterion_results/java-c1")).put("question_depth", depth);
+            var java = view(new Attempt(session, copy)).skills().stream()
+                    .filter(item -> "java".equals(item.skillId())).findFirst().orElseThrow();
+            assertThat(AT.equals(java.assessment())).as(sample.toString()).isEqualTo(sample.get("legacy_at").asBoolean());
+        }
+    }
 
     @Test void redundantExpectedEvidenceDoesNotChangeRubricCompatibility() {
         var compact = definition("sql");

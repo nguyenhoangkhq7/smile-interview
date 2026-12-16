@@ -40,7 +40,7 @@ def test_extended_corpus_counts_and_splits():
     assert summary == {
         "questions": {"train": 21, "dev": 9, "test": 9},
         "judgments": {"train": 21, "dev": 9, "test": 9},
-        "alignments": {"train": 18, "dev": 9, "test": 8},
+        "alignments": {"train": 18, "dev": 9, "test": 11},
         "blueprints": {"train": 9, "dev": 5, "test": 4},
         "dialogues": {"train": 6, "dev": 3, "test": 3},
     }
@@ -50,7 +50,7 @@ def test_extended_corpus_counts_and_splits():
     assert len(get_extended_judge_examples("all")) == 39
     assert len(get_extended_judge_examples("all", include_base=True)) == 63
     assert len(get_extended_judge_examples("test", include_base=True)) == 9
-    assert len(get_alignment_examples("all")) == 35
+    assert len(get_alignment_examples("all")) == 38
     assert len(get_blueprint_examples("all")) == 18
     assert len(get_extended_dialogue_examples("all")) == 12
     assert [ex.context for ex in get_extended_question_examples("val")] == [
@@ -145,19 +145,19 @@ def test_blueprint_examples_validate_offline_and_with_semantic_teacher():
     examples = get_blueprint_examples("all")
     for ex in examples:
         assert set(ex.inputs().keys()) == {"context"}
-        assert blueprint_evaluation_metric(ex, dspy.Prediction(blueprint=ex.blueprint)) == 0.7
+        assert blueprint_evaluation_metric(ex, dspy.Prediction(objectives=ex.objectives)) == 0.7
 
     sample = examples[0]
     teacher = dspy.utils.DummyLM([
         {"atomic_criteria": True, "grounded_anchors": True, "rationale": "Atomic Vietnamese criteria"},
         {"atomic_criteria": False, "grounded_anchors": True, "rationale": "Bundled criteria"},
     ])
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=sample.blueprint), lm=teacher) == 1.0
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=sample.blueprint), lm=teacher) == 0.0
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=sample.objectives), lm=teacher) == 1.0
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=sample.objectives), lm=teacher) == 0.0
 
-    wrong_depth = sample.blueprint.model_copy(deep=True)
-    wrong_depth.objectives[0].target_depth = 4
-    assert blueprint_evaluation_metric(sample, dspy.Prediction(blueprint=wrong_depth)) == 0.0
+    wrong_depth = [obj.model_copy(deep=True) for obj in sample.objectives]
+    wrong_depth[0].target_depth = 4
+    assert blueprint_evaluation_metric(sample, dspy.Prediction(objectives=wrong_depth)) == 0.0
 
 
 def test_extended_dialogues_pair_valid_judgment_and_next_question():

@@ -1,4 +1,5 @@
 import { Award } from 'lucide-react';
+import { pair } from '@/lib/interviewAxes';
 import { assessmentLabel, terminationLabel } from './sessionDisplay';
 import type { InterviewDetail } from './types';
 
@@ -17,7 +18,7 @@ export default function InterviewEvaluation({ report }: { report: InterviewDetai
         </span>}
       </div>
       {reason && <p className="text-sm text-text-secondary">{reason}</p>}
-      {report?.overallScore != null && <p className="text-sm font-semibold">Điểm tổng hợp {report.overallScore}</p>}
+      {report?.overallScore != null && <p className="text-sm font-semibold">Mức độ sẵn sàng {report.overallScore}%</p>}
       {report?.feedback && <p className="whitespace-pre-wrap break-words text-sm">{report.feedback}</p>}
       {objectives.map((objective, index) => (
         <div key={index} className="space-y-1.5 rounded-lg bg-recessed p-3 text-sm">
@@ -26,6 +27,9 @@ export default function InterviewEvaluation({ report }: { report: InterviewDetai
             {assessmentLabel(objective.assessment)}
           </p>}
           {objective.claim && <p className="break-words">{objective.claim}</p>}
+          {pair(objective.targetDepth, objective.targetDifficulty) && (
+            <p className="text-xs font-medium">Mục tiêu · {pair(objective.targetDepth, objective.targetDifficulty)}</p>
+          )}
           {objective.strengths.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-soft-text">

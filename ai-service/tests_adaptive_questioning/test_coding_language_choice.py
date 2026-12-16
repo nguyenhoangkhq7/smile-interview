@@ -1,16 +1,12 @@
+"""Verify algorithm coding language selection, locking, retries, and compiler gates."""
 import json
-from concurrent.futures import ThreadPoolExecutor
-from threading import Event
 
 import pytest
 
-from adaptive_questioning.evidence.code_runner import CodeRunnerError, CodingSpec, CodingTestCase, ExecutionResult, HttpCodeRunner
-from adaptive_questioning.evidence.coding_verification import sanitize_coding_spec
-from adaptive_questioning.evidence.models import Mode, NextQuestionRequest, Question, RunCodeRequest
-from adaptive_questioning.evidence import reference_verification_cache as reference_cache
+from adaptive_questioning.evidence.code_runner import CodingSpec, CodingTestCase, ExecutionResult
+from adaptive_questioning.evidence.models import NextQuestionRequest, RunCodeRequest
 from skill_gap.domain.models import JobTask
 from test_evidence_workflow import setup, skill, skill_with_task, start
-
 
 LANGUAGES = ["python", "javascript", "sql", "java", "cpp", "go"]
 STARTERS = {
@@ -43,83 +39,6 @@ class RecordingRunner:
         self.calls.append(request)
         total = len(request["cases"])
         return ExecutionResult(language=request["language"], passed=total, total=total)
-
-
-def reference_question():
-    return Question(text="Write an implementation.", criterion_ids=["c1"], mode=Mode.CODING,
-                    depth=2, evidence_scope="verification", coding_spec=coding_spec("python"))
-
-
-def test_identical_reference_requests_share_a_single_run_and_expire(monkeypatch):
-    started, joined, release = Event(), Event(), Event()
-    posts = []
-    now = [0.0]
-    cache = reference_cache.ReferenceVerificationCache(clock=lambda: now[0])
-    runner = HttpCodeRunner("http://runner")
-    question = reference_question()
-
-    def execute(method, path, *, json, **kwargs):
-        posts.append(json)
-        started.set()
-        assert release.wait(5), "test did not release the reference execution"
-        return {"language": "python", "passed": 2, "total": 2}
-
-    def event(name, **fields):
-        if name == "coding.reference.joined":
-            joined.set()
-
-    monkeypatch.setattr(runner, "_request", execute)
-    monkeypatch.setattr(reference_cache, "event", event)
-
-    def verify():
-        return sanitize_coding_spec(question, runner=runner, strict_reference=True, reference_cache=cache)
-
-    with ThreadPoolExecutor(max_workers=2) as threads:
-        first = threads.submit(verify)
-        assert started.wait(5)
-        second = threads.submit(verify)
-        try:
-            assert joined.wait(5)
-        finally:
-            release.set()
-        assert first.result(timeout=5).coding_spec and second.result(timeout=5).coding_spec
-    assert verify().coding_spec and len(posts) == 1
-    assert posts[0]["purpose"] == "reference"
-    assert [case["name"] for case in posts[0]["cases"]] == ["sample", "hidden"]
-    now[0] += reference_cache.CACHE_TTL_SECONDS
-    assert verify().coding_spec and len(posts) == 2
-
-
-def test_changed_hidden_case_and_runner_failures_require_fresh_verification(monkeypatch):
-    outcomes = iter([
-        {"language": "python", "passed": 2, "total": 2},
-        CodeRunnerError(),
-        {"language": "python", "passed": 1, "total": 1},
-        {"language": "python", "passed": 2, "total": 2},
-    ])
-    runner = HttpCodeRunner("http://runner")
-    cache = reference_cache.ReferenceVerificationCache()
-    question = reference_question()
-
-    def execute(*args, **kwargs):
-        result = next(outcomes)
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    monkeypatch.setattr(runner, "_request", execute)
-
-    def verify(draft):
-        return sanitize_coding_spec(draft, runner=runner, strict_reference=True, reference_cache=cache)
-
-    assert verify(question).coding_spec
-    changed = question.model_copy(deep=True)
-    changed.coding_spec.hidden_tests[0].expected_output = "4"
-    with pytest.raises(CodeRunnerError):
-        verify(changed)
-    assert verify(changed).coding_spec is None
-    assert verify(changed).coding_spec
-    assert verify(changed).coding_spec
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -194,8 +113,9 @@ def test_algorithm_retries_when_draft_uses_a_different_language(setup, monkeypat
 
     monkeypatch.setattr(provider, "question", generate)
     session = start(engine, [skill_with_task("dsa", "Implement a sorting algorithm")], focused_question_mode="CODING")
-    delivered = engine.next_question(NextQuestionRequest(snapshot=session.snapshot,
-        expected_state_version=session.snapshot.state_version, coding_language="python"))
+    delivered = engine.next_question(NextQuestionRequest(
+        snapshot=session.snapshot, expected_state_version=session.snapshot.state_version, coding_language="python",
+    ))
     assert len(attempted) == 2
     assert "Use coding_spec.language=python" in attempted[1]["validation_error"]
     assert delivered.public.pending_turn.coding_spec.language == "python"
@@ -207,5 +127,6 @@ def test_algorithm_does_not_offer_disabled_compilers(setup, monkeypatch):
     session = start(engine, [skill_with_task("algorithm_design", "Implement a sorting algorithm")])
     assert session.public.coding_language_options == ["python", "javascript", "sql"]
     with pytest.raises(ValueError, match="ngôn ngữ được hỗ trợ"):
-        engine.next_question(NextQuestionRequest(snapshot=session.snapshot,
-            expected_state_version=session.snapshot.state_version, coding_language="go"))
+        engine.next_question(NextQuestionRequest(
+            snapshot=session.snapshot, expected_state_version=session.snapshot.state_version, coding_language="go",
+        ))

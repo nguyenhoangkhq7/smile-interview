@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { taskLabel } from '@/lib/interviewAxes';
 import { MessagesSquare } from 'lucide-react';
 import type { InterviewDetail, InterviewTurn } from './types';
 
@@ -36,7 +37,7 @@ function TurnCard({ turn, index }: { turn: InterviewTurn; index: number }) {
       <h4 className="font-medium">Bằng chứng đánh giá</h4>
       {turn.evidence.map((item, index) => (
         <div key={index} className="space-y-1 rounded-lg bg-recessed px-3 py-2 text-sm">
-          <p className="text-xs font-semibold">{[item.criterionId, item.performance && performanceLabels[item.performance]]
+          <p className="text-xs font-semibold">{[item.criterionId, taskLabel(item), item.performance && performanceLabels[item.performance]]
             .filter(Boolean).join(' · ')}</p>
           {item.excerpt && <blockquote className="whitespace-pre-wrap break-words text-orange-soft-text">{item.excerpt}</blockquote>}
           {item.rationale && <p className="break-words">{item.rationale}</p>}

@@ -27,7 +27,6 @@ from matching_cv.dspy_modules.schemas import (
     NON_SKILL_KINDS,
 )
 from matching_cv.dspy_modules.signatures import (
-    CompactExplicitSkillExtractionSignature,
     ExplicitSkillExtractionSignature,
 )
 from matching_cv.app.services.section_tagger import find_section_spans
@@ -36,13 +35,9 @@ from matching_cv.app.services.span_first_locator import (
     SpanFirstLocator,
     filter_grounded_mentions_by_context,
 )
-from matching_cv.app.services.text_locator import locate_sentence
-from matching_cv.dspy_modules.dataset import get_train_val_split
+from matching_cv.app.services.text_locator import COORDINATE_TEST_PHRASE_RE, locate_sentence
+from matching_cv.dspy_modules.artifacts import load_compact_module
 
-COORDINATE_TEST_PHRASE_RE = re.compile(
-    r"\b(unit)\s+(?:and|or|&)\s+(?:end-to-end|e2e|integration|functional|regression)\s+(tests?|testing)\b",
-    re.IGNORECASE,
-)
 STANDALONE_ACRONYM_BEFORE_PARENS_RE = re.compile(r"\b(PWA)\s*\(")
 
 logger = logging.getLogger(__name__)
@@ -419,42 +414,7 @@ class DSPyExplicitSkillService:
         )
 
     def _load_compact_module(self) -> DSPyCompactExplicitSkillExtractorModule:
-        module = DSPyCompactExplicitSkillExtractorModule()
-        trainset, _ = get_train_val_split()
-        compact_examples: List[dspy.Example] = []
-        for ex in trainset[:6]:
-            seen: Set[str] = set()
-            compact_skills: List[CompactExplicitSkillMention] = []
-            for raw in getattr(ex, "explicit_skills", []) or []:
-                item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
-                mention = str(item.get("mention", "")).strip()
-                kind = str(item.get("kind", "skill"))
-                if not mention or kind in NON_SKILL_KINDS or mention.casefold() in seen:
-                    continue
-                seen.add(mention.casefold())
-                compact_skills.append(
-                    CompactExplicitSkillMention(
-                        mention=mention,
-                        kind=kind,  # type: ignore[arg-type]
-                        category=item.get("category"),
-                    )
-                )
-            compact_examples.append(
-                dspy.Example(
-                    document_type=ex.document_type,
-                    document_text=ex.document_text,
-                    explicit_skills=compact_skills,
-                ).with_inputs("document_type", "document_text")
-            )
-        if compact_examples:
-            module = dspy.LabeledFewShot(k=min(4, len(compact_examples))).compile(
-                module, trainset=compact_examples
-            )
-        if CompactExplicitSkillExtractionSignature.__doc__:
-            module.extract.signature = module.extract.signature.with_instructions(
-                CompactExplicitSkillExtractionSignature.__doc__.strip()
-            )
-        return module
+        return load_compact_module()
 
     def _load_module(self) -> DSPyExplicitSkillExtractorModule:
         module = DSPyExplicitSkillExtractorModule()
@@ -466,6 +426,8 @@ class DSPyExplicitSkillService:
                 )
             logger.info("Loaded compiled explicit skill DSPy module from %s", self._compiled_path)
             return module
+        from matching_cv.dspy_modules.dataset import get_train_val_split
+
         trainset, _ = get_train_val_split()
         seeded = dspy.LabeledFewShot(k=min(6, len(trainset))).compile(module, trainset=trainset)
         logger.warning(

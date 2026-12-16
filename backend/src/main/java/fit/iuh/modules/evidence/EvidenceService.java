@@ -2,6 +2,7 @@ package fit.iuh.modules.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import fit.iuh.modules.application.ApplicationProfile;
+import fit.iuh.modules.application.InterviewSeniority;
 import fit.iuh.modules.application.CompetencyProjection;
 import fit.iuh.modules.application.ProfileSkillRepository;
 import fit.iuh.modules.auth.entity.User;
@@ -99,10 +100,9 @@ public class EvidenceService {
         var start = new HashMap<String, Object>();
         start.put("session_id", sessionId.toString());
         start.put("config", config);
-        JsonNode baseSkills = inputs.skills(session);
-        JsonNode enrichedSkills = inputs.enrichPersonalization(baseSkills, session);
-        start.put("skills", enrichedSkills);
-        start.put("verification_sources", EvidenceInputs.verificationSources(session, enrichedSkills));
+        JsonNode skills = inputs.skills(session);
+        start.put("skills", skills);
+        start.put("verification_sources", EvidenceInputs.verificationSources(session, skills));
         var profile = session.getApplicationProfile();
         if (config.recheck() == null) {
             start.put("opening", openingContext(session, user));
@@ -111,13 +111,26 @@ public class EvidenceService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Cấu hình kiểm chứng không hợp lệ");
             start.put("recheck_target", study.recheckTarget(profile.getId(), user, config.recheck()));
         }
-        if (profile != null && profile.getBlueprintJson() != null) {
+        if (profile != null && profile.getTargetSeniority() != null
+                && start.get("recheck_target") instanceof JsonNode target && target.hasNonNull("source_session_id")) {
+            var source = sessions.findById(UUID.fromString(target.get("source_session_id").asText()))
+                    .filter(s -> s.getApplicationProfile() != null && profile.getId().equals(s.getApplicationProfile().getId()))
+                    .filter(s -> s.getBlueprintRevision() != null)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Không xác định được phiên bản nguồn."));
+            start.put("blueprint_revision", source.getBlueprintRevision());
+            start.put("blueprint", inputs.revision(profile.getId(), source.getBlueprintRevision()));
+        } else if (profile != null && profile.getBlueprintJson() != null) {
             start.put("blueprint", EvidenceInputs.leanBlueprint(json.read(profile.getBlueprintJson())));
             if (profile.getBlueprintRevision() > 0 || config.recheck() != null || "PRACTICE".equals(config.sessionPurpose())) {
                 start.put("blueprint_revision", profile.getBlueprintRevision());
             }
         }
-        var priorAttempts = priorAttemptContext(session, profile);
+        if (start.get("blueprint") instanceof JsonNode published && published.hasNonNull("seniority")) {
+            InterviewSeniority.resolved(published.get("seniority")).applyTo(start);
+        } else if (!start.containsKey("blueprint") && InterviewSeniority.from(profile) != null) {
+            InterviewSeniority.from(profile).applyTo(start);
+        }
+        var priorAttempts = config.recheck() == null ? priorAttemptContext(session, profile) : null;
         if (priorAttempts != null) {
             start.put("prior_attempts", priorAttempts);
         }
@@ -148,9 +161,16 @@ public class EvidenceService {
             throw EvidenceStore.conflict("Câu hỏi này không còn mở.");
         }
         var clarifications = pending.path("clarifications");
-        return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
-                "clarifications", clarifications.isArray() ? clarifications : List.of(),
-                "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
+        if (visible.path("pending_evaluations").asInt() > 0) return json.tree(Map.of("intent", "ANSWER"));
+        try {
+            return ai.candidateIntent(Map.of("session_id", sessionId.toString(), "question", pending.path("question").asText(),
+                    "clarifications", clarifications.isArray() ? clarifications : List.of(),
+                    "candidate_response", command.response(), "has_submitted_code", command.hasSubmittedCode()));
+        } catch (ResponseStatusException error) {
+            if (error.getStatusCode().value() != 503) throw error;
+            log.warn("Intent classifier unavailable session_id={} turn_id={}", sessionId, command.turnId());
+            return json.tree(Map.of("intent", "ANSWER"));
+        }
     }
 
     public JsonNode nextQuestion(UUID sessionId, User user, EvidenceDtos.NextQuestion command) {
@@ -299,7 +319,9 @@ public class EvidenceService {
             if (attempt.getSnapshotJson() == null) continue;
             JsonNode snapshot = json.read(attempt.getSnapshotJson());
             boolean isPractice = "PRACTICE".equals(snapshot.path("config").path("session_purpose").asText("ASSESSMENT"));
-            if (!isPractice && (profile.getBlueprintRevision() == 0
+            // Only the validated projection may contribute calibrated outcomes.
+            if (!isPractice && profile.getTargetSeniority() == null && !snapshot.has("calibration_version")
+                    && (profile.getBlueprintRevision() == 0
                     || Objects.equals(attempt.getBlueprintRevision(), profile.getBlueprintRevision()))) {
                 snapshot.path("objectives").fields().forEachRemaining(entry -> {
                     String objId = entry.getKey();
@@ -379,7 +401,7 @@ public class EvidenceService {
     private Session current(Session session, long version, boolean allowFailedSubmission) {
         Session started = startedSession(session);
         if (started.getStateVersion() != version) throw EvidenceStore.conflict("State changed; refresh the interview");
-        if (started.getGradingDueAt() != null || (!allowFailedSubmission && started.getGradingAttempt() > 0))
+        if (started.getEndedAt() == null && (started.getGradingDueAt() != null || (!allowFailedSubmission && started.getGradingAttempt() > 0)))
             throw EvidenceStore.conflict("Bài đã nộp đang chờ kết quả chấm.");
         return started;
     }

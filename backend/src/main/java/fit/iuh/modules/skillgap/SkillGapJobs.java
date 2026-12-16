@@ -39,7 +39,7 @@ public class SkillGapJobs {
     private final AiPolicyConfigService aiPolicy;
     private final ProfileRubricSyncService rubricSync;
 
-    @Value("${app.skill-gap.pipeline-version:7}")
+    @Value("${app.skill-gap.pipeline-version:11}")
     private String pipelineVersion;
 
     record Input(String cv, String jd, UUID profileId, JsonNode skills, JsonNode report,
@@ -57,7 +57,11 @@ public class SkillGapJobs {
                    p.analysis_input_key AS cached_key,
                    p.analysis_version,
                    coalesce(p.analysis_runtime_revision, 0) AS cached_revision,
-                   (p.analysis_analyzed_at IS NOT NULL) AS has_report,
+                   (p.analysis_analyzed_at IS NOT NULL AND (
+                       p.status = 'ACTIVE' OR
+                       p.analysis_analyzed_at >= date_trunc('month', now(), 'Asia/Ho_Chi_Minh') OR
+                       r.raw_text !~* '([-–—−]|to|until|đến|tới)\\s*(present|current(ly)?|ongoing|now|to date|đến nay|nay|hiện tại|hiện nay)\\M'
+                   )) AS has_report,
                    p.status = 'ACTIVE' AS fixed
             FROM application_profiles p
             JOIN resumes r ON r.id = p.resume_id

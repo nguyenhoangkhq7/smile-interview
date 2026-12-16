@@ -1,19 +1,32 @@
 """Regression tests for mode-aware questioning, hybrid coding judging, clarifications, and fair scoring."""
 import json
+import re
 import shutil
 
 import dspy
 import pytest
 
-from adaptive_questioning.evidence.code_runner import CodingSpec, CodingTestCase, LocalSubprocessCodeRunner
-from adaptive_questioning.evidence.coding_verification import sanitize_coding_spec
-from adaptive_questioning.evidence.dspy_modules import build_judge_stage1_inputs
+from adaptive_questioning.evidence.code_runner import CodingSpec, CodingTestCase
+from adaptive_questioning.evidence.coding_verification import coding_spec_error
+from adaptive_questioning.evidence.dspy_modules import build_judge_inputs
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, BlueprintDraft, ClarifyRequest, CriterionDraft, InterviewOpening, Mode, ObjectiveDraft,
-    Question, StartRequest, SuitableMode, TransitionRequest,
+    Action,
+    Assessment,
+    ClarifyRequest,
+    ConversationRequest,
+    DialogueMessage,
+    InterviewOpening,
+    Mode,
+    PriorAttemptContext,
+    SessionCoaching,
+    StartRequest,
+    TransitionRequest,
 )
+from adaptive_questioning.evidence.planning import MODE_PATTERNS
 from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
+from adaptive_questioning.evidence.reporting import coaching_context
+from local_code_runner import LocalSubprocessCodeRunner
 from skill_gap.domain.models import JobTask
 from test_evidence_workflow import answer, setup, skill, skill_with_task, start
 
@@ -36,7 +49,7 @@ def test_judge_receives_turn_clarifications_and_session_purpose(setup, monkeypat
     original_judge = provider.judge
 
     def spy_judge(context):
-        captured_stage1.append(build_judge_stage1_inputs(context))
+        captured_stage1.append(build_judge_inputs(context))
         return original_judge(context)
 
     monkeypatch.setattr(provider, "judge", spy_judge)
@@ -59,40 +72,35 @@ def test_coding_partial_failure_runs_hybrid_judge_and_triggers_code_repair(setup
     monkeypatch.setattr(provider, "question", lambda ctx: (seen_q_contexts.append(json.loads(ctx)), orig_q(ctx))[1])
 
     result = answer(engine, snapshot, LAST_RECORD + "\n\nEm dùng dict để đạt O(n).")
-    assert result.snapshot.turns[0].judgment.feedback == "Assessment feedback"
+    assert result.snapshot.turns[0].judgment.feedback == "Cảm ơn bạn đã chia sẻ câu trả lời."
     assert result.snapshot.pending_turn.action == Action.CLARIFY
-    assert "passed some automated tests" in seen_q_contexts[-1]["question_guidance"]
+    assert "failed automated checks" in seen_q_contexts[-1]["question_guidance"]
 
 
-def test_sanitize_coding_spec_strips_mismatched_entry_point_and_bad_sql_cases():
-    def make_q(spec: CodingSpec) -> Question:
-        return Question(
-            text="Hãy viết hàm giải quyết yêu cầu.",
-            criterion_ids=["c1"], mode=Mode.CODING, depth=2, evidence_scope="sanitize-check", coding_spec=spec,
-        )
-
-    missing_py_fn = make_q(CodingSpec(
+def test_coding_spec_error_rejects_mismatched_entry_point_and_bad_sql_cases():
+    runner = LocalSubprocessCodeRunner()
+    missing_py_fn = CodingSpec(
         language="python",
         entry_point="expected_fn",
         starter_code="def other_fn(x):\n    return x\n",
         sample_tests=[CodingTestCase(name="s1", input_data="1", expected_output="1")],
-    ))
-    assert sanitize_coding_spec(missing_py_fn).coding_spec is None
+    )
+    assert coding_spec_error(missing_py_fn, runner=runner) != ""
 
-    empty_expected = make_q(CodingSpec(
+    empty_expected = CodingSpec(
         language="python",
         entry_point="ok_fn",
         starter_code="def ok_fn(x):\n    return x\n",
         sample_tests=[CodingTestCase(name="s1", input_data="1", expected_output="   ")],
-    ))
-    assert sanitize_coding_spec(empty_expected).coding_spec is None
+    )
+    assert coding_spec_error(empty_expected, runner=runner) != ""
 
-    bad_sql_case = make_q(CodingSpec(
+    bad_sql_case = CodingSpec(
         language="sql",
         setup_sql="CREATE TABLE items(id INT);",
         sample_tests=[CodingTestCase(name="s1", input_data="INSERT INTO missing_table VALUES (1);", expected_output="[[1]]")],
-    ))
-    assert sanitize_coding_spec(bad_sql_case).coding_spec is None
+    )
+    assert coding_spec_error(bad_sql_case, runner=runner) != ""
 
 
 def test_behavioral_below_probes_star_followup_instead_of_dropping_to_l1(setup):
@@ -103,8 +111,7 @@ def test_behavioral_below_probes_star_followup_instead_of_dropping_to_l1(setup):
         opening=InterviewOpening(role_title="Backend Intern"),
         config={"focused_question_mode": Mode.BEHAVIORAL, "max_questions": 3},
     ))
-    assert started.snapshot.pending_turn is None  # opening phase first
-    from adaptive_questioning.evidence.models import ConversationRequest
+    assert started.snapshot.pending_turn is None
     started = engine.converse(ConversationRequest(
         snapshot=started.snapshot,
         message_id=started.snapshot.conversation.message.message_id,
@@ -114,7 +121,7 @@ def test_behavioral_below_probes_star_followup_instead_of_dropping_to_l1(setup):
     provider.observation, provider.performance = "CONTRADICTS", "BELOW"
     next_turn = answer(engine, started.snapshot, "Cả nhóm em cố gắng sửa lỗi trong đêm.")
     assert next_turn.snapshot.pending_turn.action == Action.CLARIFY
-    assert next_turn.snapshot.pending_turn.question_depth == 2  # stays at L2 STAR, never drops to L1 theory
+    assert next_turn.snapshot.pending_turn.question_depth == 2
 
 
 def test_mixed_mode_optional_behavioral_and_criteria_aware_budget_allocation(setup):
@@ -126,20 +133,19 @@ def test_mixed_mode_optional_behavioral_and_criteria_aware_budget_allocation(set
         skill("sql", importance_weight=0.85, priority=0.3),
         skill("redis", importance_weight=0.80, priority=0.2),
     ]
-    # 10 questions => initial_limit = 7; each skill has 2 essential criteria => at most 3 objectives (6 slots) + 1 STAR (1 slot) = 7
     res = engine.start(StartRequest(
         session_id="criteria-budget",
         skills=skills,
         config={"max_questions": 10, "include_behavioral_in_mixed": True},
     ))
     queued_skills = [res.snapshot.objectives[oid].objective.skill_id for oid in res.snapshot.queue]
-    assert len(queued_skills) == 4  # 3 technical (6 criteria) + 1 STAR (1 criterion) = 7 slots
+    assert len(queued_skills) == 4
     assert "behavioral_competency" in queued_skills
-    assert "redis" not in queued_skills  # cleanly held in PLAN_BUDGET instead of over-queuing
+    assert "redis" not in queued_skills
 
 
 def test_l1_explicit_inability_offers_a_second_opportunity(setup):
-    provider, engine, _ = setup
+    _, engine, _ = setup
     engine.policy = InterviewPolicy(fallback_depth=1)
     started = start(engine, [skill("postgresql")])
     assert started.snapshot.pending_turn.question_depth == 1
@@ -155,25 +161,23 @@ def test_l4_design_objective_can_achieve_above_target_via_deeper_probe(setup, mo
     engine.policy = InterviewPolicy(allow_extension_probes=True)
 
     def l4_design_blueprint(context):
-        req_id, req = next(iter(json.loads(context)["requirements"].items()))
-        return BlueprintDraft(objectives=[ObjectiveDraft(
-            requirement_id=req_id,
-            skill_id=req["skill_id"],
-            target_depth=4,
-            extension_depth=4,
-            depth_basis="TASK",
-            depth_rationale="Senior system design task",
-            depth_evidence_spans=[req["description"]],
-            criteria=[CriterionDraft(
-                description="Thiết kế hệ thống phân tán chịu tải cao",
-                expected_evidence="Đề xuất kiến trúc phân tán đáp ứng ràng buộc tải và độ trễ",
-                below_target="Thiết kế đơn nút không xử lý điểm nghẽn",
-                at_target="Đề xuất kiến trúc phân tán rõ ràng cùng đánh đổi nhất quán",
-                above_target="Phân tích chiến lược chịu lỗi đa vùng, backpressure và kế hoạch phục hồi sự cố",
-                essential=True,
-            )],
-            suitable_modes=[SuitableMode(mode=Mode.DESIGN)],
-        )])
+        entry = json.loads(context)["entries"][0]
+        return [{
+            "requirement_id": entry["requirement_id"],
+            "target_depth": 4,
+            "extension_depth": 4,
+            "depth_rationale": "Senior system design task",
+            "source_excerpt": entry["description"],
+            "criteria": [{
+                "below_target": "Thiết kế đơn nút không xử lý điểm nghẽn",
+                "at_target": "Đề xuất kiến trúc phân tán rõ ràng cùng đánh đổi nhất quán",
+                "above_target": "Phân tích chiến lược chịu lỗi đa vùng, backpressure và kế hoạch phục hồi sự cố",
+                "task_features": "Thiết kế hệ thống phân tán chịu tải cao",
+                "essential": True,
+            }],
+            "suitable_modes": [{"mode": "DESIGN"}],
+            "estimated_seconds": 210,
+        }]
 
     monkeypatch.setattr(provider, "blueprint", l4_design_blueprint)
     task = JobTask(description="Design distributed payment architecture", evidence_spans=["Design distributed payment architecture"], required_level=5)
@@ -210,6 +214,7 @@ def test_unclear_stagnation_with_gaps_generates_study_recommendations(setup, mon
 
 def test_practice_hint_requires_independent_transfer_after_retry(setup, monkeypatch):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     started = engine.start(StartRequest(
         session_id="practice-hint-track",
         skills=[skill("postgresql")],
@@ -230,10 +235,12 @@ def test_practice_hint_requires_independent_transfer_after_retry(setup, monkeypa
     assert retry.snapshot.pending_turn.question.text == started.snapshot.pending_turn.question.text
     assert retry.public.report.objectives[0].assessment == Assessment.INSUFFICIENT
     original = provider.question
+
     def new_case(context):
         generated = original(context)
         generated.text = "How would you identify why this sales aggregate suddenly reads the entire orders table?"
         return generated
+
     monkeypatch.setattr(provider, "question", new_case)
     transfer = answer(engine, retry.snapshot, "EXPLAIN ANALYZE")
     assert transfer.snapshot.pending_turn.practice_step == "TRANSFER"
@@ -245,13 +252,12 @@ def test_practice_hint_requires_independent_transfer_after_retry(setup, monkeypa
     assert obj.assessment == Assessment.AT
     assert obj.criteria[0].transfer_verified
     assert finished.public.report.turn_reviews[0].level_up_tip
-    assert any("gợi ý" in note.lower() for note in finished.public.report.turn_reviews[0].delivery_notes)
 
 
 def test_provider_selects_deep_judge_lm_for_l3_l4_and_design_turns(monkeypatch):
     monkeypatch.delenv("OPENROUTER_JUDGE_REASONING_EFFORT", raising=False)
     lm = dspy.LM("openai/gpt-4o-mini", api_key="test-key")
-    provider = DSPyAssessmentProvider(lm=lm)
+    provider = DSPyAssessmentProvider(lm=lm, compiled_dir=None)
     assert provider.judge_lm.kwargs["extra_body"] == {"reasoning": {"effort": "none"}}
     assert provider.judge_deep_lm.kwargs["extra_body"] == {"reasoning": {"effort": "low"}}
 
@@ -272,6 +278,7 @@ def test_coding_clarify_inherits_coding_spec_prefills_prior_code_and_recovers_wi
     from test_interview_quality_upgrade import FIRST_RECORD, LAST_RECORD, start_coding
 
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     snapshot = start_coding(provider, engine, monkeypatch)
     initial_spec = snapshot.pending_turn.question.coding_spec
     assert initial_spec is not None and len(initial_spec.hidden_tests) > 0
@@ -307,8 +314,6 @@ def test_coding_clarify_inherits_coding_spec_prefills_prior_code_and_recovers_wi
 
 
 def test_behavioral_clarify_recovers_to_at_target_without_contradiction(setup):
-    from adaptive_questioning.evidence.models import ConversationRequest
-
     provider, engine, _ = setup
     engine.policy = InterviewPolicy(allow_extension_probes=False)
     started = engine.start(StartRequest(
@@ -342,13 +347,8 @@ def test_behavioral_clarify_recovers_to_at_target_without_contradiction(setup):
         assert after_star.snapshot.pending_turn.action != Action.VERIFY
 
 
-def test_sanitize_coding_spec_oracle_verifies_reference_solution_and_hides_from_public():
-    def make_q(spec: CodingSpec) -> Question:
-        return Question(
-            text="Hãy viết hàm giải quyết yêu cầu.",
-            criterion_ids=["c1"], mode=Mode.CODING, depth=2, evidence_scope="oracle-check", coding_spec=spec,
-        )
-
+def test_coding_spec_error_oracle_verifies_reference_solution_and_hides_from_public():
+    runner = LocalSubprocessCodeRunner()
     valid_spec = CodingSpec(
         language="python",
         entry_point="add_pair",
@@ -357,52 +357,49 @@ def test_sanitize_coding_spec_oracle_verifies_reference_solution_and_hides_from_
         hidden_tests=[CodingTestCase(name="h1", input_data='{"a": -5, "b": 5}', expected_output="0")],
         reference_solution="def add_pair(a, b):\n    return a + b\n",
     )
-    kept = sanitize_coding_spec(make_q(valid_spec))
-    assert kept.coding_spec is not None
-    public_dump = kept.coding_spec.to_public().model_dump()
+    assert coding_spec_error(valid_spec, runner=runner, strict_reference=True) == ""
+    public_dump = valid_spec.to_public().model_dump()
     assert "reference_solution" not in public_dump
     assert "hidden_tests" not in public_dump
 
     broken_hidden = valid_spec.model_copy(update={
         "hidden_tests": [CodingTestCase(name="bad_h1", input_data="[2, 2]", expected_output="5")],
     })
-    assert sanitize_coding_spec(make_q(broken_hidden)).coding_spec is None
+    assert coding_spec_error(broken_hidden, runner=runner, strict_reference=True) != ""
 
     disallowed_ref = valid_spec.model_copy(update={
         "reference_solution": "import numpy as np\ndef add_pair(a, b):\n    return int(np.add(a, b))\n",
     })
-    assert sanitize_coding_spec(make_q(disallowed_ref)).coding_spec is None
+    assert coding_spec_error(disallowed_ref, runner=runner, strict_reference=True) != ""
 
 
 def test_blueprint_applies_mode_aware_default_estimated_seconds(setup, monkeypatch):
+    monkeypatch.setattr("adaptive_questioning.evidence.workflow.available_coding_languages", lambda: [])
     provider, engine, _ = setup
 
     def multi_mode_blueprint(context):
-        reqs = json.loads(context)["requirements"]
-        routing = {"python": (Mode.CODING, 120), "sql": (Mode.DEBUGGING, 120), "architecture": (Mode.DESIGN, 210)}
-        objectives = []
-        for req_id, req in reqs.items():
-            mode, est = routing[req["skill_id"]]
-            objectives.append(ObjectiveDraft(
-                requirement_id=req_id,
-                skill_id=req["skill_id"],
-                target_depth=2,
-                extension_depth=3,
-                depth_basis="TASK",
-                depth_rationale="Task rationale",
-                depth_evidence_spans=[req["description"]],
-                estimated_seconds=est,
-                criteria=[CriterionDraft(
-                    description="Tiêu chí cốt lõi",
-                    expected_evidence="Bằng chứng cốt lõi",
-                    below_target="Chưa đạt",
-                    at_target="Đạt",
-                    above_target="Vượt",
-                    essential=True,
-                )],
-                suitable_modes=[SuitableMode(mode=mode)],
-            ))
-        return BlueprintDraft(objectives=objectives)
+        entries = json.loads(context)["entries"]
+        routing = {"python": ("CODING", 120), "sql": ("DEBUGGING", 120), "architecture": ("DESIGN", 210)}
+        drafts = []
+        for entry in entries:
+            mode, est = routing[entry["skill_id"]]
+            drafts.append({
+                "requirement_id": entry["requirement_id"],
+                "target_depth": 2,
+                "extension_depth": 3,
+                "depth_rationale": "Task rationale",
+                "source_excerpt": entry["description"],
+                "estimated_seconds": est,
+                "criteria": [{
+                    "below_target": "Chưa đạt",
+                    "at_target": "Đạt",
+                    "above_target": "Vượt",
+                    "task_features": "Tiêu chí cốt lõi",
+                    "essential": True,
+                }],
+                "suitable_modes": [{"mode": mode}],
+            })
+        return drafts
 
     monkeypatch.setattr(provider, "blueprint", multi_mode_blueprint)
     res = start(engine, [skill_with_task("python", "Write Python functions"), skill("sql"), skill("architecture")])
@@ -445,8 +442,6 @@ def test_local_python_runner_supports_async_def():
 
 
 def test_behavioral_repeated_failures_diagnose_not_demonstrated_and_inability_skips_blank_clarify(setup):
-    from adaptive_questioning.evidence.models import ConversationRequest
-
     provider, engine, _ = setup
     started = engine.start(StartRequest(
         session_id="behavioral-full-fail",
@@ -493,9 +488,8 @@ def test_behavioral_repeated_failures_diagnose_not_demonstrated_and_inability_sk
 
 
 def test_coding_reference_solution_flows_into_coaching_and_fallback_review_only_after_finish(setup, monkeypatch):
-    from adaptive_questioning.evidence.reporting import coaching_context
-
     provider, engine, _ = setup
+    engine.code_runner = LocalSubprocessCodeRunner()
     ref_code = "def add_two(a, b):\n    return a + b\n"
     spec = CodingSpec(
         language="python",
@@ -506,13 +500,8 @@ def test_coding_reference_solution_flows_into_coaching_and_fallback_review_only_
         reference_solution=ref_code,
     )
     orig_q = provider.question
-
-    def coding_q(ctx):
-        q = orig_q(ctx)
-        return q.model_copy(update={"coding_spec": spec})
-
-    monkeypatch.setattr(provider, "question", coding_q)
-    task = JobTask(description="Implement add_two helper function in Python", evidence_spans=["Implement add_two helper function in Python"], required_level=3)
+    monkeypatch.setattr(provider, "question", lambda ctx: orig_q(ctx).model_copy(update={"coding_spec": spec, "requires_code": True}))
+    task = JobTask(description="Implement add_two helper function in Python", evidence_spans=["Implement add_two helper function in Python"], required_level=2)
     started = engine.start(StartRequest(
         session_id="coding-ref-coaching",
         skills=[skill("python", job_tasks=[task])],
@@ -530,14 +519,13 @@ def test_coding_reference_solution_flows_into_coaching_and_fallback_review_only_
     ))
     assert finished.public.is_finished
     ctx = coaching_context(finished.snapshot)
-    assert ctx["turns_needing_reference"][0]["verified_reference_code"]["code"] == ref_code.strip()
+    assert ctx["turns"][0]["needs_reference"]["verified_reference_code"]["code"] == ref_code.strip()
     review = finished.public.report.turn_reviews[0]
     assert "```python" in review.reference_answer
     assert "return a + b" in review.reference_answer
 
 
 def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup, monkeypatch):
-    from adaptive_questioning.evidence.models import DialogueMessage
     from test_interview_quality_upgrade import start_coding
 
     provider, engine, _ = setup
@@ -563,7 +551,6 @@ def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup
     assert len(contract["sample_tests"]) == 2
     assert len(clarified.public.pending_turn.clarifications) == 1
 
-    # TECHNICAL_EXPLANATION in ASSESSMENT must also allow CLARIFY_PROMPT (while still blocking HINT).
     explain_task = JobTask(
         description="Explain PostgreSQL MVCC isolation levels",
         evidence_spans=["Explain PostgreSQL MVCC isolation levels"],
@@ -574,6 +561,9 @@ def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup
         skills=[skill("postgresql", job_tasks=[explain_task])],
         config={"session_purpose": "ASSESSMENT", "focused_question_mode": Mode.TECHNICAL_EXPLANATION},
     ))
+    monkeypatch.setattr(provider, "clarify_prompt", lambda ctx: DialogueMessage(
+        text="Hãy kiểm tra coding_contract để biết thêm chi tiết."
+    ))
     tech_clarified = engine.clarify(ClarifyRequest(
         snapshot=tech_started.snapshot,
         turn_id=tech_started.snapshot.pending_turn.turn_id,
@@ -582,6 +572,7 @@ def test_clarify_passes_coding_contract_and_allows_all_modes_in_assessment(setup
         candidate_question="Câu hỏi đang xét hệ đơn nút hay cụm phân tán ạ?",
     ))
     assert len(tech_clarified.public.pending_turn.clarifications) == 1
+    assert 'coding_contract' not in tech_clarified.public.pending_turn.clarifications[0].answer
     with pytest.raises(ValueError, match="Luyện tập"):
         engine.clarify(ClarifyRequest(
             snapshot=tech_clarified.snapshot,
@@ -614,11 +605,12 @@ def test_coding_zero_pass_offers_code_repair_clarify_instead_of_dropping_to_easi
     assert result.snapshot.pending_turn.action == Action.CLARIFY
     assert result.snapshot.pending_turn.question.coding_spec is not None
     assert result.snapshot.pending_turn.question.coding_spec.starter_code == broken_code.strip()
-    assert "failed automated tests" in seen_q_contexts[-1]["question_guidance"]
+    assert "failed automated checks" in seen_q_contexts[-1]["question_guidance"]
 
 
-def test_should_yield_does_not_interrupt_immediate_clarify_at_soft_limit(setup, monkeypatch):
+def test_should_yield_does_not_interrupt_immediate_clarify_at_soft_limit(setup):
     provider, engine, _ = setup
+    engine.policy = InterviewPolicy(allow_extension_probes=False)
     provider.criterion_count = 2
     started = engine.start(StartRequest(
         session_id="no-yield-on-clarify",
@@ -626,14 +618,11 @@ def test_should_yield_does_not_interrupt_immediate_clarify_at_soft_limit(setup, 
         config={"max_questions": 10},
     ))
     first_obj = started.snapshot.pending_turn.objective_id
-    # Spend 2 turns resolving criterion 1 (1 unclear -> clarify -> pass)
     provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
     t1 = answer(engine, started.snapshot, "Em dùng index.")
     provider.observation, provider.performance = "SUPPORTS", "AT_TARGET"
     t2 = answer(engine, t1.snapshot, "Em tạo composite index (status, created_at) phù hợp truy vấn.")
     assert t2.snapshot.pending_turn.objective_id == first_obj
-    # Turn 3 on criterion 2 is UNCLEAR -> next action is CLARIFY at turns_spent == 3 (CRITERION_SOFT_LIMIT).
-    # Plenty of budget remains for redis, so it must finish CLARIFY on criterion 2 instead of jumping away.
     provider.observation, provider.performance = "UNCLEAR", "UNDETERMINED"
     t3 = answer(engine, t2.snapshot, "Em kiểm tra sơ qua bằng EXPLAIN.")
     assert t3.snapshot.pending_turn.objective_id == first_obj
@@ -641,9 +630,7 @@ def test_should_yield_does_not_interrupt_immediate_clarify_at_soft_limit(setup, 
 
 
 def test_focus_skill_ids_filters_plan_and_allows_mastered_rehearsal_in_practice(setup):
-    from adaptive_questioning.evidence.models import PriorAttemptContext
-
-    provider, engine, _ = setup
+    _, engine, _ = setup
     res = engine.start(StartRequest(
         session_id="focus-skills",
         skills=[skill("postgresql"), skill("redis"), skill("docker")],
@@ -659,7 +646,6 @@ def test_focus_skill_ids_filters_plan_and_allows_mastered_rehearsal_in_practice(
     assert excluded_reasons["postgresql"] == "SKILL_FILTER"
     assert excluded_reasons["docker"] == "SKILL_FILTER"
 
-    # In PRACTICE mode, explicitly focusing a mastered skill allows rehearsing it immediately.
     practice = engine.start(StartRequest(
         session_id="focus-mastered-practice",
         skills=[skill("postgresql"), skill("redis")],
@@ -680,7 +666,7 @@ def test_focus_skill_ids_filters_plan_and_allows_mastered_rehearsal_in_practice(
 def test_ai_latency_compensates_deadline_without_extending_finished_session(setup, monkeypatch):
     from adaptive_questioning.evidence import workflow as wf_mod
 
-    provider, engine, _ = setup
+    _, engine, _ = setup
     started = engine.start(StartRequest(
         session_id="ai-wait-compensation",
         skills=[skill("postgresql"), skill("redis")],
@@ -702,8 +688,6 @@ def test_ai_latency_compensates_deadline_without_extending_finished_session(setu
 
 
 def test_coaching_two_tier_retry_keeps_llm_summary_and_deterministic_reference_answers(setup, monkeypatch):
-    from adaptive_questioning.evidence.models import SessionCoaching
-
     provider, engine, _ = setup
     started = engine.start(StartRequest(
         session_id="coaching-two-tier",
@@ -715,7 +699,7 @@ def test_coaching_two_tier_retry_keeps_llm_summary_and_deterministic_reference_a
     def flaky_coaching(context_str):
         data = json.loads(context_str)
         coaching_calls.append(data)
-        if data.get("turns_needing_reference"):
+        if data.get("include_turn_maps"):
             raise ValueError("Truncated JSON on full coaching payload")
         return SessionCoaching(
             overall_summary="Tóm tắt từ tầng compact: bạn cần củng cố phần chỉ mục PostgreSQL.",
@@ -729,18 +713,15 @@ def test_coaching_two_tier_retry_keeps_llm_summary_and_deterministic_reference_a
     finished = answer(engine, started.snapshot, "Em chỉ thêm index vào mọi cột.")
     assert finished.public.is_finished
     assert len(coaching_calls) == 2
-    assert len(coaching_calls[0]["turns_needing_reference"]) == 1
-    assert coaching_calls[1]["turns_needing_reference"] == []
+    assert coaching_calls[0]["include_turn_maps"] is True
+    assert coaching_calls[1]["include_turn_maps"] is False
     assert "tầng compact" in finished.public.report.coaching.overall_summary
-    assert finished.public.report.turn_reviews[0].reference_answer  # deterministic fallback still fills reference answer
+    assert finished.public.report.turn_reviews[0].reference_answer
 
 
-def test_hinted_flag_silent_coding_delivery_notes_and_mode_assessment_guidance(setup, monkeypatch):
+def test_hinted_flag_and_mode_assessment_guidance(setup, monkeypatch):
     from test_interview_quality_upgrade import FIRST_RECORD, start_coding
-    from adaptive_questioning.evidence.planning import MODE_PATTERNS
-    import re
 
-    # MODE_PATTERNS should not misclassify infra/process "implement" tasks as CODING
     assert not re.search(MODE_PATTERNS["CODING"], "Implement CI/CD pipeline for backend services", re.IGNORECASE)
     assert re.search(MODE_PATTERNS["DESIGN"], "Ensure high availability and schema design for orders", re.IGNORECASE)
 
@@ -754,7 +735,7 @@ def test_hinted_flag_silent_coding_delivery_notes_and_mode_assessment_guidance(s
     ))
     captured_stage1 = []
     orig_judge = provider.judge
-    monkeypatch.setattr(provider, "judge", lambda ctx: (captured_stage1.append(build_judge_stage1_inputs(ctx)), orig_judge(ctx))[1])
+    monkeypatch.setattr(provider, "judge", lambda ctx: (captured_stage1.append(build_judge_inputs(ctx)), orig_judge(ctx))[1])
 
     finished = engine.respond(TransitionRequest(
         snapshot=hinted.snapshot,
@@ -769,7 +750,6 @@ def test_hinted_flag_silent_coding_delivery_notes_and_mode_assessment_guidance(s
     obj_report = finished.public.report.objectives[0]
     assert obj_report.hinted is True
     assert obj_report.criteria[0].hinted is True
-    assert any("Big-O" in note for note in finished.public.report.turn_reviews[0].delivery_notes)
 
 
 @pytest.mark.parametrize("phrase", [
@@ -777,7 +757,7 @@ def test_hinted_flag_silent_coding_delivery_notes_and_mode_assessment_guidance(s
     "Em chưa từng làm phần này và chưa nghĩ ra cách trả lời.",
 ])
 def test_standalone_inability_handles_skip_and_inability_phrases(setup, phrase):
-    provider, engine, _ = setup
+    _, engine, _ = setup
     engine.policy = InterviewPolicy(fallback_depth=1)
     started = start(engine, [skill("postgresql")])
     finished = answer(engine, started.snapshot, phrase)
@@ -798,45 +778,3 @@ def test_local_runner_handles_sql_multi_statement_unordered_and_python_float_set
         cases=[CodingTestCase(name="unordered_float", input_data="", expected_output='[["B", 0.2], ["A", 0.3]]')],
     )
     assert sql_res.passed == 1 and sql_res.total == 1, sql_res
-
-    py_res = runner.execute(
-        language="python",
-        code="def summary():\n    return {'v': 0.1 + 0.2, 's': {'z', 'a'}}\n",
-        entry_point="summary",
-        cases=[CodingTestCase(name="float_set", input_data="", expected_output='{"v": 0.3, "s": ["a", "z"]}')],
-    )
-    assert py_res.passed == 1 and py_res.total == 1, py_res
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed in host test env")
-def test_local_js_runner_supports_es_module_exports():
-    runner = LocalSubprocessCodeRunner()
-    for code in (
-        "export function multiply(a, b) { return a * b; }",
-        "export default async function (a, b) { return a * b; }",
-        "const mul = (a, b) => a * b;\nexport { mul as multiply };",
-    ):
-        res = runner.execute(
-            language="javascript",
-            code=code,
-            entry_point="multiply",
-            cases=[CodingTestCase(name="esm", input_data="[3, 5]", expected_output="15")],
-        )
-        assert res.compile_error == "", (code, res)
-        assert res.passed == 1 and res.total == 1, (code, res)
-
-
-def test_provider_uses_4096_caps_and_no_question_reasoning():
-    from adaptive_questioning.evidence.provider import MAX_TOKENS_JUDGE, MAX_TOKENS_QUESTION
-
-    lm = dspy.LM("openai/gpt-4o-mini", api_key="test-key")
-    provider = DSPyAssessmentProvider(lm=lm)
-
-    assert MAX_TOKENS_QUESTION == 4096
-    assert MAX_TOKENS_JUDGE == 4096
-    assert provider.question_lm.kwargs["max_tokens"] == 4096
-    assert provider.question_retry_lm.kwargs["max_tokens"] == 4096
-    assert provider.judge_lm.kwargs["max_tokens"] == 4096
-    assert provider.judge_deep_lm.kwargs["max_tokens"] == 4096
-    assert provider.question_lm.kwargs["extra_body"] == {"reasoning": {"effort": "none"}}
-    assert provider.question_retry_lm.kwargs["extra_body"] == {"reasoning": {"effort": "none"}}

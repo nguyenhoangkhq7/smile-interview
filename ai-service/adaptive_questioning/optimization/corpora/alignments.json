@@ -1157,5 +1157,98 @@
       ]
     },
     "verdict": "ALIGNED"
+  },
+  {
+    "sample_id": "xa36",
+    "split": "test",
+    "skill_id": "concurrent-collections",
+    "context": {
+      "question": "Vòng lặp truy cập phần tử thứ ba của danh sách có hai phần tử. Vì sao xảy ra lỗi?",
+      "action": "INITIAL",
+      "mode": "DEBUGGING",
+      "interaction_mode": "TEXT",
+      "skill_id": "concurrent-collections",
+      "question_depth": 3,
+      "target_depth": 3,
+      "criterion": {
+        "criterion_id": "xa36:c1",
+        "at_target": "Giải thích nguyên nhân lỗi truy cập bộ sưu tập."
+      },
+      "variant_contract": {
+        "depth": 3,
+        "difficulty": 5,
+        "task_features": "Tự xác định trình tự hai luồng từ log rời rạc.",
+        "evidence_role": "TARGET",
+        "variant_id": "target",
+        "criterion_ids": [
+          "xa36:c1"
+        ]
+      },
+      "history": []
+    },
+    "verdict": "TOO_EASY",
+    "reason": "Dòng lỗi và dữ kiện đã rõ, không có tương tác cần suy luận."
+  },
+  {
+    "sample_id": "xa37",
+    "split": "test",
+    "skill_id": "concurrent-collections",
+    "context": {
+      "question": "Hai luồng ghi đè cập nhật trong bản đồ phân tán. Từ hai log lệch đồng hồ, bạn giải thích nguyên nhân thế nào?",
+      "action": "INITIAL",
+      "mode": "DEBUGGING",
+      "interaction_mode": "TEXT",
+      "skill_id": "concurrent-collections",
+      "question_depth": 3,
+      "target_depth": 3,
+      "criterion": {
+        "criterion_id": "xa37:c1",
+        "at_target": "Giải thích nguyên nhân lỗi truy cập bộ sưu tập."
+      },
+      "variant_contract": {
+        "depth": 3,
+        "difficulty": 1,
+        "task_features": "Cho sẵn dòng truy cập và kích thước danh sách.",
+        "evidence_role": "TARGET",
+        "variant_id": "target",
+        "criterion_ids": [
+          "xa37:c1"
+        ]
+      },
+      "history": []
+    },
+    "verdict": "TOO_HARD",
+    "reason": "Cần tự dựng lịch ghi đồng thời khi thứ tự thời gian chưa biết."
+  },
+  {
+    "sample_id": "xa38",
+    "split": "test",
+    "skill_id": "concurrent-collections",
+    "context": {
+      "question": "Hai luồng cùng đọc bộ đếm bằng 0 rồi ghi 1. Vì sao mất cập nhật và bạn sẽ thay thuật toán khóa như thế nào?",
+      "action": "INITIAL",
+      "mode": "DEBUGGING",
+      "interaction_mode": "TEXT",
+      "skill_id": "concurrent-collections",
+      "question_depth": 3,
+      "target_depth": 3,
+      "criterion": {
+        "criterion_id": "xa38:c1",
+        "at_target": "Giải thích nguyên nhân lỗi truy cập bộ sưu tập."
+      },
+      "variant_contract": {
+        "depth": 3,
+        "difficulty": 4,
+        "task_features": "Chỉ xác định nguyên nhân mất cập nhật từ lịch hai luồng.",
+        "evidence_role": "TARGET",
+        "variant_id": "target",
+        "criterion_ids": [
+          "xa38:c1"
+        ]
+      },
+      "history": []
+    },
+    "verdict": "RUBRIC_MISMATCH",
+    "reason": "Yêu cầu thay thuật toán khóa vượt phạm vi chẩn đoán."
   }
 ]

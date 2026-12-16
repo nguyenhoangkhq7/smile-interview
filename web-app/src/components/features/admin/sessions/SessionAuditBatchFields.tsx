@@ -135,9 +135,9 @@ export default function SessionAuditBatchFields({ scope, state, onChange }: Prop
           <Field label="Trạng thái hồ sơ">
             <select value={state.profileStatus} onChange={(e) => onChange({ profileStatus: e.target.value as BatchFilterState['profileStatus'] })} className={auditInputClass}>
               <option value="">Tất cả (gồm cả bản nháp)</option>
-              <option value="ACTIVE">Đã kích hoạt (ACTIVE)</option>
-              <option value="DRAFT">Bản nháp chưa PV (DRAFT)</option>
-              <option value="PRACTICE">Hồ sơ luyện tập (PRACTICE)</option>
+              <option value="ACTIVE">Đã kích hoạt</option>
+              <option value="DRAFT">Bản nháp chưa phỏng vấn</option>
+              <option value="PRACTICE">Hồ sơ luyện tập</option>
             </select>
           </Field>
         ) : (
@@ -145,34 +145,34 @@ export default function SessionAuditBatchFields({ scope, state, onChange }: Prop
             <Field label="Trạng thái phiên">
               <select value={state.statusFilter} onChange={(e) => onChange({ statusFilter: e.target.value })} className={auditInputClass}>
                 <option value="">Tất cả trạng thái</option>
-                <option value="COMPLETED">Hoàn thành (COMPLETED)</option>
-                <option value="STOPPED_EARLY">Dừng sớm (STOPPED_EARLY)</option>
-                <option value="CANCELLED">Đã hủy (CANCELLED)</option>
+                <option value="COMPLETED">Hoàn thành</option>
+                <option value="STOPPED_EARLY">Dừng sớm</option>
+                <option value="CANCELLED">Đã hủy</option>
                 <option value="ANOMALY">Bất thường (Dừng sớm / Hủy)</option>
-                <option value="IN_PROGRESS">Đang diễn ra (IN_PROGRESS)</option>
+                <option value="IN_PROGRESS">Đang diễn ra</option>
               </select>
             </Field>
             <Field label="Mục đích phiên">
               <select value={state.purpose} onChange={(e) => onChange({ purpose: e.target.value as BatchFilterState['purpose'] })} className={auditInputClass}>
                 <option value="">Tất cả mục đích</option>
-                <option value="ASSESSMENT">Thi đánh giá (ASSESSMENT)</option>
-                <option value="PRACTICE">Luyện tập (PRACTICE)</option>
-                <option value="RECHECK">Kiểm chứng lại (RECHECK)</option>
+                <option value="ASSESSMENT">Thi đánh giá</option>
+                <option value="PRACTICE">Luyện tập</option>
+                <option value="RECHECK">Kiểm chứng lại</option>
               </select>
             </Field>
             <Field label="Kênh tương tác">
               <select value={state.mode} onChange={(e) => onChange({ mode: e.target.value as BatchFilterState['mode'] })} className={auditInputClass}>
                 <option value="">Tất cả kênh</option>
-                <option value="TEXT">Văn bản (TEXT)</option>
-                <option value="VOICE">Giọng nói (VOICE)</option>
+                <option value="TEXT">Văn bản</option>
+                <option value="VOICE">Giọng nói</option>
               </select>
             </Field>
             <Field label="Dạng câu hỏi tập trung">
               <select value={state.focusedMode} onChange={(e) => onChange({ focusedMode: e.target.value as BatchFilterState['focusedMode'] })} className={auditInputClass}>
                 <option value="">Tất cả dạng (gồm tổng hợp)</option>
-                <option value="CODING">Lập trình (CODING)</option>
-                <option value="DEBUGGING">Chẩn đoán lỗi (DEBUGGING)</option>
-                <option value="DESIGN">Thiết kế (DESIGN)</option>
+                <option value="CODING">Lập trình</option>
+                <option value="DEBUGGING">Chẩn đoán lỗi</option>
+                <option value="DESIGN">Thiết kế</option>
                 <option value="TECHNICAL_EXPLANATION">Giải thích kỹ thuật</option>
                 <option value="BEHAVIORAL">Hành vi (STAR)</option>
               </select>
@@ -183,7 +183,7 @@ export default function SessionAuditBatchFields({ scope, state, onChange }: Prop
         <Field label="Cách lấy mẫu">
           <select value={state.sampling} onChange={(e) => onChange({ sampling: e.target.value as AuditSampling })} className={auditInputClass}>
             <option value="LATEST">Mới nhất trước</option>
-            <option value="RANDOM">Ngẫu nhiên (chống lệch mẫu)</option>
+            <option value="RANDOM">Ngẫu nhiên</option>
           </select>
         </Field>
         <Field label={scope === 'PROFILES' ? 'Giới hạn số hồ sơ (1–200)' : 'Giới hạn số phiên (1–200)'}>
@@ -197,13 +197,11 @@ export default function SessionAuditBatchFields({ scope, state, onChange }: Prop
           onChange={(e) => onChange({ search: e.target.value })} className={auditInputClass} />
       </Field>
 
-      <div className="grid gap-1.5">
-        <span className="text-xs font-medium text-text-secondary">
-          {scope === 'PROFILES'
-            ? 'Điều kiện lọc thêm'
-            : 'Điều kiện lọc thêm (thỏa mãn tất cả mục đã chọn)'}
-        </span>
-        <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      <details>
+        <summary className="cursor-pointer text-xs font-medium text-text-secondary">Điều kiện bổ sung · áp dụng đồng thời {[
+          state.degradedOnly, ...(scope==='SESSIONS' ? [state.nonCompleteOnly,state.hasCodingOnly,state.hasClarificationOnly] : []),
+        ].filter(Boolean).length || ''}</summary>
+        <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={state.degradedOnly} onChange={(e) => onChange({ degradedOnly: e.target.checked })} />
             Phân tích CV–JD bị suy giảm
@@ -225,7 +223,7 @@ export default function SessionAuditBatchFields({ scope, state, onChange }: Prop
             </>
           )}
         </div>
-      </div>
+      </details>
     </div>
   );
 }

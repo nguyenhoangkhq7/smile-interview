@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 import pytest
 
 from adaptive_questioning.evidence.code_runner import (
-    CodingCaseResult, CodingSpec, CodingTestCase, ExecutionResult, HttpCodeRunner, LocalSubprocessCodeRunner,
+    CodingCaseResult, CodingSpec, CodingTestCase, ExecutionResult, HttpCodeRunner,
 )
 from adaptive_questioning.evidence.coding_verification import (
-    check_coding_answer, is_sandbox_environment_error, run_sample_code, sanitize_coding_spec,
+    check_coding_answer, coding_spec_error, is_sandbox_environment_error, run_sample_code,
 )
-from adaptive_questioning.evidence.models import Action, Mode, Question, RunCodePreviewRequest, TransitionRequest, Turn
+from adaptive_questioning.evidence.models import Action, Mode, RunCodePreviewRequest, StoredQuestion, TransitionRequest, Turn
 from adaptive_questioning.evidence.routes import router
+from local_code_runner import LocalSubprocessCodeRunner
 from skill_gap.domain.models import JobTask
 from test_evidence_workflow import setup, skill, start
 
@@ -73,6 +74,7 @@ def test_run_code_endpoint_hides_hidden_tests_and_preserves_state_version(setup,
         language="python",
         entry_point="double",
         starter_code="def double(n):\n    return 0\n",
+        reference_solution="def double(n):\n    return n * 2\n",
         sample_tests=[CodingTestCase(name="sample1", input_data="4", expected_output="8")],
         hidden_tests=[CodingTestCase(name="secret1", input_data="-3", expected_output="-6")],
     )
@@ -86,7 +88,6 @@ def test_run_code_endpoint_hides_hidden_tests_and_preserves_state_version(setup,
     task = JobTask(description="Implement double(n) in Python", evidence_spans=["Implement double(n)"], required_level=2)
     started = start(engine, [skill("python", job_tasks=[task])])
 
-    # Hidden tests must never leak through PendingTurn
     public_pending = started.public.pending_turn.model_dump()
     assert public_pending["coding_spec"]["entry_point"] == "double"
     assert "hidden_tests" not in public_pending["coding_spec"]
@@ -205,54 +206,69 @@ def test_python_local_runner_supports_dict_kwargs_and_bytes():
     assert fallback.passed == 2 and fallback.total == 2
 
 
-def test_sanitize_coding_spec_keeps_curated_and_strips_unsupported():
-    def make_q(spec: CodingSpec) -> Question:
-        return Question(
-            text="Hãy viết hàm xử lý dữ liệu theo yêu cầu.",
-            criterion_ids=["c1"],
-            mode=Mode.CODING,
-            depth=2,
-            evidence_scope="cache",
-            coding_spec=spec,
-        )
-
-    redis_q = make_q(CodingSpec(
+def test_coding_spec_error_accepts_curated_and_rejects_unsupported_or_failing():
+    redis_spec = CodingSpec(
         language="python",
         entry_point="save_user",
         starter_code="import redis\ndef save_user(uid, data):\n    pass\n",
         sample_tests=[CodingTestCase(name="c1", input_data='["1","a"]', expected_output='"a"')],
-    ))
-    assert sanitize_coding_spec(redis_q).coding_spec is not None
+    )
+    assert coding_spec_error(redis_spec) == ""
 
-    psycopg_q = make_q(CodingSpec(
+    psycopg_spec = CodingSpec(
         language="python",
         entry_point="fetch_user",
         starter_code="import psycopg2\ndef fetch_user(uid):\n    pass\n",
         sample_tests=[CodingTestCase(name="c1", input_data="1", expected_output="null")],
-    ))
-    assert sanitize_coding_spec(psycopg_q).coding_spec is None
+    )
+    assert coding_spec_error(psycopg_spec) != ""
 
-    express_q = make_q(CodingSpec(
+    express_spec = CodingSpec(
         language="javascript",
         entry_point="handler",
         starter_code="const express = require('express');\nfunction handler(req) { return req; }\n",
         sample_tests=[CodingTestCase(name="c1", input_data="{}", expected_output="{}")],
-    ))
-    assert sanitize_coding_spec(express_q).coding_spec is None
+    )
+    assert coding_spec_error(express_spec) != ""
 
-    pg_sql_q = make_q(CodingSpec(
+    pg_sql_spec = CodingSpec(
         language="sql",
         setup_sql="CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE TABLE t(id SERIAL PRIMARY KEY);",
         sample_tests=[CodingTestCase(name="c1", input_data="", expected_output="[]")],
-    ))
-    assert sanitize_coding_spec(pg_sql_q).coding_spec is None
+    )
+    assert coding_spec_error(pg_sql_spec) != ""
 
-    sqlite_q = make_q(CodingSpec(
+    sqlite_spec = CodingSpec(
         language="sql",
         setup_sql="CREATE TABLE t(id INT); INSERT INTO t VALUES (1);",
         sample_tests=[CodingTestCase(name="c1", input_data="", expected_output="[[1]]")],
-    ))
-    assert sanitize_coding_spec(sqlite_q).coding_spec is not None
+    )
+    assert coding_spec_error(sqlite_spec) == ""
+
+    empty_sql_setup = CodingSpec(
+        language="sql",
+        setup_sql="",
+        sample_tests=[CodingTestCase(name="c1", input_data="CREATE TABLE t(id INT);", expected_output="[]")],
+    )
+    assert coding_spec_error(empty_sql_setup) == "invalid_sqlite_setup_sql"
+
+    comment_only_sql_setup = CodingSpec(
+        language="sql",
+        setup_sql="-- missing table definition",
+        sample_tests=[CodingTestCase(name="c1", input_data="CREATE TABLE t(id INT);", expected_output="[]")],
+    )
+    assert coding_spec_error(comment_only_sql_setup) == "invalid_sqlite_setup_sql"
+
+    # Enriched failure details for RepairReference
+    failing_spec = CodingSpec(
+        language="python",
+        entry_point="double",
+        starter_code="def double(x):\n    pass\n",
+        reference_solution="def double(x):\n    return x + 1\n",
+        sample_tests=[CodingTestCase(name="s1", input_data="4", expected_output="8")],
+    )
+    err = coding_spec_error(failing_spec, runner=LocalSubprocessCodeRunner(), strict_reference=True)
+    assert "reference_solution_failed_tests:" in err and "got=5" in err and "expected=8" in err
 
 
 def test_sandbox_env_errors_do_not_auto_fail_and_emit_dry_run_notice():
@@ -268,14 +284,6 @@ def test_sandbox_env_errors_do_not_auto_fail_and_emit_dry_run_notice():
         entry_point="fn",
         sample_tests=[CodingTestCase(name="t1", input_data="1", expected_output="2")],
     )
-    q = Question(
-        text="Viết hàm fn(x).",
-        criterion_ids=["c1"],
-        mode=Mode.CODING,
-        depth=2,
-        evidence_scope="fn",
-        coding_spec=spec,
-    )
     turn = Turn(
         turn_id="t1",
         objective_id="obj1",
@@ -283,7 +291,16 @@ def test_sandbox_env_errors_do_not_auto_fail_and_emit_dry_run_notice():
         action=Action.INITIAL,
         mode=Mode.CODING,
         question_depth=2,
-        question=q,
+        question_difficulty=2,
+        evidence_role="TARGET",
+        variant_id="target:L2:D2",
+        question=StoredQuestion(
+            text="Viết hàm fn(x).",
+            criterion_ids=["c1"],
+            evidence_scope="fn",
+            requires_code=True,
+            coding_spec=spec,
+        ),
         answer="import some_external_sdk\ndef fn(x): return x + 1\n",
     )
 

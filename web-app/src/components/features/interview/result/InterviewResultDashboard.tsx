@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { pair } from '@/lib/interviewAxes';
 import { ArrowLeft, CalendarDays } from 'lucide-react';
 import { formatProfileDate } from '@/components/features/applications/applicationUi';
 import { finishedRecheckHref } from '@/lib/studyRecheck';
@@ -45,6 +46,8 @@ function ResultHeader({ session, metadata, data }: {
             </span>
           )}
           <span>{data.questions.length} câu trả lời</span>
+          {session.report.target_seniority && <span>Cấp mục tiêu · {session.report.target_seniority === 'UNKNOWN'
+            ? 'Chưa xác định' : session.report.target_seniority}</span>}
         </div>
         {session.config.session_purpose === 'PRACTICE' && (
           <p className="text-sm text-muted-foreground">Lượt luyện tập · Không tính vào hồ sơ năng lực</p>
@@ -65,6 +68,19 @@ export function InterviewResultDashboard({ session, metadata, hasNavbar = false 
   const data = buildResult(session);
   const profileId = metadata?.applicationProfileId;
   const studyHref = profileId ? `/practice/${encodeURIComponent(profileId)}` : '/practice';
+
+  if (session.pending_evaluations) {
+    return <main className={cn(styles.container, 'space-y-5 py-10')}>
+      <h1 className="text-2xl font-semibold">Đã kết thúc phỏng vấn</h1>
+      <div role="status" className="space-y-2 rounded-xl border bg-muted/20 p-5">
+        <p>Đã lưu {session.turns.length} câu trả lời. Còn {session.pending_evaluations} câu đang chờ chấm.</p>
+        <p>Bạn có thể đóng trang này và xem kết quả trong lịch sử khi hệ thống chấm xong.</p>
+      </div>
+      <Link href="/history" className="inline-flex items-center gap-2 text-sm font-medium underline">
+        <ArrowLeft size={16} aria-hidden="true" /> Về lịch sử phỏng vấn
+      </Link>
+    </main>;
+  }
 
   async function retryInterview() {
     if (!profileId || busy) return;
@@ -87,6 +103,19 @@ export function InterviewResultDashboard({ session, metadata, hasNavbar = false 
       <div className={cn(styles.container, 'space-y-8 pt-5 pb-12 sm:space-y-10 sm:pt-7 sm:pb-16')}>
         {session.submission?.status === 'UNASSESSED' && <InterviewSubmissionStatus submission={session.submission} />}
         <ResultOverview data={data} report={session.report} />
+        {session.report.calibration_version === 'v1' && (
+          <section className="space-y-2 rounded-xl border bg-card p-4 text-sm leading-relaxed" aria-label="Cách đọc kết quả">
+            <h2 className="font-semibold">Cách đọc kết quả</h2>
+            <p>Độ sâu L1–L4 mô tả cấp độ tư duy, từ giải thích đến thiết kế. Độ phức tạp D1–D3 (Cơ bản · Chuẩn thực tế · Nâng cao) phản ánh số quy tắc và ràng buộc tương tác trong tình huống.</p>
+            <p className="text-muted-foreground">Để đạt mục tiêu, bạn cần trả lời độc lập ở đúng cả hai mức. Câu chẩn đoán giúp xác định phần đã làm được. Câu mở rộng kiểm tra khả năng vượt chuẩn.</p>
+            {data.unchecked.length > 0 && <details>
+              <summary className="cursor-pointer font-medium">Mục tiêu chưa kiểm tra ({data.unchecked.length})</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5">{data.unchecked.map(o => (
+                <li key={o.objective_id}>{[o.claim, pair(o.target_depth, o.target_difficulty)].filter(Boolean).join(' · ')}</li>
+              ))}</ul>
+            </details>}
+          </section>
+        )}
         {data.skills.length > 0 && <ResultSkills skills={data.skills} />}
         <ResultQuestions questions={data.questions} />
         <ResultStudy data={data} studyHref={studyHref} profileId={profileId} busy={busy} error={error} onRetry={retryInterview} />

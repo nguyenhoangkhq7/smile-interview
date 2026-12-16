@@ -30,6 +30,10 @@ public class ApplicationProfileController {
     @PostMapping("/{id}/activate")
     public String activate(@PathVariable UUID id, @AuthenticationPrincipal User user,
             @Valid @RequestBody ApplicationProfileService.Activate request) { return json.tree(service.activate(user, id, request)).toString(); }
+    @GetMapping("/{id}/seniority")
+    public ApplicationProfileService.Suggestion seniority(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        return service.suggest(id, user);
+    }
     @GetMapping("/{id}")
     public String get(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         expiry.closeExpiredForProfile(id, user.getId());
@@ -52,6 +56,11 @@ public class ApplicationProfileController {
     @GetMapping("/{id}/competency")
     public String competency(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return json.tree(competency.get(id, user)).toString();
+    }
+    @PostMapping("/{id}/blueprint/retry")
+    public ResponseEntity<Void> retryBlueprint(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        service.retryBlueprint(id, user);
+        return ResponseEntity.accepted().build();
     }
     @PostMapping("/{id}/attempts")
     public String newAttempt(@PathVariable UUID id, @AuthenticationPrincipal User user) {

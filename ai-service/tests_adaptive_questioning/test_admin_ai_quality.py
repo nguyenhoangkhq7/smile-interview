@@ -68,3 +68,21 @@ def test_empty_and_old_records_are_reported_as_incomplete():
     assert result.matching.findings[0].status == "INSUFFICIENT"
     assert result.questions.total == 0
     assert not result.questions.findings
+
+def test_audit_detects_split_options_but_keeps_independent_mandates():
+    skills = json.dumps([{"jd_skill_id": "junit", "semantic_alignment": "MATCH"},
+                         {"jd_skill_id": "testng", "semantic_alignment": "MISSING"}])
+    for text, expected in [("JUnit or TestNG", True), ("JUnit and TestNG", False),
+                           ("JUnit or TestNG. TestNG is required.", False)]:
+        result = review_quality(ReviewInput(jd=text, skillsJson=skills))
+        assert any(f.code == "SPLIT_ALTERNATIVE" for f in result.matching.findings) == expected
+
+
+def test_audit_flags_conflicts_leakage_and_repeated_probes_without_private_material():
+    questions = [ReviewQuestion(text=f"Explain {i}", skill=s, technicalFeedback=i == 0, conflictingResult=i == 1)
+                 for i, s in enumerate(("a", "a", "a", "b", "c"))]
+    result = review_quality(ReviewInput(questions=questions))
+    assert [(f.turn, f.code) for f in result.questions.findings] == [
+        (1, "TECHNICAL_FEEDBACK"), (2, "CONFLICTING_RESULT"), (3, "NARROW_COVERAGE")]
+    assert not any(f.code == "NARROW_COVERAGE" for f in
+                   review_quality(ReviewInput(questions=questions[:3])).questions.findings)

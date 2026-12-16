@@ -41,6 +41,12 @@ public class EvidenceAiClient {
         return compute("candidate-intent", payload, result -> CANDIDATE_INTENTS.contains(result.path("intent").asText()));
     }
 
+    public JsonNode resolveSeniority(String title, String jd) {
+        return compute("seniority", java.util.Map.of("role_title", title, "jd", jd),
+                result -> result.hasNonNull("target_seniority") && result.hasNonNull("source")
+                        && result.path("evidence").isArray());
+    }
+
     private JsonNode compute(String operation, Object payload, Predicate<JsonNode> validResponse) {
         JsonNode request = json.tree(payload);
         String sessionId = request.path("session_id").asText(request.path("snapshot").path("session_id").asText("-"));

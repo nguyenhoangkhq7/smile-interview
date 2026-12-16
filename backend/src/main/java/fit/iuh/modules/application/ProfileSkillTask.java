@@ -52,6 +52,9 @@ public class ProfileSkillTask {
     @Column(name = "cv_review_status", length = 32)
     private TaskCvReviewStatus cvReviewStatus;
 
+    @Column(name = "cv_suggestion", columnDefinition = "text")
+    private String cvSuggestion;
+
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 

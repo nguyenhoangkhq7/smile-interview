@@ -16,7 +16,7 @@ def test_wrapped_duties_keep_their_named_owner_and_skill_lists_are_not_actions()
     reviews = {b.start: SourceBlockReview(start=b.start, kind="SKILL_ONLY") for b in blocks}
     reviews[pg.start] = SourceBlockReview(start=pg.start, kind="TASK", skill_id="optimize-slow-queries", outcomes=outcomes)
     reviews[names.start] = SourceBlockReview(start=names.start, kind="TASK", skill_id="r", outcomes=[names.text])
-    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, reasoning="test", required_level=2) for k in catalog])
+    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, required_level=2) for k in catalog])
     result = {r.jd_skill_id: r for r in apply_jd_coverage(parsed, SourceCoverage(blocks, reviews, catalog)).requirements}
     assert result["postgresql"].tasks[0].source_outcomes == outcomes and len(outcomes) == 6
     assert not result["r"].tasks and not result["optimize-slow-queries"].tasks
@@ -46,7 +46,7 @@ def test_dockerfile_base_optional_tech_and_split_sql_task():
     sql = blocks[-1]
     reviews[sql.start] = SourceBlockReview(start=sql.start, kind="TASK", skill_id="jd-source-duties",
                                            outcomes=[sql.text])
-    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, reasoning="test", required_level=2) for k in catalog])
+    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, required_level=2) for k in catalog])
     skills = {r.jd_skill_id: r for r in apply_jd_coverage(parsed, SourceCoverage(blocks, reviews, catalog)).requirements}
     assert skills["dockerfile"].tasks[0].requirement_kind == "REQUIRED"
     assert "multi-stage" not in skills["dockerfile"].tasks[0].evidence_text
@@ -65,7 +65,7 @@ def test_multi_skill_range_knowledge_requirement_is_not_promoted_to_job_task():
     catalog = {"java": "Java", "oop": "Object-Oriented Programming (OOP)"}
     blocks = source_blocks(jd)
     reviews = {b.start: SourceBlockReview(start=b.start, kind="SKILL_ONLY") for b in blocks}
-    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, reasoning="test", required_level=2) for k in catalog])
+    parsed = JDParserOutput(requirements=[JDRequirement(jd_skill_id=k, required_level=2) for k in catalog])
     skills = {r.jd_skill_id: r for r in apply_jd_coverage(parsed, SourceCoverage(blocks, reviews, catalog)).requirements}
     assert not skills["java"].tasks
     assert not skills["oop"].tasks

@@ -63,6 +63,25 @@ class StudySuggestionProjectionTest {
         return suggestions.project(profile, competency.project(profile, profileSkills, attempts), attempts);
     }
 
+    @Test void checklistKeepsOnlyUnresolvedTargetPointsOfTheSelectedCriterion() {
+        answer(1, "c1", "BELOW");
+        answer(2, "c2", "BELOW");
+        answer(3, "c1", "BELOW");
+        answer(4, "c1", "BELOW");
+        ((ObjectNode) snapshot.path("turns").get(3)).put("action", "EASIER");
+        snapshot.putObject("report").set("turn_reviews", json.read("""
+                [{"turn_id":"t3","answer_points":[{"check":"Plan","status":"PRESENT"}]},
+                 {"turn_id":"t1","answer_points":[{"check":"Plan.","status":"MISSING"},
+                   {"check":"Explain the index","status":"INCORRECT"},{"check":"criterion_id","status":"MISSING"}]},
+                 {"turn_id":"t2","answer_points":[{"check":"Locking","status":"MISSING"}]},
+                 {"turn_id":"t4","answer_points":[{"check":"Explain the index","status":"PRESENT"}]}]
+                """));
+        var criteria = project().getFirst().criteria();
+        assertThat(criteria.getFirst().studySteps()).containsExactly("Explain the index");
+        assertThat(criteria.get(1).studySteps()).containsExactly("Locking");
+        assertThat(criteria.get(2).studySteps()).isEmpty();
+    }
+
     @Test void fiveCriteriaThreeQuestionsTwoFailuresSelectExactlyTwoCriteria() {
         answer(1, "c1", "AT_TARGET"); answer(2, "c2", "BELOW"); answer(3, "c3", "BELOW");
         var criteria = project().getFirst().criteria();

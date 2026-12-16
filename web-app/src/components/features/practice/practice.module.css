@@ -212,7 +212,71 @@
   gap: 0.75rem;
 }
 
+.studyBadge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.325rem;
+  padding: 0.2rem 0.425rem;
+  border-radius: 0.4rem;
+  color: var(--practice-muted);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: 0.71rem;
+  line-height: 1rem;
+  font-weight: 600;
+}
+
+.studyBadge[data-tone='self'] { color: var(--status-info-text); }
+.studyBadge[data-tone='criterion'] { color: light-dark(#7041bc, #c5a6ff); }
+.studyBadge[data-tone='verified'] { color: var(--brand-emerald-soft-text); }
+.studyBadge[data-tone='waiting'] { color: var(--brand-orange-soft-text); }
+.studyBadge[aria-label] { padding: 0.24rem; }
+
+.ghostCard {
+  pointer-events: none;
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  min-height: min(var(--ghost-height, 5rem), 14rem);
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 0.5rem;
+  opacity: 0.48;
+  background: color-mix(in srgb, var(--practice-card) 55%, transparent);
+  box-shadow: 0 4px 10px rgb(0 0 0 / 6%);
+  transition: opacity 160ms, border-color 160ms, background 160ms;
+}
+
+.kanbanColumn[data-drop-active] .ghostCard {
+  opacity: 0.76;
+  color: var(--practice-accent-text);
+  border-color: currentColor;
+  background: var(--brand-emerald-soft-bg);
+}
+
+.dropHint {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  top: 2.75rem;
+  inset-inline: 0.6rem;
+  z-index: 4;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-popover);
+  font-size: 0.78rem;
+}
+
+.kanbanColumn[data-blocked-hover] .dropHint { display: flex; }
+
 .kanbanColumn {
+  position: relative;
   border-color: var(--practice-lane-border);
   background: var(--practice-lane);
   transition: background-color 160ms ease, border-color 160ms ease;
@@ -229,11 +293,7 @@
 
 @media (min-width: 48rem) {
   .kanbanBoard {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
-  }
-
-  .kanbanBoard[data-track='interview'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -244,7 +304,7 @@
     align-items: stretch;
   }
 
-  .kanbanBoard[data-track='interview'] {
+  .kanbanBoard {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 

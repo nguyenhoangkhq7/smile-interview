@@ -1,6 +1,7 @@
 export const PUBLIC_SESSION_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/register-otp',
   '/api/auth/refresh',
   '/api/auth/logout',
 ]);

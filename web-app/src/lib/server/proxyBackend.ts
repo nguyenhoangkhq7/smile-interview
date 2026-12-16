@@ -31,6 +31,10 @@ export async function proxyBackend(
       const cookie = request.cookies.get(cookieName);
       if (cookie) outgoing.set('Cookie', `${cookie.name}=${encodeURIComponent(cookie.value)}`);
     }
+    if (path.startsWith('/api/v1/hr-review/')) {
+      const key = request.headers.get('x-hr-key');
+      if (key) outgoing.set('x-hr-key', key);
+    }
     const contentType = request.headers.get('content-type');
     if (contentType) outgoing.set('Content-Type', contentType);
     const forwardedFor = request.headers.get('x-forwarded-for');
@@ -41,7 +45,7 @@ export async function proxyBackend(
     const response = await fetch(target, {
       method: request.method,
       headers: outgoing,
-      body: request.method === 'GET' ? undefined : await request.text() || undefined,
+      body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]),

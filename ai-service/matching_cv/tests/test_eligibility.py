@@ -43,18 +43,8 @@ class EligibilityRulesTest(unittest.TestCase):
         roles = [role("first", start="2024-01", end="2024-06"), role("second", start="2024-04", end="2024-09")]
         self.assertEqual(experience(self.exp, roles)[0], "insufficient_evidence")
         self.assertEqual(experience(self.exp, [*roles, role("third", start="2024-10", end="2024-12")])[0], "met")
-        self.assertEqual(experience(self.exp, [role("one", 6), role("two", 8)])[0], "insufficient_evidence")
-        self.assertEqual(experience(self.exp, [role("one", 6), role("then two", 8, after_quote="one")])[0], "met")
-
-    def test_prior_practice_uses_responsibility_instead_of_months(self):
-        condition = Experience(type="experience", priority="required", quote="Hands-on monitoring required",
-                               domain="monitoring", requires_prior_practice=True)
-        direct = role("I set up alarms in production")
-        limited = role("Platform set up the alarms").model_copy(update={"relevance": "unknown"})
-        self.assertEqual(experience(condition, [direct])[0], "met")
-        status, reason = experience(condition, [limited])
-        self.assertEqual(status, "insufficient_evidence")
-        self.assertNotIn("thời lượng", reason)
+        self.assertEqual(experience(self.exp, [role("first 6 months", 6), role("next 8 months", 8)])[0], "insufficient_evidence")
+        self.assertEqual(experience(self.exp, [role("first 6 months", 6), role("then 8 months", 8, after_quote="first 6 months")])[0], "met")
 
     def test_explicit_total_vs_partial_history(self):
         six = role("6 months", 6)
@@ -63,6 +53,38 @@ class EligibilityRulesTest(unittest.TestCase):
 
 
 class EligibilityExtractionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_devops_only_duration_goes_to_evidence_extraction(self):
+        jd = [
+            "3+ years of experience in a DevOps, SRE, or platform engineering role.",
+            "Hands-on experience with Kubernetes in production and Infrastructure-as-Code (Terraform preferred).",
+            "Solid AWS experience (EKS, EC2, RDS, S3, IAM at minimum).",
+            "Experience with observability tooling (Prometheus/Grafana, Datadog, or equivalent).",
+            "Strong scripting ability in Python or Bash.",
+        ]
+        parsed = Requirements(conditions=[
+            Experience(type="experience", priority="required", quote=q, domain="DevOps", months=36, operator=">=")
+            for q in jd
+        ])
+        cv = "DevOps/SRE engineer with 4 years running Kubernetes-based infrastructure on AWS"
+        total = role(cv, 48).model_copy(update={"condition_id": "C1", "scope": "explicit_domain_total"})
+        extract = AsyncMock(side_effect=[parsed, Observations(records=[total])])
+        report = await check_eligibility(cv, "\n".join(jd), extract)
+        self.assertEqual(report.state, "complete")
+        self.assertEqual([(r.jd_quote, r.status) for r in report.results], [(jd[0], "met")])
+        self.assertEqual(list(extract.await_args.args[1]["conditions"]), ["C1"])
+
+    async def test_skill_only_jd_cannot_leak_through_manual_or_guess_months(self):
+        jd = "Có kinh nghiệm Java 17. Không yêu cầu 2 năm kinh nghiệm. Hands-on AWS."
+        parsed = Requirements.model_validate({"conditions": [
+            {"type": "manual", "priority": "required", "quote": "Có kinh nghiệm Java 17."},
+            {"type": "experience", "priority": "required", "quote": "Không yêu cầu 2 năm kinh nghiệm."},
+            {"type": "experience", "priority": "required", "quote": "Hands-on AWS.", "months": 12},
+        ]})
+        extract = AsyncMock(return_value=parsed)
+        report = await check_eligibility("CV", jd, extract)
+        self.assertEqual(report.model_dump(), {"state": "complete", "results": []})
+        extract.assert_awaited_once()
+
     async def test_degree_or_equivalent_experience_remains_a_manual_condition(self):
         jd = "Bachelor's degree in Computer Science or equivalent practical experience"
         extract = AsyncMock(return_value=Requirements(conditions=[
@@ -97,6 +119,7 @@ class EligibilityExtractionTest(unittest.IsolatedAsyncioTestCase):
             patch.object(settings, "OPENROUTER_MODEL", "test/primary"),
             patch.object(settings, "MATCHING_CV_FALLBACK_MODEL", "test/fallback"),
             patch.object(settings, "MATCHING_CV_DOC_CACHE_ENABLED", False),
+            patch("matching_cv.app.services.model_routing.asyncio.sleep", new_callable=AsyncMock),
             patch("matching_cv.app.services.llm_service.get_shared_async_openai_client", return_value=client),
         ):
             report = await check_eligibility(cv, jd)

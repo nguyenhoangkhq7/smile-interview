@@ -1,5 +1,6 @@
 'use client';
 
+import { StudyBadge } from './StudyBadge';
 import { Trash2, X } from 'lucide-react';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
@@ -58,8 +59,11 @@ export function PracticeTaskInspector({
         )}>
         <div data-task-inspector="true" className="flex min-h-0 flex-col overflow-clip">
           <header className="flex shrink-0 items-start justify-between gap-2 border-b px-4 py-3 sm:px-5">
-            <TaskModalHeader task={task} skill={!selfStudy && criterionSkill ? skillLabel(criterionSkill) : undefined}
-              disabled={disabled} onUpdate={onUpdate} />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <StudyBadge task={task} />
+              <TaskModalHeader task={task} skill={!selfStudy && criterionSkill ? skillLabel(criterionSkill) : undefined}
+                disabled={disabled} onUpdate={onUpdate} />
+            </div>
             <DialogClose render={<Button type="button" variant="ghost" size="icon-lg" aria-label="Đóng chi tiết đầu việc"
               title="Đóng" className="text-muted-foreground" />}>
               <X aria-hidden="true" />

@@ -14,6 +14,7 @@ const SECTION_BREADCRUMB_TITLES: Record<AdminSectionKey, string> = {
   'bao-cao-thong-ke': 'Báo cáo & Thống kê',
   'nguoi-dung': 'Quản lý người dùng',
   'phien-phong-van': 'Giám sát phiên phỏng vấn',
+  'kiem-dinh-ai': 'Kiểm định chất lượng AI',
   'hang-doi-va-luu-tru': 'Hàng đợi & Lưu trữ',
   'ai-va-chinh-sach': 'AI, Chính sách & Mẫu vòng',
   'nhat-ky-quan-tri': 'Nhật ký quản trị',

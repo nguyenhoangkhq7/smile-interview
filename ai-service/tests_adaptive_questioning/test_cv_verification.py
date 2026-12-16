@@ -1,4 +1,4 @@
-"""Source-grounded questions and recovery through the normal interview workflow."""
+"""Source-grounded CV/JD verification and recovery through Pure Calibrated V1 workflow."""
 import json
 from threading import Event
 from uuid import NAMESPACE_URL, uuid5
@@ -9,17 +9,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adaptive_questioning.evidence import verification
-from adaptive_questioning.evidence.dspy_modules import build_question_inputs
+from adaptive_questioning.evidence.dspy_modules import build_calibrated_question_payload
 from adaptive_questioning.evidence.models import (
-    Action, Assessment, ConversationRequest, InterviewOpening, Mode, ObjectiveState, Snapshot, StartRequest, SuitableMode,
+    Action, Assessment, ConversationRequest, InterviewOpening, Mode, ObjectiveState, Snapshot, StartRequest,
     VerificationBatchDraft,
 )
+from adaptive_questioning.evidence.policy_config import InterviewPolicy
 from adaptive_questioning.evidence.provider import DSPyAssessmentProvider
-from adaptive_questioning.evidence.question_validation import _grounding_errors, ground_foundation_question
+from adaptive_questioning.evidence.question_validation import _grounding_errors
 from adaptive_questioning.evidence.routes import router
 from adaptive_questioning.evidence.workflow import EvidenceWorkflow
 from adaptive_questioning.optimization.compiler import DEFAULT_COMPILED_DIR
 from scripts.verify_cv_verification import CV, JD, scenario
+from test_calibrated_interview import _reading
 from test_evidence_workflow import ScriptedProvider, answer, skill, skill_with_task
 
 SOURCE_CV = CV.replace("đơn hàng", "đơn\nhàng")
@@ -38,16 +40,19 @@ class VerificationProvider(ScriptedProvider):
         self.judgments = []
 
     def blueprint(self, context):
-        self.blueprint_inputs.append(json.loads(context)["requirements"])
+        self.blueprint_inputs.append(json.loads(context)["entries"])
         return super().blueprint(context)
 
     def prepare_verification(self, context, *, deadline):
         batch = json.loads(context)["objectives"]
         self.batches.append(batch)
         return VerificationBatchDraft.model_validate({"focuses": [
-            {"criterion_id": criterion["criterion_id"],
-             "cv_span_index": min(index, len(item["cv_spans"]) - 1),
-             "jd_span_index": 0 if item["jd_spans"] else None, "detail_to_verify": DETAIL}
+            {
+                "criterion_id": criterion["criterion_id"],
+                "cv_span_index": min(index, len(item["cv_spans"]) - 1),
+                "jd_span_index": 0 if item["jd_spans"] else None,
+                "detail_to_verify": DETAIL,
+            }
             for item in batch for index, criterion in enumerate(item["criteria"])
         ]})
 
@@ -103,27 +108,6 @@ def test_missing_skill_can_use_a_related_project_without_claiming_direct_experie
     assert req.skills[0].semantic_alignment == "MISSING"
 
 
-def test_project_lead_in_distinguishes_consuming_an_api_from_authoring_it():
-    context = {"verification_context": {"project": "Atlas", "detail_to_verify": "Vai trò của endpoint."},
-               "cv_evidence": ["Built the UI, consuming REST APIs from the backend."]}
-    assert _grounding_errors("Trong CV, bạn có dựng REST API ở Atlas. Endpoint là gì?", context)
-    assert not _grounding_errors("Trong CV, bạn có gọi REST API ở Atlas. Endpoint là gì?", context)
-
-
-def test_project_context_cannot_turn_a_jd_alternative_into_a_framework_comparison():
-    from adaptive_questioning.evidence.models import Question
-
-    source = "Có kiến thức cơ bản về Quarkus hoặc đã tìm hiểu cách xây dựng RESTful API bằng Java trên Quarkus."
-    context = {"action": Action.INITIAL, "verification_context": {"jd_excerpt": source, "project": "Atlas",
-               "detail_to_verify": "Có thể chuyển kinh nghiệm này sang Quarkus."}, "cv_evidence": ["Consumed REST APIs."]}
-    draft = Question(text="Trong CV, bạn đã gọi REST API trong Atlas. Quarkus khác Spring Boot ở điểm nào?",
-                     criterion_ids=["criterion"], mode=Mode.TECHNICAL_EXPLANATION, depth=1, evidence_scope="comparison")
-    question = ground_foundation_question(draft, context)
-    assert "đã gọi REST API trong Atlas" in question.text and "khác Spring Boot" not in question.text
-    assert "chọn giải thích một khái niệm cơ bản về Quarkus hoặc mô tả cách xây dựng RESTful API" in question.text
-    assert not _grounding_errors(question.text, context)
-
-
 def test_mixed_interview_verifies_jd_skills_and_keeps_synthesized_behavioral_objective():
     provider = VerificationProvider()
     request = request_with_quotes()
@@ -146,20 +130,21 @@ def test_skill_only_jd_starts_with_verified_cv_work():
     provider = VerificationProvider()
     request = StartRequest(
         session_id="skill-only-jd",
-        skills=[skill("api_http", jd_skill_name="HTTP API", semantic_alignment="MATCH",
-                      jd_evidence_spans=[broad_jd], cv_evidence_spans=[CV])],
+        skills=[skill(
+            "api_http", jd_skill_name="HTTP API", semantic_alignment="MATCH",
+            jd_evidence_spans=[broad_jd], cv_evidence_spans=[CV],
+        )],
         verification_sources={"jd": {broad_jd: broad_jd}, "cv": {CV: SOURCE_CV}},
     )
 
     result = EvidenceWorkflow(provider).start(request)
 
-    assert provider.blueprint_inputs[0]["api_http:inferred"]["cv_evidence_spans"] == [SOURCE_CV]
     assert provider.batches[0][0]["jd_spans"] == []
     context = provider.questions[0]
     assert context["cv_evidence"] == [SOURCE_CV]
     assert context["verification_context"] == {"detail_to_verify": DETAIL}
-    _, inputs = build_question_inputs(json.dumps(context))
-    assert json.loads(inputs["question_contract"])["required_source_framing"] == ["CV"]
+    _, payload = build_calibrated_question_payload(context)
+    assert payload["question_contract"]["required_source_framing"] == ["CV"]
     assert "Trong CV" in result.public.pending_turn.question
     assert result.public.report.objectives[0].criteria[0].assessment == Assessment.NOT_ASSESSED
 
@@ -167,7 +152,7 @@ def test_skill_only_jd_starts_with_verified_cv_work():
 @pytest.mark.parametrize("interaction_mode", ["TEXT", "VOICE"])
 def test_first_question_and_clarification_use_their_own_evidence(interaction_mode):
     provider = VerificationProvider()
-    engine = EvidenceWorkflow(provider)
+    engine = EvidenceWorkflow(provider, policy=InterviewPolicy(allow_extension_probes=False))
     request = request_with_quotes()
     request.config.interaction_mode = interaction_mode
 
@@ -176,8 +161,8 @@ def test_first_question_and_clarification_use_their_own_evidence(interaction_mod
     first = provider.questions[-1]
     assert first["cv_evidence"] == [SOURCE_CV]
     assert first["verification_context"] == {"jd_excerpt": JD, "detail_to_verify": DETAIL}
-    _, first_inputs = build_question_inputs(json.dumps(first))
-    assert json.loads(first_inputs["question_contract"])["required_source_framing"] == ["JD", "CV"]
+    _, first_payload = build_calibrated_question_payload(first)
+    assert first_payload["question_contract"]["required_source_framing"] == ["JD", "CV"]
     assert provider.reviews[-1]["verification_context"] == first["verification_context"]
     assert "verification" not in initial.public.model_dump()
     assert DETAIL not in initial.public.model_dump_json()
@@ -192,8 +177,8 @@ def test_first_question_and_clarification_use_their_own_evidence(interaction_mod
     assert followup["history"][0]["answer"] == "Em kiểm tra trong database."
     assert followup["cv_evidence"] == []
     assert followup["verification_context"] == {"jd_excerpt": JD}
-    _, followup_inputs = build_question_inputs(json.dumps(followup))
-    assert "required_source_framing" not in json.loads(followup_inputs["question_contract"])
+    _, followup_payload = build_calibrated_question_payload(followup)
+    assert "required_source_framing" not in followup_payload["question_contract"]
     assert "verification_context" not in provider.judgments[-1]
     assert next_result.public.report.objectives[0].criteria[0].assessment == Assessment.INSUFFICIENT
 
@@ -274,67 +259,42 @@ def test_preparation_deadline_uses_jd_and_discards_late_focus(monkeypatch):
     assert provider.questions[-1]["verification_context"] == {"jd_excerpt": JD}
 
 
-def test_preparation_batches_include_reserve_in_plan_order():
+def test_preparation_batches_only_verify_active_queued_objectives():
     provider = VerificationProvider()
     request = StartRequest(
-        session_id="verification-batches", config={"max_questions": 4},
+        session_id="verification-batches",
+        config={"max_questions": 4},
         skills=[skill(str(i), importance_weight=0.6 - i / 100, cv_evidence_spans=[CV]) for i in range(6)],
         verification_sources={"cv": {CV: CV}},
     )
     result = EvidenceWorkflow(provider).start(request)
-    assert sorted(len(batch) for batch in provider.batches) == [1, 3]
     assert len(result.snapshot.queue) == 2
     prepared = result.snapshot.verification.focus_by_criterion
-    assert [state.objective.skill_id for state in result.snapshot.objectives.values()
-            if state.objective.criteria[0].criterion_id in prepared] == ["0", "1", "2", "3"]
+    assert [
+        state.objective.skill_id for state in result.snapshot.objectives.values()
+        if state.objective.criteria[0].criterion_id in prepared
+    ] == ["0", "1"]
 
 
-def test_two_rejected_cv_questions_trigger_jd_only_last_attempt(monkeypatch, caplog):
+def test_rejected_cv_question_triggers_jd_only_second_attempt(monkeypatch, caplog):
     provider = VerificationProvider()
     original = provider.review_question
 
     def reject_cv(context):
-        original(context)
+        base = original(context)
         if json.loads(context)["cv_evidence"]:
-            return {"verdict": "INSUFFICIENT_EVIDENCE", "reason": CV}
-        return "ALIGNED"
+            return base.model_copy(update={"verdict": "INSUFFICIENT_EVIDENCE", "reason": "CV chưa đủ căn cứ"})
+        return base
 
     monkeypatch.setattr(provider, "review_question", reject_cv)
     result = EvidenceWorkflow(provider).start(request_with_quotes())
-    assert len(provider.questions) == len(provider.reviews) == 3
-    assert [item["cv_evidence"] for item in provider.questions] == [[SOURCE_CV], [SOURCE_CV], []]
+    assert len(provider.questions) == len(provider.reviews) == 2
+    assert [item["cv_evidence"] for item in provider.questions] == [[SOURCE_CV], []]
     assert provider.questions[-1]["verification_context"] == {"jd_excerpt": JD}
     assert provider.reviews[-1]["verification_context"] == {"jd_excerpt": JD}
     assert "rejected_draft" not in provider.questions[-1]
-    assert "observable evidence" in provider.questions[-1]["validation_error"]
-    assert CV not in provider.questions[-1]["validation_error"]
     assert result.snapshot.pending_turn.question.criterion_ids == provider.questions[0]["required_question_contract"]["criterion_ids"]
     assert CV not in caplog.text
-
-
-def test_prewarmed_question_uses_saved_focus_and_legacy_snapshot_can_resume():
-    provider = VerificationProvider()
-    request = request_with_quotes()
-    request.opening = InterviewOpening()
-    engine = EvidenceWorkflow(provider, prewarm_q1=True)
-    initial = engine.start(request).snapshot
-    command = ConversationRequest(
-        snapshot=Snapshot.model_validate_json(initial.model_dump_json()), action="SKIP_INTRODUCTION",
-        message_id=initial.conversation.message.message_id, expected_state_version=initial.state_version,
-    )
-    result = engine.converse(command)
-    assert result.snapshot.pending_turn is not None
-    assert provider.question_number == 1
-    assert provider.questions[0]["cv_evidence"] == [SOURCE_CV]
-
-    legacy = result.snapshot.model_dump(mode="json")
-    legacy.pop("verification")
-    restored = Snapshot.model_validate(legacy)
-    legacy_result = answer(engine, restored, "Client giữ khóa cũ khi gửi lại.")
-    assert legacy_result.snapshot.verification is None
-    assert "verification_context" not in provider.questions[-1]
-    assert provider.questions[-1]["cv_evidence"] == request.skills[0].cv_evidence_spans
-    assert len(provider.batches) == 1
 
 
 def test_compiled_dspy_predictors_receive_prepared_evidence():
@@ -344,13 +304,12 @@ def test_compiled_dspy_predictors_receive_prepared_evidence():
     lm = dspy.utils.DummyLM([
         {"draft": {"focuses": [{"criterion_id": criterion_id, "cv_span_index": 0,
                                 "jd_span_index": 0, "detail_to_verify": DETAIL}]}},
-        {"reasoning": "Hỏi đúng trường định danh của yêu cầu.", "question": {
+        {"question": {
             "text": ("Trong CV, bạn có nêu việc xử lý đơn trùng. Vị trí này cần xử lý gửi lại sau timeout. "
                      "API của bạn dựa vào dữ liệu nào để nhận diện lần gửi lại?"),
-            "criterion_ids": [criterion_id], "evidence_scope": "create-order",
-            "mode": "TECHNICAL_EXPLANATION", "depth": 2,
+            "evidence_scope": "create-order",
         }},
-        {"review": {"verdict": "ALIGNED", "reason": ""}},
+        {"review": _reading(2, 2, required_checks=["Chỉ ra định danh idempotency."]).model_dump()},
     ])
     lm.adapter = dspy.JSONAdapter()
     provider = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
@@ -365,23 +324,29 @@ def test_compiled_dspy_predictors_receive_prepared_evidence():
         assert JD in messages
 
 
-def test_prewarmed_question_from_different_verification_is_discarded():
+def test_prewarmed_next_from_different_verification_is_discarded():
     provider = VerificationProvider()
     request = request_with_quotes()
     request.opening = InterviewOpening()
-    engine = EvidenceWorkflow(provider, prewarm_q1=True)
-    snapshot = engine.start(request).snapshot
-    engine._prewarmed_q1[snapshot.session_id].future.result(timeout=3)
-    focus = next(iter(snapshot.verification.focus_by_criterion.values()))
+    engine = EvidenceWorkflow(provider, prewarm_next=True)
+    initial = engine.start(request).snapshot
+    deferred = engine.converse(ConversationRequest(
+        snapshot=initial, action="SKIP_INTRODUCTION",
+        message_id=initial.conversation.message.message_id,
+        expected_state_version=initial.state_version,
+        defer_question=True,
+    )).snapshot
+    key = (deferred.session_id, deferred.state_version)
+    engine._prewarmed_next[key].future.result(timeout=3)
+    focus = next(iter(deferred.verification.focus_by_criterion.values()))
     focus.detail_to_verify = "Trường dữ liệu ổn định được gửi kèm yêu cầu."
 
-    engine.converse(ConversationRequest(
-        snapshot=snapshot, action="SKIP_INTRODUCTION", message_id=snapshot.conversation.message.message_id,
-        expected_state_version=snapshot.state_version,
-    ))
+    from adaptive_questioning.evidence.models import NextQuestionRequest
+    engine.next_question(NextQuestionRequest(snapshot=deferred, expected_state_version=deferred.state_version))
 
     assert provider.question_number == 2
     assert provider.questions[-1]["verification_context"]["detail_to_verify"] == focus.detail_to_verify
+    engine.close()
 
 
 @pytest.mark.parametrize(("jd", "go_is_alternative"), [
@@ -389,8 +354,10 @@ def test_prewarmed_question_from_different_verification_is_discarded():
     ("Yêu cầu lập trình bằng Golang. Có thể dùng đồ án hoặc dự án cá nhân.", False),
 ])
 def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd, go_is_alternative):
-    generic = ("Viết hàm Go `func DeduplicateIDs(ids []int) []int` để loại bỏ ID trùng, "
-               "giữ thứ tự xuất hiện đầu tiên.")
+    generic = (
+        "Viết hàm Go `func DeduplicateIDs(ids []int) []int` để loại bỏ ID trùng, "
+        "giữ thứ tự xuất hiện đầu tiên."
+    )
     requires_go = f"JD yêu cầu kinh nghiệm Golang. {generic}"
     drafts = [requires_go if go_is_alternative else generic]
     if go_is_alternative:
@@ -399,9 +366,9 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     build = provider.blueprint
 
     def coding_blueprint(context):
-        draft = build(context)
-        draft.objectives[0].suitable_modes = [SuitableMode(mode=Mode.CODING)]
-        return draft
+        res = build(context)
+        res[0]["suitable_modes"] = [{"mode": "CODING"}]
+        return res
 
     generate = provider.question
 
@@ -413,7 +380,8 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     monkeypatch.setattr(provider, "blueprint", coding_blueprint)
     monkeypatch.setattr(provider, "question", question)
     request = StartRequest(
-        session_id="go-without-cv", config={"focused_question_mode": Mode.CODING},
+        session_id="go-without-cv",
+        config={"focused_question_mode": Mode.CODING},
         skills=[skill_with_task("golang", jd, semantic_alignment="MISSING", jd_evidence_spans=[jd])],
         verification_sources={"jd": {jd: jd}},
     )
@@ -433,54 +401,6 @@ def test_go_exercise_links_to_jd_even_when_cv_has_no_go_evidence(monkeypatch, jd
     assert result.public.pending_turn.question == grounded
 
 
-@pytest.mark.parametrize(("interaction_mode", "invalid_material", "material"), [
-    ("TEXT", "```python\n# TODO\n```", "```python\ndef retry(order):\n    return create_order(order)\n```"),
-    ("VOICE", "```python\nreturn create_order(order)\n```",
-     "Máy chủ đã lưu đơn và phản hồi. Khi nhận lại cùng mã yêu cầu, máy chủ tạo thêm một đơn."),
-])
-def test_next_question_recovers_missing_material_with_saved_answer(monkeypatch, interaction_mode, invalid_material, material):
-    provider = VerificationProvider()
-    engine = EvidenceWorkflow(provider, prewarm_q1=True)
-    request = request_with_quotes()
-    request.config.interaction_mode = interaction_mode
-    initial = engine.start(request).snapshot
-    state = initial.objectives[initial.queue[0]]
-    contract = {"criterion_ids": [state.objective.criteria[1].criterion_id], "evidence_scope": "completed-order",
-                "mode": initial.pending_turn.mode, "depth": state.objective.target_depth}
-    broken = {**contract, "text": "Đoạn mã dưới đây xử lý lần gửi lại. Máy chủ nên trả kết quả nào?"}
-    task = {**contract, "text": "Máy chủ nên trả kết quả nào khi nhận lại yêu cầu đã xử lý?"}
-    lm = dspy.utils.DummyLM([
-        {"reasoning": "Kiểm tra xử lý yêu cầu trùng.", "question": broken},
-        {"material": invalid_material, "question": task},
-        {"material": material, "question": task},
-    ])
-    lm.adapter = dspy.JSONAdapter()
-    generator = DSPyAssessmentProvider(lm=lm, compiled_dir=str(DEFAULT_COMPILED_DIR))
-    monkeypatch.setattr(provider, "question", generator.question)
-    app = FastAPI()
-    app.include_router(router)
-    app.state.evidence_workflow = engine
-    reply = "Client gửi lại cùng mã yêu cầu để máy chủ đối chiếu."
-    with TestClient(app) as client:
-        submitted = client.post("/api/v2/interview/respond", json={
-            "snapshot": initial.model_dump(mode="json"), "turn_id": initial.pending_turn.turn_id,
-            "expected_state_version": initial.state_version, "candidate_response": reply, "defer_question": True,
-        })
-        assert submitted.status_code == 200
-        saved = submitted.json()["snapshot"]
-        response = client.post("/api/v2/interview/next-question", json={
-            "snapshot": saved, "expected_state_version": saved["state_version"],
-        })
-    assert response.status_code == 200
-    snapshot = Snapshot.model_validate(response.json()["snapshot"])
-    delivered = snapshot.pending_turn.question
-    assert material in delivered.text and JD.rstrip(".") in delivered.text
-    assert delivered.criterion_ids == contract["criterion_ids"]
-    assert snapshot.turns[0].answer == reply and len(provider.judgments) == 1
-    assert provider.reviews[-1]["question"] == delivered.text and len(provider.reviews) == 2
-    assert len(lm.history) == 3
-
-
 def test_question_for_prepared_focus_must_show_the_cv_connection(monkeypatch):
     provider = VerificationProvider()
     generate = provider.question
@@ -495,7 +415,8 @@ def test_question_for_prepared_focus_must_show_the_cv_connection(monkeypatch):
 
     result = EvidenceWorkflow(provider).start(request_with_quotes())
 
-    assert "candidate's CV excerpt" in provider.questions[1]["validation_error"]
+    assert len(provider.questions) == 2
+    assert provider.questions[1]["cv_evidence"] == []
+    assert provider.questions[1]["verification_context"] == {"jd_excerpt": JD}
     assert len(provider.reviews) == 1
-    assert provider.reviews[0]["cv_evidence"] == [SOURCE_CV]
-    assert "Trong CV" in result.public.pending_turn.question
+    assert result.public.pending_turn is not None

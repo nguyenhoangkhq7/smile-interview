@@ -163,15 +163,18 @@ def test_formatting_repair_stores_original_evidence_without_retry(setup, monkeyp
         if inability:
             result.explicit_inability = True
             result.inability_excerpt = "Em chưa biết cách kiểm tra log."
+            result.observations[0].observation = "NO_EVIDENCE"
+            result.observations[0].performance = "UNDETERMINED"
         return result
 
     monkeypatch.setattr(provider, "judge", judge)
     result = answer(engine, initial, response)
     assert len(calls) == 1
     judgment = result.snapshot.turns[0].judgment
-    assert judgment.observations[0].response_excerpt in response
     if inability:
         assert judgment.inability_excerpt == response
+    else:
+        assert judgment.observations[0].response_excerpt in response
 
 
 def test_invented_quote_remains_an_error_and_preserves_answer(setup, monkeypatch):
@@ -255,7 +258,7 @@ def test_code_judgment_recovers_with_source_lines_and_long_feedback(setup, monke
     assert len(calls) == 2
     assert calls[0]["answer_lines"][15] == {
         "line": 16, "text": '                li.innerHTML = `${task}<button onclick="deleteTask(${index})">Xóa</button>`;'}
-    assert "response_line_range" in calls[1]["validation_error"]
+    assert "passage_id" in calls[1]["validation_error"]
     judgment = result.snapshot.turns[0].judgment
     assert judgment.observations[0].response_excerpt == source_lines((20, 33), TODO_CODE)
     assert judgment.observations[0].response_excerpt in TODO_CODE

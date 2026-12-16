@@ -156,12 +156,12 @@ def test_refresh_job_recomputes_analysis_and_only_reuses_its_own_checkpoints(
     matching = AsyncMock(wraps=unified.match_documents)
     monkeypatch.setattr(unified, "match_documents", matching)
     app = create_app(llm_client=SimulatedLatencyMockLLM(delay_sec=0.0), config=AppConfig())
-    workflow = app.state.orchestrator.workflow
+    workflow = app.state.orchestrator
     workflow.checkpoint_store = StageCheckpointStore()
     segment = Mock(return_value=SegmenterOutput(job_blocks=[], span_mappings=[], degraded=False))
     parse = Mock(return_value=JDParserOutput(requirements=[]))
     monkeypatch.setattr(workflow.segmenter, "segment", segment)
-    monkeypatch.setattr(workflow.jd_parser, "parse", parse)
+    monkeypatch.setattr("skill_gap.graph.workflow.parse_jd_requirements", parse)
     client = TestClient(app, headers=runtime_headers)
 
     first_refresh, second_refresh = str(uuid4()), str(uuid4())

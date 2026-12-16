@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from hashlib import sha256
-import json
 import logging
 import os
 import re
@@ -22,8 +20,7 @@ from .code_runner import (
     default_code_runner,
     extract_code_snippet,
 )
-from .models import CodingCheckResult, Judgment, Mode, Observation, Question, Turn
-from .reference_verification_cache import ReferenceVerificationCache
+from .models import CodingCheckResult, Judgment, Mode, Observation, Turn
 from .telemetry import event
 
 logger = logging.getLogger(__name__)
@@ -126,7 +123,9 @@ def _js_declares_entry_point(source: str, entry_point: str) -> bool:
     return bool(re.search(pattern, source))
 
 
-def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "") -> bool:
+def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "", *, require_schema: bool = False) -> bool:
+    if require_schema and not setup_sql.strip():
+        return False
     combined = "\n".join(part for part in (setup_sql, extra_sql) if part and part.strip())
     if not combined.strip():
         return True
@@ -135,6 +134,11 @@ def _sqlite_setup_valid(setup_sql: str, extra_sql: str = "") -> bool:
     conn = sqlite3.connect(":memory:")
     try:
         conn.executescript(combined)
+        if require_schema:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' LIMIT 1"
+            ).fetchone()
+            return has_table is not None
         return True
     except sqlite3.Error:
         return False
@@ -171,11 +175,44 @@ def _validate_static_coding_spec(spec: CodingSpec, all_cases: list[CodingTestCas
         if not _js_declares_entry_point(spec.starter_code, spec.entry_point):
             return f"missing_js_entry_point:{spec.entry_point}"
     elif spec.language == "sql":
-        if not _sqlite_setup_valid(spec.setup_sql):
+        if not _sqlite_setup_valid(spec.setup_sql, require_schema=True):
             return "invalid_sqlite_setup_sql"
         if any(not _sqlite_setup_valid(spec.setup_sql, case.input_data) for case in all_cases):
             return "invalid_sqlite_case_input"
     return ""
+
+
+def _sql_coverage_probes(query: str):
+    """Mutate simple ordered reports only. Complex joins and expressions are left alone."""
+    order = re.search(
+        r"\bORDER\s+BY\s+(?:[\w.]+|(?:SUM|COUNT|AVG|MIN|MAX)\([^()]*\))"
+        r"(?:\s+(?:ASC|DESC))?\s*,\s*[\w.]+(?:\s+(ASC|DESC))?(?=\s*(?:;?$|LIMIT\b|,))",
+        query, re.I,
+    )
+    if order:
+        reverse = " ASC" if (order[1] or "").upper() == "DESC" else " DESC"
+        end = order.start(1) if order[1] else order.end()
+        yield "sql_tests_miss_tie_order", query[:end] + reverse + query[order.end():]
+
+    if len(re.findall(r"\bJOIN\b", query, re.I)) != 1:
+        return
+    join = re.search(
+        r"\bFROM\s+(\w+)(?:\s+(?:AS\s+)?(?!LEFT\b|RIGHT\b|FULL\b|CROSS\b|INNER\b)(\w+))?"
+        r"\s+(?:INNER\s+)?JOIN\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?"
+        r"\s+ON\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)"
+        r"(?=\s*(?:WHERE\b|GROUP\b|ORDER\b|;?$))", query, re.I,
+    )
+    if not join:
+        return
+    a, b = join[2] or join[1], join[4] or join[3]
+    keys = {join[5]: join[6], join[7]: join[8]}
+    if a not in keys or b not in keys:
+        return
+    for table, keep, drop in ((join[1], a, b), (join[3], b, a)):
+        single = query[:join.start()] + f"FROM {table} AS {keep}" + query[join.end():]
+        single = re.sub(rf"\b{drop}\.{keys[drop]}\b", f"{keep}.{keys[keep]}", single, flags=re.I)
+        if not re.search(rf"\b{drop}\.", single, re.I):
+            yield "sql_tests_miss_join", single
 
 
 def _verify_reference_solution(
@@ -184,7 +221,6 @@ def _verify_reference_solution(
     runner: CodeExecutionProvider | None,
     *,
     strict: bool = False,
-    reference_cache: ReferenceVerificationCache | None = None,
 ) -> str:
     """When reference_solution is provided, verify it passes every sample and hidden test."""
     cleaned = extract_code_snippet(spec.reference_solution).strip()
@@ -213,8 +249,7 @@ def _verify_reference_solution(
         "cases": all_cases,
         "timeout_seconds": ORACLE_TIMEOUT_SECONDS,
     }
-
-    def verify() -> str:
+    try:
         outcome = active_runner.execute(
             **execution,
             **({"purpose": "reference"} if isinstance(active_runner, HttpCodeRunner) else {}),
@@ -224,20 +259,35 @@ def _verify_reference_solution(
         ):
             raise CodeRunnerError()
         if outcome.compile_error:
-            return "reference_solution_compile_error"
+            return f"reference_solution_compile_error:{outcome.compile_error[:300]}"
         if outcome.passed != len(all_cases) or outcome.total not in (0, len(all_cases)):
-            return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}"
+            failed_idx, failed = next(
+                ((idx, r) for idx, r in enumerate(outcome.results) if not r.passed),
+                (None, None),
+            )
+            if failed is not None:
+                if failed_idx < len(spec.sample_tests):
+                    detail = (
+                        f" ({failed.name}: got={failed.actual_output} "
+                        f"expected={failed.expected_output} err={failed.error[:120]})"
+                    )
+                else:
+                    err_part = f" err={failed.error[:120]}" if failed.error else ""
+                    detail = f" ({failed.name}: hidden_test_mismatch{err_part})"
+            else:
+                detail = ""
+            return f"reference_solution_failed_tests:{outcome.passed}/{len(all_cases)}{detail}"
+        if spec.language == "sql":
+            for reason, probe in _sql_coverage_probes(cleaned):
+                result = active_runner.execute(
+                    **{**execution, "code": probe},
+                    **({"purpose": "reference"} if isinstance(active_runner, HttpCodeRunner) else {}),
+                )
+                if is_sandbox_environment_error(result):
+                    raise CodeRunnerError()
+                if result.passed == len(all_cases) and not result.compile_error:
+                    return reason
         return ""
-
-    try:
-        if reference_cache is not None and isinstance(active_runner, HttpCodeRunner):
-            payload = execution | {"cases": [case.model_dump(mode="json") for case in all_cases]}
-            key = sha256(json.dumps(
-                [active_runner.base_url, active_runner.socket_path, active_runner.api_key, payload],
-                sort_keys=True, separators=(",", ":"),
-            ).encode("utf-8")).digest()
-            return reference_cache.get_or_verify(key, verify, language=spec.language)
-        return verify()
     except Exception as exc:
         logger.warning(
             "Reference solution oracle runner error (language=%s, %s): %s",
@@ -248,28 +298,17 @@ def _verify_reference_solution(
         return ""
 
 
-def sanitize_coding_spec(
-    question: Question,
-    *,
-    runner: CodeExecutionProvider | None = None,
-    strict_reference: bool = False,
-    reference_cache: ReferenceVerificationCache | None = None,
-) -> Question:
-    """Strip coding_spec when starter_code, tests, setup_sql, or reference_solution cannot pass in sandbox."""
-    spec = question.coding_spec
-    if spec is None:
-        return question
-    all_cases = [*spec.sample_tests, *spec.hidden_tests]
-    reason = _validate_static_coding_spec(spec, all_cases)
+def coding_spec_error(
+    spec: CodingSpec, *, runner: CodeExecutionProvider | None = None, strict_reference: bool = True,
+) -> str:
+    cases = [*spec.sample_tests, *spec.hidden_tests]
+    reason = _validate_static_coding_spec(spec, cases)
     if not reason:
-        reason = _verify_reference_solution(
-            spec, all_cases, runner, strict=strict_reference, reference_cache=reference_cache,
-        )
-    if not reason:
-        return question
-    logger.info("Stripping non-runnable coding_spec (%s) for language=%s", reason, spec.language)
-    event("coding_spec.stripped", language=spec.language, reason=reason)
-    return question.model_copy(update={"coding_spec": None})
+        reason = _verify_reference_solution(spec, cases, runner, strict=strict_reference)
+    if reason:
+        logger.info("Non-runnable coding_spec (%s) for language=%s", reason, spec.language)
+        event("coding_spec.invalid", language=spec.language, reason=reason)
+    return reason
 
 
 def is_sandbox_environment_error(outcome: ExecutionResult) -> bool:
@@ -383,6 +422,14 @@ def check_coding_answer(
     scope: str | None = None,
 ) -> CodingCheck | None:
     """Execute generic test cases from Turn.question.coding_spec via the configured sandbox runner."""
+    if turn.coding_checks is not None:
+        # A grading retry must reuse the original sandbox outcome, including hidden-test summaries.
+        saved = turn.coding_checks
+        return CodingCheck(
+            line_range=_code_line_range(turn.submitted_code or turn.answer or ""),
+            language=saved.language, passed=saved.passed, total=saved.total, compile_error=saved.compile_error,
+            sample_results=tuple(saved.sample_results), hidden_failed_summaries=tuple(saved.hidden_failed_summaries),
+        )
     spec: CodingSpec | None = turn.question.coding_spec
     if spec is None or len(turn.question.criterion_ids) != 1:
         return None

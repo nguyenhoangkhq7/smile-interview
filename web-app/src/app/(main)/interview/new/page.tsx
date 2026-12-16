@@ -4,6 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { useNewInterview } from '@/hooks/useNewInterview';
+import { DraftLevel } from '@/components/features/applications/RoleLevelField';
 import { UploadStep } from '@/components/features/interview/NewInterview/UploadStep';
 import { AnalysisPushButton } from '@/components/features/interview/NewInterview/AnalysisPushButton';
 import { AnalysisWorkflow } from '@/components/features/interview/NewInterview/AnalysisWorkflow';
@@ -62,6 +63,9 @@ export default function NewInterviewPage() {
     generating,
     apiError,
     roleTitle,
+    sessionId,
+    levelChoice,
+    setLevelChoice,
     profileTitle,
     setProfileTitle,
     company,
@@ -85,6 +89,7 @@ export default function NewInterviewPage() {
     handleReset,
     handleStartInterview,
   } = useNewInterview();
+  const profileId = sessionId ?? analysis?.analysis_id;
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
 
@@ -305,7 +310,7 @@ export default function NewInterviewPage() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground max-w-sm">
-                  Tiêu đề vị trí đã được tự động lấy từ JD. Bạn chỉ cần nhập tên công ty (nếu muốn) trước khi lưu hồ sơ.
+                  Kiểm tra thông tin vị trí ứng tuyển trước khi lưu hồ sơ.
                 </p>
               </div>
 
@@ -322,6 +327,9 @@ export default function NewInterviewPage() {
                     autoFocus={!isEditingTitle}
                   />
                 </label>
+                {profileId && <div className="mt-3"><DraftLevel key={profileId} id={profileId} disabled={generating}
+                  value={levelChoice?.id === profileId ? levelChoice.value : undefined}
+                  onChange={value => setLevelChoice({ id: profileId, value })} /></div>}
               </div>
             </section>
           )}

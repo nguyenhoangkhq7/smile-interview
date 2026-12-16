@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { pair, taskLabel } from '@/lib/interviewAxes';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { MarkdownContent } from '@/components/common/MarkdownContent';
 import { jdSkillLabel } from '@/lib/skillLabels';
 import { cn } from '@/lib/utils';
@@ -23,7 +24,7 @@ type Filter = 'all' | Group;
 type SelectedCriterion = { skillId: string; objectiveId: string; criterionId: string };
 
 const presentation: Record<CompetencyStatus, { group: Group; label: string; criterionLabel?: string }> = {
-  NOT_ASSESSED: { group: 'unassessed', label: 'Chưa có dữ liệu', criterionLabel: 'Chưa đánh giá' },
+  NOT_ASSESSED: { group: 'unassessed', label: 'Chưa đánh giá' },
   INSUFFICIENT_EVIDENCE: { group: 'incomplete', label: 'Chưa đủ bằng chứng' },
   PARTIALLY_ASSESSED: { group: 'incomplete', label: 'Đã kiểm tra một phần' },
   NOT_DEMONSTRATED: { group: 'review', label: 'Chưa thể hiện được', criterionLabel: 'Chưa đạt' },
@@ -55,6 +56,70 @@ const evidenceAssessment: Partial<Record<string, CompetencyStatus>> = {
   ABOVE: 'DEMONSTRATED_ABOVE_TARGET',
 };
 const linkClass = 'inline-flex items-center gap-1 rounded-sm text-xs font-medium text-brand-green underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring';
+const levelClass = 'inline-flex items-center rounded-md border bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground';
+
+const scales = [
+  {
+    title: 'Độ sâu (L) · Bạn cần làm gì?',
+    levels: [
+      ['L1', 'Giải thích', 'Trình bày cách một cơ chế hoạt động.'],
+      ['L2', 'Vận dụng', 'Áp dụng kiến thức để giải một bài toán cụ thể.'],
+      ['L3', 'Phân tích', 'Dựa vào dữ kiện để tìm nguyên nhân.'],
+      ['L4', 'Thiết kế', 'Đề xuất giải pháp và giải thích lựa chọn.'],
+    ],
+  },
+  {
+    title: 'Độ khó (D) · Tình huống phức tạp đến đâu?',
+    levels: [
+      ['D1', 'Cơ bản', 'Một yêu cầu rõ ràng, có đủ dữ kiện.'],
+      ['D2', 'Thực tế', 'Nhiều điều kiện cùng ảnh hưởng đến cách xử lý.'],
+      ['D3', 'Nâng cao', 'Bạn cần cân nhắc các yêu cầu có thể xung đột.'],
+    ],
+  },
+];
+
+function LevelGuide({ hasLegacyLevels }: { hasLegacyLevels: boolean }) {
+  return (
+    <Dialog>
+      <DialogTrigger className={cn(linkClass, 'min-h-8 cursor-pointer')}>
+        <Info size={14} aria-hidden="true" />
+        Cách đọc mức đánh giá
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-xl sm:p-6">
+        <DialogHeader>
+          <DialogTitle className="pr-8">Cách đọc mức đánh giá</DialogTitle>
+          <DialogDescription>
+            L và D cho biết yêu cầu phỏng vấn dựa trên mô tả công việc và cấp bậc ứng tuyển.
+            Bạn có thể xem kết quả của mình ở từng tiêu chí.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 overflow-y-auto overscroll-contain">
+          {scales.map(scale => (
+            <section key={scale.title} className="space-y-2">
+              <h3 className="font-semibold">{scale.title}</h3>
+              <dl className="divide-y rounded-lg border px-3">
+                {scale.levels.map(([code, label, description]) => (
+                  <div key={code} className="grid items-baseline gap-1 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3">
+                    <dt className="flex items-center gap-2 font-medium">
+                      <span className={levelClass}>{code}</span>
+                      {label}
+                    </dt>
+                    <dd className="text-muted-foreground">{description}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+          {hasLegacyLevels && (
+            <p className="text-xs text-muted-foreground">
+              Các mục tiêu có D4 hoặc D5 dùng thang độ khó cũ gồm 5 mức. Số càng lớn, tình huống càng phức tạp.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function Status({ value, criterion = false }: { value: CompetencyStatus; criterion?: boolean }) {
   const { label, criterionLabel, group } = presentation[value];
@@ -175,12 +240,18 @@ function ObjectiveDetails({
   return (
     <article aria-labelledby={titleId} className="min-w-0">
       <header className="flex min-h-8 items-start gap-2">
-        <div id={titleId} role="heading" aria-level={4} className="min-w-0 flex-1">
-          <MarkdownContent className="max-w-prose text-lg! leading-snug! font-semibold tracking-tight" content={title} />
+        <div id={titleId} role="heading" aria-level={4} className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <MarkdownContent className="max-w-prose text-base! leading-snug! font-semibold tracking-tight" content={title} />
+          {pair(objective.targetDepth, objective.targetDifficulty) && (
+            <span className="inline-flex gap-1">
+              <span className={levelClass}><span className="sr-only">Độ sâu </span>L{objective.targetDepth}</span>
+              <span className={levelClass}><span className="sr-only">Độ khó </span>D{objective.targetDifficulty}</span>
+            </span>
+          )}
         </div>
         {onToggle && (
-          <Button variant="ghost" size="sm" className="shrink-0 px-2 text-xs text-muted-foreground" aria-describedby={titleId} aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
-            {objective.criteria.length} tiêu chí
+          <Button variant="ghost" size="sm" className="shrink-0 px-2 text-xs text-muted-foreground max-sm:size-8" aria-describedby={titleId} aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
+            <span className="max-sm:sr-only">{objective.criteria.length} tiêu chí</span>
             <ChevronDown size={15} className={cn('transition', expanded && 'rotate-180')} aria-hidden="true" />
           </Button>
         )}
@@ -264,13 +335,17 @@ function CriterionContent({ criterion }: { criterion: CompetencyCriterion }) {
       </div>
       {criterion.evidence.length > 0 && <h3 className="text-sm font-semibold">Câu trả lời và nhận xét ({criterion.evidence.length})</h3>}
       {[...criterion.evidence].reverse().map(evidence => {
-        const assessment = evidenceAssessment[evidence.performance];
+        const label = taskLabel(evidence);
+        const assessment = !label || (evidence.evidenceRole === 'TARGET' && evidence.independent)
+          ? evidenceAssessment[evidence.performance] : null;
         return (
           <article key={`${evidence.source.sessionId}:${evidence.turnId}`} className="space-y-3 border-b pb-5 last:border-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SourceLink source={evidence.source}>Xem kết quả lượt {evidence.source.attemptNumber}</SourceLink>
+              {label && <span className="text-xs font-medium">{label}</span>}
               {assessment && <Status value={assessment} criterion />}
             </div>
+            {label && <p className="text-sm font-medium wrap-anywhere">{evidence.question}</p>}
             <blockquote className="rounded-xl border-l-2 border-brand-orange/40 bg-muted/30 p-4 text-sm leading-6">
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">“{evidence.responseExcerpt}”</p>
             </blockquote>
@@ -360,6 +435,8 @@ export function CurrentCompetencyPanel({
     };
   });
   const checkedCount = rows.filter(row => row.checked).length;
+  const targets = rows.flatMap(({ skill }) => skill.objectives)
+    .filter(objective => pair(objective.targetDepth, objective.targetDifficulty));
   const normalizedQuery = searchText(query.trim());
   const filtered = rows.filter(({ skill, name, status }) => (
     (activeFilter === 'all' || status.group === activeFilter)
@@ -453,7 +530,10 @@ export function CurrentCompetencyPanel({
             <section ref={skillsSection} tabIndex={-1} aria-labelledby="competency-skills-title" className="scroll-mt-24 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 id="competency-skills-title" className="font-semibold">Kỹ năng</h3>
+                  <div className="flex flex-wrap items-center gap-x-3">
+                    <h3 id="competency-skills-title" className="font-semibold">Kỹ năng</h3>
+                    {targets.length > 0 && <LevelGuide hasLegacyLevels={targets.some(target => (target.targetDifficulty ?? 0) > 3)} />}
+                  </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Hiển thị {Math.min(filtered.length, limit)} trên {filtered.length} kỹ năng
                   </p>
@@ -502,9 +582,9 @@ export function CurrentCompetencyPanel({
                   {filtered.slice(0, limit).map(({ skill, name, status }) => (
                     <details key={skill.skillId} name="competency-skills" data-skill={skill.skillId} className="group/skill rounded-xl border bg-card">
                       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 transition hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-open/skill:rounded-b-none group-open/skill:bg-brand-green/5 sm:px-5 [&::-webkit-details-marker]:hidden">
-                        <span className="min-w-0 flex-1 space-y-0.5">
-                          <span className="block text-base font-semibold [overflow-wrap:anywhere]">{name}</span>
-                          <span className="block text-xs text-muted-foreground">Kết quả kỹ năng · {status.label}</span>
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <span className="text-base font-semibold [overflow-wrap:anywhere]">{name}</span>
+                          <Status value={skill.assessment} />
                         </span>
                         <ChevronDown size={16} className="shrink-0 text-muted-foreground transition group-open/skill:rotate-180" aria-hidden="true" />
                       </summary>

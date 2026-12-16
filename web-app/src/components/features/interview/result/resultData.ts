@@ -1,5 +1,5 @@
 import type {
-  Assessment, EvidenceDepthRole, EvidenceSession, ObjectiveReport, PublicEvidence, SessionCoaching,
+  Assessment, EvidenceDepthRole, EvidenceSession, EvidenceTurn, ObjectiveReport, PublicEvidence, SessionCoaching,
 } from '@/services/evidenceInterview';
 import { assessmentStatus, summarizeReadiness } from '@/lib/interviewReadiness';
 
@@ -122,7 +122,8 @@ export interface HiringSignal {
 export function objectiveHasObservedRisk(objective: ObjectiveReport): boolean {
   if ((objective.weaknesses?.length ?? 0) > 0) return true;
   return (objective.evidence ?? []).some(item =>
-    item.performance === 'BELOW' || item.observation === 'CONTRADICTS',
+    (!item.evidence_role || (item.evidence_role === 'TARGET' && item.independent))
+      && (item.performance === 'BELOW' || item.observation === 'CONTRADICTS'),
   );
 }
 
@@ -166,15 +167,53 @@ export function questionBadge(item: {
   return { key: 'partial' as const, label: 'Chưa kết luận', tone: skillStatuses.partial.tone };
 }
 
+function compatible(item: PublicEvidence, turn: EvidenceTurn, target: ObjectiveReport) {
+  if (!turn.variant_id || item.variant_id !== turn.variant_id || item.evidence_role !== turn.evidence_role
+    || item.question_depth !== turn.question_depth || item.question_difficulty !== turn.question_difficulty
+    || !turn.question_depth || !turn.question_difficulty || !target.target_depth || !target.target_difficulty) return false;
+  if (turn.question_depth < 1 || turn.question_depth > 4 || turn.question_difficulty < 1 || turn.question_difficulty > 5
+    || target.target_depth < 1 || target.target_depth > 4 || target.target_difficulty < 1 || target.target_difficulty > 5) return false;
+  const l = turn.question_depth - target.target_depth;
+  const d = turn.question_difficulty - target.target_difficulty;
+  switch (turn.evidence_role) {
+    case 'DIAGNOSTIC': return (l === 0 && d === -1) || (l === -1 && d <= 0);
+    case 'TARGET': return l === 0 && d === 0;
+    case 'EXTENSION': return (l === 0 && d === 1) || (d === 0 && (l > 0 || (l === 0 && turn.question_depth === 4)));
+    default: return false;
+  }
+}
+
+function checkedObjective(objective: ObjectiveReport, turns: Map<string, EvidenceTurn>): ObjectiveReport {
+  const supported = new Set(objective.evidence.flatMap(item => {
+    const turn = turns.get(item.turn_id);
+    return turn && turn.objective_id === objective.objective_id && compatible(item, turn, objective)
+      && item.evidence_role === 'TARGET' && item.independent && item.observation === 'SUPPORTS'
+      && (item.performance === 'AT_TARGET' || item.performance === 'ABOVE')
+      && !turn.clarifications?.some(c => c.kind === 'HINT') && turn.practice_step !== 'RETRY'
+      ? [item.criterion_id] : [];
+  }));
+  const criteria = objective.criteria?.map(c => assessmentStatus(c.assessment) === 'strong' && !supported.has(c.criterion_id)
+    ? { ...c, assessment: 'INSUFFICIENT_EVIDENCE' as const } : c);
+  const missing = !supported.size || criteria?.some(c => c.essential && !supported.has(c.criterion_id));
+  return assessmentStatus(objective.assessment) === 'strong' && missing
+    ? { ...objective, criteria, assessment: 'INSUFFICIENT_EVIDENCE', strengths: [] } : { ...objective, criteria };
+}
+
 export function buildResult({ report, turns }: EvidenceSession) {
   // A session result describes completed questions, not the full interview plan.
   // Evidence can also link a question to an objective other than its primary one.
   const turnIds = new Set(turns.map(turn => turn.turn_id));
   const askedObjectiveIds = new Set(turns.map(turn => turn.objective_id));
   const skillByObjective = new Map(report.objectives.map(objective => [objective.objective_id, objective.skill_id]));
+  const targets = new Map(report.objectives.map(o => [o.objective_id, o]));
+  const calibrated = report.calibration_version === 'v1';
+  const unchecked = calibrated ? report.objectives.filter(o => !askedObjectiveIds.has(o.objective_id)
+    && !o.evidence.some(item => turnIds.has(item.turn_id))) : [];
+  const turnIndex = new Map(turns.map(turn => [turn.turn_id, turn]));
   const interviewedObjectives = report.objectives.filter(objective =>
     askedObjectiveIds.has(objective.objective_id)
-    || objective.evidence.some(item => turnIds.has(item.turn_id)));
+    || objective.evidence.some(item => turnIds.has(item.turn_id)))
+    .map(o => calibrated ? checkedObjective(o, turnIndex) : o);
   const needsIndependentCheck = (objective: ObjectiveReport) => {
     const hintedCriteria = (objective.criteria ?? []).filter(c => c.hinted);
     if (hintedCriteria.length) return hintedCriteria.some(c => !c.transfer_verified);
@@ -210,24 +249,50 @@ export function buildResult({ report, turns }: EvidenceSession) {
 
   const questions = turns.map((turn, index) => {
     const evidence = byTurn.get(turn.turn_id) ?? [];
-    const status = evidence.some(item =>
+    const target = targets.get(turn.objective_id);
+    const measured = calibrated || Boolean(turn.variant_id);
+    const inconsistent = measured && (!target || !evidence.length || evidence.some(e => !compatible(e, turn, target)));
+    const independent = !inconsistent && evidence.some(e => e.independent === true)
+      && turn.practice_step !== 'RETRY' && !turn.clarifications?.some(c => c.kind === 'HINT');
+    const reviews = (report.turn_reviews ?? []).filter(review => review.turn_id === turn.turn_id);
+    const status = inconsistent ? 'partial' : evidence.some(item =>
       item.performance === 'BELOW' || item.observation === 'CONTRADICTS',
     ) ? 'weak'
+      : measured && !independent ? 'partial'
       : evidence.some(item => item.performance === 'AT_TARGET' || item.performance === 'ABOVE') ? 'strong' : 'partial';
-    const depthRole: EvidenceDepthRole = evidence.some(item => item.depth_role === 'EXTENSION') ? 'EXTENSION'
+    const depthRole: EvidenceDepthRole = turn.evidence_role ?? (evidence.some(item => item.depth_role === 'EXTENSION') ? 'EXTENSION'
       : evidence.length > 0 && evidence.every(item => item.depth_role === 'DIAGNOSTIC') ? 'DIAGNOSTIC'
-      : 'TARGET';
+      : 'TARGET');
     const clarifiedLater = status === 'partial' && turns.some((later, laterIndex) =>
       laterIndex > index
       && later.objective_id === turn.objective_id
       && (byTurn.get(later.turn_id)?.length ?? 0) > 0);
     const usedHint = Boolean(turn.clarifications?.some(item => item.kind === 'HINT'));
-    const badge = turn.practice_step === 'RETRY'
+    const badge = inconsistent ? { key: 'review' as const, label: 'Cần đối chiếu dữ liệu', tone: skillStatuses.partial.tone }
+      : turn.practice_step === 'RETRY'
       ? { key: 'retry' as const, label: 'Làm lại sau góp ý', tone: skillStatuses.partial.tone }
+      : measured && !independent && status === 'weak'
+      ? { key: 'weak' as const, label: 'Cần sửa', tone: skillStatuses.weak.tone }
+      : measured && evidence.some(item => item.observation === 'NO_EVIDENCE')
+      ? { key: 'partial' as const, label: 'Chưa có bằng chứng', tone: skillStatuses.partial.tone }
+      : measured && reviews.some(review => review.difficulty_unverified)
+      ? { key: 'unverified' as const, label: 'Chưa xác nhận độ khó', tone: skillStatuses.partial.tone }
+      : measured && !independent
+      ? { key: 'assisted' as const, label: usedHint ? 'Có gợi ý' : 'Chưa độc lập', tone: skillStatuses.partial.tone }
+      : measured && depthRole === 'DIAGNOSTIC' && status === 'strong'
+      ? { key: 'diagnostic' as const, label: 'Đúng ở lượt chẩn đoán', tone: skillStatuses.partial.tone }
+      : measured && depthRole === 'EXTENSION'
+      ? { key: 'extension' as const, label: status === 'strong' ? 'Đạt ở lượt mở rộng'
+          : status === 'weak' ? 'Cần sửa ở lượt mở rộng' : 'Chưa xác nhận mức mở rộng',
+          tone: skillStatuses[status].tone }
       : questionBadge({ status, depthRole, evidence, clarifiedLater, usedHint });
     return {
       turn,
-      reviews: (report.turn_reviews ?? []).filter(review => review.turn_id === turn.turn_id),
+      target,
+      measured,
+      independent,
+      inconsistent,
+      reviews,
       skillId: skillByObjective.get(turn.objective_id) ?? '',
       index,
       evidence,
@@ -332,6 +397,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
 
   const byMode = new Map<string, { total: number; strong: number; weak: number; partial: number }>();
   for (const item of questions) {
+    if (item.measured && (item.depthRole !== 'TARGET' || !item.independent)) continue;
     const mode = item.turn.mode;
     if (!mode) continue;
     const entry = byMode.get(mode) ?? { total: 0, strong: 0, weak: 0, partial: 0 };
@@ -359,6 +425,7 @@ export function buildResult({ report, turns }: EvidenceSession) {
 
   return {
     coverage,
+    unchecked,
     weightedReadiness,
     plannedObjectives: report.objectives.length,
     readinessDisplay: readiness.display,

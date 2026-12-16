@@ -1,0 +1,502 @@
+[
+  {
+    "id": 1,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 2,
+    "jd": "Giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 3,
+    "jd": "Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 4,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 5,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 6,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 7,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 8,
+    "jd": "Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 9,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 10,
+    "jd": "Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 11,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 12,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 13,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 14,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 15,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 16,
+    "jd": "Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 17,
+    "jd": "Áp dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 18,
+    "jd": "Giải thích cơ chế hoạt động của dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 19,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 20,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 21,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 22,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 23,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 24,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 25,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 26,
+    "jd": "Áp dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 27,
+    "jd": "Áp dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 28,
+    "jd": "Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 29,
+    "jd": "Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 30,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 31,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 32,
+    "jd": "Áp dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 33,
+    "jd": "Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 34,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 35,
+    "jd": "Giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 36,
+    "jd": "Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 37,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 38,
+    "jd": "Áp dụng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 39,
+    "jd": "Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 40,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 41,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 42,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 43,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 44,
+    "jd": "Giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 45,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 46,
+    "jd": "Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 47,
+    "jd": "Giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 48,
+    "jd": "Giải thích cơ chế hoạt động của Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 49,
+    "jd": "Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 50,
+    "jd": "Giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 51,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 52,
+    "jd": "Áp dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 53,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 54,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 55,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 56,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 57,
+    "jd": "Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 58,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 59,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 60,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 61,
+    "jd": "Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 62,
+    "jd": "Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 63,
+    "jd": "Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 64,
+    "jd": "Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 65,
+    "jd": "Áp dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 66,
+    "jd": "Thiết kế giải pháp sử dụng JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 67,
+    "jd": "Giải thích cơ chế hoạt động của JOIN trong SQL trong chức năng tổng hợp dữ liệu đơn hàng và thanh toán.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 68,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 69,
+    "jd": "Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 70,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 71,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 72,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 73,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 74,
+    "jd": "Giải thích cơ chế hoạt động của dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 75,
+    "jd": "Áp dụng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  },
+  {
+    "id": 76,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 77,
+    "jd": "Thiết kế giải pháp sử dụng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 78,
+    "jd": "Giải thích cơ chế hoạt động của giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 79,
+    "jd": "Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 80,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 81,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 82,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 83,
+    "jd": "Giải thích cơ chế hoạt động của Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 84,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 85,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 86,
+    "jd": "Giải thích cơ chế hoạt động của HTTP caching trong chức năng cung cấp nội dung bài viết.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 87,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 88,
+    "jd": "Giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 89,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 90,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 91,
+    "jd": "Thiết kế giải pháp sử dụng Java Collections trong chức năng quản lý danh sách đơn hàng.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 92,
+    "jd": "Phân tích nguyên nhân lỗi khi dùng dictionary trong Python trong chức năng thống kê lượt truy cập.",
+    "anchor": "Chỉ ra nguyên nhân gốc dựa trên bằng chứng cụ thể trong đề."
+  },
+  {
+    "id": 93,
+    "jd": "Thiết kế giải pháp sử dụng bộ nhớ đệm Redis trong chức năng tra cứu thông tin sản phẩm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 94,
+    "jd": "Thiết kế giải pháp sử dụng Promise trong JavaScript trong chức năng tải dữ liệu hồ sơ.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 95,
+    "jd": "Thiết kế giải pháp sử dụng giao dịch PostgreSQL trong chức năng cập nhật tồn kho.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 96,
+    "jd": "Giải thích cơ chế hoạt động của state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Giải thích đúng cơ chế và ý nghĩa trong ngữ cảnh nêu ra."
+  },
+  {
+    "id": 97,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 98,
+    "jd": "Thiết kế giải pháp sử dụng nhánh Git trong chức năng tích hợp thay đổi mã nguồn.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 99,
+    "jd": "Thiết kế giải pháp sử dụng state trong React trong chức năng hiển thị kết quả tìm kiếm.",
+    "anchor": "Đề xuất phương án phù hợp và lý giải đánh đổi giữa hai lựa chọn."
+  },
+  {
+    "id": 100,
+    "jd": "Áp dụng Docker volume trong chức năng lưu trữ tệp do người dùng tải lên.",
+    "anchor": "Đưa ra được thao tác đúng cho tình huống cụ thể được giao."
+  }
+]

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đánh giá câu hỏi theo cấp ứng viên</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#182835;font:15px/1.55 system-ui, sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:38px 24px 72px}header{border-bottom:1px solid #cbd4d8;padding-bottom:20px}
+h1{font-size:clamp(25px,4vw,40px);line-height:1.2;letter-spacing:-1px;margin:10px 0}h2{font-size:21px;margin:28px 0 10px}h3,p{margin:7px 0}
+small,.muted{color:#516674}small{font-size:13px}.kicker{font-weight:700;color:#096653;letter-spacing:1px;font-size:12px}
+.panel,article{border-radius:13px;background:white;border:1px solid #dce3e6;padding:18px;min-width:0}
+nav, .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end}nav{margin:22px 0 14px}button,select{font:inherit;color:inherit;background:white;border:1px solid #bcc9ce;padding:8px 12px;border-radius:8px;max-width:100%;cursor:pointer}button[aria-pressed=true]{background:#133d41;color:white;border-color:#133d41}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.num{font-size:25px;font-weight:730;margin:7px 0}.old{color:#526579}.new{color:#007260}.low{color:#a13d18}.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{border-bottom:1px solid #e2e8ea;padding:10px 13px 10px 0}th{font-size:13px;color:#516674}th:first-child,td:first-child{text-align:left}tr:last-child td{border:0}
+.cell{display:inline-block;width:32px;padding:4px 0;margin:0 1px;text-align:center;border-radius:4px;font-size:13px}
+label{display:flex;flex-direction:column;font-size:13px;gap:4px}select,button{font-size:14px}
+article{overflow-wrap:anywhere}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid #e2e8ea;padding-top:12px}code{white-space:pre-wrap}
+#pair{margin-top:14px}summary{cursor:pointer;font-weight:600;color:#096653}#case{margin:12px 0;padding:9px 0}.tag{display:inline-block;border-radius:6px;padding:3px 8px;font-size:13px;background:#eff3f5}
+@media(max-width:850px){.cards{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}main{padding:20px 13px}.panel,article{padding:13px}.num{font-size:21px}}
+</style>
+<main>
+<header><div class="kicker">SMILE INTERVIEW &nbsp; / &nbsp; 14.12.2026 &nbsp; / &nbsp; VI</div>
+<h1>Câu hỏi có phù hợp với cấp ứng viên?</h1>
+<p>So sánh bản cũ <b>f0f9665f</b> và bản hiệu chỉnh <b>v1</b> trên cùng tình huống. Cả hai dùng <b>deepseek/deepseek-v4.1-flash-1017</b>. Đánh giá ẩn nhãn theo nội dung câu hỏi.</p></header>
+<nav><button id="matrix">Ma trận cố định · 600 cặp</button><button id="endtoend">Từ JD đến câu đầu · 40 cặp</button><label>Bộ chấm<select id="judge"><option value="deepseek">DeepSeek tự chấm</option><option value="consensus">Trung vị 3 model đối chiếu</option></select></label></nav>
+<p id="intro" class="muted"></p><div class="cards" id="cards"></div>
+<h2>Kết quả theo cấp</h2>
+<section class="panel"><div class="scroll" id="table"></div>
+<small>Đúng L, đúng D và đúng cả hai tính trên các câu đã phát. Cột cuối tính trên mọi lần thử, gồm cả các ca lỗi. Màu đậm hơn biểu thị nhiều câu hơn trong cùng hàng.</small></section>
+<h2>Đối chiếu cùng tình huống</h2>
+<section class="panel">
+<div class="filters"><label>Cấp<select id="role"></select></label><label>Kỹ năng<select id="skill"></select></label><label>Độ sâu đích<select id="depth"></select></label><label>Kênh<select id="channel"></select></label><label>Kết quả v1<select id="result"><option value="">Tất cả</option><option value="ok">Đúng cả hai</option><option value="easy">Quá dễ</option><option value="hard">Quá khó</option><option value="depth">Sai L</option><option value="runtime">Lỗi Java ở một trong hai bản</option><option value="fail">Không phát được</option></select></label><button id="reset">Xóa lọc</button></div>
+<div id="case"></div><div class="filters"><button id="prev">← Trước</button><button id="next">Sau →</button><span id="pos"></span></div>
+</section><div class="grid" id="pair"></div>
+<h2>Cách đọc</h2>
+<section class="panel"><p><b>L1–L4</b> lần lượt là giải thích, áp dụng, phân tích và thiết kế có đánh đổi. <b>D1–D5</b> đi từ bài toán có hướng dẫn đến tình huống đòi hỏi tự đặt giả định hoặc giải quyết ràng buộc xung đột.</p>
+<p>Mặc định DeepSeek chấm lại đề do chính model này sinh. Bộ đối chiếu lấy trung vị riêng từng trục của GPT-4.1 mini, Qwen3.7 Plus và Gemini 3.1 Flash Lite. Khi các model bất đồng, hãy đọc đề gốc và nhận xét bên dưới từng câu. Đây là đánh giá tự động, chưa qua hội đồng chuyên môn.</p>
+<p>Đích trong ma trận do người thiết kế benchmark ấn định. Ở nhóm JD, đích là kỳ vọng trước thử nghiệm. JD chỉ yêu cầu kiến thức Docker cơ bản có đích L1-D1 ở mọi cấp. Dấu gạch ngang cho biết thiếu dữ liệu.</p></section>
+</main>
+<script type="application/json" id="data">__RECORDS__</script>
+<script>
+const all=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+const roles=['Intern','Fresher','Junior','Middle','Senior'],versions=['legacy','v1'];
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const pct=(a,b)=>b?(a*100/b).toFixed(1).replace('.',',')+'%':'—';
+const count=(rs,k)=>rs.reduce((a,r)=>a+(r[k]||0),0);
+let suite='matrix',pairs=[],idx=0,filtered=[];
+function pick(s){
+suite=s;for(const k of ['matrix','endtoend'])$(k).setAttribute('aria-pressed',String(k===s));
+const rs=all.filter(r=>r.suite===s), by=new Map;
+for(const r of rs){if(!by.has(r.id))by.set(r.id,{});by.get(r.id)[r.version]=r}
+pairs=Array.from(by.values());
+$('intro').textContent=s==='matrix'?'Mỗi bản dùng 10 kỹ năng × 4 mức L × 5 mức D × 3 lượt. Hai lượt văn bản và một lượt theo chế độ thoại (không phát âm thanh) cho mỗi ô.':'Cùng JD và mức thành thạo đầu vào. Mỗi bản tự lập blueprint rồi sinh câu đầu bằng văn bản.';
+const metrics=[['Phát được','emitted'],['Đúng độ sâu','okL'],['Đúng độ khó','okD'],['Đúng cả hai','both']];
+$('cards').innerHTML=metrics.map(([label,k])=>'<div class="panel"><b>'+label+'</b>'+versions.map((v,i)=>{
+const group=rs.filter(r=>r.version===v),n=k==='emitted'?group.length:count(group,'emitted'),matched=count(group,k);
+return '<div class="'+(i?'new':'old')+'"><span class="num">'+pct(matched,n)+'</span> '+(i?'v1':'Cũ')+' <small>'+matched+'/'+n+'</small></div>'}).join('')+'</div>').join('');
+$('table').innerHTML='<table><thead><tr><th>Cấp</th><th>Bản</th><th>Phát được</th><th>Đúng L</th><th>Đúng D</th><th>Cả hai</th><th>D1 → D5 quan sát</th><th>Cả hai / tổng</th></tr></thead><tbody>'+roles.flatMap(role=>versions.map((v,i)=>{
+const group=rs.filter(r=>r.version===v&&r.role===role),n=count(group,'emitted');
+const cells=[1,2,3,4,5].map(d=>{const a=group.filter(r=>r.actualD===d).length;return '<span class="cell" style="background:rgba(9,142,118,'+(.04+.41*a/(n||1))+')">'+a+'</span>'}).join('');
+return '<tr class="'+(i?'new':'old')+'"><td><b>'+role+'</b></td><td>'+(i?'v1':'Cũ')+'</td><td>'+n+'/'+group.length+'</td>'+['okL','okD','both'].map(k=>'<td>'+pct(count(group,k),n)+'</td>').join('')+'<td>'+cells+'</td><td>'+count(group,'both')+'/'+group.length+'</td></tr>';
+})).join('')+'</tbody></table>';
+for(const [id,values] of [['skill',[...new Set(rs.map(r=>r.skill))].sort()],['role',roles],['depth',[1,2,3,4]],['channel',[...new Set(rs.map(r=>r.channel))]]]){
+$(id).innerHTML='<option value="">Tất cả</option>'+values.map(x=>'<option>'+esc(x)+'</option>').join('')}
+$('result').value='';filter()}
+function filter(){
+filtered=pairs.filter(({v1:r,legacy})=>['role','skill','channel','depth'].every(k=>!$(k).value||String(r[k==='depth'?'L':k])===$(k).value)
+&&({'':true,ok:r.both,easy:r.actualD<r.D,hard:r.actualD>r.D,depth:r.okL===0,runtime:r.runtime_warning||legacy.runtime_warning,fail:!r.emitted})[$('result').value]);
+idx=0;show()}
+function card(r){
+const head='<h3 class="'+(r.version==='legacy'?'old':'new')+'">'+(r.version==='legacy'?'Bản cũ':'Bản v1')+' · '+r.elapsed+' s</h3>';
+const meta='<p class="muted">Blueprint '+(r.bpL?'L'+r.bpL:'—')+' · '+(r.bpD?'D'+r.bpD:'D chưa có')+' · '+r.calls+' lần gọi</p>';
+if(!r.emitted)return head+meta+'<p class="low">Không phát được câu · '+(r.stage==='blueprint'?'Tạo blueprint':'Sinh và duyệt câu')+'</p><code>'+esc(r.error)+'</code>';
+return head+meta+'<p class="'+(r.both?'new':'low')+'"><b>Quan sát L'+r.actualL+' · D'+r.actualD+'</b> &nbsp; '+(r.both?'Đúng cả hai':r.actualD<r.D?'D thấp hơn đích':r.actualD>r.D?'D cao hơn đích':'Sai độ sâu')+'</p><pre>'+esc(r.question)+'</pre>'+
+(r.runtime_warning?'<p class="low"><b>Đã kiểm tra trên Java 25</b> · Vòng lặp kết thúc mà không ném ngoại lệ như đề mô tả.</p>':'')+
+(r.code?'<details><summary>Dữ kiện code</summary><code>'+esc(r.code)+'</code></details>':'')+
+'<details><summary>Các đánh giá ẩn nhãn</summary>'+['deepseek','a','b','c'].map((k,i)=>'<p><b>'+['DeepSeek','GPT','Qwen','Gemini'][i]+' · L'+r[k+'L']+' D'+r[k+'D']+'</b><br>'+esc(r[k+'why'])+'</p>').join('')+'<p><b>Rubric</b><br>'+esc(r.anchor)+'</p><p><b>Đối chiếu JD và rubric · DeepSeek</b><br>'+esc(r.deepfit_why)+'</p><p><b>Đối chiếu JD và rubric · GPT</b><br>'+esc(r.fit_why)+'</p></details>'}
+function show(){
+const p=filtered[idx],r=p?.v1;
+$('case').innerHTML=p?'<b>'+esc(r.jd)+'</b><p>'+esc([r.role,'Đích L'+r.L+' · D'+r.D,r.channel,r.id].join(' · '))+'</p>':'Không có ca trùng bộ lọc.';
+$('pos').textContent=p?(idx+1)+' / '+filtered.length:'0 / 0';
+$('pair').innerHTML=p?versions.map(v=>'<article>'+card(p[v])+'</article>').join(''):'';
+$('prev').disabled=!idx;$('next').disabled=idx+1>=filtered.length}
+$('prev').onclick=()=>{idx--;show()};$('next').onclick=()=>{idx++;show()};
+$('reset').onclick=()=>pick(suite);$('matrix').onclick=()=>pick('matrix');$('endtoend').onclick=()=>pick('endtoend');
+document.querySelectorAll('select').forEach(el=>el.onchange=filter);
+$('judge').onchange=()=>{
+for(const r of all){
+if(!r.emitted)continue;
+for(const axis of ['L','D']){
+r['actual'+axis]=r[$('judge').value+axis];r['ok'+axis]=Number(r['actual'+axis]===r[axis])}
+r.both=r.okL*r.okD}
+const filters=['role','skill','channel','depth','result'].map(k=>[k,$(k).value]),id=filtered[idx]?.v1.id;
+pick(suite);for(const [k,val] of filters)$(k).value=val;
+filter();idx=Math.max(0,filtered.findIndex(p=>p.v1.id===id));show()};
+pick('matrix');
+</script></html>
