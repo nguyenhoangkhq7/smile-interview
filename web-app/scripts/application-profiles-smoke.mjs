@@ -90,7 +90,8 @@ try {
       const completed = profile.attempts.filter(a => a.answeredCount && !['Not started', 'In progress'].includes(a.status));
       return send({ completedAttempts: completed.length, incompatibleAssessments: 0,
         skills: [{ skillId: 'postgresql', baselineAlignment: 'MATCH', assessment: completed.length ? 'INSUFFICIENT_EVIDENCE' : 'NOT_ASSESSED',
-          objectives: [] }] });
+          objectives: [{ id: 'sql-task', claim: 'Phân tích truy vấn', assessment: 'NOT_ASSESSED',
+            criteria: [{ id: 'sql-c1', essential: true, assessment: 'NOT_ASSESSED', evidence: [], questionModes: ['DEBUGGING'] }] }] }] });
     }
     if (path.endsWith('/attempts')) {
       const fresh = profile.attempts.find(a => a.status === 'Not started') || attempt(profile.attempts.length + 1);

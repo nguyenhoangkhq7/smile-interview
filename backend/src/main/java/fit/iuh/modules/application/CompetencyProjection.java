@@ -26,7 +26,7 @@ public class CompetencyProjection {
                            String rationale, String performance, Integer questionDepth, Integer questionDifficulty,
                            String evidenceRole, String variantId, boolean independent) {}
     public record Criterion(String id, boolean essential, String atTarget, String assessment,
-                            Source lastAssessment, List<Evidence> evidence, String trend) {}
+                            Source lastAssessment, List<Evidence> evidence, String trend, List<String> questionModes) {}
     public record Objective(String id, String claim, String assessment, Source lastChecked,
                             Source lastAssessment, String explanation, List<Criterion> criteria,
                             Integer targetDepth, Integer targetDifficulty) {}
@@ -46,17 +46,28 @@ public class CompetencyProjection {
 
     private static class CriterionState {
         final JsonNode definition;
+        final List<String> questionModes;
         final List<Signal> signals = new ArrayList<>();
         final Map<String, Evidence> evidence = new LinkedHashMap<>();
         Source lastChecked;
-        CriterionState(JsonNode definition) { this.definition = definition; }
+        CriterionState(JsonNode definition, JsonNode modes, int index) {
+            this.definition = definition;
+            this.questionModes = modes.isArray() && !modes.isEmpty()
+                    ? modes.valueStream().filter(mode -> covers(mode.path("criterion_indices"), index))
+                        .map(mode -> mode.path("mode").asText()).distinct().toList()
+                    : null;
+        }
+        private static boolean covers(JsonNode indices, int index) {
+            // The session planner treats an omitted or empty list as covering all criteria.
+            return indices.isEmpty() || indices.valueStream().anyMatch(item -> item.asInt(-1) == index);
+        }
         Criterion view(boolean showTarget) {
             Resolution current = resolve(signals);
             String assessment = NONE.equals(current.assessment()) && !evidence.isEmpty()
                     ? INSUFFICIENT : current.assessment();
             return new Criterion(definition.path("criterion_id").asText(),
                     definition.path("essential").asBoolean(true), showTarget ? criterionTargetForDisplay(definition) : "",
-                    assessment, current.source(), List.copyOf(evidence.values()), trend(current));
+                    assessment, current.source(), List.copyOf(evidence.values()), trend(current), questionModes);
         }
         private String trend(Resolution current) {
             if (!VERIFY.equals(current.assessment()) || signals.isEmpty()) return null;
@@ -80,8 +91,10 @@ public class CompetencyProjection {
         Source lastChecked;
         ObjectiveState(JsonNode definition) {
             this.definition = definition;
+            int index = 0;
             for (JsonNode criterion : definition.path("criteria"))
-                criteria.put(criterion.path("criterion_id").asText(), new CriterionState(criterion));
+                criteria.put(criterion.path("criterion_id").asText(),
+                        new CriterionState(criterion, definition.path("suitable_modes"), index++));
         }
         Objective view(boolean includeUnassessedTargets) {
             boolean showTargets = includeUnassessedTargets || lastChecked != null;

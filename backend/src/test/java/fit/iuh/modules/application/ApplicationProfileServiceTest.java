@@ -255,6 +255,36 @@ class ApplicationProfileServiceTest {
         assertThat(payload.path("verification_sources").path("jd").path(original).asText()).isEqualTo(original);
     }
 
+    @Test void retryRequiresOwnerAndSkipsPublishedBlueprint() {
+        var profile = profile();
+        var enabled = calibratedService();
+        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
+        assertThatThrownBy(() -> enabled.retryBlueprint(profile.getId(), User.builder().id(UUID.randomUUID()).build()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
+        profile.setBlueprintJson("{\"objectives\":[{}]}");
+        enabled.retryBlueprint(profile.getId(), owner);
+        verify(rubricSync, never()).reconstructSkillsNode(profile.getId());
+        verifyNoInteractions(ai);
+    }
+
+    @Test void retrySharesRunningPreparationAndCanRecoverAfterFailure() {
+        var profile = profile();
+        var enabled = calibratedService();
+        var id = profile.getId();
+        when(profiles.findById(id)).thenReturn(Optional.of(profile));
+        when(rubricSync.reconstructSkillsNode(id)).thenReturn((ArrayNode) json.read(defaultSkillsJson));
+        var blueprint = json.read("{\"objectives\":[{\"skill_id\":\"sql\"}]}");
+        when(ai.blueprint(any())).thenAnswer(invocation -> {
+            enabled.retryBlueprint(id, owner);
+            throw new IllegalStateException("temporary outage");
+        }).thenReturn(blueprint);
+        enabled.prewarmBlueprint(id, Map.of());
+        verify(rubricSync, never()).reconstructSkillsNode(id);
+        enabled.retryBlueprint(id, owner);
+        verify(rubricSync, timeout(3000)).savePrewarmedBlueprintIfAbsent(id, blueprint);
+        verify(ai, times(2)).blueprint(any());
+    }
+
     @Test void preservesRichModule2ContextAndPrewarmsBlueprintConditionally() {
         SkillGapClient gaps = mock(SkillGapClient.class);
         var profile = profile();
@@ -292,6 +322,7 @@ class ApplicationProfileServiceTest {
                  "cv":{"Xây dựng REST API bằng Java Spring.":"Xây dựng REST API\\nbằng Java Spring."},
                  "jd":{"Spring Boot":"Spring Boot"}}
                 """));
+        when(profiles.findById(profile.getId())).thenReturn(Optional.of(profile));
         prewarmService.prewarmBlueprint(profile.getId(), payload);
 
         verify(ai).blueprint(payload);

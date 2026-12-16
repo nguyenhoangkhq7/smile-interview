@@ -1,6 +1,6 @@
 import axiosClient from '@/lib/axiosClient';
 import type { SkillGapResult, SkillGapReport } from './cvJdMatching';
-import type { Assessment, InterviewStartConfig } from './evidenceInterview';
+import type { Assessment, InterviewStartConfig, QuestionMode } from './evidenceInterview';
 
 export type CompetencyStatus = Assessment | 'NEEDS_VERIFICATION' | 'PARTIALLY_ASSESSED';
 export interface CompetencySource { sessionId: string; attemptNumber: number; assessedAt: string | null }
@@ -11,6 +11,7 @@ export interface CompetencyEvidence {
   rationale: string; performance: string;
 }
 export interface CompetencyCriterion {
+  questionModes?: QuestionMode[] | null;
   trend?: 'IMPROVING' | 'DECLINING' | null;
   id: string; essential: boolean; atTarget?: string; assessment: CompetencyStatus;
   lastAssessment: CompetencySource | null; evidence: CompetencyEvidence[];
@@ -122,6 +123,9 @@ export const attemptLabels: Record<AttemptStatus, string> = {
 };
 const base = '/api/v1/application-profiles';
 export const applicationProfiles = {
+  async retryBlueprint(id: string, signal: AbortSignal): Promise<void> {
+    await axiosClient.post(`${base}/${encodeURIComponent(id)}/blueprint/retry`, null, { signal });
+  },
   async competency(id: string, signal?: AbortSignal): Promise<CurrentCompetency> {
     return (await axiosClient.get(`${base}/${id}/competency`, { signal })).data;
   },

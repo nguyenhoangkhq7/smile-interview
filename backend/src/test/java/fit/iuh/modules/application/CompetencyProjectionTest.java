@@ -69,6 +69,24 @@ class CompetencyProjectionTest {
         return new Attempt(session, snapshot);
     }
 
+    @Test void exposesQuestionModesForEachCriterionBeforeFirstAttempt() {
+        var objective = definition("sql");
+        objective.withArray("criteria").addObject().put("criterion_id", "sql-c2").put("essential", false);
+        var modes = objective.putArray("suitable_modes");
+        modes.addObject().put("mode", "DESIGN");
+        modes.addObject().put("mode", "DEBUGGING").putArray("criterion_indices");
+        modes.addObject().put("mode", "CODING").putArray("criterion_indices").add(1);
+        profile.setBlueprintJson(json.tree(Map.of("objectives", List.of(objective))).toString());
+
+        var criteria = sql(view()).objectives().getFirst().criteria();
+        assertThat(criteria.getFirst().questionModes()).containsExactly("DESIGN", "DEBUGGING");
+        assertThat(criteria.getLast().questionModes()).containsExactly("DESIGN", "DEBUGGING", "CODING");
+    }
+
+    @Test void missingModeMetadataIsUnknown() {
+        assertThat(sql(view()).objectives().getFirst().criteria().getFirst().questionModes()).isNull();
+    }
+
     @Test void pendingEvaluationsCannotPublishPartialReadiness() {
         var pending = attempt(1, Map.of("sql", AT), "first");
         pending.snapshot().put("pending_evaluations", 1);

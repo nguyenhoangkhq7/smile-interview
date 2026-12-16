@@ -1,18 +1,20 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Clock3, Compass, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Clock3, Compass, Info, LoaderCircle, MessageSquareText, Mic, Play, ShieldCheck } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { BrandLoading } from '@/components/common/BrandLoading';
 import { studyPlans } from '@/services/studyPlans';
-import { applicationProfiles, type CurrentCompetency } from '@/services/applicationProfiles';
+import { applicationProfiles, type ApplicationProfile } from '@/services/applicationProfiles';
 import { Input } from '@/components/ui/input';
 import { skillLabel } from '@/components/features/applications/applicationUi';
 import { InterviewLimits, InterviewStartConfig, QuestionMode, SessionPurpose, defaultConfig, evidenceInterview, questionModes } from '@/services/evidenceInterview';
 import { usePracticeRequest } from '@/hooks/usePracticeProfiles';
+import { useInterviewCompetency } from '@/hooks/useInterviewCompetency';
 import { recheckChecklistHref, type RecheckRef } from '@/lib/studyRecheck';
 import { RecheckAttemptEvidence } from './RecheckAttemptEvidence';
 
-import { modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
+import { modeAvailability, modeLabels, type InterviewPreset } from '@/lib/interviewPresets';
 import { MIN_INTERVIEW_MINUTES, MIN_INTERVIEW_QUESTIONS } from '@/services/interviewPresetsApi';
 import { PublishedRoundPicker } from './PublishedRoundPicker';
 export { modeLabels } from '@/lib/interviewPresets';
@@ -21,6 +23,26 @@ interface FocusableSkill {
   id: string;
   label: string;
   isCore: boolean;
+}
+
+function focusableSkills(profile: ApplicationProfile) {
+  const mapped = profile.skills
+    .filter(s => typeof s?.jd_skill_id === 'string' && s.jd_skill_id.trim())
+    .map(s => ({
+      id: s.jd_skill_id.trim(),
+      label: skillLabel(s.jd_skill_id, s.jd_skill_name ?? null, s.jd_evidence_spans ?? []),
+      isCore: (s.importance_weight ?? 0) >= 0.7,
+      importance: s.importance_weight ?? 0,
+    }))
+    .sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id));
+  const deduped: FocusableSkill[] = [];
+  const seen = new Set<string>();
+  for (const item of mapped) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    deduped.push({ id: item.id, label: item.label, isCore: item.isCore });
+  }
+  return deduped;
 }
 
 const UNMET_CRITERION_STATUSES = new Set([
@@ -51,9 +73,15 @@ const interactionOptions = [
 const selectClass =
   'h-10 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-9 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
 
-interface Props { busy: boolean; profileId?: string | null; target?: RecheckRef; onStart: (config: InterviewStartConfig) => void }
+interface Props {
+  busy: boolean;
+  profileId?: string | null;
+  target?: RecheckRef;
+  unavailableRound?: InterviewStartConfig;
+  onStart: (config: InterviewStartConfig) => void;
+}
 
-export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
+export function EvidenceSetup({ busy, profileId, target, unavailableRound, onStart }: Props) {
   const [query] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search));
   const taskId = target?.taskId ?? Number(query.get('task'));
   const checklistItemId = target?.checklistItemId ?? Number(query.get('item'));
@@ -70,8 +98,12 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const checklistHref = recheck && profileId ? recheckChecklistHref(profileId, { taskId, checklistItemId }) : null;
   const [limits, setLimits] = useState<InterviewLimits>();
   const [ready, setReady] = useState(false);
-  const [availableSkills, setAvailableSkills] = useState<FocusableSkill[]>([]);
-  const [competency, setCompetency] = useState<CurrentCompetency | null>(null);
+  const loadSkills = useCallback(async (signal: AbortSignal) => !recheck && profileId
+    ? focusableSkills(await applicationProfiles.get(profileId, signal)) : [], [profileId, recheck]);
+  const skillsRequest = usePracticeRequest(loadSkills);
+  const availableSkills = skillsRequest.state.status === 'ready' ? skillsRequest.state.data : [];
+  const { state: competencyState, retry: retryCompetency } = useInterviewCompetency(recheck ? null : profileId);
+  const competency = competencyState.status === 'ready' ? competencyState.data : null;
   const [includeUnmetChoice, setIncludeUnmetChoice] = useState<boolean | null>(null);
   const maxQuestions = limits?.maxQuestions ?? 40;
   const maxMinutes = Math.floor((limits?.durationSeconds ?? 7200) / 60);
@@ -82,62 +114,29 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
   const invalidQuestions = !Number.isInteger(config.max_questions) || config.max_questions < minQuestions || config.max_questions > maxQuestions;
   const invalidLimits = invalidDuration || invalidQuestions;
 
-  useEffect(() => {
-    if (recheck || !profileId) return;
-    const ac = new AbortController();
-    void applicationProfiles.get(profileId, ac.signal)
-      .then(profile => {
-        if (ac.signal.aborted || !Array.isArray(profile?.skills)) return;
-        const mapped = profile.skills
-          .filter(s => typeof s?.jd_skill_id === 'string' && s.jd_skill_id.trim())
-          .map(s => ({
-            id: s.jd_skill_id.trim(),
-            label: skillLabel(s.jd_skill_id, s.jd_skill_name ?? null, s.jd_evidence_spans ?? []),
-            isCore: (s.importance_weight ?? 0) >= 0.7,
-            importance: s.importance_weight ?? 0,
-          }))
-          .sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id));
-        const deduped: FocusableSkill[] = [];
-        const seen = new Set<string>();
-        for (const item of mapped) {
-          if (seen.has(item.id)) continue;
-          seen.add(item.id);
-          deduped.push({ id: item.id, label: item.label, isCore: item.isCore });
-        }
-        setAvailableSkills(deduped);
-      })
-      .catch(() => {});
-    void applicationProfiles.competency(profileId, ac.signal)
-      .then(data => {
-        if (!ac.signal.aborted && data) setCompetency(data);
-      })
-      .catch(() => {});
-    return () => ac.abort();
-  }, [profileId, recheck]);
-
-  const applyPreset = (preset: InterviewPreset) => {
-    const minutes = Math.max(minMinutes, Math.min(preset.minutes, maxMinutes));
-    const questions = Math.max(minQuestions, Math.min(preset.questions, maxQuestions));
+  const selectedFocusSkills = config.focus_skill_ids ?? [];
+  const { matchesSkill, unavailableReason } = modeAvailability(competency, selectedFocusSkills, unavailableRound);
+  const visibleSkills = availableSkills.filter(skill => matchesSkill(config.focused_question_mode, skill.id));
+  const modeIssue = unavailableReason(config.focused_question_mode);
+  const applyRound = (changes: Partial<InterviewStartConfig>) => {
     setConfig(previous => {
-      const next: InterviewStartConfig = {
-        ...previous,
-        interaction_mode: 'TEXT',
-        session_purpose: 'ASSESSMENT',
-        focused_question_mode: preset.focused_question_mode,
-        duration_seconds: minutes * 60,
-        max_questions: questions,
-        include_behavioral_in_mixed: false,
-        include_mastered_skills: false,
-      };
-      delete next.max_questions_per_objective;
-      if (preset.focused_question_mode === 'BEHAVIORAL') {
-        delete next.focus_skill_ids;
-      }
+      const next = { ...previous, ...changes, include_behavioral_in_mixed: false };
+      const retained = previous.focus_skill_ids?.filter(id => matchesSkill(next.focused_question_mode, id));
+      if (retained?.length) next.focus_skill_ids = retained;
+      else delete next.focus_skill_ids;
       return next;
     });
   };
-
-  const selectedFocusSkills = config.focus_skill_ids ?? [];
+  const selectMode = (mode: QuestionMode | null) => applyRound({ focused_question_mode: mode });
+  const applyPreset = (preset: InterviewPreset) => applyRound({
+    interaction_mode: 'TEXT',
+    session_purpose: 'ASSESSMENT',
+    focused_question_mode: preset.focused_question_mode,
+    duration_seconds: Math.max(minMinutes, Math.min(preset.minutes, maxMinutes)) * 60,
+    max_questions: Math.max(minQuestions, Math.min(preset.questions, maxQuestions)),
+    max_questions_per_objective: undefined,
+    include_mastered_skills: false,
+  });
   const { unmetCriteriaCount, unassessedCriteriaCount } = (() => {
     if (!competency || competency.completedAttempts <= 0) {
       return { unmetCriteriaCount: 0, unassessedCriteriaCount: 0 };
@@ -150,6 +149,8 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
       for (const objective of skill.objectives) {
         for (const criterion of objective.criteria) {
           if (!criterion.essential) continue;
+          if (config.focused_question_mode && criterion.questionModes
+            && !criterion.questionModes.includes(config.focused_question_mode)) continue;
           if (UNMET_CRITERION_STATUSES.has(criterion.assessment)) unmet++;
           else if (UNASSESSED_CRITERION_STATUSES.has(criterion.assessment)) unassessed++;
         }
@@ -202,6 +203,28 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
     });
     return () => request.abort();
   }, []);
+
+  if (profileId && !recheck && competencyState.status !== 'ready') {
+    if (competencyState.status === 'loading') {
+      return <BrandLoading className="min-h-[55vh]" label="Đang tải nội dung phỏng vấn…" />;
+    }
+    if (competencyState.status === 'waiting') {
+      return <BrandLoading className="min-h-[55vh]" label="Đang chuẩn bị nội dung phỏng vấn…"
+        description="Hệ thống đang xác định các dạng câu hỏi và kỹ năng phù hợp với hồ sơ. Màn hình chọn mẫu sẽ tự mở khi sẵn sàng." />;
+    }
+    return (
+      <section className="space-y-4 rounded-2xl border bg-card p-8 text-center">
+        <h1 className="text-lg font-semibold" role="status">
+          {competencyState.status === 'timeout' ? 'Nội dung phỏng vấn chưa sẵn sàng' : 'Chưa tải được nội dung phỏng vấn'}
+        </h1>
+        <p className="text-sm text-muted-foreground">Lượt phỏng vấn chưa bắt đầu. Bạn có thể thử lại hoặc quay về hồ sơ.</p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href={`/applications/${profileId}`} className={buttonVariants({ variant: 'outline' })}>Về hồ sơ</Link>
+          <Button type="button" onClick={retryCompetency}>Thử lại</Button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section aria-busy={busy} className="space-y-6 rounded-2xl border bg-card p-6 shadow-card-nested sm:p-8">
@@ -355,13 +378,8 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
 
       {!recheck && <div className="space-y-4 rounded-xl border bg-muted/25 p-4 sm:p-5">
         <PublishedRoundPicker config={config} limits={limits} busy={busy || !ready}
-          apply={round => setConfig(previous => {
-            const next: InterviewStartConfig = { ...previous, ...round, include_behavioral_in_mixed: false };
-            if (round.focused_question_mode === 'BEHAVIORAL') {
-              delete next.focus_skill_ids;
-            }
-            return next;
-          })}
+          unavailableReason={unavailableReason}
+          apply={applyRound}
           applyDefault={applyPreset} />
 
         <div className="grid gap-4 sm:grid-cols-12">
@@ -372,16 +390,15 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
                 className={selectClass}
                 disabled={busy}
                 value={config.focused_question_mode ?? 'MIXED'}
-                onChange={e => {
-                  const nextFocus = e.target.value === 'MIXED' ? null : e.target.value as QuestionMode;
-                  setConfig({
-                    ...config,
-                    focused_question_mode: nextFocus,
-                  });
-                }}
+                onChange={e => selectMode(e.target.value === 'MIXED' ? null : e.target.value as QuestionMode)}
               >
                 <option value="MIXED">Tổng hợp</option>
-                {questionModes.map(mode => <option key={mode} value={mode}>{modeLabels[mode]}</option>)}
+                {questionModes.map(mode => {
+                  const reason = unavailableReason(mode);
+                  return <option key={mode} value={mode} disabled={!!reason}>
+                    {modeLabels[mode]}{reason && mode !== config.focused_question_mode && ' · Chưa có câu hỏi'}
+                  </option>;
+                })}
               </select>
               <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground" />
             </span>
@@ -428,7 +445,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
           </p>
         )}
 
-        {(config.focused_question_mode === 'CODING' || config.focused_question_mode === 'DESIGN')
+        {!modeIssue && (config.focused_question_mode === 'CODING' || config.focused_question_mode === 'DESIGN')
           && config.max_questions > 0
           && (config.duration_seconds / config.max_questions) < 120 && (
           <p className="text-xs text-orange-soft-text">
@@ -436,11 +453,14 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
           </p>
         )}
 
-        {availableSkills.length > 0 && config.focused_question_mode !== 'BEHAVIORAL' && (
+        {visibleSkills.length > 0 && (
           <div className="space-y-2 border-t border-border/60 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">
-                Kỹ năng muốn tập trung <span className="text-muted-foreground">(tuỳ chọn · mặc định theo ưu tiên JD)</span>
+                Kỹ năng muốn tập trung <span className="text-muted-foreground">
+                  {config.focused_question_mode ? `(tuỳ chọn · chỉ hiện kỹ năng có câu hỏi dạng ${modeLabels[config.focused_question_mode]})`
+                    : '(tuỳ chọn · chỉ hiện kỹ năng có câu hỏi trong hồ sơ)'}
+                </span>
               </span>
               {selectedFocusSkills.length > 0 && (
                 <button
@@ -454,7 +474,7 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
               )}
             </div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn kỹ năng muốn tập trung">
-              {availableSkills.map(skillItem => {
+              {visibleSkills.map(skillItem => {
                 const active = selectedFocusSkills.includes(skillItem.id);
                 return (
                   <button
@@ -481,15 +501,31 @@ export function EvidenceSetup({ busy, profileId, target, onStart }: Props) {
             </div>
           </div>
         )}
+        {profileId && config.focused_question_mode !== 'BEHAVIORAL' && skillsRequest.state.status === 'error' && (
+          <p role="status" className="border-t pt-3 text-xs text-muted-foreground">
+            Chưa tải được danh sách kỹ năng.{' '}
+            <button type="button" disabled={busy} className="underline" onClick={skillsRequest.retry}>Tải lại kỹ năng</button>
+          </p>
+        )}
       </div>}
 
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
-        {checklistHref ? <Link href={checklistHref} className={buttonVariants({ variant: 'outline' })}>Về checklist</Link>
+        {modeIssue && config.focused_question_mode ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span role="status" className="flex items-start gap-2">
+              <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted-foreground" />
+              <span>{modeLabels[config.focused_question_mode]} · {modeIssue}</span>
+            </span>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => selectMode(null)}>
+              Chuyển sang Tổng hợp
+            </Button>
+          </div>
+        ) : checklistHref ? <Link href={checklistHref} className={buttonVariants({ variant: 'outline' })}>Về checklist</Link>
         : <p role={busy ? 'status' : undefined} className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock3 size={15} aria-hidden="true" className="shrink-0" />
           Lần phỏng vấn đầu tiên có thể mất vài phút để chuẩn bị câu hỏi.
         </p>}
-        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || invalidLimits || (recheck && !preview?.goal)} onClick={() => {
+        <Button size="lg" className="w-full px-5 sm:w-auto" disabled={busy || !ready || !!modeIssue || invalidLimits || (recheck && !preview?.goal)} onClick={() => {
           if (recheck && !limits?.voiceEnabled) {
             onStart({ ...config, interaction_mode: 'TEXT' });
             return;

@@ -129,7 +129,8 @@ export function EvidenceInterview() {
         Đã lưu câu trả lời. Bạn cứ tiếp tục phỏng vấn, hệ thống sẽ chấm sau.
       </p>
     )}
-    {!session && <EvidenceSetup busy={busy} profileId={interview.metadata?.applicationProfileId} onStart={config => void interview.start(config)} />}
+    {!session && interview.metadata && <EvidenceSetup key={id} busy={busy} profileId={profileId} unavailableRound={interview.unavailableRound}
+      onStart={config => void interview.start(config)} />}
     {session?.submission && !grading && (!session.is_finished || conversationVisible) && <InterviewSubmissionStatus submission={session.submission} busy={busy}
       retry={() => void interview.submit(session.submission!.candidate_response, session.submission!.submitted_code)}
       stop={() => setConfirmStop(true)} />}

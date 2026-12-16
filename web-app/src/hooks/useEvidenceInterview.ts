@@ -32,6 +32,7 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   const [clarifying, setClarifying] = useState(false);
   const [classifying, setClassifying] = useState(false);
   const [error, setError] = useState('');
+  const [unavailableRound, setUnavailableRound] = useState<InterviewStartConfig>();
   const [answer, setAnswer] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
   const retry = useRef<AnswerRequest | null>(null);
@@ -95,16 +96,28 @@ export function useEvidenceInterview(id: string, readOnly = false) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [id, gradingVersion, recovering]);
 
-  const run = useCallback(async (operation: () => Promise<EvidenceSession>) => {
+  const run = useCallback(async (operation: () => Promise<EvidenceSession>, starting?: InterviewStartConfig) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError('');
     try { const next = await operation(); setSession(next); return next; }
-    catch (cause) { const message = interviewError(cause); setError(message); toast.error(message); return null; }
+    catch (cause) {
+      const message = interviewError(cause);
+      // A new profile may only finish building its blueprint during the first start.
+      if (starting?.focused_question_mode && starting.focused_question_mode !== 'BEHAVIORAL'
+        && axios.isAxiosError(cause) && cause.response?.status === 422
+        && message.startsWith('Không có mục tiêu phù hợp dạng phỏng vấn đã chọn')) {
+        setUnavailableRound(starting);
+        return null;
+      }
+      setError(message);
+      toast.error(message);
+      return null;
+    }
     finally { inFlight.current = false; setBusy(false); }
   }, []);
 
-  const start = (config: InterviewStartConfig) => run(() => evidenceInterview.start(id, config));
+  const start = (config: InterviewStartConfig) => run(() => evidenceInterview.start(id, config), config);
   const converse = useCallback((action: ConversationAction, introduction = '') => run(async () => {
     if (!session?.conversation) throw new Error('Chưa có lượt hội thoại.');
     const previous = conversationRetry.current;
@@ -307,5 +320,5 @@ export function useEvidenceInterview(id: string, readOnly = false) {
   }, [session, stop, converse, readOnly]);
 
   const submitInability = () => run(() => submitAnswer('Em chưa làm được.'));
-  return { session, metadata, loading, legacy, busy, clarifying, classifying, error, answer, setAnswer, secondsLeft, reload, start, submit, submitInability, stop, converse, clarify, loadNextQuestion, prefetchCandidateIntent };
+  return { session, metadata, loading, legacy, busy, clarifying, classifying, error, unavailableRound, answer, setAnswer, secondsLeft, reload, start, submit, submitInability, stop, converse, clarify, loadNextQuestion, prefetchCandidateIntent };
 }

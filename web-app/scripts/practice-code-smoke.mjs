@@ -248,7 +248,8 @@ try {
           skillId: 'python',
           baselineAlignment: 'MATCH',
           assessment: 'DEMONSTRATED_AT_TARGET',
-          objectives: [],
+          objectives: [{ id: 'obj-python', claim: 'Xử lý tập dữ liệu sự kiện theo thứ tự', assessment: 'DEMONSTRATED_AT_TARGET',
+            criteria: [{ id: 'python-c1', essential: true, assessment: 'DEMONSTRATED_AT_TARGET', evidence: [], questionModes: ['CODING'] }] }],
         }],
       });
     }

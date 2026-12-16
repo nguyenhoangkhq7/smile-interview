@@ -57,6 +57,11 @@ public class ApplicationProfileController {
     public String competency(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return json.tree(competency.get(id, user)).toString();
     }
+    @PostMapping("/{id}/blueprint/retry")
+    public ResponseEntity<Void> retryBlueprint(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        service.retryBlueprint(id, user);
+        return ResponseEntity.accepted().build();
+    }
     @PostMapping("/{id}/attempts")
     public String newAttempt(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         expiry.closeExpiredForProfile(id, user.getId());

@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
@@ -36,6 +37,7 @@ public class ApplicationProfileService {
     private final ProfileRubricSyncService rubricSync;
     private final EvidenceJson json;
     private final EvidenceAiClient ai;
+    private final Set<UUID> preparingBlueprints = ConcurrentHashMap.newKeySet();
     @org.springframework.beans.factory.annotation.Value("${app.interview.calibration-enabled:true}")
     private boolean calibrationEnabled;
 
@@ -141,6 +143,15 @@ public class ApplicationProfileService {
         profiles.delete(profile);
     }
 
+    @Transactional(readOnly = true)
+    public void retryBlueprint(UUID id, User user) {
+        var profile = profiles.findById(id).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Application profile not found"));
+        requireOwner(profile.getUserId(), user);
+        requireActive(profile);
+        if (profile.getBlueprintJson() != null || preparingBlueprints.contains(id)) return;
+        scheduleBlueprintPrewarm(profile, rubricSync.reconstructSkillsNode(id));
+    }
+
     private void scheduleBlueprintPrewarm(ApplicationProfile profile, JsonNode rawSkills) {
         if (ai == null || profile.getId() == null || profile.getBlueprintJson() != null) {
             return;
@@ -161,17 +172,20 @@ public class ApplicationProfileService {
     }
 
     void prewarmBlueprint(UUID profileId, Map<String, Object> payload) {
-        if (ai == null || profileId == null) {
-            return;
-        }
+        if (ai == null || profileId == null || !preparingBlueprints.add(profileId)) return;
         try {
+            // A previously queued task may already have published the blueprint.
+            var current = profiles.findById(profileId).orElse(null);
+            if (current == null || current.getDeletedAt() != null || current.getBlueprintJson() != null) return;
             JsonNode blueprint = ai.blueprint(payload);
             if (blueprint != null && blueprint.path("objectives").isArray() && !blueprint.path("objectives").isEmpty()) {
                 boolean updated = rubricSync.savePrewarmedBlueprintIfAbsent(profileId, blueprint);
                 log.info("Prewarmed blueprint for profile_id={} updated={}", profileId, updated);
             }
         } catch (Exception ex) {
-            log.debug("Background blueprint prewarm skipped for profile_id={} ({})", profileId, ex.getClass().getSimpleName());
+            log.warn("Background blueprint prewarm failed for profile_id={} ({})", profileId, ex.getClass().getSimpleName());
+        } finally {
+            preparingBlueprints.remove(profileId);
         }
     }
 
