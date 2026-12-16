@@ -16,7 +16,11 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-RUN groupadd --system --gid 1001 appgroup \
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
+      libc-bin libc-gconv-modules-extra libc6 locales \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 1001 appgroup \
  && useradd --system --uid 1001 --gid appgroup appuser \
  && mkdir -p /app/uploads/avatars \
  && chown -R appuser:appgroup /app
